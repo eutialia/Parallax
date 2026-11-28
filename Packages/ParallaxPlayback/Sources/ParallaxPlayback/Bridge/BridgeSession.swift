@@ -141,7 +141,7 @@ extension MediaDemuxer {
                 clock: rendition.clock, into: sink)
         case .video(let video):
             let ticks = rendition.clock.ticks(at: segment.start)
-                ..< (upper == (try keyframes().count) ? .max : rendition.clock.ticks(at: segment.end))
+                ..< (upper == (try spanKeyframes().count) ? .max : rendition.clock.ticks(at: segment.end))
             let conversion = try VideoConversion(
                 video, of: rendition, ticks: ticks, stopwatch: stopwatch, cancelled: { sink.isCancelled },
                 into: sink.accept)

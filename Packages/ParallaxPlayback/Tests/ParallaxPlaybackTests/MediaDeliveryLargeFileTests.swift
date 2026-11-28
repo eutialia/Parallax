@@ -44,6 +44,25 @@ struct MediaDeliveryLargeFileTests {
         #expect(afterSeek.filter { !$0.isTheSourceFrameForItsTime }.isEmpty, "\(afterSeek)")
     }
 
+    /// The probe and the demuxer read the file's two ends. Only a sample starts between them,
+    /// and a file sampled one read at a time never has two of those waiting.
+    @Test("a file over 256 MB is sampled for its keyframes with several reads at once")
+    func largeFileIsSampledWithReadsThatOverlap() async throws {
+        let reader = try PaddedRecording()
+        reader.wedgeReads(startingIn: 20 << 20..<250 << 20)
+        let opening = Task { try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock()) }
+
+        await untilSettled { reader.wedgedReadCount >= 4 }
+        let together = reader.wedgedReadCount
+        reader.release()
+        let file = try await opening.value
+        let segments = try await file.segmentSeconds(of: "v.m3u8")
+        await file.stop()
+
+        #expect(together >= 4)
+        #expect(abs(segments.reduce(0, +) - 60) < 0.1, "\(segments)")
+    }
+
     @Test("stopping a bridged delivery while a read is stuck returns within 2 s, and stopping it again does nothing")
     func stopWhileAReadIsStuck() async throws {
         let clock = TestClock()

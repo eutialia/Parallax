@@ -154,6 +154,7 @@ actor MediaDemuxer {
 
     private let queue: DispatchSerialQueue
     private nonisolated let container: BridgedContainer
+    private let cache: SessionBlockCache
     private let source: DemuxerSource
     private let context: UnsafeMutablePointer<AVFormatContext>
     private let packet: UnsafeMutablePointer<AVPacket>
@@ -199,14 +200,16 @@ actor MediaDemuxer {
                 continuation.resume(with: Result { try Opened(cache: cache, skippingAttachments: skippingAttachments) })
             }
         }
-        return MediaDemuxer(opened, keyframes: keyframes, listing: listing, subtitleLines: subtitleLines, queue: queue)
+        return MediaDemuxer(
+            opened, cache: cache, keyframes: keyframes, listing: listing, subtitleLines: subtitleLines, queue: queue)
     }
 
     private init(
-        _ opened: sending Opened, keyframes: [IndexedKeyframe]?, listing: KeyframeListing,
+        _ opened: sending Opened, cache: SessionBlockCache, keyframes: [IndexedKeyframe]?, listing: KeyframeListing,
         subtitleLines: EmbeddedSubtitleLines?, queue: DispatchSerialQueue
     ) {
         self.queue = queue
+        self.cache = cache
         container = opened.container
         source = opened.source
         context = opened.context
@@ -238,14 +241,29 @@ actor MediaDemuxer {
             of: duration, startingAt: start, lastSegmentStart: lastSegmentStart, firstKeyframe: firstKeyframe)
     }
 
+    /// Samples of one file read together while its keyframes are listed. Eight is what a share's
+    /// reader has on the wire at once.
+    static let samplesAtOnce = 8
+
     /// The video keyframes a span can start at, in file order. A file with no index is read
     /// for them: whole, or in samples when it is large and a read may start at any packet.
     /// The first call makes the list.
-    func keyframes() throws -> [IndexedKeyframe] {
+    func keyframes() async throws -> [IndexedKeyframe] {
+        if let listed { return listed }
+        guard case .packet = container.spanStart, fileSize > KeyframeListing.wholeReadSize else {
+            return try spanKeyframes()
+        }
+        let made = try await sampledKeyframes().listed()
+        listed = made
+        return made
+    }
+
+    /// The list a read cuts its span from. A sampled file has it from `keyframes()`, which its
+    /// session calls before any read, so what is listed here is read whole or from the index.
+    func spanKeyframes() throws -> [IndexedKeyframe] {
         if let listed { return listed }
         let made = switch container.spanStart {
         case .indexEntry: try indexedKeyframes()
-        case .packet where fileSize > KeyframeListing.wholeReadSize: try sampledKeyframes().listed()
         case .packet, .packetReadFromTheStart: try everyKeyframe().listed()
         }
         listed = made
@@ -282,14 +300,31 @@ actor MediaDemuxer {
         return found
     }
 
-    private func sampledKeyframes() throws -> [IndexedKeyframe] {
+    /// A sample is a seek and a short read far from every other, so the samples of a round
+    /// are read together, each by a demuxer of its own over the blocks this one reads.
+    private func sampledKeyframes() async throws -> [IndexedKeyframe] {
         let sampler = KeyframeSampler(fileSize: fileSize, limits: .standard)
         var samples: [KeyframeSampler.Sample] = []
-        while let range = sampler.nextRange(after: samples, timeIsUp: listing.timeIsUp()) {
-            try seek(toByte: range.lowerBound)
-            samples.append(.init(searched: range, keyframe: try nextKeyframe(before: range.upperBound)))
+        var demuxers = [self]
+        while true {
+            let ranges = sampler.nextRanges(after: samples, timeIsUp: listing.timeIsUp(), atMost: Self.samplesAtOnce)
+            guard !ranges.isEmpty else { break }
+            while demuxers.count < ranges.count {
+                demuxers.append(try await MediaDemuxer.open(cache, listing: listing, subtitleLines: subtitleLines))
+            }
+            samples += try await withThrowingTaskGroup(of: KeyframeSampler.Sample.self) { group in
+                for (demuxer, range) in zip(demuxers, ranges) {
+                    group.addTask { try await demuxer.sample(range) }
+                }
+                return try await group.reduce(into: []) { $0.append($1) }
+            }
         }
         return samples.compactMap(\.keyframe)
+    }
+
+    private func sample(_ range: Range<Int64>) throws -> KeyframeSampler.Sample {
+        try seek(toByte: range.lowerBound)
+        return KeyframeSampler.Sample(searched: range, keyframe: try nextKeyframe(before: range.upperBound))
     }
 
     /// The next video keyframe the read comes to, nil when a video packet at or past `limit`
@@ -335,7 +370,7 @@ actor MediaDemuxer {
         _ stream: Int, from lower: Int, to upper: Int, takingLaterAudio: Bool = false, clock: MediaClock? = nil,
         warmUp: Int64 = 0, into sink: Sink
     ) throws {
-        let keyframes = try keyframes()
+        let keyframes = try spanKeyframes()
         precondition(keyframes.indices.contains(lower) && lower < upper && upper <= keyframes.count)
         let lowerTime = lower == 0 ? Int64.min : keyframes[lower].time
         let upperTime = upper == keyframes.count ? Int64.max : keyframes[upper].time
@@ -411,7 +446,7 @@ actor MediaDemuxer {
         before upper: Int, videoPackets: Int, audioPackets: Int, of audio: Set<Int>, audioSpan: Int64 = 0,
         of spanned: Set<Int> = [], byteLimit: Int
     ) throws -> [MediaPacket] {
-        let keyframes = try keyframes()
+        let keyframes = try spanKeyframes()
         let upperTime = upper == keyframes.count ? Int64.max : keyframes[upper].time
         try seek(to: keyframes[0])
         var collected: [MediaPacket] = []
@@ -667,7 +702,7 @@ actor MediaDemuxer {
     /// short when all of them do. It gives up on the rest once the video is `interleaveLimit`
     /// past the keyframe.
     func streams(_ clocks: [Int: MediaClock], continuingPastKeyframe index: Int) throws -> Set<Int> {
-        let keyframe = try keyframes()[index]
+        let keyframe = try spanKeyframes()[index]
         try seek(to: keyframe)
         var frames: [Int: Int64] = [:]
         var continuing: Set<Int> = []
