@@ -1,6 +1,8 @@
 #!/bin/bash
 # Runs `swift test` on the macOS host for every host-capable package.
 # Usage: scripts/verify.sh [filter]   (filter is passed to `swift test --filter`)
+#   ONLY=ParallaxFileBrowse scripts/verify.sh       one package
+#   SANITIZE=address scripts/verify.sh              under Address Sanitizer; `thread` for Thread Sanitizer
 #
 # Counts come from Swift Testing's "Test run with N tests" line: XCTest's
 # "Executed N tests" omits these suites, so it can read zero on a real run.
@@ -37,9 +39,29 @@ if [ "${#UNLISTED[@]}" -ne 0 ]; then
     exit 1
 fi
 
+if [ -n "${ONLY:-}" ]; then
+    case " ${PACKAGES[*]} " in
+        *" $ONLY "*) PACKAGES=("$ONLY") ;;
+        *) echo "ERROR: ONLY=$ONLY is not one of: ${PACKAGES[*]}" >&2; exit 1 ;;
+    esac
+fi
+
 FILTER=${1:-}
 ARGS=()
 [ -n "$FILTER" ] && ARGS=(--filter "$FILTER")
+
+case "${SANITIZE:-}" in
+    "") ;;
+    address|thread)
+        # SwiftPM leaves the sanitizer's runtime out of a dynamic library product's link, which
+        # libsmb2 is, so it is named to the linker.
+        [ "$SANITIZE" = address ] && RUNTIME=asan || RUNTIME=tsan
+        RUNTIME=$(xcrun clang -print-file-name="libclang_rt.${RUNTIME}_osx_dynamic.dylib")
+        ARGS+=(--sanitize="$SANITIZE" -Xlinker "$RUNTIME" -Xlinker -rpath -Xlinker "$(dirname "$RUNTIME")"
+               --build-path ".build/sanitize-$SANITIZE")
+        ;;
+    *) echo "ERROR: SANITIZE is address or thread, not $SANITIZE" >&2; exit 1 ;;
+esac
 
 LOG=$(mktemp)
 STATUS=$(mktemp)

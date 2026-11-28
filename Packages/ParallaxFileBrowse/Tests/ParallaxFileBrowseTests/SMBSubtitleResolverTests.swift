@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 /// The resolver's SMB side: directory filtering, the one-video count, URL shape. Which file goes
 /// with which video is `SMBSubtitleMatchingTests` and `SMBSubtitleResolverProperties`.

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 /// The comparator directly, at the level `SMBFileSource.browse` consumes it. `browse` owns the
 /// folders-above-media partitioning; everything about ORDER lives here.
