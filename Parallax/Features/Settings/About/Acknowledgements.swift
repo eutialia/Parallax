@@ -99,7 +99,7 @@ struct Acknowledgement: Identifiable, Hashable {
         Acknowledgement(
             name: "libsmb2",
             packageIdentities: ["swiftsmb", "pathworks"],
-            role: "SMB2/3 client, packaged by SwiftSMB",
+            role: "SMB2/3 client, packaged by SwiftSMB, with BearSSL",
             licenseName: "LGPL-2.1",
             license: .lgpl21,
             url: "github.com/RuiNelson/libsmb2-SwiftSMB"
