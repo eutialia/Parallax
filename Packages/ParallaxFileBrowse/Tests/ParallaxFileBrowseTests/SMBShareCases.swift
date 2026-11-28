@@ -227,17 +227,88 @@ struct SMBShareCases {
         #expect(world.relay.traffic.connections == 2)
     }
 
-    @Test("When the app returns to the foreground, every unused connection is closed, and a connection that was in use across the return is closed when its user is done with it",
-          .disabled("Pending: not written yet"))
-    func foregroundReturnClosesConnections() async throws {}
+    @Test("When the app returns to the foreground, every unused connection is closed, and a connection that was in use across the return is closed when its user is done with it")
+    func foregroundReturnClosesConnections() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(50_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        let playing = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await playing.read(offset: 0, length: 1000) == content.prefix(1000))
+        _ = try await world.source().browse(in: folder.path)
+        #expect(world.relay.traffic.connections == 2)
 
-    @Test("An unused connection is closed after 60 s, except the last one for a share, and no more than four are kept per share",
-          .disabled("Pending: not written yet"))
-    func idleConnectionsAreCappedAndAgedOut() async throws {}
+        await world.connections.flushIdle()
 
-    @Test("A host that connects in under 300 ms is lan. One slow connect on a lan host leaves it lan, and two in a row make it wan. Concurrent askers cause one connect, and a failed attempt is not repeated for 60 s",
-          .disabled("Pending: not written yet"))
-    func linkClassFollowsConnectTime() async throws {}
+        await untilSettled { world.relay.traffic.closedByClient == 1 }
+        #expect(world.relay.traffic.closedByClient == 1)
+        #expect(try await playing.read(offset: 1000, length: 1000) == content[1000..<2000])
+        await playing.disconnect()
+        await untilSettled { world.relay.traffic.closedByClient == 2 }
+        #expect(world.relay.traffic.closedByClient == 2)
+        _ = try await world.source().browse(in: folder.path)
+        #expect(world.relay.traffic.connections == 3)
+    }
+
+    @Test("An unused connection is closed after 60 s, except the last one for a share, and no more than four are kept per share")
+    func idleConnectionsAreCappedAndAgedOut() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        try Self.bytes(5000).write(to: folder.url.appending(path: "Film.mkv"))
+        let readers = (0..<5).map { _ in world.reader("\(folder.path)/Film.mkv") }
+        for reader in readers { _ = try await reader.read(offset: 0, length: 100) }
+        #expect(world.relay.traffic.connections == 5)
+
+        for reader in readers { await reader.disconnect() }
+        await untilSettled { world.relay.traffic.closedByClient == 1 }
+        #expect(world.relay.traffic.closedByClient == 1)
+
+        try await world.clock.waitForSleep(dueIn: .seconds(30))
+        world.clock.advance(by: .seconds(60))
+        await untilSettled { world.relay.traffic.closedByClient == 4 }
+        #expect(world.relay.traffic.closedByClient == 4)
+        _ = try await world.source().browse(in: folder.path)
+        #expect(world.relay.traffic.connections == 5)
+    }
+
+    @Test("A host that connects in under 300 ms is lan. One slow connect on a lan host leaves it lan, and two in a row make it wan. Concurrent askers cause one connect, and a failed attempt is not repeated for 60 s")
+    func linkClassFollowsConnectTime() async throws {
+        let world = try await World()
+        let host = world.relay.host
+        let refused = SMBConnectionTarget(credentials: world.credentials(password: "not-the-password"), share: "Media")
+        let target = SMBConnectionTarget(credentials: world.credentials(), share: "Media")
+
+        #expect(await world.connections.ensureLinkClass(refused) == nil)
+        #expect(await world.connections.ensureLinkClass(target) == nil)
+        #expect(world.relay.traffic.connections == 1)
+        world.clock.advance(by: .seconds(60))
+
+        world.relay.holdReplies()
+        let first = Task { await world.connections.ensureLinkClass(target) }
+        let second = Task { await world.connections.ensureLinkClass(target) }
+        await untilSettled { world.relay.traffic.count(.negotiate) == 2 }
+        world.relay.releaseReplies()
+        #expect(await first.value == .lan)
+        #expect(await second.value == .lan)
+        #expect(world.relay.traffic.connections == 2)
+
+        try await slowConnect(in: world)
+        #expect(await world.connections.linkClass(host) == .lan)
+        try await slowConnect(in: world)
+        #expect(await world.connections.linkClass(host) == .wan)
+    }
+
+    /// One sign-in whose replies arrive 400 ms after it started.
+    private func slowConnect(in world: World) async throws {
+        await world.connections.flushIdle()
+        let before = world.relay.traffic.count(.negotiate)
+        world.relay.holdReplies()
+        let listing = Task { try await world.source().browse(in: "") }
+        await untilSettled { world.relay.traffic.count(.negotiate) > before }
+        world.clock.advance(by: .milliseconds(400))
+        world.relay.releaseReplies()
+        _ = try await listing.value
+    }
 
     // MARK: - Changed by the rewrite
 
