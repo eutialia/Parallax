@@ -1,7 +1,7 @@
 import Foundation
 import ParallaxCoreTestSupport
 import Testing
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 /// Release names as shares hold them, at `SMBSubtitleResolver.subtitles(for:in:)`.
 @Suite("Subtitle files matched by name")

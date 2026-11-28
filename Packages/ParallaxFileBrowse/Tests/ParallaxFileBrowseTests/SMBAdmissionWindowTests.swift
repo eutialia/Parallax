@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 /// Pins the pure AIMD policy behind per-host thumbnail admission — seed widths, additive growth
 /// paced by the current limit, the hard ceiling, multiplicative shrink with a floor of 1, and

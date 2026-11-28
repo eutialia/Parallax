@@ -1,5 +1,5 @@
 import Foundation
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 /// A canned-entry fake for `SMBLister`, used in unit tests.
 /// Returns the same entries regardless of `share`/`path`.

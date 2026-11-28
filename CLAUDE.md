@@ -19,6 +19,7 @@ This file holds only what you would get wrong without being told. Workflow lives
 - **Logic leaves the views.** A view's `.task`, `.onChange` or button calls one method on `AppModel` or a feature model; the flow itself lives in `ParallaxFeatures`. Anything that touches the network, disk, keychain, clock or hardware reaches the package only through `AppEnvironment`, so `AppWorld` can fake it.
 - **Navigation shape.** iPad is a `TabView` with `.sidebarAdaptable` and `TabSection`. iPhone is a bottom `TabView`. Drill-downs use `NavigationStack`. Never a `NavigationSplitView` at the root.
 - **Tab structure keys on `userInterfaceIdiom`; content layout keys on the screen.** A phone-idiom `TabView` draws a tab bar even on the iPhone Duo's regular × regular inner display, so the sidebar branch stays on idiom. Content forms (`appIdiom`) go regular only when both size classes are regular: large iPhones report regular width in landscape, and a width-only branch turns them into an iPad. Player control sizes stay on idiom so they hold steady across a fold.
+- **ParallaxFileBrowse is tested at its ends.** A behavior is one case that enters where ParallaxFeatures or the app does and fakes only the server and the clock. A unit test there is a property of a public pure function. No `@testable import` in its tests; pre-commit and CI reject it.
 - **Subtitles render what the author wrote.** App styling is an opt-in override, default off. Colors and positions are kept; fonts are the acceptable loss. Noto is the only font source, bundled; never a system-font fallback.
 
 ## Swift skills
@@ -47,6 +48,8 @@ Headless `xcodebuild` is the default. Reach for the Xcode MCP only for what head
 - iOS: `xcodebuild -scheme Parallax -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath /tmp/dd-Parallax build`, or `test`.
 - tvOS: `xcodebuild -scheme Parallax -destination 'generic/platform=tvOS Simulator' -derivedDataPath /tmp/dd-Parallax build`.
 - Packages: `scripts/verify.sh [filter]` on the host.
+- `ONLY=<package> scripts/verify.sh` runs one package. `SANITIZE=address` or `SANITIZE=thread` runs under that sanitizer; run both after touching `SMBConnection`, where a green plain run does not show memory freed under a request.
+- The SMB cases sign in to Samba in a container and need OrbStack running.
 - `-only-testing:` and the `verify.sh` filter take the Swift type name. The `@Suite` display name matches nothing and fakes a pass.
 - Real-keychain suites self-skip on unentitled simulator hosts. A skip is expected, a failure is real.
 - Run the tests for what you changed, and before a PR, `scripts/verify.sh` and the iOS and tvOS builds. CI runs only the drift checks; the builds and tests are local.

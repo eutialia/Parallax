@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 @Suite("SMBURL make/parse")
 struct SMBURLTests {

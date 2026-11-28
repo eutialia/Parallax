@@ -1,5 +1,5 @@
 import Foundation
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 /// Directory-entry builders shared by every listing-driven suite (file source, browse sort,
 /// subtitle resolver). Hand-writing `SMBDirectoryEntry(name:isDirectory:size:modifiedAt:)` per

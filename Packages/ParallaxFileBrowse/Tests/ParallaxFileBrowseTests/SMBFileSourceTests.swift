@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import ParallaxCore
-@testable import ParallaxFileBrowse
+import ParallaxFileBrowse
 
 @Suite("SMBFileSource")
 struct SMBFileSourceTests {
@@ -176,27 +176,43 @@ struct SMBFileSourceTests {
         #expect(undatedListing.media.map(\.displayTitle) == ["a", "z"])
     }
 
-    @Test("browse strictly matches sidecar artwork per media item, ignoring folder art")
+    @Test("A video's artwork is the image beside it with its name: -thumb before -poster before the bare name, whatever the case, and no other image")
     func browseMatchesSidecarArtwork() async throws {
-        let source = makeFileSource([
-            SMBEntry.file("Film.mkv", size: 5),
-            SMBEntry.file("Film-thumb.jpg", size: 900),
-            SMBEntry.file("Other.mkv", size: 5),
-            SMBEntry.file("Other.png", size: 800),
-            SMBEntry.file("Lonely.mkv", size: 5),
-            // Folder-level art with no same-stemmed video: must NOT attach to any tile.
-            SMBEntry.file("folder.jpg", size: 700),
-        ])
+        let videos = [
+            "Film.mkv", "Heat.mkv", "RAN.MKV", "Other.mkv", "Show - 01.mkv", "Show - 02.mkv", "Solo.mkv",
+            "A.mkv", "B.mkv", "C.mkv",
+        ]
+        let images = [
+            "Film.jpg", "Film-poster.png", "Film-thumb.jpg",
+            "Heat.jpg", "Heat-poster.png",
+            "ran.JPG",
+            "Other.png", "Other.jpg",
+            "Show - 02.jpg",
+            "Solo 2.jpg", "Solo2.jpg", "Solo.txt", "Solo.nfo",
+            "A.heic", "B.webp", "C.jpeg",
+            "folder.jpg", "poster.jpg",
+        ]
+        let source = makeFileSource(videos.map { SMBEntry.file($0, size: 5) } + images.map { SMBEntry.file($0, size: 900) })
 
         let listing = try await source.browse(in: "Movies")
+        let artwork = Dictionary(uniqueKeysWithValues: videos.map {
+            ($0, listing.artwork[ItemID(rawValue: "Media:Movies/\($0)")]?.name)
+        })
 
-        // Film → its explicit -thumb; Other → its bare same-stem png; Lonely → no sidecar (falls
-        // through to a frame-grab); folder.jpg is attached to nobody.
-        #expect(listing.artwork[ItemID(rawValue: "Media:Movies/Film.mkv")]?.name == "Film-thumb.jpg")
-        #expect(listing.artwork[ItemID(rawValue: "Media:Movies/Other.mkv")]?.name == "Other.png")
-        #expect(listing.artwork[ItemID(rawValue: "Media:Movies/Lonely.mkv")] == nil)
-        #expect(listing.artwork.count == 2, "only the two strictly-matched items carry artwork")
-        // The matched entry carries the IMAGE's size — the provider gates thumbnail work on it.
+        #expect(artwork == [
+            "Film.mkv": "Film-thumb.jpg",
+            "Heat.mkv": "Heat-poster.png",
+            "RAN.MKV": "ran.JPG",
+            // Two images with one name: the first by name.
+            "Other.mkv": "Other.jpg",
+            "Show - 01.mkv": nil,
+            "Show - 02.mkv": "Show - 02.jpg",
+            "Solo.mkv": nil,
+            "A.mkv": "A.heic",
+            "B.mkv": "B.webp",
+            "C.mkv": "C.jpeg",
+        ])
+        // The image's own size, which the thumbnail work is gated on.
         #expect(listing.artwork[ItemID(rawValue: "Media:Movies/Film.mkv")]?.size == 900)
     }
 }
