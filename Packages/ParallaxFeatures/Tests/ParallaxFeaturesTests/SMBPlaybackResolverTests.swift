@@ -72,7 +72,7 @@ struct SMBPlaybackResolverTests {
         if let contents {
             world.setContents(contents)
         } else {
-            world.setFileSizeOutcome(.fails(POSIXError(.ECONNREFUSED)))
+            world.setFileSizeOutcome(.fails(SMBError.connectionLost))
         }
         world.setListingOutcome(listing.shouldThrow ? .fails(SiblingListing.StubError.listFailed) : .entries(listing.entries))
         return SMBPlaybackResolver(
@@ -137,7 +137,7 @@ struct SMBPlaybackResolverTests {
     func vanishedFileFailsAsNotFound() async throws {
         let world = FakeSMBWorld(clock: TestClock())
         let resolver = try await makeResolver(listing: SiblingListing(entries: []), world: world)
-        world.setFileSizeOutcome(.fails(POSIXError(.ENOENT)))
+        world.setFileSizeOutcome(.fails(SMBError.notFound))
 
         do {
             let result = try await resolver.resolve(makeItem(), ref: makeRef())
@@ -154,11 +154,12 @@ struct SMBPlaybackResolverTests {
         let resolver = try await makeResolver(listing: SiblingListing(entries: []), world: world)
 
         let result = try await resolver.resolve(makeItem(), ref: makeRef())
-        let before = world.disconnectedIDs
         await result.cleanup()
+        let signedIn = world.signIns
 
-        await untilSettled { world.disconnectedIDs.count == before.count + 1 }
-        #expect(world.useAfterFreeIDs.isEmpty)
+        let next = try await resolver.resolve(makeItem(), ref: makeRef())
+        await next.cleanup()
+        #expect(world.signIns == signedIn + 1)
     }
 
     @Test("missing Keychain slot throws .auth(.credentialUnavailable) instead of a guest logon")

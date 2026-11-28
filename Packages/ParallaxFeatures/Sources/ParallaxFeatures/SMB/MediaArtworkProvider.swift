@@ -387,18 +387,29 @@ public actor MediaArtworkProvider {
         return (grab.artwork, grab.madeAThumbnail ? .success : .transportFailure)
     }
 
-    /// `withHardTimeout` with its ceiling waited out on the app's clock.
-    private func hardTimeout<T: Sendable>(
+    /// A read or a thumbnail was still going at its ceiling.
+    struct CeilingReached: Error {}
+
+    /// `operation`, cancelled and failed with `CeilingReached` when it is still going after
+    /// `seconds` on the app's clock. A cancelled caller cancels it and gets `CancellationError`.
+    private func withCeiling<T: Sendable>(
         seconds: TimeInterval, operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         let clock = clock
-        return try await withHardTimeout(
-            seconds: seconds, sleep: { try await clock.sleep(for: .seconds($0)) }, operation: operation
-        )
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { try await operation() }
+            group.addTask {
+                try await clock.sleep(for: .seconds(seconds))
+                throw CeilingReached()
+            }
+            guard let first = try await group.next() else { throw CancellationError() }
+            return first
+        }
     }
 
     /// The sidecar tier: read the whole sibling image over a pooled reader (bounded by
-    /// `withHardTimeout`), downscale to tile resolution, HEIC-encode, and store with no duration of
+    /// `sidecarReadTimeout`), downscale to tile resolution, HEIC-encode, and store with no duration of
     /// its own (a poster has none; any length already cached for the key survives).
     /// Returns the resolved artwork on success, or a fall-through to the thumbnailer. A fall-through
     /// is NEVER a poison — a missing/broken sidecar just means "ask the thumbnailer", not "this file is
@@ -419,7 +430,7 @@ public actor MediaArtworkProvider {
         let start = elapsed()
         do {
             let capped = Int(size)
-            let data = try await hardTimeout(seconds: Self.sidecarReadTimeout) {
+            let data = try await withCeiling(seconds: Self.sidecarReadTimeout) {
                 try await reader.read(offset: 0, length: capped)
             }
             guard let image = ImageTranscode.downscaledImage(from: data, maxPixelSize: Self.sidecarMaxPixel) else {
@@ -442,11 +453,9 @@ public actor MediaArtworkProvider {
             // kept, so this tile doesn't lose a runtime label that a scroll-off/back would restore.
             return .resolved(MediaArtwork(source: .local(cached.url), duration: cached.duration))
         } catch {
-            // A thrown read taints the borrow → discarded on disconnect (never returned to idle).
-            // The reader's own flag can't see the tier's HARD TIMEOUT — that fires OUTSIDE the read,
-            // which is still stuck in libsmb2 — so the ceiling counts as link evidence in its own
-            // right, exactly as `SMBFileSource.isTransportClass` treats it.
-            let transportFault = await reader.hadTransportFault || error is HardTimeoutError
+            // The reader's own flag cannot see the tier's ceiling, which cancels the read from
+            // outside, so the ceiling counts as link evidence in its own right.
+            let transportFault = await reader.hadTransportFault || error is CeilingReached
             await reader.disconnect()
             let elapsed = elapsed() - start
             Self.log.info("thumbnail sidecar FELL THROUGH: \(fileName, privacy: .public) [tier=sidecar \(Self.context(link), privacy: .public)] after \(elapsed.formattedSeconds, privacy: .public) (\(String(describing: error), privacy: .public)) — thumbnailer fallback")
@@ -464,7 +473,9 @@ public actor MediaArtworkProvider {
         let reader = connections.reader(ctx.target(ref), ctx.path)
         let start = elapsed()
         do {
-            let frame = try await boundedThumbnail(of: reader)
+            let frame = try await withCeiling(seconds: Self.generationTimeout) { [thumbnailer] in
+                try await thumbnailer.thumbnail(of: reader)
+            }
             // Awaited: the caller releases the gate permit right after this returns, and the
             // pooled connection checks back in first.
             await reader.disconnect()
@@ -483,8 +494,6 @@ public actor MediaArtworkProvider {
             )
         } catch {
             let transportFault = await reader.hadTransportFault
-            // Not held up by a read still parked in libsmb2: a borrow with a call in flight is
-            // condemned, not drained.
             await reader.disconnect()
             // The failure marker gates the sidecar too, so a sidecar that lost to the link must
             // get its retry: only a file whose every tier answered is remembered as failed.
@@ -494,16 +503,16 @@ public actor MediaArtworkProvider {
             }
             let elapsed = elapsed() - start
             Self.log.info("thumbnail FAILED: \(fileName, privacy: .public) [tier=thumbnailer \(Self.context(link), privacy: .public)] after \(elapsed.formattedSeconds, privacy: .public) (\(String(describing: error), privacy: .public))")
-            // AIMD: shrink only when the LINK didn't keep up. The ceiling counts too, even on a
-            // cancelled tile, which waits for its read: a read stuck for the whole ceiling is the
-            // link not keeping up, fault recorded or not. A generation cancelled before that is
-            // `.inconclusive` — nobody found out how the link was doing.
+            // AIMD: shrink only when the LINK didn't keep up. The ceiling counts too: a generation
+            // still going after the whole ceiling is the link not keeping up, fault recorded or
+            // not. A cancelled generation is `.inconclusive` — nobody found out how the link was
+            // doing.
             // A content-level miss is a real `.success`: the bytes arrived, the file just had no
             // picture to give.
             let outcome: ThumbnailFetchOutcome
             if error is CancellationError {
                 outcome = .inconclusive
-            } else if transportFault || error is HardTimeoutError {
+            } else if transportFault || error is CeilingReached {
                 outcome = .transportFailure
             } else {
                 outcome = .success
@@ -512,22 +521,6 @@ public actor MediaArtworkProvider {
         }
     }
 
-    /// The thumbnailer, given up at the generation's ceiling. A cancelled caller cancels it and
-    /// still waits for it to stop, at its next packet or at the ceiling when a read is stuck, so
-    /// its last read never overlaps the next generation's on the link and its connection is free
-    /// to check back in.
-    private func boundedThumbnail(of reader: any SMBShareReading) async throws -> ThumbnailFrame {
-        let thumbnailer = thumbnailer
-        let work = Task { try await thumbnailer.thumbnail(of: reader) }
-        defer { work.cancel() }
-        return try await withTaskCancellationHandler {
-            // In a task of its own, so the caller's cancellation reaches the thumbnailer and not
-            // the ceiling's race, which would let go at once.
-            try await Task { try await hardTimeout(seconds: Self.generationTimeout) { try await work.value } }.value
-        } onCancel: {
-            work.cancel()
-        }
-    }
 
     /// Whether a failed thumbnail should POISON the key (record a persistent failure marker).
     ///

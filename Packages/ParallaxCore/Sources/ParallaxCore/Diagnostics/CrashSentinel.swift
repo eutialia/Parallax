@@ -126,7 +126,7 @@ public enum CrashSentinel {
     /// **Why this is worth checking.** A log that ends with no crash record means no fatal signal
     /// reached `crashSignalHandler` — and one boring explanation for that is that somebody else
     /// installed their own disposition after we did. This process loads third-party native
-    /// code (AMSMB2/libsmb2, libass), any of which may touch signal dispositions when it
+    /// code (libsmb2, libass), any of which may touch signal dispositions when it
     /// initialises, which happens well after launch. Reporting the answer turns "the handler
     /// probably ran" into a fact, and rules a whole branch of the investigation in or out.
     ///
@@ -175,7 +175,7 @@ public enum CrashSentinel {
     /// framework a frame is in, but the Swift names come out mangled and inlined frames are missing.
     /// Recording each image's UUID and load address lets the addresses be resolved properly afterwards
     /// with `atos -o <binary> -l <loadAddress> <address>`, which is what turns "crashed somewhere in
-    /// AMSMB2" into a function and line.
+    /// libsmb2" into a function and line.
     ///
     /// Only the app and its own frameworks are listed: system images are symbolicated from the
     /// matching OS symbol set, and printing all ~1500 of them would bury the report.

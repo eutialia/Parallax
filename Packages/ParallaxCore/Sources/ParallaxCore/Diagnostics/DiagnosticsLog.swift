@@ -390,8 +390,8 @@ public enum DiagnosticsLog {
         return String(format: "[+%7lld.%03lld]", components.seconds, milliseconds)
     }
 
-    /// `main`, or the mach port of whichever thread this is. libsmb2's callbacks land on AMSMB2's own
-    /// queue, so "which thread" is often the difference between a normal teardown and a race.
+    /// `main`, or the mach port of whichever thread this is. libsmb2's callbacks land on each
+    /// connection's own thread, so "which thread" is often the difference between a normal teardown and a race.
     private static func threadLabel() -> String {
         Thread.isMainThread ? "main" : "t\(pthread_mach_thread_np(pthread_self()))"
     }

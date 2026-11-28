@@ -1,14 +1,6 @@
 {
-  "originHash" : "8009fcbefdf31e75ef3b63b4514a31f06c4151b88b8e79ada26c47a30a12f0e4",
+  "originHash" : "1e4d3409bcf727177b745c9bd5050fb277d5a82540d99f97ec6530ace6507e59",
   "pins" : [
-    {
-      "identity" : "amsmb2",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/eutialia/AMSMB2.git",
-      "state" : {
-        "revision" : "365a2c0a0d5af17a48e3d7d9d3d7c12c4ba239cb"
-      }
-    },
     {
       "identity" : "ffmpegbuild",
       "kind" : "remoteSourceControl",
@@ -55,6 +47,15 @@
       }
     },
     {
+      "identity" : "pathworks",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RuiNelson/PathWorks.git",
+      "state" : {
+        "revision" : "e52356bcbf7d7103fd14938924e87bfc46bcac6a",
+        "version" : "2.1.0"
+      }
+    },
+    {
       "identity" : "swift-atomics",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-atomics.git",
@@ -97,6 +98,15 @@
       "state" : {
         "revision" : "869129b7bf4ecc57b97d0193ad29690ca2134750",
         "version" : "1.8.1"
+      }
+    },
+    {
+      "identity" : "swiftsmb",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RuiNelson/SwiftSMB",
+      "state" : {
+        "revision" : "cd53c88bafca769a9eb13f33d1a5015bfdf58c0d",
+        "version" : "5.3.0"
       }
     }
   ],

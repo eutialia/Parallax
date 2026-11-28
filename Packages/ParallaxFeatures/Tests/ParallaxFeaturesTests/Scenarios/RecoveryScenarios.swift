@@ -99,15 +99,15 @@ struct RecoveryScenarios {
         world.nas.setFolder([Self.file("Alien.mp4")], share: "Media")
         let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
         try await world.until { root.media.map { $0.displayTitle } == ["Alien"] }
-        let idleBefore = world.nas.connectedIDs
+        let signedIn = world.nas.signIns
 
         world.nas.setFolder([Self.file("Alien.mp4"), Self.file("Brazil.avi")], share: "Media")
         world.background()
         world.foreground()
 
         try await world.until { root.media.map { $0.displayTitle } == ["Alien", "Brazil"] }
-        #expect(world.nas.disconnectedIDs == idleBefore)
-        #expect(world.nas.connectedIDs.count == idleBefore.count + 1)
+        #expect(world.nas.flushes == 1)
+        #expect(world.nas.signIns == signedIn + 1)
         #expect(world.nas.listedPaths == ["/", "/"])
     }
 

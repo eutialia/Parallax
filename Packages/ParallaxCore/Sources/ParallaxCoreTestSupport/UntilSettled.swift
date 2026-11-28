@@ -3,10 +3,8 @@ import Testing
 
 /// Polls `condition` until it holds — and FAILS if it never does.
 ///
-/// For the fire-and-forget teardown paths only — `pool.discard`, the `listShares` teardown and the
-/// graveyard's release all hop through an unstructured `Task`, so there is nothing to await on. The
-/// condition is `async` so a test can poll actor state (`pool.condemnedCount`) as easily as the
-/// world's plain ledgers.
+/// For work that finishes on a thread or an unstructured `Task` the test has nothing to await on.
+/// The condition is `async` so a test can poll actor state as easily as a fake's plain ledgers.
 ///
 /// Scheduler turns first, then a `Ceiling`-bounded tail for anything a `Task.yield` alone does not
 /// drive.

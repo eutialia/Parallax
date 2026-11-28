@@ -46,9 +46,9 @@ public final class SMBAddServerModel {
     /// handle the connect was fire-and-forget and couldn't be stopped, so a slow/dead host wedged
     /// the spinner with no way out.
     private var connectTask: Task<Void, Never>?
-    /// Failsafe over the whole connect attempt. The lister already hard-bounds every AMSMB2 call,
-    /// yet a device run still spun forever — so the attempt is ALSO bounded here, above every layer
-    /// this model awaits.
+    /// Failsafe over the whole connect attempt. The lister already bounds every request, yet a
+    /// device run once spun forever — so the attempt is ALSO bounded here, above every layer this
+    /// model awaits.
     private var watchdogTask: Task<Void, Never>?
     /// Diagnostic breadcrumb: the last stage the connect attempt reached, surfaced by the watchdog's
     /// DEBUG error message.
@@ -151,9 +151,7 @@ public final class SMBAddServerModel {
     }
 
     /// Abort an in-flight connection test and reset the form so the user isn't stranded on the
-    /// spinner. The underlying AMSMB2 connect runs a C poll loop that can't observe Swift
-    /// cancellation, but the lister's hard timeout bounds it and dropping the result here frees the
-    /// form immediately.
+    /// spinner.
     public func cancelConnect() {
         connectTask?.cancel()
         connectTask = nil

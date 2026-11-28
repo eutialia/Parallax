@@ -38,8 +38,13 @@ final class SMBRelay: Sendable {
         var nextID = 0
         var reachesServer = true
         var holdsReplies = false
+        var holdsFrom: SMBCommand?
+        /// Replies let through by `releaseOneReply` before the server had sent them.
+        var repliesOwed = 0
+        /// Whole SMB2 frames, oldest first.
         var heldReplies: [(pair: Int, bytes: Data)] = []
         var unparsed: [Int: Data] = [:]
+        var unframedReplies: [Int: Data] = [:]
     }
 
     private let state = Mutex(State())
@@ -105,8 +110,10 @@ final class SMBRelay: Sendable {
 
     var traffic: Traffic { state.withLock { $0.traffic } }
 
-    /// The host string a case signs in to, as a user would type a server on another port.
-    var host: String { "127.0.0.1:\(port)" }
+    /// The host a case signs in to, as a user would type a named server on another port. The name
+    /// has an IPv6 address the relay does not listen on, so every sign-in also has to move on from
+    /// an address that refuses.
+    var host: String { "localhost:\(port)" }
 
     /// From now on a new connection is accepted and nothing it sends reaches the server.
     func stopReachingServer() {
@@ -118,10 +125,30 @@ final class SMBRelay: Sendable {
         state.withLock { $0.holdsReplies = true }
     }
 
-    /// Sends every held byte on, in the order it arrived, and stops holding.
+    /// Holds the reply to the next `command` the client sends, and every reply after it.
+    func holdReplies(from command: SMBCommand) {
+        state.withLock { $0.holdsFrom = command }
+    }
+
+    /// Sends the oldest held reply on, or the next one to arrive when none is held yet, and keeps
+    /// holding the rest.
+    func releaseOneReply() {
+        state.withLock { state in
+            guard !state.heldReplies.isEmpty else {
+                state.repliesOwed += 1
+                return
+            }
+            let held = state.heldReplies.removeFirst()
+            state.pairs[held.pair]?.client.send(content: held.bytes, completion: .contentProcessed { _ in })
+        }
+    }
+
+    /// Sends every held reply on, in the order it arrived, and stops holding.
     func releaseReplies() {
         state.withLock { state in
             state.holdsReplies = false
+            state.holdsFrom = nil
+            state.repliesOwed = 0
             for held in state.heldReplies {
                 state.pairs[held.pair]?.client.send(content: held.bytes, completion: .contentProcessed { _ in })
             }
@@ -132,7 +159,7 @@ final class SMBRelay: Sendable {
     /// Drops every open connection, as a network that went away does.
     func resetConnections() {
         let pairs = state.withLock { state in
-            defer { state.pairs = [:]; state.heldReplies = []; state.unparsed = [:] }
+            defer { state.pairs = [:]; state.heldReplies = []; state.unparsed = [:]; state.unframedReplies = [:] }
             return state.pairs.values.map { $0 }
         }
         for pair in pairs {
@@ -185,11 +212,19 @@ final class SMBRelay: Sendable {
             guard let self else { return }
             if let bytes, !bytes.isEmpty {
                 self.state.withLock { state in
-                    if state.holdsReplies {
-                        state.heldReplies.append((id, bytes))
-                    } else {
-                        client.send(content: bytes, completion: .contentProcessed { _ in })
+                    // Replies go on a whole frame at a time, so a case can let exactly one through.
+                    var buffer = state.unframedReplies[id, default: Data()] + bytes
+                    while let frame = Self.takeFrame(from: &buffer) {
+                        if state.holdsReplies, state.repliesOwed > 0 {
+                            state.repliesOwed -= 1
+                            client.send(content: frame, completion: .contentProcessed { _ in })
+                        } else if state.holdsReplies {
+                            state.heldReplies.append((id, frame))
+                        } else {
+                            client.send(content: frame, completion: .contentProcessed { _ in })
+                        }
                     }
+                    state.unframedReplies[id] = buffer
                 }
             }
             if finished || error != nil {
@@ -203,18 +238,24 @@ final class SMBRelay: Sendable {
         }
     }
 
+    /// The first whole frame in `buffer`, with its 4-byte length, removed from it.
+    private static func takeFrame(from buffer: inout Data) -> Data? {
+        guard buffer.count >= 4 else { return nil }
+        let length = Int(buffer[buffer.startIndex + 1]) << 16
+            | Int(buffer[buffer.startIndex + 2]) << 8
+            | Int(buffer[buffer.startIndex + 3])
+        guard buffer.count >= 4 + length else { return nil }
+        defer { buffer = Data(buffer.dropFirst(4 + length)) }
+        return Data(buffer.prefix(4 + length))
+    }
+
     /// Counts the SMB2 requests in the client's bytes. A frame is a 4-byte length and then one
     /// message or a chain of them, each naming the offset of the next.
     private func count(_ bytes: Data, from id: Int) {
         state.withLock { state in
             var buffer = state.unparsed[id, default: Data()] + bytes
-            while buffer.count >= 4 {
-                let length = Int(buffer[buffer.startIndex + 1]) << 16
-                    | Int(buffer[buffer.startIndex + 2]) << 8
-                    | Int(buffer[buffer.startIndex + 3])
-                guard buffer.count >= 4 + length else { break }
-                let frame = Data(buffer.dropFirst(4).prefix(length))
-                buffer = Data(buffer.dropFirst(4 + length))
+            while let framed = Self.takeFrame(from: &buffer) {
+                let frame = Data(framed.dropFirst(4))
                 var offset = 0
                 while offset + 24 <= frame.count {
                     guard frame[offset] == 0xFE else {
@@ -224,6 +265,7 @@ final class SMBRelay: Sendable {
                     let code = UInt16(frame[offset + 12]) | UInt16(frame[offset + 13]) << 8
                     if let command = SMBCommand(rawValue: code) {
                         state.traffic.requests[command, default: 0] += 1
+                        if command == state.holdsFrom { state.holdsReplies = true }
                     }
                     let next = Int(frame[offset + 20]) | Int(frame[offset + 21]) << 8
                         | Int(frame[offset + 22]) << 16 | Int(frame[offset + 23]) << 24

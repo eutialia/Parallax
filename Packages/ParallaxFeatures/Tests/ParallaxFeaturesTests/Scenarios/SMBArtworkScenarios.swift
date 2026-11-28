@@ -98,9 +98,8 @@ struct SMBArtworkScenarios {
         #expect(await world.thumbnailCache().failureState(for: try Self.key(of: heat, ref: ref)) != nil)
     }
 
-    /// The ceiling's sleep is still waiting after the cancellation: the tile waits for its read.
-    @Test("a tile cancelled while its read is stuck finishes at the deadline, and its file is not remembered as failed")
-    func cancelledStuckGrabWaitsForItsDeadline() async throws {
+    @Test("a tile cancelled while its read is stuck finishes at once, and its file is not remembered as failed")
+    func cancelledStuckGrabFinishesAtOnce() async throws {
         let (world, provider, heat, ref) = try await Self.openHeat()
         let listed = await world.nas.operationGate.arrivalCount
         await world.nas.operationGate.close()
@@ -108,8 +107,6 @@ struct SMBArtworkScenarios {
         let tile = Task { await provider.artwork(for: heat, ref: ref, sidecar: nil) }
         await world.nas.operationGate.awaitArrivals(listed + 1)
         tile.cancel()
-        try await world.clock.waitForSleep(dueIn: .seconds(30))
-        world.clock.advance(by: .seconds(30))
         let artwork = await tile.value
         await world.nas.operationGate.open()
 
@@ -147,12 +144,12 @@ struct SMBArtworkScenarios {
             await hold.open()
         }
         _ = await first.value
-        let connects = world.nas.connectAttempts
+        let signedIn = world.nas.signIns
 
         let artwork = await provider.artwork(for: ran, ref: ref, sidecar: nil)
 
         #expect(Self.frame(of: artwork) == "scene")
-        #expect(world.nas.connectAttempts == connects)
+        #expect(world.nas.signIns == signedIn)
     }
 
     @Test("after the update, a file whose thumbnail failed under the old route gets one the next time it is on screen")
@@ -169,7 +166,7 @@ struct SMBArtworkScenarios {
     @Test("a file the share refuses to open is remembered as failed, so its tile is not probed again on every scroll")
     func unreadableFileBacksOff() async throws {
         let (world, provider, heat, ref) = try await Self.openHeat()
-        world.nas.setFileSizeOutcome(.fails(POSIXError(.EACCES)))
+        world.nas.setFileSizeOutcome(.fails(SMBError.permissionDenied))
 
         let artwork = await provider.artwork(for: heat, ref: ref, sidecar: nil)
         let nextScroll = await provider.artwork(for: heat, ref: ref, sidecar: nil)

@@ -30,18 +30,10 @@ public struct SMBShare: Sendable, Hashable {
     }
 }
 
-/// The minimal SMB surface the repository needs. AMSMB2 hides behind the concrete impl
-/// (`PooledSMBLister`); tests use FakeSMBLister. Top-level listing only — no recursion (per the
-/// browse model).
-///
-/// There is deliberately no `disconnect()`: the lifetime of a POOLED share connection belongs to
-/// `SMBConnectionPool`, the only thing that may tear one down and only once nothing is using it.
-/// A lister-owned disconnect is what let a directory listing on a wedged socket be freed under its
-/// own pending call. Share enumeration is the one documented exception — it has no share to pool,
-/// so `PooledSMBLister.listShares` owns a one-shot connection and tears it down itself, always
-/// gracefully (see that method for why).
+/// What browsing needs from a server: its shares, and one folder level at a time. There is no
+/// `disconnect`: a lister's connections belong to the pool.
 public protocol SMBLister: Sendable {
-    /// Server-level share enumeration (IPC$ + srvsvc). No share connection required.
+    /// The server's disk shares, without those whose names end in `$`.
     func listShares() async throws -> [SMBShare]
     func list(share: String, path: String) async throws -> [SMBDirectoryEntry]
 }
@@ -52,8 +44,8 @@ public protocol SMBLister: Sendable {
 /// boundary (`AppServices.makeSMBLister`), and Swift function types cannot carry argument
 /// labels: three interchangeable strings in a row is a silent-transposition trap, and a swapped
 /// password/domain compiles cleanly then fails as a sign-in refusal that reads like the server's
-/// fault. The password lives only here and in the `URLCredential` handed to the SMB client —
-/// never logged, never placed in a URL, and folded into the pool key only as a digest.
+/// fault. The password is never logged, never placed in a URL, and folded into the pool key only
+/// as a digest.
 public struct SMBCredentials: Sendable {
     /// Bare SMB host, e.g. `"192.168.1.10"` (no scheme, no userinfo).
     public let host: String
@@ -68,13 +60,4 @@ public struct SMBCredentials: Sendable {
         self.password = password
         self.domain = domain
     }
-}
-
-/// Errors surfaced by the SMB listing/pooling layer. Carries no credential material.
-public enum SMBListerError: Error, Sendable, Equatable {
-    /// `SMB2Manager(url:domain:credential:)` returned nil (malformed host URL).
-    case managerInitFailed
-    /// The operation outlived the hard wall-clock ceiling (`connectTimeout` + grace) — an
-    /// unreachable host hanging in a phase AMSMB2's own response timeout doesn't cover.
-    case timedOut
 }

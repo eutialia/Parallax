@@ -1,21 +1,22 @@
 {
-  "originHash" : "d5c7eda9c65860a8240bae3e046ad6861e238c1c540bff0487469e1cdfdfba47",
+  "originHash" : "48c27d59dd86b1f1451b44b720fa1fb78a063e71632b976c4c11e64638492c18",
   "pins" : [
     {
-      "identity" : "amsmb2",
+      "identity" : "pathworks",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/eutialia/AMSMB2.git",
+      "location" : "https://github.com/RuiNelson/PathWorks.git",
       "state" : {
-        "revision" : "365a2c0a0d5af17a48e3d7d9d3d7c12c4ba239cb"
+        "revision" : "e52356bcbf7d7103fd14938924e87bfc46bcac6a",
+        "version" : "2.1.0"
       }
     },
     {
-      "identity" : "swift-system",
+      "identity" : "swiftsmb",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-system.git",
+      "location" : "https://github.com/RuiNelson/SwiftSMB",
       "state" : {
-        "revision" : "869129b7bf4ecc57b97d0193ad29690ca2134750",
-        "version" : "1.8.1"
+        "revision" : "cd53c88bafca769a9eb13f33d1a5015bfdf58c0d",
+        "version" : "5.3.0"
       }
     }
   ],

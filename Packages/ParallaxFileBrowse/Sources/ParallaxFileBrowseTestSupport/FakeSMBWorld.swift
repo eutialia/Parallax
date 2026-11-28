@@ -3,156 +3,93 @@ import os
 import ParallaxCoreTestSupport
 import ParallaxFileBrowse
 
-/// Shared bookkeeping for the fake SMB layer: it vends monotonically-ided connections, records
-/// every connect/disconnect/timeout/read/listing the pool, reader and lister perform, and scripts
-/// what those operations do (canned bytes, canned entries, injected failures, held-open suspensions).
+/// An SMB server that exists only in memory, behind the same `SMBConnections` face the app uses.
 ///
-/// One world backs `SMBConnectionPoolTests` (which only cares about connect/disconnect
-/// bookkeeping), `SMBRandomAccessReaderTests` (the read/taint/drain lifecycle) and
-/// `PooledSMBListerTests` (the listing borrow lifecycle).
+/// A scenario scripts what its folders list and its files hold, makes a request fail, or holds
+/// requests at a gate, and reads back what was asked of it. Sign-ins are kept and reused the way
+/// the real pool keeps them, so a scenario can tell a reader that gave its connection back from
+/// one that did not.
 public final class FakeSMBWorld: @unchecked Sendable {
 
-    /// The one clock of the fake graph: the pool reads time off it, its hard timeouts and sweep
-    /// wait on it, and the connector advances it by a host's latency. A wedged connect parks a
-    /// `connectTimeout`-plus-grace sleep on it that only the test advancing it can end.
+    /// The clock a sign-in's latency is counted on.
     public let clock: TestClock
 
     public init(clock: TestClock) {
         self.clock = clock
     }
 
-    /// What `fileSizeOfItem` does.
+    /// What asking a file's size does.
     public enum FileSizeOutcome: Sendable {
-        /// Report the length of `contents`.
+        /// The length of the file's contents.
         case fromContents
-        /// Report this exact value (nil = the server gave no size).
-        case reports(Int64?)
+        case reports(UInt64)
         case fails(any Error)
     }
 
-    /// What `readBytes` does.
-    public enum ReadOutcome: Sendable {
-        /// Serve the requested slice of `contents`, POSIX-pread style.
-        case fromContents
-        case fails(any Error)
-    }
-
-    /// What `directoryEntries` does.
+    /// What listing a folder does.
     public enum ListingOutcome: Sendable {
         case entries([SMBDirectoryEntry])
         case fails(any Error)
     }
 
-    /// What `availableShares` does.
+    /// What listing the server's shares does.
     public enum ShareListOutcome: Sendable {
         case shares([SMBShare])
         case fails(any Error)
     }
 
-    /// Held by `connect`; closed by a test that needs to interleave with an in-flight cold connect.
+    /// Every sign-in passes here first. Closed, it is a host that never answers.
     public let connectGate = AsyncGate()
-    /// Held by every borrowed-connection operation (`fileSizeOfItem`, `readBytes`,
-    /// `directoryEntries`, `availableShares`) — the in-flight SMB calls.
-    ///
-    /// The gate is WORLD-global: closing it wedges every connection at once, which is what the tests
-    /// that wedge one want anyway.
+    /// Every listing, size and read passes here once signed in. Closed, it is a server that
+    /// stopped answering. A reader's requests waiting here fail as cancelled when it disconnects.
     public let operationGate = AsyncGate()
-    /// Held by every `disconnectGracefully`. Closing it models a slow teardown (a real one is a
-    /// tree-disconnect plus a logoff round trip), which is how a test proves teardown is off the
-    /// caller's critical path and that several teardowns run concurrently rather than in series.
-    public let teardownGate = AsyncGate()
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     private struct State {
-        var nextID = 0
-        /// Every call into `connect`, counted BEFORE the injected failure is thrown — see
-        /// `connectAttempts`.
-        var connectAttempts = 0
-        var connected: [Int] = []
-        var disconnected: [Int] = []
+        var signIns = 0
+        var flushes = 0
+        /// Unused signed-in connections, by what they were signed in as.
+        var idle: [String: Int] = [:]
+        var linkClasses: [String: SMBLinkClass] = [:]
         var latencyByHost: [String: Duration] = [:]
-        var connectError: (any Error)?
-        /// Whether `connectError` is thrown AFTER the connection has been built and delivered.
-        var failsAfterBuilding = false
+        var password: String?
         var contents = Data()
         var contentsByPath: [String: Data] = [:]
         var fileSizeOutcome = FileSizeOutcome.fromContents
-        var readOutcome = ReadOutcome.fromContents
         var listingOutcome = ListingOutcome.entries([])
-        /// Consumed one per listing, ahead of `listingOutcome` — see `setListingScript`.
         var listingScript: [ListingOutcome] = []
         var shareListOutcome = ShareListOutcome.shares([])
-        /// Per-folder listings, consulted ahead of the script and the global outcome.
         var folders: [FolderKey: [SMBDirectoryEntry]] = [:]
-        /// When set, a connect presenting any other password is refused the way a NAS refuses it.
-        var password: String?
         var readRanges: [Range<UInt64>] = []
         var readPaths: [String] = []
         var listedPaths: [String] = []
-        var timeoutsSet: [TimeInterval] = []
-
-        /// Native calls currently suspended inside a fake connection operation, per connection id.
-        /// This is the fake's model of libsmb2 having a call in flight on a context.
-        var inFlightOps: [Int: Int] = [:]
-        /// Connections whose teardown has completed — the fake's model of a destroyed context.
-        var destroyed: Set<Int> = []
-        /// Ids whose teardown was REQUESTED while one of their calls was still pending. Expected and
-        /// correct on the discard paths; it is what proves the borrow was handed to teardown
-        /// mid-flight rather than quietly checked back in.
-        var tornDownWithPendingOps: [Int] = []
-        /// Ids whose pending call resumed only AFTER their teardown had already completed — the
-        /// use-after-free shape, in fake form; see `useAfterFreeIDs`.
-        var resumedAfterTeardown: [Int] = []
     }
 
-    // MARK: - Observations
+    // MARK: - What was asked
 
-    /// Cold-connect ATTEMPTS, including the ones `failConnects(with:)` made throw. `connectedIDs`
-    /// records only successes, so it cannot distinguish "the pool skipped the connect" from "the pool
-    /// tried and the host refused" — the exact difference the probe-failure backoff exists to make.
-    /// Assert on this whenever the behaviour under test is a connect that must NOT be attempted.
-    public var connectAttempts: Int { state.withLock { $0.connectAttempts } }
-    public var connectedIDs: [Int] { state.withLock { $0.connected } }
-    public var disconnectedIDs: [Int] { state.withLock { $0.disconnected } }
-
+    /// Sign-ins attempted, refused ones included. A request served by a kept connection adds none.
+    public var signIns: Int { state.withLock { $0.signIns } }
+    /// Times the app closed its unused connections.
+    public var flushes: Int { state.withLock { $0.flushes } }
     public var readRanges: [Range<UInt64>] { state.withLock { $0.readRanges } }
+    /// The file of every size request and read, in order.
     public var readPaths: [String] { state.withLock { $0.readPaths } }
+    /// The folder of every listing, in order. A share's root is `/`.
     public var listedPaths: [String] { state.withLock { $0.listedPaths } }
-    public var timeoutsSet: [TimeInterval] { state.withLock { $0.timeoutsSet } }
-
-    /// Ids handed to teardown while one of their native calls was still pending. A borrower that
-    /// DISCARDS a wedged connection must appear here; one that checks it back in never will.
-    public var tornDownWithPendingOps: [Int] { state.withLock { $0.tornDownWithPendingOps } }
-
-    /// Ids whose pending call came back to a connection that had already been destroyed — the
-    /// crash this whole layer exists to prevent, observable instead of merely asserted. Non-empty
-    /// means something tore a connection down with a call still pending on it.
-    public var useAfterFreeIDs: [Int] { state.withLock { $0.resumedAfterTeardown } }
 
     // MARK: - Scripting
 
+    /// How long signing in to `host` takes. 300 ms or more makes the host wan.
     public func setLatency(_ duration: Duration, host: String) {
         state.withLock { $0.latencyByHost[host] = duration }
     }
 
-    /// Makes every subsequent `connect` throw; pass nil to let connects succeed again.
-    ///
-    /// `afterBuilding` models the production shape where the connection EXISTS before the failure:
-    /// the connector builds its manager, delivers it, and only then fails attaching the share. What
-    /// happens to that already-built connection is the whole question the escrow answers.
-    public func failConnects(with error: (any Error)?, afterBuilding: Bool = false) {
-        state.withLock {
-            $0.connectError = error
-            $0.failsAfterBuilding = afterBuilding
-        }
-    }
-
+    /// The bytes of every file that has none of its own.
     public func setContents(_ data: Data) {
         state.withLock { $0.contents = data }
     }
 
-    /// The bytes of the one file at `path`; every other file keeps the shared contents.
     public func setContents(_ data: Data, atPath path: String) {
         state.withLock { $0.contentsByPath[path] = data }
     }
@@ -161,17 +98,12 @@ public final class FakeSMBWorld: @unchecked Sendable {
         state.withLock { $0.fileSizeOutcome = outcome }
     }
 
-    public func setReadOutcome(_ outcome: ReadOutcome) {
-        state.withLock { $0.readOutcome = outcome }
-    }
-
+    /// What a folder with no listing of its own does, once the script has run out.
     public func setListingOutcome(_ outcome: ListingOutcome) {
         state.withLock { $0.listingOutcome = outcome }
     }
 
-    /// Scripts the next listings one by one, in order — for the retry path, where the SAME call has
-    /// to fail on the stale connection and succeed on the fresh one. Once the script runs out,
-    /// `listingOutcome` serves again.
+    /// What the next listings do, one each, in order.
     public func setListingScript(_ outcomes: [ListingOutcome]) {
         state.withLock { $0.listingScript = outcomes }
     }
@@ -185,200 +117,248 @@ public final class FakeSMBWorld: @unchecked Sendable {
         state.withLock { $0.folders[FolderKey(share: share, path: path)] = entries }
     }
 
-    /// Refuses every connect that doesn't present `password`, with libsmb2's sign-in refusal.
+    /// Refuses every sign-in that presents another password.
     public func acceptOnly(password: String) {
         state.withLock { $0.password = password }
     }
 
-    /// The production connection graph (`SMBConnections`) over this world: the real pool, listers
-    /// and readers, with only the connections faked. Hard timeouts wait on `clock`.
+    /// The face the app is given.
     public func connections() -> SMBConnections {
-        SMBConnections(pool: makeFakePool(world: self)) { try await self.connect($0, deliver: $1) }
+        SMBConnections(
+            lister: { FakeSMBWorldLister(world: self, credentials: $0) },
+            reader: { FakeSMBReader(world: self, target: $0, path: $1) },
+            linkClass: { host in self.state.withLock { $0.linkClasses[host] } },
+            ensureLinkClass: { target in
+                if let known = self.state.withLock({ $0.linkClasses[target.host] }) { return known }
+                guard (try? await self.borrow(target)) != nil else { return nil }
+                self.giveBack(target)
+                return self.state.withLock { $0.linkClasses[target.host] }
+            },
+            flushIdle: {
+                self.state.withLock {
+                    $0.flushes += 1
+                    $0.idle = [:]
+                }
+            }
+        )
     }
 
-    // MARK: - Connection behaviour
+    // MARK: - Connections
 
-    /// The connector wired into the pool: assigns a fresh id, records the connect, and advances the
-    /// clock by the host's configured latency to simulate the cold-connect wall time the pool times.
-    /// Honors the production make-then-deliver contract (`SMBConnectionBuilder`) — the connection is
-    /// handed over the moment it exists, before anything that can fail.
-    public func connect(
-        _ target: SMBConnectionTarget,
-        deliver: @Sendable (FakeSMBConnection) -> Void
-    ) async throws -> FakeSMBConnection {
-        await connectGate.pass()
-        // Counted before the throw: a REFUSED connect still cost the round trip a backoff is meant
-        // to save, so an attempt-counting assertion must see it.
-        state.withLock { $0.connectAttempts += 1 }
-        let failure: (error: (any Error)?, afterBuilding: Bool) =
-            state.withLock { ($0.connectError, $0.failsAfterBuilding) }
-        if let error = failure.error, !failure.afterBuilding { throw error }
-        if let password = state.withLock({ $0.password }), password != target.password {
-            throw POSIXError(.EPERM)
+    /// Takes an unused connection signed in as `target`, or signs in.
+    func borrow(_ target: SMBConnectionTarget) async throws {
+        let key = Self.key(target)
+        let kept = state.withLock { state in
+            guard let count = state.idle[key], count > 0 else { return false }
+            state.idle[key] = count - 1
+            return true
         }
-        let (id, latency): (Int, Duration) = state.withLock { s in
-            let id = s.nextID
-            s.nextID += 1
-            s.connected.append(id)
-            return (id, s.latencyByHost[target.host] ?? .zero)
+        if kept { return }
+        let latency = try await signIn(target)
+        state.withLock { $0.linkClasses[target.host] = latency < .milliseconds(300) ? .lan : .wan }
+    }
+
+    func giveBack(_ target: SMBConnectionTarget) {
+        state.withLock { $0.idle[Self.key(target), default: 0] += 1 }
+    }
+
+    /// One sign-in, and how long it took.
+    @discardableResult
+    func signIn(_ target: SMBConnectionTarget) async throws -> Duration {
+        try await pass(connectGate)
+        let (accepted, latency): (Bool, Duration) = state.withLock { state in
+            state.signIns += 1
+            return (state.password.map { $0 == target.password } ?? true, state.latencyByHost[target.host] ?? .zero)
         }
-        let connection = FakeSMBConnection(id: id, world: self, share: target.share)
-        deliver(connection)
-        if let error = failure.error { throw error }
+        guard accepted else { throw SMBError.signInRefused }
         if latency > .zero { clock.advance(by: latency) }
-        return connection
+        return latency
     }
 
-    /// Teardown of one connection, in EVERY mode the production code has — including
-    /// `gracefully: true`. It destroys the context without waiting for pending calls, because that
-    /// is what the captured crash stacks show a graceful `disconnectShare` doing on a wedged socket:
-    /// libsmb2 keeps dispatching callbacks for the pending requests while the teardown runs. A
-    /// teardown requested mid-call is recorded, and the destroy is visible to any call that resumes
-    /// afterwards — that pairing is what `useAfterFreeIDs` reports.
-    func disconnect(_ id: Int) async {
-        await teardownGate.pass()
-        let pending = state.withLock { $0.inFlightOps[id] ?? 0 }
-        if pending > 0 {
-            state.withLock { $0.tornDownWithPendingOps.append(id) }
-        }
-        state.withLock {
-            $0.destroyed.insert(id)
-            $0.disconnected.append(id)
-        }
+    private static func key(_ target: SMBConnectionTarget) -> String {
+        [target.host, target.domain, target.username, target.share, target.password].joined(separator: "\u{0}")
     }
 
-    func recordTimeout(_ seconds: TimeInterval) {
-        state.withLock { $0.timeoutsSet.append(seconds) }
+    /// Passes `gate`, or throws when the caller is cancelled while it waits there.
+    func pass(_ gate: AsyncGate, into waiter: FakeSMBWaiter = FakeSMBWaiter()) async throws {
+        Task {
+            await gate.pass()
+            waiter.finish(.success(()))
+        }
+        try await waiter.value()
     }
 
-    /// Runs one fake native call on connection `id`: counts it in flight for the whole time it is
-    /// suspended on `operationGate`, and on resume reports whether the connection was destroyed
-    /// underneath it. That report is the fake's stand-in for the libsmb2 use-after-free.
-    private func inFlight<T>(_ id: Int, _ body: () async throws -> T) async rethrows -> T {
-        state.withLock { $0.inFlightOps[id, default: 0] += 1 }
-        await operationGate.pass()
-        let wasDestroyed = state.withLock { s -> Bool in
-            s.inFlightOps[id, default: 0] -= 1
-            return s.destroyed.contains(id)
-        }
-        if wasDestroyed {
-            state.withLock { $0.resumedAfterTeardown.append(id) }
-        }
-        return try await body()
-    }
+    // MARK: - Requests
 
-    func fileSize(id: Int, atPath path: String) async throws -> Int64? {
-        try await inFlight(id) {
-            let outcome = state.withLock { s -> FileSizeOutcome in
-                s.readPaths.append(path)
-                return s.fileSizeOutcome
-            }
-            switch outcome {
-            case .fromContents: return Int64(state.withLock { ($0.contentsByPath[path] ?? $0.contents).count })
-            case .reports(let size): return size
-            case .fails(let error): throw error
-            }
+    func fileSize(atPath path: String) throws -> UInt64 {
+        let outcome = state.withLock { state in
+            state.readPaths.append(path)
+            return state.fileSizeOutcome
+        }
+        switch outcome {
+        case .fromContents: return UInt64(state.withLock { ($0.contentsByPath[path] ?? $0.contents).count })
+        case .reports(let size): return size
+        case .fails(let error): throw error
         }
     }
 
-    func read(id: Int, atPath path: String, range: Range<UInt64>) async throws -> Data {
-        try await inFlight(id) {
-            let outcome = state.withLock { s -> ReadOutcome in
-                s.readPaths.append(path)
-                s.readRanges.append(range)
-                return s.readOutcome
-            }
-            if case .fails(let error) = outcome { throw error }
-            // POSIX-pread semantics, matching what AMSMB2 gives the reader.
-            let data = state.withLock { $0.contentsByPath[path] ?? $0.contents }
-            guard range.lowerBound < UInt64(data.count) else { return Data() }
-            let lower = Int(range.lowerBound)
-            let upper = Int(min(range.upperBound, UInt64(data.count)))
-            return data.subdata(in: lower..<upper)
+    func read(atPath path: String, range: Range<UInt64>) -> Data {
+        let data = state.withLock { state in
+            state.readPaths.append(path)
+            state.readRanges.append(range)
+            return state.contentsByPath[path] ?? state.contents
+        }
+        guard range.lowerBound < UInt64(data.count) else { return Data() }
+        return data.subdata(in: Int(range.lowerBound)..<Int(min(range.upperBound, UInt64(data.count))))
+    }
+
+    func list(share: String, path: String) throws -> [SMBDirectoryEntry] {
+        let outcome = state.withLock { state -> ListingOutcome in
+            state.listedPaths.append(path.isEmpty ? "/" : path)
+            if let entries = state.folders[FolderKey(share: share, path: path)] { return .entries(entries) }
+            guard !state.listingScript.isEmpty else { return state.listingOutcome }
+            return state.listingScript.removeFirst()
+        }
+        switch outcome {
+        case .entries(let entries): return entries
+        case .fails(let error): throw error
         }
     }
 
-    func listDirectory(id: Int, share: String, atPath path: String) async throws -> [SMBDirectoryEntry] {
-        try await inFlight(id) {
-            let outcome = state.withLock { s -> ListingOutcome in
-                s.listedPaths.append(path)
-                if let entries = s.folders[FolderKey(share: share, path: path)] { return .entries(entries) }
-                guard !s.listingScript.isEmpty else { return s.listingOutcome }
-                return s.listingScript.removeFirst()
-            }
-            switch outcome {
-            case .entries(let entries): return entries
-            case .fails(let error): throw error
-            }
-        }
-    }
-
-    func listShares(id: Int) async throws -> [SMBShare] {
-        try await inFlight(id) {
-            switch state.withLock({ $0.shareListOutcome }) {
-            case .shares(let shares): return shares
-            case .fails(let error): throw error
-            }
+    func shares() throws -> [SMBShare] {
+        switch state.withLock({ $0.shareListOutcome }) {
+        case .shares(let shares): return shares
+        case .fails(let error): throw error
         }
     }
 }
 
-/// One fake share connection vended by `FakeSMBWorld`. Every operation routes back to the world so
-/// a test asserts on one place regardless of how many connections the pool handed out. Conforms to
-/// BOTH borrower protocols so one fake serves the reader and the lister suites alike.
-///
-/// A CLASS, like the real `SMB2Manager`.
-///
-/// `Sendable` without `@unchecked`: both stored properties are immutable, and all mutable state
-/// lives behind the world's lock.
-public final class FakeSMBConnection: SMBReadableConnection, SMBListableConnection, Sendable {
-    public let id: Int
+private struct FakeSMBWorldLister: SMBLister {
     let world: FakeSMBWorld
-    /// The share this connection attached; empty for share enumeration's server-level connection.
-    let share: String
+    let credentials: SMBCredentials
 
-    init(id: Int, world: FakeSMBWorld, share: String) {
-        self.id = id
+    func listShares() async throws -> [SMBShare] {
+        try await world.signIn(SMBConnectionTarget(credentials: credentials, share: "IPC$"))
+        try await world.pass(world.operationGate)
+        return try world.shares()
+    }
+
+    func list(share: String, path: String) async throws -> [SMBDirectoryEntry] {
+        let target = SMBConnectionTarget(credentials: credentials, share: share)
+        try await world.borrow(target)
+        defer { world.giveBack(target) }
+        try await world.pass(world.operationGate)
+        return try world.list(share: share, path: path)
+    }
+}
+
+private actor FakeSMBReader: SMBShareReading {
+    private let world: FakeSMBWorld
+    private let target: SMBConnectionTarget
+    private let path: String
+    private var holdsConnection = false
+    private var isClosed = false
+    private var isUnreusable = false
+    private var transportFaulted = false
+    private var waiting: [Int: FakeSMBWaiter] = [:]
+    private var nextRequest = 0
+
+    init(world: FakeSMBWorld, target: SMBConnectionTarget, path: String) {
         self.world = world
-        self.share = share
+        self.target = target
+        self.path = path
     }
 
-    public func disconnectGracefully() async { await world.disconnect(id) }
-    public func setOperationTimeout(_ seconds: TimeInterval) { world.recordTimeout(seconds) }
-    public func fileSizeOfItem(atPath path: String) async throws -> Int64? {
-        try await world.fileSize(id: id, atPath: path)
+    var hadTransportFault: Bool { transportFaulted }
+
+    var fileSize: UInt64 {
+        get async throws {
+            try await request { try self.world.fileSize(atPath: self.path) }
+        }
     }
-    public func readBytes(atPath path: String, range: Range<UInt64>) async throws -> Data {
-        try await world.read(id: id, atPath: path, range: range)
+
+    func read(offset: UInt64, length: Int) async throws -> Data {
+        guard length > 0 else { return Data() }
+        let end = offset.addingReportingOverflow(UInt64(length))
+        return try await request {
+            self.world.read(atPath: self.path, range: offset..<(end.overflow ? .max : end.partialValue))
+        }
     }
-    public func directoryEntries(atPath path: String) async throws -> [SMBDirectoryEntry] {
-        try await world.listDirectory(id: id, share: share, atPath: path)
+
+    func markUnreusable() {
+        isUnreusable = true
     }
-    public func availableShares() async throws -> [SMBShare] { try await world.listShares(id: id) }
+
+    func disconnect() {
+        guard !isClosed else { return }
+        isClosed = true
+        for waiter in waiting.values { waiter.finish(.failure(CancellationError())) }
+        if holdsConnection, !isUnreusable, !transportFaulted { world.giveBack(target) }
+        holdsConnection = false
+    }
+
+    private func request<Value: Sendable>(_ answer: @Sendable () throws -> Value) async throws -> Value {
+        do {
+            guard !isClosed else { throw CancellationError() }
+            if !holdsConnection {
+                try await world.borrow(target)
+                guard !isClosed else {
+                    world.giveBack(target)
+                    throw CancellationError()
+                }
+                holdsConnection = true
+            }
+            let waiter = FakeSMBWaiter()
+            let id = nextRequest
+            nextRequest += 1
+            waiting[id] = waiter
+            defer { waiting[id] = nil }
+            try await world.pass(world.operationGate, into: waiter)
+            return try answer()
+        } catch {
+            if let failure = error as? SMBError, failure.isTransport { transportFaulted = true }
+            throw error
+        }
+    }
 }
 
-/// A pool wired to `world`, with the background sweep pushed far out by default so only the
-/// opportunistic/explicit reaps under test run. Time, hard timeouts included, is `world.clock`.
-public func makeFakePool(
-    world: FakeSMBWorld,
-    connectTimeout: TimeInterval = 5,
-    maxIdlePerKey: Int = 4,
-    idleTTL: Duration = .seconds(60),
-    sweepInterval: Duration = .seconds(3_600)
-) -> SMBConnectionPool<FakeSMBConnection> {
-    SMBConnectionPool<FakeSMBConnection>(
-        connectTimeout: connectTimeout,
-        maxIdlePerKey: maxIdlePerKey,
-        idleTTL: idleTTL,
-        sweepInterval: sweepInterval,
-        clock: world.clock,
-        connect: { try await world.connect($0, deliver: $1) }
-    )
+/// One wait that ends when its gate opens, when the reader disconnects, or when the caller is
+/// cancelled, whichever is first.
+final class FakeSMBWaiter: Sendable {
+    private struct State {
+        var result: Result<Void, any Error>?
+        var continuation: CheckedContinuation<Void, any Error>?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func finish(_ result: Result<Void, any Error>) {
+        let continuation: CheckedContinuation<Void, any Error>? = state.withLock { state in
+            guard state.result == nil else { return nil }
+            state.result = result
+            defer { state.continuation = nil }
+            return state.continuation
+        }
+        continuation?.resume(with: result)
+    }
+
+    func value() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let finished: Result<Void, any Error>? = state.withLock { state in
+                    if let result = state.result { return result }
+                    state.continuation = continuation
+                    return nil
+                }
+                if let finished { continuation.resume(with: finished) }
+            }
+        } onCancel: {
+            finish(.failure(CancellationError()))
+        }
+    }
 }
 
-
-/// A folder of a share, with the path's slashes trimmed so the lister's `/` root and a scenario's
-/// `""` name the same folder.
+/// A folder of a share, with the path's slashes trimmed so `/` and `""` name the same root.
 struct FolderKey: Hashable {
     let share: String
     let path: String

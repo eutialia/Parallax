@@ -63,26 +63,4 @@ struct SMBURLTests {
     func rejectsShareless() {
         #expect(SMBURL.parse(URL(string: "smb://nas.local")!) == nil)
     }
-
-    // MARK: - hostOnly
-
-    /// The connection URL `SMB2Manager` derives its target from: scheme + host, nothing else.
-    @Test("hostOnly builds a scheme-only URL, percent-encoding the host",
-          arguments: [("nas.local", "smb://nas.local"),
-                      ("192.168.1.10", "smb://192.168.1.10"),
-                      ("Living Room NAS", "smb://Living%20Room%20NAS")])
-    func hostOnlyEncodesTheHost(_ host: String, _ expected: String) {
-        #expect(SMBURL.hostOnly(host).absoluteString == expected)
-    }
-
-    /// Anything `urlHostAllowed` lets through still forms a URL — including the hostile shapes the
-    /// encoding exists for, and the empty host — which is why `hostOnly` is non-failable and needs
-    /// no `smb://invalid` fallback.
-    @Test("no host shape defeats the encoding",
-          arguments: ["a:b", "[", "]", "a?b", "a#b", "a b", "%", "::1", "千と千尋", ""])
-    func hostOnlyAlwaysProducesAnSMBURL(_ host: String) {
-        let url = SMBURL.hostOnly(host)
-        #expect(url.scheme == "smb")
-        #expect(url.path.isEmpty, "a connection URL carries scheme + host only")
-    }
 }

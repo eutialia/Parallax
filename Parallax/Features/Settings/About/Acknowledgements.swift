@@ -97,12 +97,12 @@ struct Acknowledgement: Identifiable, Hashable {
             url: "github.com/kean/Nuke"
         ),
         Acknowledgement(
-            name: "AMSMB2",
-            packageIdentities: ["amsmb2"],
-            role: "SMB2/3 client, wraps libsmb2",
+            name: "libsmb2",
+            packageIdentities: ["swiftsmb", "pathworks"],
+            role: "SMB2/3 client, packaged by SwiftSMB",
             licenseName: "LGPL-2.1",
             license: .lgpl21,
-            url: "github.com/amosavian/AMSMB2"
+            url: "github.com/sahlberg/libsmb2"
         ),
         Acknowledgement(
             name: "FFmpeg",
