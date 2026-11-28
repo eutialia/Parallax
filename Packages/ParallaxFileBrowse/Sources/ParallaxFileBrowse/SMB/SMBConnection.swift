@@ -128,16 +128,14 @@ final class SMBConnection: Sendable {
         }
     }
 
-    /// Opens `path` for reading. The file stays open on the server until `release`.
+    /// Opens `path` for reading. The file stays open on the server until `release`, so the caller
+    /// waits for the reply: a caller that left would leave the file open.
     func open(_ path: String) async throws -> SMBOpenFile {
         let path = Self.shareRelative(path)
         return try await request { context, box in
             smb2_open_async(context, path, O_RDONLY, smbReplyArrived, box)
         } finish: { _, data in
             SMBOpenFile(handle: data.map { OpaquePointer($0) })
-        } unclaimed: { [channel] context, file in
-            file.isReleased = true
-            SMBLoop.closeIfQuiet(file, context: context, channel: channel)
         }
     }
 
@@ -198,12 +196,10 @@ final class SMBConnection: Sendable {
     ///     given callback data. A negative return means libsmb2 took nothing.
     ///   - finish: runs on the thread when the reply is a success, with libsmb2's status and
     ///     command data, and returns the value.
-    ///   - unclaimed: runs on the thread with a value whose caller had already left.
     private func request<Value: Sendable>(
         deadline: SMBDeadline? = nil,
         start: @escaping (_ context: UnsafeMutablePointer<smb2_context>, _ box: UnsafeMutableRawPointer) -> Int32,
-        finish: @escaping (_ context: UnsafeMutablePointer<smb2_context>, _ data: UnsafeMutableRawPointer?) -> Value,
-        unclaimed: @escaping (_ context: UnsafeMutablePointer<smb2_context>, Value) -> Void = { _, _ in }
+        finish: @escaping (_ context: UnsafeMutablePointer<smb2_context>, _ data: UnsafeMutableRawPointer?) -> Value
     ) async throws -> Value {
         let reply = SMBReply<Value>()
         let deadline = deadline ?? SMBDeadline(after: Self.requestDeadline, on: clock)
@@ -212,10 +208,7 @@ final class SMBConnection: Sendable {
                 SMBLoop.send(
                     context: context, channel: channel, deadline: deadline,
                     start: { start(context, $0) },
-                    succeeded: { _, data in
-                        let value = finish(context, data)
-                        if !reply.settle(.success(value)) { unclaimed(context, value) }
-                    },
+                    succeeded: { _, data in reply.settle(.success(finish(context, data))) },
                     failed: { reply.settle(.failure($0)) })
             },
             reject: { reply.settle(.failure($0)) }

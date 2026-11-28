@@ -19,11 +19,12 @@ struct SMBDeliveryTests {
         private let hangs: Bool
         private var atDrain: (@Sendable () async -> Void)?
         private(set) var releases: [String] = []
-        let hadTransportFault = false
+        let hadTransportFault: Bool
 
-        init(data: Data, hangs: Bool = false) {
+        init(data: Data, hangs: Bool = false, hadTransportFault: Bool = false) {
             self.data = data
             self.hangs = hangs
+            self.hadTransportFault = hadTransportFault
         }
 
         func setAtDrain(_ check: @escaping @Sendable () async -> Void) { atDrain = check }
@@ -84,9 +85,10 @@ struct SMBDeliveryTests {
         #expect(await reader.releases == ["disconnect"])
     }
 
-    @Test("a reader whose read is stuck past the probe deadline is released without waiting on it")
-    func stuckReaderIsReleasedAtTheDeadline() async throws {
-        let reader = FakeReader(data: AppWorld.mp4Bytes, hangs: true)
+    @Test("a reader whose read is stuck past the probe deadline is released without waiting on it, and the failure says whether the link faulted",
+          arguments: [false, true])
+    func stuckReaderIsReleasedAtTheDeadline(linkFaulted: Bool) async throws {
+        let reader = FakeReader(data: AppWorld.mp4Bytes, hangs: true, hadTransportFault: linkFaulted)
         let clock = TestClock()
         let start = Task {
             try await SMBDelivery.start(
@@ -96,7 +98,7 @@ struct SMBDeliveryTests {
         clock.advance(by: .seconds(4))
 
         await #expect { _ = try await start.value } throws: {
-            if case SMBDelivery.ProbeFailure.timedOut = $0 { true } else { false }
+            if case SMBDelivery.ProbeFailure.timedOut(let transportFault) = $0 { transportFault == linkFaulted } else { false }
         }
         #expect(await reader.releases == ["disconnect"])
     }
