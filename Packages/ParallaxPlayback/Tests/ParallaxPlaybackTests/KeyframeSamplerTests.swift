@@ -61,20 +61,37 @@ struct KeyframeSamplerTests {
         }
     }
 
-    /// Samples a file as the demuxer does, the reader's answers given by `answer`. The time is up
-    /// from the `hurriedFrom`th sample on. Stops after one sample more than the file has bytes,
-    /// should the sampling not end.
-    private static func sampled(
-        _ fileSize: Int64, _ limits: KeyframeSampler.Limits, hurriedFrom: Int = .max,
-        answer: (Range<Int64>) -> IndexedKeyframe?
-    ) -> [KeyframeSampler.Sample] {
-        let sampler = KeyframeSampler(fileSize: fileSize, limits: limits)
+    /// A file's samples in the order their ranges were chosen.
+    private struct Sampling {
         var samples: [KeyframeSampler.Sample] = []
-        while samples.count <= fileSize,
-              let range = sampler.nextRange(after: samples, timeIsUp: samples.count >= hurriedFrom) {
-            samples.append(.init(searched: range, keyframe: answer(range)))
+        /// For each sample, how many had been read when its round was chosen.
+        var readBefore: [Int] = []
+
+        /// What the sampler went by when it chose sample `index`: the keyframes found before
+        /// its round, and where each sample chosen before it in its round starts.
+        func keyframesTaken(before index: Int) -> [Int64] {
+            (samples[..<readBefore[index]].compactMap(\.keyframe?.position)
+                + samples[readBefore[index]..<index].map(\.searched.lowerBound)).sorted()
         }
-        return samples
+    }
+
+    /// Samples a file as the demuxer does, `atOnce` to a round, the reader's answers given by
+    /// `answer`. The time is up for a round chosen once `hurriedFrom` samples are read. Stops
+    /// after one sample more than the file has bytes, should the sampling not end.
+    private static func sampled(
+        _ fileSize: Int64, _ limits: KeyframeSampler.Limits, atOnce: Int, hurriedFrom: Int = .max,
+        answer: (Range<Int64>) -> IndexedKeyframe?
+    ) -> Sampling {
+        let sampler = KeyframeSampler(fileSize: fileSize, limits: limits)
+        var sampling = Sampling()
+        while sampling.samples.count <= fileSize {
+            let read = sampling.samples.count
+            let ranges = sampler.nextRanges(after: sampling.samples, timeIsUp: read >= hurriedFrom, atMost: atOnce)
+            guard !ranges.isEmpty else { break }
+            sampling.samples += ranges.map { .init(searched: $0, keyframe: answer($0)) }
+            sampling.readBefore += ranges.map { _ in read }
+        }
+        return sampling
     }
 
     /// Where the read of a sample stopped: past its keyframe, or at its range's end. It reads
@@ -90,21 +107,27 @@ struct KeyframeSamplerTests {
 
     private static let cases = 300
 
-    @Test("a file with no video keyframe is sampled once, all of it")
+    @Test("a file with no video keyframe is sampled in one round, every byte of it once")
     func fileWithNoKeyframeIsSampledOnce() {
         for seed in 0..<UInt64(Self.cases) {
             var random = SeededGenerator(seed: seed)
             let layout = Layout.random(using: &random)
-            let samples = Self.sampled(
-                layout.fileSize, layout.limits, hurriedFrom: Int.random(in: 0...3, using: &random)) { _ in nil }
+            let atOnce = Int.random(in: 1...8, using: &random)
+            let sampling = Self.sampled(
+                layout.fileSize, layout.limits, atOnce: atOnce,
+                hurriedFrom: Int.random(in: 0...3, using: &random)) { _ in nil }
+            let ranges = sampling.samples.map(\.searched).sorted { $0.lowerBound < $1.lowerBound }
 
-            #expect(samples.map(\.searched) == [0..<layout.fileSize], "seed \(seed): \(layout)")
+            #expect(sampling.readBefore.allSatisfy { $0 == 0 }, "seed \(seed): \(layout), \(atOnce) at once")
+            #expect(ranges.count <= atOnce, "seed \(seed): \(layout), \(atOnce) at once")
+            #expect(ranges.first?.lowerBound == 0 && ranges.last?.upperBound == layout.fileSize, "seed \(seed): \(layout): \(ranges)")
+            #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound }, "seed \(seed): \(layout): \(ranges)")
         }
     }
 
     /// A reader may come to a keyframe stored before where its sample starts, as a byte seek
     /// into a program stream can.
-    @Test("whatever the reader answers, sampling ends, inside the file, and no byte is read through twice")
+    @Test("whatever the reader answers, sampling ends, inside the file, no byte is read through twice, and the ranges of a round share none")
     func samplingEndsAndReadsEachByteOnce() {
         for seed in 0..<UInt64(Self.cases) {
             var random = SeededGenerator(seed: seed)
@@ -112,12 +135,21 @@ struct KeyframeSamplerTests {
             let limits = KeyframeSampler.Limits(
                 densestSpacing: Int64.random(in: 0...fileSize / 4, using: &random),
                 largestSegment: Int64.random(in: 1...fileSize, using: &random))
-            let samples = Self.sampled(fileSize, limits, hurriedFrom: Int.random(in: 0...20, using: &random)) { range in
+            let atOnce = Int.random(in: 1...8, using: &random)
+            let hurriedFrom = Int.random(in: 0...20, using: &random)
+            let sampling = Self.sampled(fileSize, limits, atOnce: atOnce, hurriedFrom: hurriedFrom) { range in
                 guard Bool.random(using: &random) else { return nil }
                 let position = Int64.random(in: 0..<range.upperBound, using: &random)
                 return IndexedKeyframe(time: position, position: position)
             }
-            let input = "seed \(seed): \(fileSize) bytes, spacing \(limits.densestSpacing), largest \(limits.largestSegment)"
+            let samples = sampling.samples
+            let input = "seed \(seed): \(fileSize) bytes, spacing \(limits.densestSpacing), largest \(limits.largestSegment), \(atOnce) at once"
+            for round in Set(sampling.readBefore) {
+                let together = samples.indices.filter { sampling.readBefore[$0] == round }
+                    .map { samples[$0].searched }.sorted { $0.lowerBound < $1.lowerBound }
+                #expect(together.count <= atOnce, "\(input): \(together)")
+                #expect(zip(together, together.dropFirst()).allSatisfy { $0.upperBound <= $1.lowerBound }, "\(input): \(together)")
+            }
 
             #expect(samples.count <= fileSize, "\(input): \(samples.count) samples")
             #expect(samples.allSatisfy { !$0.searched.isEmpty && (0..<fileSize).contains($0.searched.lowerBound) && $0.searched.upperBound <= fileSize }, "\(input)")
@@ -132,8 +164,9 @@ struct KeyframeSamplerTests {
             var random = SeededGenerator(seed: seed)
             let layout = Layout.random(using: &random)
             guard !layout.keyframes.isEmpty else { continue }
-            let listed = try Self.sampled(layout.fileSize, layout.limits, answer: layout.keyframe(in:))
-                .compactMap(\.keyframe).listed().map(\.position)
+            let atOnce = Int.random(in: 1...8, using: &random)
+            let listed = try Self.sampled(layout.fileSize, layout.limits, atOnce: atOnce, answer: layout.keyframe(in:))
+                .samples.compactMap(\.keyframe).listed().map(\.position)
 
             #expect(listed.first == layout.keyframes.first, "seed \(seed): \(layout)")
             let widest = Self.gaps(between: listed, fileSize: layout.fileSize).max() ?? 0
@@ -141,6 +174,8 @@ struct KeyframeSamplerTests {
         }
     }
 
+    /// A sample chosen after another of its round is chosen as if that one found a keyframe
+    /// where it starts.
     @Test("once the time is up, sampling goes on only until no segment is larger than the largest, where a keyframe lets one be cut")
     func samplingPastItsTimeStopsAtTheLargestSegment() throws {
         for seed in 0..<UInt64(Self.cases) {
@@ -148,13 +183,15 @@ struct KeyframeSamplerTests {
             let layout = Layout.random(using: &random)
             guard !layout.keyframes.isEmpty else { continue }
             let hurriedFrom = Int.random(in: 1...6, using: &random)
-            let samples = Self.sampled(
-                layout.fileSize, layout.limits, hurriedFrom: hurriedFrom, answer: layout.keyframe(in:))
+            let sampling = Self.sampled(
+                layout.fileSize, layout.limits, atOnce: Int.random(in: 1...8, using: &random),
+                hurriedFrom: hurriedFrom, answer: layout.keyframe(in:))
+            let samples = sampling.samples
             let largest = layout.limits.largestSegment
 
-            for index in samples.indices.dropFirst(hurriedFrom) {
+            for index in samples.indices where sampling.readBefore[index] >= hurriedFrom {
                 let range = samples[index].searched
-                let found = samples[..<index].compactMap(\.keyframe?.position).sorted()
+                let found = sampling.keyframesTaken(before: index)
                 let before = try #require(found.last { $0 < range.lowerBound })
                 let after = found.first { $0 >= range.upperBound } ?? layout.fileSize
                 #expect(after - before > largest, "seed \(seed): \(layout): sample \(index) at \(range)")
@@ -168,22 +205,24 @@ struct KeyframeSamplerTests {
     /// A segment also holds what the sample that closes it reads through to reach its keyframe.
     /// A cut leaves room for the longest such read before it, or for half the largest segment
     /// where that read is longer.
-    @Test("once the time is up, a cut leaves room for the longest read to a keyframe before it, so the segment it closes is no larger than the largest")
+    @Test("once the time is up, a cut leaves room for the longest read to a keyframe before its round, so the segment it closes is no larger than the largest")
     func cutLeavesRoomForTheReadToAKeyframe() throws {
         for seed in 0..<UInt64(Self.cases) {
             var random = SeededGenerator(seed: seed)
             let layout = Layout.random(using: &random)
             guard !layout.keyframes.isEmpty else { continue }
             let hurriedFrom = Int.random(in: 1...6, using: &random)
-            let samples = Self.sampled(
-                layout.fileSize, layout.limits, hurriedFrom: hurriedFrom, answer: layout.keyframe(in:))
+            let sampling = Self.sampled(
+                layout.fileSize, layout.limits, atOnce: Int.random(in: 1...8, using: &random),
+                hurriedFrom: hurriedFrom, answer: layout.keyframe(in:))
+            let samples = sampling.samples
             let largest = layout.limits.largestSegment
 
-            for index in samples.indices.dropFirst(hurriedFrom) {
+            for index in samples.indices where sampling.readBefore[index] >= hurriedFrom {
                 guard let keyframe = samples[index].keyframe else { continue }
                 let start = samples[index].searched.lowerBound
                 let before = samples[..<index]
-                let longestRead = before.compactMap { sample in
+                let longestRead = samples[..<sampling.readBefore[index]].compactMap { sample in
                     sample.keyframe.map { $0.position - sample.searched.lowerBound }
                 }.max() ?? 0
                 guard keyframe.position - start < min(longestRead, largest / 2) else { continue }
@@ -195,19 +234,20 @@ struct KeyframeSamplerTests {
     }
 
     /// Which keeps the segments few: a stretch is cut a segment at a time, not in halves.
-    @Test("a sample starts no further than the largest segment past the keyframe before it")
+    @Test("a sample starts no further than the largest segment past the keyframe before it, or past where a sample chosen before it in its round starts")
     func sampleCutsOffAtMostTheLargestSegment() throws {
         for seed in 0..<UInt64(Self.cases) {
             var random = SeededGenerator(seed: seed)
             let layout = Layout.random(using: &random)
             guard !layout.keyframes.isEmpty else { continue }
-            let samples = Self.sampled(
-                layout.fileSize, layout.limits, hurriedFrom: Int.random(in: 1...6, using: &random),
-                answer: layout.keyframe(in:))
+            let sampling = Self.sampled(
+                layout.fileSize, layout.limits, atOnce: Int.random(in: 1...8, using: &random),
+                hurriedFrom: Int.random(in: 1...6, using: &random), answer: layout.keyframe(in:))
+            let samples = sampling.samples
 
             for index in samples.indices.dropFirst() {
                 let start = samples[index].searched.lowerBound
-                let before = try #require(samples[..<index].compactMap(\.keyframe?.position).filter { $0 < start }.max())
+                let before = try #require(sampling.keyframesTaken(before: index).last { $0 < start })
                 #expect(start - (before + 1) <= layout.limits.largestSegment, "seed \(seed): \(layout): sample \(index) at \(start)")
             }
         }

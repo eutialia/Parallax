@@ -29,6 +29,8 @@ final class PaddedRecording: RandomAccessReading, Sendable {
         var bytesRead = 0
         /// Reads that reach past this offset wait until `release`.
         var wedgedPast: Int?
+        /// Reads that start in this range wait until `release`.
+        var wedgedIn: Range<Int>?
         /// The furthest byte read since the last `takeFurthest`.
         var furthest = 0
         var wedgedReads: [CheckedContinuation<Void, Never>] = []
@@ -118,6 +120,12 @@ final class PaddedRecording: RandomAccessReading, Sendable {
     /// included, as a read stuck in a socket does.
     func wedgeReads(reachingPast offset: Int = -1) { state.withLock { $0.wedgedPast = offset } }
 
+    /// Every read from now on that starts in `range` waits until `release`.
+    func wedgeReads(startingIn range: Range<Int>) { state.withLock { $0.wedgedIn = range } }
+
+    /// Reads waiting for `release` now.
+    var wedgedReadCount: Int { state.withLock { $0.wedgedReads.count } }
+
     func awaitWedgedRead() async {
         await withCheckedContinuation { continuation in
             let arrived = state.withLock { state in
@@ -131,7 +139,7 @@ final class PaddedRecording: RandomAccessReading, Sendable {
 
     func release() {
         let parked = state.withLock { state in
-            defer { state.wedgedPast = nil; state.wedgedReads = [] }
+            defer { state.wedgedPast = nil; state.wedgedIn = nil; state.wedgedReads = [] }
             return state.wedgedReads
         }
         parked.forEach { $0.resume() }
@@ -148,6 +156,7 @@ final class PaddedRecording: RandomAccessReading, Sendable {
             let reads = state.reads
             defer { state.readWaiters.removeAll { $0.count <= reads } }
             let wedged = state.wedgedPast.map { Int(offset) + length > $0 } ?? false
+                || state.wedgedIn?.contains(Int(offset)) ?? false
             return (wedged, state.readWaiters.filter { $0.count <= reads }.map(\.continuation))
         }
         reached.forEach { $0.resume() }

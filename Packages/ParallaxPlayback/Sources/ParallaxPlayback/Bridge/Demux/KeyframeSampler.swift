@@ -7,6 +7,9 @@
 /// half of it is wider than one, then in half. A file is so cut into the fewest segments it
 /// can be held in before any is made smaller: over a share, halving alone took 256 samples and
 /// 19 s of a 20 GB file where 162 samples took 6 s.
+///
+/// Samples are far apart and each is short, so several are read at once. The ranges of one
+/// round are chosen together, before any of them is read.
 struct KeyframeSampler: Sendable {
     struct Limits: Sendable {
         /// A stretch this wide or narrower is not sampled.
@@ -35,10 +38,27 @@ struct KeyframeSampler: Sendable {
     let fileSize: Int64
     let limits: Limits
 
+    /// The ranges to sample next, `count` at most and in the order they are chosen, none when
+    /// the sampling is done. They share no byte. Each after the first is chosen as if the
+    /// ones before it had found a keyframe at their first byte, which is where a sample that
+    /// finds one soon leaves its stretch, and each ends where the next one in the file starts.
+    func nextRanges(after samples: [Sample], timeIsUp: Bool, atMost count: Int) -> [Range<Int64>] {
+        var assumed = samples
+        var chosen: [Range<Int64>] = []
+        while chosen.count < count, let range = nextRange(after: assumed, timeIsUp: timeIsUp) {
+            chosen.append(range)
+            assumed.append(Sample(searched: range, keyframe: IndexedKeyframe(time: 0, position: range.lowerBound)))
+        }
+        return chosen.map { range in
+            let startsInside = chosen.map(\.lowerBound).filter { $0 > range.lowerBound && $0 < range.upperBound }
+            return range.lowerBound..<(startsInside.min() ?? range.upperBound)
+        }
+    }
+
     /// The range to sample next, nil when the sampling is done. It ends where a sample has
     /// read already. The first is the whole file: every read of the first segment starts at
     /// the file's first keyframe.
-    func nextRange(after samples: [Sample], timeIsUp: Bool) -> Range<Int64>? {
+    private func nextRange(after samples: [Sample], timeIsUp: Bool) -> Range<Int64>? {
         guard !samples.isEmpty else { return 0..<fileSize }
         let worthSampling = stretches(between: samples).filter {
             $0.unread.count > limits.densestSpacing && !(timeIsUp && $0.segment <= limits.largestSegment)
