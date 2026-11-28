@@ -1,4 +1,5 @@
 import Foundation
+import os
 import ParallaxCore
 import ParallaxCoreTestSupport
 import ParallaxFileBrowse
@@ -49,7 +50,7 @@ struct SMBShareCases {
         #expect(shares == ["Backup", "Locked", "Media"])
     }
 
-    @Test("A wrong password fails as a sign-in error, and a folder that is gone fails as not found")
+    @Test("A wrong password fails as a sign-in error, and a folder or a share that is gone fails as not found")
     func signInAndMissingFolderAreToldApart() async throws {
         let world = try await World()
         do {
@@ -67,6 +68,15 @@ struct SMBShareCases {
         } catch {
             guard case .source(.notFound) = SMBFileSource.mapListError(error, share: "Media", path: "gone") else {
                 Issue.record("a folder that is gone failed as \(error)")
+                return
+            }
+        }
+        do {
+            _ = try await world.source(share: "Gone").browse(in: "")
+            Issue.record("a share that is gone was browsed")
+        } catch {
+            guard case .source(.notFound) = SMBFileSource.mapListError(error, share: "Gone", path: "") else {
+                Issue.record("a share that is gone failed as \(error)")
                 return
             }
         }
@@ -142,6 +152,13 @@ struct SMBShareCases {
         #expect(try await reader.read(offset: 300_000, length: 10) == Data())
         #expect(try await reader.read(offset: 900_000, length: 10) == Data())
         await reader.disconnect()
+
+        // Larger than one read request carries.
+        let poster = Self.bytes(3_500_000)
+        try poster.write(to: folder.url.appending(path: "Film-poster.jpg"))
+        let large = world.reader("\(folder.path)/Film-poster.jpg")
+        #expect(try await large.read(offset: 100, length: 4_000_000) == poster.dropFirst(100))
+        await large.disconnect()
         #expect(world.relay.traffic.connections == 1)
     }
 
@@ -302,9 +319,12 @@ struct SMBShareCases {
         let folder = try world.server.makeMediaFolder()
         try Self.bytes(5000).write(to: folder.url.appending(path: "Film.mkv"))
 
+        // On a connection that already listed once: a stall is not answered with a second sign-in.
+        _ = try await world.source().browse(in: folder.path)
+        let listed = world.relay.traffic.count(.queryDirectory)
         world.relay.holdReplies(from: .queryDirectory)
         let listing = Task { try await world.source().browse(in: folder.path) }
-        await untilSettled { world.relay.traffic.count(.queryDirectory) == 1 }
+        await untilSettled { world.relay.traffic.count(.queryDirectory) > listed }
         try await world.clock.waitForSleep(dueIn: .seconds(20))
         world.clock.advance(by: .seconds(20))
         do {
@@ -317,6 +337,7 @@ struct SMBShareCases {
             }
         }
         await untilSettled { world.relay.traffic.closedByClient == 1 }
+        #expect(world.relay.traffic.connections == 1)
         world.relay.releaseReplies()
 
         let reader = world.reader("\(folder.path)/Film.mkv")
@@ -358,7 +379,7 @@ struct SMBShareCases {
         try content.write(to: folder.url.appending(path: "Film.mkv"))
         let reader = world.reader("\(folder.path)/Film.mkv")
 
-        #expect(try await reader.fileSize == 400_000)
+        // The first reads arrive together, before the file is open.
         try await withThrowingTaskGroup(of: Void.self) { group in
             for index in 0..<20 {
                 group.addTask {
@@ -369,6 +390,7 @@ struct SMBShareCases {
             }
             try await group.waitForAll()
         }
+        #expect(try await reader.fileSize == 400_000)
         await reader.disconnect()
 
         await untilSettled { world.relay.traffic.count(.close) == 1 }
@@ -376,7 +398,7 @@ struct SMBShareCases {
         #expect(world.relay.traffic.count(.close) == 1)
     }
 
-    @Test("Stopping a file while its last read is still on the wire returns at once, and the connection is used again")
+    @Test("Stopping a file while its reads are still on the wire returns at once, and the connection is used again")
     func stopDuringAReadReturnsAtOnce() async throws {
         let world = try await World()
         let folder = try world.server.makeMediaFolder()
@@ -385,19 +407,83 @@ struct SMBShareCases {
         let reader = world.reader("\(folder.path)/Film.mkv")
         #expect(try await reader.fileSize == 50_000)
 
+        // Ten reads: eight on the wire and two still waiting their turn.
         world.relay.holdReplies(from: .read)
-        let read = Task { try await reader.read(offset: 0, length: 1000) }
-        await untilSettled { world.relay.traffic.count(.read) == 1 }
+        let cancelled = OSAllocatedUnfairLock(initialState: 0)
+        for index in 0..<10 {
+            Task {
+                do {
+                    _ = try await reader.read(offset: UInt64(index * 1000), length: 1000)
+                } catch is CancellationError {
+                    cancelled.withLock { $0 += 1 }
+                }
+            }
+        }
+        await untilSettled { world.relay.traffic.count(.read) == 8 }
         await reader.disconnect()
-        await #expect(throws: CancellationError.self) { try await read.value }
+        await untilSettled { cancelled.withLock { $0 } == 10 }
+        #expect(cancelled.withLock { $0 } == 10)
+
+        // The stopped file is closed on the server only once its read's reply is in: the SMB
+        // library writes to the file's handle when that reply arrives. The next file's open goes
+        // out on the same socket, so a close sent early would have reached the server before it.
+        let next = world.reader("\(folder.path)/Film.mkv")
+        let nextRead = Task { try await next.read(offset: 0, length: 50_000) }
+        await untilSettled { world.relay.traffic.count(.create) == 2 }
+        #expect(world.relay.traffic.count(.close) == 0)
+        #expect(world.relay.traffic.count(.read) == 8)
         world.relay.releaseReplies()
 
-        let next = world.reader("\(folder.path)/Film.mkv")
-        #expect(try await next.read(offset: 0, length: 50_000) == content)
+        #expect(try await nextRead.value == content)
         await next.disconnect()
         #expect(world.relay.traffic.connections == 1)
         await untilSettled { world.relay.traffic.count(.close) == 2 }
         #expect(world.relay.traffic.count(.close) == 2)
+    }
+
+    @Test("Stopping a file while it is still being opened closes it on the server, and the connection is used again")
+    func stopDuringTheOpenClosesTheFile() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(50_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        _ = try await world.source().browse(in: folder.path)
+        let reader = world.reader("\(folder.path)/Film.mkv")
+
+        // Listing the folder opened and closed it, so the file's own requests are counted from here.
+        let (opened, closed) = (world.relay.traffic.count(.create), world.relay.traffic.count(.close))
+        world.relay.holdReplies(from: .create)
+        let read = Task { try await reader.read(offset: 0, length: 1000) }
+        await untilSettled { world.relay.traffic.count(.create) == opened + 1 }
+        await reader.disconnect()
+        world.relay.releaseReplies()
+        await #expect(throws: CancellationError.self) { try await read.value }
+
+        await untilSettled { world.relay.traffic.count(.close) == closed + 1 }
+        #expect(world.relay.traffic.count(.close) == closed + 1)
+        let next = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await next.read(offset: 0, length: 50_000) == content)
+        await next.disconnect()
+        #expect(world.relay.traffic.connections == 1)
+    }
+
+    @Test("A file whose owner gives its connection up closes it, and the next file signs in again")
+    func givenUpConnectionIsClosed() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(50_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        let reader = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await reader.read(offset: 0, length: 50_000) == content)
+
+        await reader.markUnreusable()
+        await reader.disconnect()
+
+        await untilSettled { world.relay.traffic.closedByClient == 1 }
+        let next = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await next.read(offset: 0, length: 50_000) == content)
+        await next.disconnect()
+        #expect(world.relay.traffic.connections == 2)
     }
 
     @Test("Reads of one file that are started together are on the wire together, up to eight at once, on one connection")

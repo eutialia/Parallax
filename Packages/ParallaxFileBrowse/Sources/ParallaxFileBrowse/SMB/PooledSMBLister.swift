@@ -52,7 +52,9 @@ struct PooledSMBLister: SMBLister {
             // The pool keeps it when it is still open: the server said no, or the caller left.
             await pool.checkin(borrowed)
             SMBDiagnostics.lister.error("← list FAILED \(target.share) warm=\(borrowed.isWarm) error=\(error.networkDiagnostic)")
-            if borrowed.isWarm, !requireFresh, let failure = error as? SMBError, failure.isTransport {
+            // A kept connection whose socket is gone says nothing about the server. One that got
+            // no reply for a whole deadline does: a second deadline would only double the wait.
+            if borrowed.isWarm, !requireFresh, let failure = error as? SMBError, failure == .connectionLost {
                 throw DeadWarmConnection(underlying: failure)
             }
             throw error

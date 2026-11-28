@@ -102,7 +102,7 @@ struct Acknowledgement: Identifiable, Hashable {
             role: "SMB2/3 client, packaged by SwiftSMB",
             licenseName: "LGPL-2.1",
             license: .lgpl21,
-            url: "github.com/sahlberg/libsmb2"
+            url: "github.com/RuiNelson/libsmb2-SwiftSMB"
         ),
         Acknowledgement(
             name: "FFmpeg",
