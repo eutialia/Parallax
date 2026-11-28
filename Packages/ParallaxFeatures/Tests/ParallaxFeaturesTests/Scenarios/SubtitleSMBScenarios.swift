@@ -99,7 +99,7 @@ struct SubtitleSMBScenarios {
         world.nas.setContents(AppWorld.mp4Bytes)
         let folder = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
         try await world.until { !folder.isLoading }
-        world.nas.setListingOutcome(.fails(POSIXError(.ETIMEDOUT)))
+        world.nas.setListingOutcome(.fails(SMBError.timedOut))
         folder.play(try #require(folder.media.first))
 
         let player = try await world.openPlayer()

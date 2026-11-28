@@ -12,7 +12,7 @@ import ParallaxPlaybackTestSupport
 @Suite("SMBDelivery", .timeLimit(.minutes(1)))
 struct SMBDeliveryTests {
 
-    /// Records how its borrow was ended and runs a test-supplied check at drain time. With
+    /// Records how its borrow was ended and runs a test-supplied check at release time. With
     /// `hangs` set, its reads never return, cancellation included.
     private actor FakeReader: SMBShareReading {
         private let data: Data
@@ -37,17 +37,12 @@ struct SMBDeliveryTests {
             return data.subdata(in: start..<min(start + length, data.count))
         }
 
-        func drainAndDisconnect() async {
-            releases.append("drain")
+        func disconnect() async {
+            releases.append("disconnect")
             await atDrain?()
         }
 
-        func disconnect() async { releases.append("disconnect") }
         func markUnreusable() async { releases.append("markUnreusable") }
-        func teardownCapturingTransportFault() async -> Bool {
-            releases.append("teardown")
-            return false
-        }
     }
 
     private static func fetch(_ url: URL) async -> Bool {
@@ -56,8 +51,8 @@ struct SMBDeliveryTests {
         return (try? await URLSession(configuration: configuration).data(from: url)) != nil
     }
 
-    @Test("stop closes the URL before the reader is drained")
-    func stopClosesTheURLBeforeDrainingTheReader() async throws {
+    @Test("stop closes the URL before the reader is released")
+    func stopClosesTheURLBeforeReleasingTheReader() async throws {
         let reader = FakeReader(data: AppWorld.mp4Bytes)
         let delivery = try await SMBDelivery.start(
             reader: reader, fileName: "clip.mp4", support: .baseline, clock: TestClock())
@@ -71,7 +66,7 @@ struct SMBDeliveryTests {
 
         await delivery.stop()
 
-        #expect(await reader.releases == ["drain"])
+        #expect(await reader.releases == ["disconnect"])
         #expect(servedAtDrain.withLock { $0 } == false)
     }
 
@@ -86,11 +81,11 @@ struct SMBDeliveryTests {
             if case Unplayable.refused(.unreadable) = $0 { true } else { false }
         }
 
-        #expect(await reader.releases == ["drain"])
+        #expect(await reader.releases == ["disconnect"])
     }
 
-    @Test("a reader wedged past the probe deadline is torn down without waiting on its read")
-    func wedgedReaderIsTornDownNotDrained() async throws {
+    @Test("a reader whose read is stuck past the probe deadline is released without waiting on it")
+    func stuckReaderIsReleasedAtTheDeadline() async throws {
         let reader = FakeReader(data: AppWorld.mp4Bytes, hangs: true)
         let clock = TestClock()
         let start = Task {
@@ -103,6 +98,6 @@ struct SMBDeliveryTests {
         await #expect { _ = try await start.value } throws: {
             if case SMBDelivery.ProbeFailure.timedOut = $0 { true } else { false }
         }
-        #expect(await reader.releases == ["teardown"])
+        #expect(await reader.releases == ["disconnect"])
     }
 }

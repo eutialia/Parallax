@@ -47,10 +47,7 @@ public struct SMBBrowsePath: Hashable {
 /// Loading cancels any in-flight task before starting a new one; a stale-guard on the current
 /// path ensures a slow, cancelled load can't overwrite the live directory. The level's path is
 /// fixed for the model's lifetime, so the guard collapses to the cancellation check — but it's
-/// kept explicit so the pattern remains readable. That cancel-on-reload has a price worth naming:
-/// each re-sort abandons the running listing's connection to the graveyard, so a burst of sort
-/// changes burns a warm connection apiece. Accepted — a re-sort is deliberate and rare, and the
-/// alternative (reusing a socket mid-response) is the crash this layer exists to avoid. Failures map
+/// kept explicit so the pattern remains readable. Failures map
 /// through `SMBFileSource.mapListError` to the same `AppError` `userMessage` the Jellyfin grid
 /// surfaces (`LibraryGridViewModel`), so SMB and Jellyfin errors read in one voice.
 @Observable
@@ -170,9 +167,8 @@ public final class SMBBrowseViewModel {
     private var prefetchSink = PrefetchSink.buffering([])
     private var appearances = 0
     /// Monotonic token so only the LATEST listing flight may move `listing`. A re-sort or
-    /// foreground revalidate cancels the prior task, but AMSMB2's `list` ignores cooperative
-    /// cancellation, so the cancelled task still resumes — and would otherwise settle `listing`
-    /// while the new flight is in progress. The data writes are already stale-guarded by
+    /// foreground revalidate cancels the prior task, which still resumes to unwind — and would
+    /// otherwise settle `listing` while the new flight is in progress. The data writes are already stale-guarded by
     /// `Task.isCancelled`; this guards the phase. `load` and `refresh` share one counter and one
     /// `loadTask` (single-flight): whichever starts last owns the generation. Only `load` preempts;
     /// `refresh` skips while either is in flight.
@@ -351,10 +347,10 @@ public final class SMBBrowseViewModel {
 
     /// Stale-while-revalidate re-list of this level. The in-flight/empty/stalled split matters
     /// because offline recovery ALSO fires `load()` on the same `.active` edge whenever
-    /// `isStalled` (errored, nothing listed): falling through to `load()` here too would race it,
-    /// and the loser's cancelled listing condemns its connection to the graveyard for nothing. So:
+    /// `isStalled` (errored, nothing listed): falling through to `load()` here too would race it
+    /// and list the folder twice. So:
     /// - A listing ALREADY IN FLIGHT does NOTHING. It is about to deliver fresh data, which is all
-    ///   a revalidate wants; preempting it just cancels a live listing and condemns its connection.
+    ///   a revalidate wants; preempting it just cancels a live listing.
     ///   This is also what keeps the offline-recovery race honest: `load()` moves `listing` to
     ///   `.loading` synchronously, so by the time this runs (after the foreground flush suspension) `isStalled`
     ///   already reads false and the stalled guard below would wave the second flight through.

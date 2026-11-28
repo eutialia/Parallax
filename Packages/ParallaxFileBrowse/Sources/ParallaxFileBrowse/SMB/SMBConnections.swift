@@ -1,53 +1,42 @@
-import AMSMB2
 import Foundation
 
-/// The app's one SMB connection pool, behind a face with no connection type in it.
-///
-/// `SMBConnectionPool`, `PooledSMBLister` and `SMBRandomAccessReader` are generic over the
-/// connection so their lifecycle runs against a fake. Their callers outside this package only need
-/// listers, readers, the link class and a flush, so the connection type is erased here, once, by
-/// the closures the generic `init` captures. Production builds `live()` over `SMB2Manager`; a test
-/// builds the same pool over a fake connection and hands it to the same consumers.
+/// The app's SMB connections, as the rest of the app uses them: listers, readers, the link class
+/// and the flush. The pool behind them and its connections are not in the face.
 public struct SMBConnections: Sendable {
-    /// A lister borrowing from the pool for one account.
+    /// A lister for one account.
     public let lister: @Sendable (SMBCredentials) -> any SMBLister
-    /// A reader for one file, borrowing from the pool on first use.
+    /// A reader for one file. It borrows a connection on first use.
     public let reader: @Sendable (_ target: SMBConnectionTarget, _ path: String) -> any SMBShareReading
-    /// The host's cold-connect classification, nil until one connect was timed.
+    /// How the host's sign-ins have gone, nil before one finished.
     public let linkClass: @Sendable (_ host: String) async -> SMBLinkClass?
-    /// `linkClass`, probing with one checkout when the host was never classified.
+    /// `linkClass`, signing in once to measure a host nobody has signed in to.
     public let ensureLinkClass: @Sendable (SMBConnectionTarget) async -> SMBLinkClass?
-    /// Drops every idle connection; for the foreground return, when every pooled socket is dead.
+    /// Closes every unused connection. For the return to the foreground.
     public let flushIdle: @Sendable () async -> Void
 
-    /// - Parameter connectServer: builds the one-shot server-level connection share enumeration
-    ///   runs over (see `PooledSMBLister.listShares`).
-    public init<Connection: SMBReadableConnection & SMBListableConnection>(
-        pool: SMBConnectionPool<Connection>,
-        connectServer: @escaping SMBConnectionBuilder<Connection>
-    ) {
-        self.init(pool: pool) { PooledSMBLister(pool: pool, credentials: $0, connectServer: connectServer) }
-    }
-
-    private init<Connection: SMBReadableConnection & SMBListableConnection>(
-        pool: SMBConnectionPool<Connection>,
-        lister: @escaping @Sendable (SMBCredentials) -> any SMBLister
+    public init(
+        lister: @escaping @Sendable (SMBCredentials) -> any SMBLister,
+        reader: @escaping @Sendable (_ target: SMBConnectionTarget, _ path: String) -> any SMBShareReading,
+        linkClass: @escaping @Sendable (_ host: String) async -> SMBLinkClass?,
+        ensureLinkClass: @escaping @Sendable (SMBConnectionTarget) async -> SMBLinkClass?,
+        flushIdle: @escaping @Sendable () async -> Void
     ) {
         self.lister = lister
-        reader = { target, path in
-            SMBRandomAccessReader(
-                pool: pool, host: target.host, username: target.username, password: target.password,
-                domain: target.domain, share: target.share, path: path
-            )
-        }
-        linkClass = { await pool.linkClass(host: $0) }
-        ensureLinkClass = { await pool.ensureLinkClass($0) }
-        flushIdle = { await pool.flushIdle() }
+        self.reader = reader
+        self.linkClass = linkClass
+        self.ensureLinkClass = ensureLinkClass
+        self.flushIdle = flushIdle
     }
 
-    /// Real `SMB2Manager` connections, their hard timeouts waited out on `clock`.
+    /// Connections to real servers. Every deadline is counted on `clock`.
     public static func live(clock: any Clock<Duration>) -> SMBConnections {
-        let pool = SMBSharePool(clock: clock)
-        return SMBConnections(pool: pool) { PooledSMBLister(pool: pool, credentials: $0) }
+        let pool = SMBConnectionPool(clock: clock)
+        return SMBConnections(
+            lister: { PooledSMBLister(pool: pool, credentials: $0, clock: clock) },
+            reader: { SMBRandomAccessReader(pool: pool, target: $0, path: $1) },
+            linkClass: { await pool.linkClass(host: $0) },
+            ensureLinkClass: { await pool.ensureLinkClass($0) },
+            flushIdle: { await pool.flushIdle() }
+        )
     }
 }

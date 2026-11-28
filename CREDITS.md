@@ -11,7 +11,7 @@ This file mirrors the in-app screen at Settings → About Parallax
 | [jellyfin-sdk-swift](https://github.com/jellyfin/jellyfin-sdk-swift) | *none declared upstream*¹ | Jellyfin API client |
 | [Get](https://github.com/kean/Get) | MIT | HTTP transport (via the Jellyfin SDK) |
 | [Nuke](https://github.com/kean/Nuke) | MIT | Image loading & caching |
-| [AMSMB2](https://github.com/amosavian/AMSMB2) | LGPL-2.1 | SMB2/3 client (wraps libsmb2) |
+| [libsmb2](https://github.com/sahlberg/libsmb2) 7.0.0, packaged for SwiftPM by [SwiftSMB](https://github.com/RuiNelson/SwiftSMB) (Apache-2.0; its PathWorks dependency is resolved but not linked) | LGPL-2.1 | SMB2/3 client |
 | [FFmpeg](https://ffmpeg.org) 8.1, prebuilt by [FFmpegBuild](https://github.com/superuser404notfound/FFmpegBuild) (patches and build script in that repository) | LGPL-2.1 | Reads media containers so files AVPlayer cannot open reach it as HLS |
 | — embedded with FFmpeg: [dav1d](https://code.videolan.org/videolan/dav1d) (BSD-2-Clause), [libzvbi](https://github.com/zapping-vbi/zvbi) teletext decoder (MIT) | per component | Loaded by FFmpeg at launch |
 | [SwiftNIO](https://github.com/apple/swift-nio) (+ swift-atomics, swift-collections, swift-system, swift-nio-transport-services) | Apache-2.0 | Local HTTP bridge for SMB playback |
@@ -39,7 +39,7 @@ No single file covers every script, so coverage is a routing problem rather than
 fallback one: the renderer classifies each run of a cue by Unicode script and names the
 face for it explicitly (`ASS_FONTPROVIDER_NONE` leaves libass nothing to fall back to).
 
-LGPL note (AMSMB2/libsmb2, FFmpeg): Parallax meets the LGPL relink requirement. The whole app is
+LGPL note (libsmb2, FFmpeg): Parallax meets the LGPL relink requirement. The whole app is
 open source, so anyone can modify either library and rebuild it from this repository. FFmpeg
 is also linked dynamically, as separate frameworks inside the app bundle.
 

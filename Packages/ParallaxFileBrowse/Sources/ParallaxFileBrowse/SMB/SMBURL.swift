@@ -9,10 +9,8 @@ import Foundation
 /// delimiter (spaces, brackets and Unicode happen to auto-encode and survive, but `#`/`?` do
 /// not). `parse` decodes the encoding back to the literal path before the file is opened.
 public enum SMBURL {
-    /// Percent-encoding makes the construction TOTAL: every character that could break the parse
-    /// is escaped first, so `URL(string:)` always succeeds and neither builder below is failable.
-    /// Pinned by `SMBURLTests.hostOnlyAlwaysProducesAnSMBURL` / `makeAlwaysProducesAnSMBURL`
-    /// (hostile hosts, shares and paths — delimiters, brackets, `%`, spaces, unicode, empty).
+    /// Percent-encoding makes the construction total: every character that could break the parse
+    /// is escaped first, so `URL(string:)` always succeeds.
     ///
     /// - Parameters:
     ///   - host: bare host (no scheme/userinfo).
@@ -29,15 +27,6 @@ public enum SMBURL {
         let encPath = encoded(trimmedPath, allowing: pathChars)
         let tail = encPath.isEmpty ? encShare : "\(encShare)/\(encPath)"
         return URL(string: "smb://\(encHost)/\(tail)")!
-    }
-
-    /// Scheme-only connection URL (`smb://host`, no share/path, no userinfo) — what
-    /// `SMB2Manager` derives its connection target from. Percent-encodes the host so a
-    /// Bonjour-synthesised name with a space (e.g. "My NAS.local") forms a real URL and
-    /// attempts a resolve. ONE home for that encoding subtlety — every SMB connection URL,
-    /// pooled or one-shot, is built here through `SMBConnectionTarget`.
-    public static func hostOnly(_ host: String) -> URL {
-        URL(string: "smb://\(encoded(host, allowing: .urlHostAllowed))")!
     }
 
     /// `addingPercentEncoding` is only documented to fail for a string the target encoding can't

@@ -15,17 +15,14 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../ParallaxCore"),
-        // libsmb2-backed SMB2/3 client (LGPL — dynamically linked per its own Package.swift).
-        // Serves directory enumeration and the byte reads behind the local HTTP bridge.
-        // Pinned to our fork's parallax-stable (upstream 4.0.3 + a memory-safety patch: heap-owned
-        // async request state). Return to an upstream version pin once the patch merges
-        // (amosavian/AMSMB2 issues #129/#136).
-        .package(url: "https://github.com/eutialia/AMSMB2.git", revision: "365a2c0a0d5af17a48e3d7d9d3d7c12c4ba239cb"),
+        // libsmb2 (LGPL-2.1), linked dynamically. SwiftSMB is used only as the packaging of the C
+        // library, the way FFmpegBuild packages FFmpeg; none of its Swift is imported.
+        .package(url: "https://github.com/RuiNelson/SwiftSMB", exact: "5.3.0"),
     ],
     targets: [
         .target(
             name: "ParallaxFileBrowse",
-            dependencies: ["ParallaxCore", "AMSMB2"],
+            dependencies: ["ParallaxCore", .product(name: "libsmb2", package: "SwiftSMB")],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

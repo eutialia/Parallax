@@ -6,7 +6,7 @@ import Testing
 
 /// What a signed-in SMB share does, entered where ParallaxFeatures enters and run against a real
 /// Samba server. Only the network between the two (`SMBRelay`) and the clock are the case's.
-@Suite("An SMB share")
+@Suite("An SMB share", .timeLimit(.minutes(1)))
 struct SMBShareCases {
     private struct World {
         let server: SambaServer
@@ -42,11 +42,7 @@ struct SMBShareCases {
         Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) })
     }
 
-    // MARK: - Pinned before the rewrite
-
-    // Changed: today only the shares the server marks special (IPC$) are left out, so `Vault$` is listed.
-    @Test("When I connect with a correct account, I see the server's shares, without the hidden ones whose names end in $",
-          .disabled("Pending: the rewrite hides every share whose name ends in $"))
+    @Test("When I connect with a correct account, I see the server's shares, without the hidden ones whose names end in $")
     func sharesAreListedWithoutHiddenOnes() async throws {
         let world = try await World()
         let shares = try await world.lister().listShares().map(\.name).sorted()
@@ -76,9 +72,7 @@ struct SMBShareCases {
         }
     }
 
-    // Changed: against Samba, today this fails as a sign-in error (EPERM, "Read from socket failed").
-    @Test("A share my account cannot open fails as permission denied",
-          .disabled("Pending: today's libsmb2 reports Samba's refusal as a sign-in error"))
+    @Test("A share my account cannot open fails as permission denied")
     func lockedShareIsPermissionDenied() async throws {
         let world = try await World()
         do {
@@ -123,10 +117,7 @@ struct SMBShareCases {
         #expect(listing.artwork[film.id]?.name == "Film-poster.jpg")
     }
 
-    // Today the lister returns a connection to the pool after `list` has returned, so nothing a
-    // case can see says when the second listing may reuse it. It runs once check-in is part of the call.
-    @Test("The second folder I open on a share signs in no second time",
-          .disabled("Pending: the rewrite makes check-in part of the listing"))
+    @Test("The second folder I open on a share signs in no second time")
     func secondFolderReusesTheConnection() async throws {
         let world = try await World()
         let first = try world.server.makeMediaFolder()
@@ -172,10 +163,7 @@ struct SMBShareCases {
         }
     }
 
-    // Changed: today a socket the network reset comes back from AMSMB2 as EPERM ("smb2_service: POLLHUP"),
-    // which the package reads as a refused sign-in, so the listing is not retried and fails as one.
-    @Test("The first folder I open after the sockets died lists with no error",
-          .disabled("Pending: today a reset socket is read as a refused sign-in. The rewrite fixes it"))
+    @Test("The first folder I open after the sockets died lists with no error")
     func folderListsAfterTheSocketsDied() async throws {
         let world = try await World()
         let folder = try world.server.makeMediaFolder()
@@ -189,9 +177,7 @@ struct SMBShareCases {
         #expect(world.relay.traffic.connections == 2)
     }
 
-    // Changed: the same EPERM as above, so today the reader reports no transport fault.
-    @Test("When a read fails because the connection dropped, the reader reports a transport fault, and the next reader does not get that connection",
-          .disabled("Pending: today a reset socket is read as a refused sign-in. The rewrite fixes it"))
+    @Test("When a read fails because the connection dropped, the reader reports a transport fault, and the next reader does not get that connection")
     func droppedReadIsATransportFault() async throws {
         let world = try await World()
         let folder = try world.server.makeMediaFolder()
@@ -310,25 +296,135 @@ struct SMBShareCases {
         _ = try await listing.value
     }
 
-    // MARK: - Changed by the rewrite
+    @Test("When a server stops answering in the middle of a listing or a read, the request fails at 20 s and the connection is closed")
+    func stalledRequestClosesTheConnection() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        try Self.bytes(5000).write(to: folder.url.appending(path: "Film.mkv"))
 
-    @Test("When a server stops answering in the middle of a listing or a read, the request fails at 20 s and the connection is closed",
-          .disabled("Pending: the rewrite"))
-    func stalledRequestClosesTheConnection() async throws {}
+        world.relay.holdReplies(from: .queryDirectory)
+        let listing = Task { try await world.source().browse(in: folder.path) }
+        await untilSettled { world.relay.traffic.count(.queryDirectory) == 1 }
+        try await world.clock.waitForSleep(dueIn: .seconds(20))
+        world.clock.advance(by: .seconds(20))
+        do {
+            _ = try await listing.value
+            Issue.record("a listing the server never answered returned")
+        } catch {
+            guard case .source(.connectionLost) = SMBFileSource.mapListError(error, share: "Media", path: folder.path) else {
+                Issue.record("a stalled listing failed as \(error)")
+                return
+            }
+        }
+        await untilSettled { world.relay.traffic.closedByClient == 1 }
+        world.relay.releaseReplies()
 
-    @Test("When I leave a folder while it is still loading, the next folder opens on the same connection",
-          .disabled("Pending: the rewrite"))
-    func cancelledListingKeepsTheConnection() async throws {}
+        let reader = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await reader.fileSize == 5000)
+        world.relay.holdReplies(from: .read)
+        let read = Task { try await reader.read(offset: 0, length: 1000) }
+        await untilSettled { world.relay.traffic.count(.read) == 1 }
+        try await world.clock.waitForSleep(dueIn: .seconds(20))
+        world.clock.advance(by: .seconds(20))
+        await #expect(throws: SMBError.timedOut) { try await read.value }
+        #expect(await reader.hadTransportFault)
+        await untilSettled { world.relay.traffic.closedByClient == 2 }
+        #expect(world.relay.traffic.closedByClient == 2)
+    }
 
-    @Test("Playing a file opens it once on the server",
-          .disabled("Pending: the rewrite"))
-    func fileIsOpenedOnce() async throws {}
+    @Test("When I leave a folder while it is still loading, the next folder opens on the same connection")
+    func cancelledListingKeepsTheConnection() async throws {
+        let world = try await World()
+        let first = try world.server.makeMediaFolder()
+        _ = try await world.source().browse(in: first.path)
+        let listed = world.relay.traffic.count(.queryDirectory)
 
-    @Test("Stopping a file while its last read is still on the wire returns at once, and the connection is used again",
-          .disabled("Pending: the rewrite"))
-    func stopDuringAReadReturnsAtOnce() async throws {}
+        world.relay.holdReplies(from: .queryDirectory)
+        let loading = Task { try await world.source().browse(in: first.path) }
+        await untilSettled { world.relay.traffic.count(.queryDirectory) > listed }
+        loading.cancel()
+        await #expect(throws: CancellationError.self) { try await loading.value }
+        world.relay.releaseReplies()
 
-    @Test("Reads of one file that are started together are on the wire together, up to eight at once, on one connection",
-          .disabled("Pending: the rewrite"))
-    func readsOverlapOnOneConnection() async throws {}
+        _ = try await world.source().browse(in: first.path)
+        #expect(world.relay.traffic.connections == 1)
+    }
+
+    @Test("Playing a file opens it once on the server")
+    func fileIsOpenedOnce() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(400_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        let reader = world.reader("\(folder.path)/Film.mkv")
+
+        #expect(try await reader.fileSize == 400_000)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in 0..<20 {
+                group.addTask {
+                    let offset = index * 20_000
+                    let read = try await reader.read(offset: UInt64(offset), length: 20_000)
+                    #expect(read == content[offset..<(offset + 20_000)])
+                }
+            }
+            try await group.waitForAll()
+        }
+        await reader.disconnect()
+
+        await untilSettled { world.relay.traffic.count(.close) == 1 }
+        #expect(world.relay.traffic.count(.create) == 1)
+        #expect(world.relay.traffic.count(.close) == 1)
+    }
+
+    @Test("Stopping a file while its last read is still on the wire returns at once, and the connection is used again")
+    func stopDuringAReadReturnsAtOnce() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(50_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        let reader = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await reader.fileSize == 50_000)
+
+        world.relay.holdReplies(from: .read)
+        let read = Task { try await reader.read(offset: 0, length: 1000) }
+        await untilSettled { world.relay.traffic.count(.read) == 1 }
+        await reader.disconnect()
+        await #expect(throws: CancellationError.self) { try await read.value }
+        world.relay.releaseReplies()
+
+        let next = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await next.read(offset: 0, length: 50_000) == content)
+        await next.disconnect()
+        #expect(world.relay.traffic.connections == 1)
+        await untilSettled { world.relay.traffic.count(.close) == 2 }
+        #expect(world.relay.traffic.count(.close) == 2)
+    }
+
+    @Test("Reads of one file that are started together are on the wire together, up to eight at once, on one connection")
+    func readsOverlapOnOneConnection() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(100_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        let reader = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await reader.fileSize == 100_000)
+
+        world.relay.holdReplies(from: .read)
+        let reads = (0..<10).map { index in
+            Task { try await reader.read(offset: UInt64(index * 10_000), length: 10_000) }
+        }
+        await untilSettled { world.relay.traffic.count(.read) == 8 }
+        // Eight are out and none is answered. One answer lets exactly one more go.
+        world.relay.releaseOneReply()
+        await untilSettled { world.relay.traffic.count(.read) == 9 }
+        world.relay.releaseOneReply()
+        await untilSettled { world.relay.traffic.count(.read) == 10 }
+        world.relay.releaseReplies()
+
+        for (index, read) in reads.enumerated() {
+            #expect(try await read.value == content[(index * 10_000)..<((index + 1) * 10_000)])
+        }
+        await reader.disconnect()
+        #expect(world.relay.traffic.connections == 1)
+    }
 }

@@ -60,22 +60,21 @@ nonisolated struct SMBDelivery: Sendable {
                 clock: clock)
             return SMBDelivery(reader: reader, delivery: delivery)
         } catch MediaDelivery.ProbeFailure.timedOut {
-            // The reader may sit in a native read until its socket timeout, and a drain would
-            // wait behind it. This teardown does not wait: it condemns the borrow.
-            throw ProbeFailure.timedOut(transportFault: await reader.teardownCapturingTransportFault())
+            let transportFault = await reader.hadTransportFault
+            await reader.disconnect()
+            throw ProbeFailure.timedOut(transportFault: transportFault)
         } catch MediaDelivery.ProbeFailure.unreadable(let underlying) {
             let transportFault = await reader.hadTransportFault
-            await reader.drainAndDisconnect()
+            await reader.disconnect()
             throw ProbeFailure.unreadable(underlying, transportFault: transportFault)
         } catch {
-            await reader.drainAndDisconnect()
+            await reader.disconnect()
             throw error
         }
     }
 
-    /// Idempotent. The server stops first and the reader drains second: draining first would
-    /// hand a live serve loop a connection already checked back into the pool. The drain is
-    /// bounded and awaited, so the caller's next fetch cannot overlap it.
+    /// Idempotent. The server stops first and the reader is released second: the other order
+    /// would hand a live serve loop a connection already checked back into the pool.
     ///
     /// - Parameter discardingConnection: the connection is dropped instead of returning to the
     ///   pool. An hours-long playback socket may be degraded without a read ever throwing, so
@@ -83,6 +82,6 @@ nonisolated struct SMBDelivery: Sendable {
     func stop(discardingConnection: Bool = false) async {
         await delivery.stop()
         if discardingConnection { await reader.markUnreusable() }
-        await reader.drainAndDisconnect()
+        await reader.disconnect()
     }
 }

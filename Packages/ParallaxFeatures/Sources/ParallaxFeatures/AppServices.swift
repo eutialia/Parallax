@@ -27,11 +27,8 @@ public struct AppServices {
     /// ONE app-scoped SMB connection pool, shared by the browse listers, the thumbnail provider
     /// and the playback resolver: a browse-then-play flow reuses the same warm authenticated
     /// share connections (and the single cold-connect LAN/WAN classification) instead of
-    /// re-handshaking per surface. The pool also OWNS the lifetime of every POOLED share
-    /// connection — no browse surface may disconnect one — which is what keeps a listing on a
-    /// wedged socket from being freed under its own pending call. (Share ENUMERATION is the
-    /// documented exception: it has no share to key on, so `PooledSMBLister.listShares` owns and
-    /// gracefully tears down a one-shot connection of its own.)
+    /// re-handshaking per surface. Listing a server's shares is the exception: it has no share
+    /// to key on, so it signs in for itself and closes that connection when it is done.
     public let smbConnections: SMBConnections
     /// Builds a lister for a configured SMB server, reading the password from the Keychain
     /// (slot `token-<id>`). The one place SMB listers are constructed for browsing, so every SMB

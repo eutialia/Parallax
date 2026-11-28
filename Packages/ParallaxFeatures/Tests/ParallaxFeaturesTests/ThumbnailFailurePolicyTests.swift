@@ -28,7 +28,7 @@ struct ThumbnailFailurePolicyTests {
 
     static let poisonCases: [PoisonCase] = [
         .init("a transport fault never blames the file",
-              error: HardTimeoutError(), hadTransportFault: true, records: false),
+              error: MediaArtworkProvider.CeilingReached(), hadTransportFault: true, records: false),
         .init("cancellation never blames the file",
               error: CancellationError(), hadTransportFault: false, records: false),
         .init("cancellation during a transport fault still doesn't",
