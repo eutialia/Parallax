@@ -2,9 +2,9 @@ import Foundation
 import Testing
 import ParallaxFileBrowse
 
-/// The resolver's SMB side: directory filtering, the one-video count, URL shape. Which file goes
+/// The resolver's SMB side: directory filtering, the one-video count, path shape. Which file goes
 /// with which video is `SMBSubtitleMatchingTests` and `SMBSubtitleResolverProperties`.
-@Suite("SMBSubtitleResolver")
+@Suite("SidecarSubtitleFinder")
 struct SMBSubtitleResolverTests {
 
     @Test("every subtitle-extension sibling of the video is returned")
@@ -17,7 +17,7 @@ struct SMBSubtitleResolverTests {
         let matches = try await makeSubtitleResolver(videos + subtitles)
             .subtitles(for: "Movie.mkv", in: "Movies")
 
-        #expect(Set(matches.map(\.url.lastPathComponent)) == Set(subtitles.map(\.name)))
+        #expect(Set(matches.map(\.fileName)) == Set(subtitles.map(\.name)))
     }
 
     /// `.sub` is deliberately out of scope (it needs a sibling `.idx`), and non-subtitle siblings
@@ -36,7 +36,7 @@ struct SMBSubtitleResolverTests {
             SMBEntry.file("Movie.vtt"),
         ]).subtitles(for: "Movie.mkv", in: "Movies")
 
-        #expect(matches.map(\.url.lastPathComponent) == ["Movie.vtt"])
+        #expect(matches.map(\.fileName) == ["Movie.vtt"])
     }
 
     /// The count that switches the fallback on is per media-typed entry, and it deliberately counts
@@ -67,17 +67,14 @@ struct SMBSubtitleResolverTests {
             SMBEntry.file("[Grp] Show [02][1080p].chs.ass"),
         ]).subtitles(for: "[Grp] Show [01][1080p].mkv", in: "Movies")
 
-        #expect(matches.map(\.url.lastPathComponent) == ["[Grp] Show [01][1080p].chs.ass"])
+        #expect(matches.map(\.fileName) == ["[Grp] Show [01][1080p].chs.ass"])
         #expect(matches.map(\.label) == ["chs"])
     }
 
-    @Test("returned URLs are credential-free smb://host/share/dir/name")
-    func urlShape() async throws {
-        let resolver = makeSubtitleResolver([SMBEntry.file("Movie.en.srt")], root: "")
-        let matches = try await resolver.subtitles(for: "Movie.mkv", in: "Movies")
-
-        let url = try #require(matches.first?.url)
-        #expect(url.absoluteString == "smb://nas/Media/Movies/Movie.en.srt")
-        #expect(url.absoluteString.contains("@") == false, "credentials are never embedded")
+    @Test("a subtitle's path is the folder's path and its name")
+    func pathShape() async throws {
+        let matches = try await makeSubtitleResolver([SMBEntry.file("Movie.en.srt")])
+            .subtitles(for: "Movie.mkv", in: "/Movies/")
+        #expect(matches.map(\.path) == ["Movies/Movie.en.srt"])
     }
 }

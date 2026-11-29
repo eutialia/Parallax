@@ -85,14 +85,14 @@ nonisolated enum ThumbnailFetchOutcome: Sendable {
 ///
 /// `nonisolated` for the same app-target MainActor-default reason as `WaiterList`.
 nonisolated private struct HostAdmission {
-    var window: SMBAdmissionWindow
-    var seed: SMBLinkClass?
+    var window: AdmissionWindow
+    var seed: LinkClass?
 }
 
 /// Multi-permit, two-band async gate bounding concurrent SMB thumbnail work with a per-host
 /// AIMD admission window.
 ///
-/// Admission is COMPLETION-DRIVEN and PER HOST: each host seeds an `SMBAdmissionWindow` from its
+/// Admission is COMPLETION-DRIVEN and PER HOST: each host seeds an `AdmissionWindow` from its
 /// link class (LAN → 3, WAN/unknown → 1) and then grows on `.success` signals / shrinks on
 /// `.transportFailure`. WAN seeds narrow because 2 concurrent WAN demuxes were measured worse
 /// over VPN (2026-07-10: bandwidth contention, lockstep timeouts each wasting a full 10+ MB
@@ -160,7 +160,7 @@ actor ThumbnailGate {
     /// This is the ONLY place a host's window is seeded or re-seeded: an arrival is a real event
     /// carrying the class the pool believes RIGHT NOW. Everything else (admission scans, the
     /// completion feedback in `signal`) reads the stored window and never writes a seed.
-    func wait(key: SMBThumbnailKey, host: String, link: SMBLinkClass?) async -> Bool {
+    func wait(key: SMBThumbnailKey, host: String, link: LinkClass?) async -> Bool {
         seed(host: host, link: link)
         guard !Task.isCancelled else { return false }
         if admissible(host: host) {
@@ -277,7 +277,7 @@ actor ThumbnailGate {
 
     /// What a host with no stored window is allowed. Unreachable in practice — `wait` seeds before
     /// it asks — it just keeps the read total instead of trapping.
-    private static let unseededLimit = SMBAdmissionWindow(seed: nil).limit
+    private static let unseededLimit = AdmissionWindow(seed: nil).limit
 
     private func account(host: String) {
         inFlight[host, default: 0] += 1
@@ -293,11 +293,11 @@ actor ThumbnailGate {
     /// that DIFFERS from the seed is therefore treated as new evidence and re-seeds the window. A
     /// nil class is NOT: it means "not classified yet", not "the class changed", so it keeps
     /// whatever the earlier evidence built.
-    private func seed(host: String, link: SMBLinkClass?) {
+    private func seed(host: String, link: LinkClass?) {
         if let existing = windows[host] {
             guard let link, link != existing.seed else { return }
         }
-        windows[host] = HostAdmission(window: SMBAdmissionWindow(seed: link), seed: link)
+        windows[host] = HostAdmission(window: AdmissionWindow(seed: link), seed: link)
     }
 
     /// Hands out permits to waiting generations while any waiter's own host is admissible: visible

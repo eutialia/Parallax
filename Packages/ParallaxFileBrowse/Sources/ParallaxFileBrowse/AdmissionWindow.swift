@@ -12,7 +12,7 @@ import Foundation
 /// must be reported as successes so a bad file never shrinks a healthy link; completions that
 /// moved no bytes (cancellation, cache hits, setup failures) must call NEITHER — zero evidence
 /// must not move the window (the gate's `.inconclusive` outcome).
-public struct SMBAdmissionWindow: Sendable, Equatable {
+public struct AdmissionWindow: Sendable, Equatable {
     /// SAFETY BOUND, not an operating cap: AIMD picks the operating point and normally sits below
     /// this. It matches the pool's `maxIdlePerKey` of 4 because past that every check-in tears the
     /// excess connection down, so a 5th or 6th permit buys nothing but a cold connect on the next
@@ -26,7 +26,7 @@ public struct SMBAdmissionWindow: Sendable, Equatable {
     /// contention, lockstep timeouts each wasting a full 10+ MB download) — that measurement is
     /// the *seed*, not a permanent pin; successes still grow the window when the link keeps up.
     /// LAN starts at 3, matching the pre-AIMD global pool size for a healthy local host.
-    public init(seed: SMBLinkClass?) {
+    public init(seed: LinkClass?) {
         switch seed {
         case .lan:
             window = 3.0

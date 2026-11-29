@@ -128,7 +128,7 @@ public final class AppModel {
 
     public func makeSMBAddServer() -> SMBAddServerModel {
         SMBAddServerModel(
-            makeLister: services.makeSMBListerForCredentials,
+            listShares: services.smbConnections.shares,
             serverStore: services.serverStore,
             discovery: services.smbDiscovery,
             lifecycle: lifecycle,
@@ -140,7 +140,7 @@ public final class AppModel {
     public func makeSMBBrowse(_ path: SMBBrowsePath) -> SMBBrowseViewModel {
         SMBBrowseViewModel(
             path: path,
-            makeLister: services.makeSMBLister,
+            openShare: services.openShare,
             artworkProvider: services.mediaArtworkProvider,
             playback: playback,
             onOpen: { [weak self] in self?.trackSMBLevel($0) }
@@ -153,7 +153,7 @@ public final class AppModel {
         SMBPasswordRecoveryModel(
             id: id,
             data: data,
-            makeLister: services.makeSMBListerForCredentials,
+            listShares: services.smbConnections.shares,
             serverStore: services.serverStore,
             clock: clock,
             onRecovered: onRecovered
@@ -177,7 +177,7 @@ public final class AppModel {
         SMBServerSettingsModel(
             id: id,
             data: data,
-            makeLister: services.makeSMBLister,
+            listShares: services.listSMBShares,
             serverStore: services.serverStore,
             router: router,
             routeToSources: { [weak self] in await self?.routeToSources() }

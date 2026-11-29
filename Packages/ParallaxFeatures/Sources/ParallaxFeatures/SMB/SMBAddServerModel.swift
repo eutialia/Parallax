@@ -35,7 +35,7 @@ public final class SMBAddServerModel {
         !host.trimmingCharacters(in: .whitespaces).isEmpty && !isConnecting
     }
 
-    private let makeLister: @Sendable (SMBCredentials) -> any SMBLister
+    private let listShares: @Sendable (SMBCredentials) async throws -> [SMBShare]
     private let serverStore: ServerStore
     private let discovery: SMBBonjourDiscovery
     private let lifecycle: AppLifecycle
@@ -55,14 +55,14 @@ public final class SMBAddServerModel {
     @ObservationIgnored private var stage = "idle"
 
     init(
-        makeLister: @escaping @Sendable (SMBCredentials) -> any SMBLister,
+        listShares: @escaping @Sendable (SMBCredentials) async throws -> [SMBShare],
         serverStore: ServerStore,
         discovery: SMBBonjourDiscovery,
         lifecycle: AppLifecycle,
         clock: any Clock<Duration>,
         onSaved: @escaping () async -> Void
     ) {
-        self.makeLister = makeLister
+        self.listShares = listShares
         self.serverStore = serverStore
         self.discovery = discovery
         self.lifecycle = lifecycle
@@ -94,18 +94,16 @@ public final class SMBAddServerModel {
         connectionError = nil
         isConnecting = true
         stage = "queued"
-        let lister = makeLister(SMBCredentials(
-            host: trimHost, username: trimUser, password: password, domain: domain
-        ))
+        let credentials = SMBCredentials(host: trimHost, username: trimUser, password: password, domain: domain)
 
         // Replace any prior in-flight attempt and HOLD the handle so Cancel / leaving the form can
         // stop it. Post-`await` writes are gated on `!Task.isCancelled` so a backed-out attempt
         // never resurrects the spinner or pushes the share selector over a dismissed form.
         connectTask?.cancel()
-        connectTask = Task {
+        connectTask = Task { [listShares] in
             do {
                 stage = "listing-shares"
-                let shares = try await lister.listShares()
+                let shares = try await listShares(credentials)
                 stage = "listed(\(shares.count))"
                 guard !Task.isCancelled else { return }
                 // A server can enumerate ZERO visible shares (everything hidden/admin —

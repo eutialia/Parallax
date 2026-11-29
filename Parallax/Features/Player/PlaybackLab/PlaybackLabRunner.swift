@@ -125,9 +125,8 @@ final class PlaybackLabRunner {
     /// Lists the lab folder through the browse wall's own listing call, so the
     /// ItemID/URL the resolver sees is indistinguishable from a user tap.
     private func resolveItem(ref: SMBServerRef) async throws -> Item {
-        let lister = try await services.makeSMBLister(ref)
-        let source = SMBFileSource(lister: lister, host: ref.data.host, share: scenario.server.share, root: "")
-        let listing: SMBBrowseListing
+        let source = FileSource(share: try await services.openShare(ref, scenario.server.share))
+        let listing: BrowseListing
         do {
             listing = try await source.browse(in: scenario.path)
         } catch {
@@ -137,10 +136,10 @@ final class PlaybackLabRunner {
             await telemetry.record("listError", [
                 "domain": ns.domain, "code": ns.code, "detail": ns.localizedDescription,
             ])
-            throw SMBFileSource.mapListError(error, share: scenario.server.share, path: scenario.path)
+            throw FileSource.mapListError(error, share: scenario.server.share, path: scenario.path)
         }
         let path = scenario.path.isEmpty ? scenario.file : "\(scenario.path)/\(scenario.file)"
-        let id = SMBFileSource.itemID(share: scenario.server.share, path: path)
+        let id = FileSource.itemID(share: scenario.server.share, path: path)
         guard let item = listing.media.first(where: { $0.id == id }) else {
             throw LabError.fileNotFound(scenario.file)
         }

@@ -36,7 +36,7 @@ actor SMBConnectionPool {
 
     private enum HostLink {
         /// One sign-in is measuring the host. Others asking meanwhile wait for it.
-        case probing(Task<SMBLinkClass?, Never>)
+        case probing(Task<LinkClass?, Never>)
         case failed(at: Duration)
         case measured(SMBLinkHistory)
     }
@@ -124,14 +124,14 @@ actor SMBConnectionPool {
     }
 
     /// How `host`'s sign-ins have gone, nil before the first one finished.
-    func linkClass(host: String) -> SMBLinkClass? {
+    func linkClass(host: String) -> LinkClass? {
         guard case .measured(let history) = links[host] else { return nil }
         return history.linkClass
     }
 
     /// `linkClass`, signing in once to measure a host nobody has signed in to. The connection goes
     /// into the pool, so the first real request uses it. nil when that sign-in fails.
-    func ensureLinkClass(_ target: SMBConnectionTarget) async -> SMBLinkClass? {
+    func ensureLinkClass(_ target: SMBConnectionTarget) async -> LinkClass? {
         switch links[target.host] {
         case .measured(let history):
             return history.linkClass
@@ -142,7 +142,7 @@ actor SMBConnectionPool {
         case .failed, nil:
             break
         }
-        let probe = Task { [weak self] () -> SMBLinkClass? in
+        let probe = Task { [weak self] () -> LinkClass? in
             guard let self else { return nil }
             guard let borrowed = try? await self.checkout(target) else {
                 await self.probeFailed(host: target.host)
@@ -186,20 +186,13 @@ actor SMBConnectionPool {
 
 // MARK: - Link class
 
-/// Whether a host is on the same network or across a tunnel, read off how long signing in takes.
-/// It steers how hard thumbnails are fetched. It says nothing about throughput.
-public enum SMBLinkClass: Sendable, Equatable {
-    case lan
-    case wan
-}
-
 /// What the sign-ins to one host have shown so far.
 struct SMBLinkHistory: Sendable, Equatable {
     /// A sign-in on the same network settles in tens of milliseconds. Over a 130 ms VPN its four
     /// round trips take half a second.
     static let lanThreshold: Duration = .milliseconds(300)
 
-    let linkClass: SMBLinkClass
+    let linkClass: LinkClass
     /// How many sign-ins in a row, up to the latest, were slow.
     let slowRun: Int
 
@@ -227,14 +220,14 @@ struct SMBConnectionKey: Hashable, Sendable {
 
 /// Everything needed to sign in to one share. The password is here and nowhere else: not in the
 /// pool's key, not in a URL, not in a log.
-public struct SMBConnectionTarget: Sendable {
-    public let host: String
-    public let username: String
-    public let password: String
-    public let domain: String
-    public let share: String
+struct SMBConnectionTarget: Sendable {
+    let host: String
+    let username: String
+    let password: String
+    let domain: String
+    let share: String
 
-    public init(host: String, username: String, password: String, domain: String = "", share: String) {
+    init(host: String, username: String, password: String, domain: String = "", share: String) {
         self.host = host
         self.username = username
         self.password = password
@@ -242,7 +235,7 @@ public struct SMBConnectionTarget: Sendable {
         self.share = share
     }
 
-    public init(credentials: SMBCredentials, share: String) {
+    init(credentials: SMBCredentials, share: String) {
         self.init(
             host: credentials.host,
             username: credentials.username,

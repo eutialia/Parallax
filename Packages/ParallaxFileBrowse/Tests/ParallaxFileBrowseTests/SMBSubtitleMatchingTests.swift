@@ -25,7 +25,7 @@ struct SMBSubtitleMatchingTests {
     private func attached(_ pair: Pair, beside others: [String]) async throws -> [String: String] {
         let listing = ([pair.video, pair.subtitle] + others).map { SMBEntry.file($0) }
         let matches = try await makeSubtitleResolver(listing).subtitles(for: pair.video, in: "Movies")
-        return Dictionary(uniqueKeysWithValues: matches.map { ($0.url.lastPathComponent, $0.label) })
+        return Dictionary(uniqueKeysWithValues: matches.map { ($0.fileName, $0.label) })
     }
 
     private func expected(_ pair: Pair) -> [String: String] {

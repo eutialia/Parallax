@@ -55,9 +55,9 @@ extension AppModel {
     private func makeSMBPlayer(
         item: Item, ref: SMBServerRef
     ) -> PlayerViewModel {
-        // Sidecar subtitle URLs are `smb://` (the local server serves only the video file),
-        // which an HTTP fetch can't open — route the SMB scheme through the resolver
-        // (Keychain stays out of the player) and everything else over HTTP.
+        // Sidecar subtitles are named by a `ShareFileURL` (the local server serves only the video
+        // file), which an HTTP fetch can't open: they go through the resolver, which keeps the
+        // Keychain out of the player, and everything else over HTTP.
         let resolver = services.smbPlaybackResolver
         let session = services.urlSession
         return PlayerViewModel(
@@ -73,7 +73,7 @@ extension AppModel {
             audioSession: services.audioSession,
             nowPlaying: services.makeNowPlaying(),
             subtitleFetch: { url in
-                if url.scheme == "smb" {
+                if url.scheme == ShareFileURL.scheme {
                     return await resolver.subtitleData(for: url, ref: ref).map(SubtitleFetchOutcome.data) ?? .rejected
                 }
                 return await Self.fetchSubtitle(url, over: session)

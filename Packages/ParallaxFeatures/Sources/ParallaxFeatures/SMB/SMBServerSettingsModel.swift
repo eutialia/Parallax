@@ -31,7 +31,7 @@ public final class SMBServerSettingsModel {
     /// The set of share names currently toggled on (synced from persisted data on load).
     public private(set) var enabledShares: Set<String> = []
 
-    private let makeLister: (SMBServerRef) async throws -> any SMBLister
+    private let listShares: (SMBServerRef) async throws -> [SMBShare]
     private let serverStore: ServerStore
     private let router: AppRouter
     private let routeToSources: () async -> Void
@@ -47,14 +47,14 @@ public final class SMBServerSettingsModel {
     init(
         id: ServerID,
         data: SMBServerData,
-        makeLister: @escaping (SMBServerRef) async throws -> any SMBLister,
+        listShares: @escaping (SMBServerRef) async throws -> [SMBShare],
         serverStore: ServerStore,
         router: AppRouter,
         routeToSources: @escaping () async -> Void
     ) {
         self.id = id
         self.data = data
-        self.makeLister = makeLister
+        self.listShares = listShares
         self.serverStore = serverStore
         self.router = router
         self.routeToSources = routeToSources
@@ -66,7 +66,7 @@ public final class SMBServerSettingsModel {
         loadState = .loading
         let host = data.host
         do {
-            let fetched = try await makeLister(SMBServerRef(id: id, data: data)).listShares()
+            let fetched = try await listShares(SMBServerRef(id: id, data: data))
             let sorted = fetched.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
             // Seed the toggles from the LIVE store, not the navigation snapshot: the server is
             // captured when the row is tapped and the parent's list isn't refreshed on a toggle, so
@@ -80,11 +80,11 @@ public final class SMBServerSettingsModel {
             // A disappearing view cancels this task; its error must not paint a stale failure state
             // over whatever the next appearance loads.
             guard !Task.isCancelled else { return }
-            // One classification for both throw sites: makeLister's pre-flight already yields a
-            // typed AppError (lost Keychain slot — never reached the server), and listShares' raw
+            // One classification for both throw sites: the password read already yields a
+            // typed AppError (lost Keychain slot — never reached the server), and the listing's raw
             // POSIX failures go through the shared mapper. Either way, auth-shaped faults get the
             // credential recovery instead of a generic host message that reads as connectivity.
-            let appError = (error as? AppError) ?? SMBFileSource.mapShareListError(error, host: host)
+            let appError = (error as? AppError) ?? FileSource.mapShareListError(error, host: host)
             let message: String
             // Both auth shapes are recoverable in place: the slot was lost, or the stored password
             // is stale. Either way the fix is re-entering it, not deleting the server.

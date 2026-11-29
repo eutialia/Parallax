@@ -3,7 +3,7 @@ import ParallaxCoreTestSupport
 import Testing
 import ParallaxFileBrowse
 
-/// Release names as shares hold them, at `SMBSubtitleResolver.subtitles(for:in:)`.
+/// Release names as shares hold them, at `SidecarSubtitleFinder.subtitles(for:in:)`.
 @Suite("Subtitle files matched by name")
 struct SMBSubtitleResolverProperties {
 
@@ -23,13 +23,13 @@ struct SMBSubtitleResolverProperties {
             .joined(separator: [".", " ", "_"].randomElement(using: &random)!)
     }
 
-    private static func listing(_ names: [String]) -> [SMBDirectoryEntry] {
-        names.map { SMBDirectoryEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil) }
+    private static func listing(_ names: [String]) -> [FileEntry] {
+        names.map { FileEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil) }
     }
 
     private static func labels(for video: String, in names: [String]) async throws -> [String: String] {
         let matches = try await makeSubtitleResolver(listing(names)).subtitles(for: video, in: "Movies")
-        return Dictionary(uniqueKeysWithValues: matches.map { ($0.url.lastPathComponent, $0.label) })
+        return Dictionary(uniqueKeysWithValues: matches.map { ($0.fileName, $0.label) })
     }
 
     @Test("a subtitle named for the video is Default, and one named for it plus a tag is labelled by that tag, whatever the letter case or extension")

@@ -1038,8 +1038,8 @@ private struct LoadedSMBWall: View {
         VStack(alignment: .leading, spacing: 0) {
             // Constant bindings — nothing in a preview moves the sort.
             SMBBrowseSortHeader(
-                field: .constant(SMBBrowseSort.default.field),
-                direction: .constant(SMBBrowseSort.default.direction)
+                field: .constant(BrowseSort.default.field),
+                direction: .constant(BrowseSort.default.direction)
             )
             VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
                 SMBBrowseSection("Folders") {

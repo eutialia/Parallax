@@ -8,7 +8,7 @@ import ParallaxSubtitles
 /// delivery reading through it. The reader is this type's from `start` on, whatever happens;
 /// no caller releases it.
 nonisolated struct SMBDelivery: Sendable {
-    private let reader: any SMBShareReading
+    private let reader: any RemoteFile
     private let delivery: MediaDelivery
 
     var url: URL { delivery.url }
@@ -48,7 +48,7 @@ nonisolated struct SMBDelivery: Sendable {
     }
 
     static func start(
-        reader: any SMBShareReading,
+        reader: any RemoteFile,
         fileName: String,
         support: AVPlayerSupport,
         showsHDR: Bool = true,
@@ -61,14 +61,14 @@ nonisolated struct SMBDelivery: Sendable {
             return SMBDelivery(reader: reader, delivery: delivery)
         } catch MediaDelivery.ProbeFailure.timedOut {
             let transportFault = await reader.hadTransportFault
-            await reader.disconnect()
+            await reader.close()
             throw ProbeFailure.timedOut(transportFault: transportFault)
         } catch MediaDelivery.ProbeFailure.unreadable(let underlying) {
             let transportFault = await reader.hadTransportFault
-            await reader.disconnect()
+            await reader.close()
             throw ProbeFailure.unreadable(underlying, transportFault: transportFault)
         } catch {
-            await reader.disconnect()
+            await reader.close()
             throw error
         }
     }
@@ -82,6 +82,6 @@ nonisolated struct SMBDelivery: Sendable {
     func stop(discardingConnection: Bool = false) async {
         await delivery.stop()
         if discardingConnection { await reader.markUnreusable() }
-        await reader.disconnect()
+        await reader.close()
     }
 }

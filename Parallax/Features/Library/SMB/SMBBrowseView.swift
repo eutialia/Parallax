@@ -256,11 +256,11 @@ private struct SMBBrowseLevelView: View {
 /// the same `SMBThumbnailTile` the library grid uses, wrapped in a play button. Each kind is its own
 /// titled section so the boundary reads as an intentional group break, not a ragged half-empty row.
 struct SMBBrowseGrid: View {
-    let folders: [SMBDirectoryEntry]
+    let folders: [FileEntry]
     let media: [Item]
     /// Strict per-item sidecar-image matches (keyed by `ItemID`); threaded into each tile so the
     /// provider prefers a real poster over a frame-grab. Only matched items appear.
-    var artwork: [ItemID: SMBDirectoryEntry] = [:]
+    var artwork: [ItemID: FileEntry] = [:]
     let ref: SMBServerRef
     let share: String
     /// Share-relative path of the level being shown — a child folder's path is `parentPath/name`
@@ -434,19 +434,19 @@ private struct SMBBrowseGridPreview: View {
         id: ServerID(rawValue: "preview"),
         data: SMBServerData(host: "nas.local", username: "guest", domain: "", shares: ["Media"])
     )
-    private let folders: [SMBDirectoryEntry] = [
-        SMBDirectoryEntry(name: "Winter 2024", isDirectory: true, size: 0, modifiedAt: nil),
-        SMBDirectoryEntry(name: "Spring 2024", isDirectory: true, size: 0, modifiedAt: nil),
-        SMBDirectoryEntry(name: "OVAs & Specials", isDirectory: true, size: 0, modifiedAt: nil),
-        SMBDirectoryEntry(name: "Extras", isDirectory: true, size: 0, modifiedAt: nil),
-        SMBDirectoryEntry(name: "Movies", isDirectory: true, size: 0, modifiedAt: nil),
+    private let folders: [FileEntry] = [
+        FileEntry(name: "Winter 2024", isDirectory: true, size: 0, modifiedAt: nil),
+        FileEntry(name: "Spring 2024", isDirectory: true, size: 0, modifiedAt: nil),
+        FileEntry(name: "OVAs & Specials", isDirectory: true, size: 0, modifiedAt: nil),
+        FileEntry(name: "Extras", isDirectory: true, size: 0, modifiedAt: nil),
+        FileEntry(name: "Movies", isDirectory: true, size: 0, modifiedAt: nil),
     ]
     private let media: [Item] = [
         "The Grand Budapest Hotel (2014).mkv", "Sintel.2010.1080p.mp4", "Big Buck Bunny.webm",
         "Tears of Steel.mkv", "Cosmos Laundromat.mp4", "Spring.mkv", "Caminandes.webm",
     ].map { name in
-        SMBFileSource.item(
-            from: SMBDirectoryEntry(name: name, isDirectory: false, size: 1_500_000_000, modifiedAt: nil),
+        FileSource.item(
+            from: FileEntry(name: name, isDirectory: false, size: 1_500_000_000, modifiedAt: nil),
             share: "Media", in: "Anime"
         )
     }

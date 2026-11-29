@@ -93,13 +93,13 @@ struct SubtitleSMBScenarios {
     func aFailedSubtitleListingStillPlays() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         let entries = ["Heat.mp4", "Heat.en.srt"].map {
-            SMBDirectoryEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil)
+            FileEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil)
         }
         world.nas.setListingScript([.entries(entries)])
         world.nas.setContents(AppWorld.mp4Bytes)
         let folder = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
         try await world.until { !folder.isLoading }
-        world.nas.setListingOutcome(.fails(SMBError.timedOut))
+        world.nas.setListingOutcome(.fails(FileShareError.timedOut))
         folder.play(try #require(folder.media.first))
 
         let player = try await world.openPlayer()

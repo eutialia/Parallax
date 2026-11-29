@@ -3,14 +3,14 @@ import Testing
 import ParallaxCore
 import ParallaxFileBrowse
 
-@Suite("SMBFileSource")
+@Suite("FileSource")
 struct SMBFileSourceTests {
 
     // MARK: - Media filter
 
     struct FilterCase: Sendable, CustomTestStringConvertible {
         let name: String
-        let entries: [SMBDirectoryEntry]
+        let entries: [FileEntry]
         let expected: [String]
         var testDescription: String { name }
     }
@@ -44,39 +44,12 @@ struct SMBFileSourceTests {
         #expect(Set(listing.media.map(\.id)) == Set(testCase.expected.map { ItemID(rawValue: "Media:\($0)") }))
     }
 
-    @Test("an empty path lists the configured root; a non-empty path replaces it")
-    func pathReplacesRootRatherThanJoining() async throws {
-        let lister = RecordingPathLister()
-        let source = SMBFileSource(lister: lister, host: "nas", share: "Media", root: "Movies")
-
-        _ = try await source.browse(in: "")
-        _ = try await source.browse(in: "TV/Show")
-
-        #expect(lister.listedPaths == ["Movies", "TV/Show"])
-    }
-
-    // MARK: - playableURL
-
-    @Test("playableURL builds a credential-free smb://host/share/path")
-    func playableURLShape() {
-        let source = makeFileSource([], host: "192.168.1.10", share: "Media", root: "Movies")
-        let url = source.playableURL(for: SMBEntry.file("Movie.mkv"), in: "")
-        #expect(url.absoluteString == "smb://192.168.1.10/Media/Movies/Movie.mkv")
-    }
-
-    @Test("playableURL prefers the browsed path over the configured root")
-    func playableURLUsesTheBrowsedPath() {
-        let source = makeFileSource([], root: "Movies")
-        let url = source.playableURL(for: SMBEntry.file("Ep.mkv"), in: "TV/Show/Season 1")
-        #expect(url.absoluteString == "smb://nas/Media/TV/Show/Season%201/Ep.mkv")
-    }
-
     // MARK: - ItemID codec
 
     @Test("decodeItemID round-trips itemID(share:path:)",
           arguments: ["Movies/Film.mkv", "Film.mkv", "A/B/C/Deep Film.mkv", "Show?/Ep#1.mkv"])
     func itemIDRoundTrips(_ path: String) throws {
-        let decoded = try #require(SMBFileSource.decodeItemID(SMBFileSource.itemID(share: "Media", path: path)))
+        let decoded = try #require(FileSource.decodeItemID(FileSource.itemID(share: "Media", path: path)))
         #expect(decoded.share == "Media")
         #expect(decoded.path == path)
     }
@@ -85,13 +58,13 @@ struct SMBFileSourceTests {
     @Test("decodeItemID rejects ids that can't address a file",
           arguments: ["nocolon", "Media:", ":Movies/Film.mkv", ":"])
     func decodeItemIDRejectsUnaddressable(_ raw: String) {
-        #expect(SMBFileSource.decodeItemID(ItemID(rawValue: raw)) == nil)
+        #expect(FileSource.decodeItemID(ItemID(rawValue: raw)) == nil)
     }
 
     @Test("item(from:in:) encodes the share-relative path, title and size",
           arguments: [("Movies", "Media:Movies/Film.mkv"), ("", "Media:Film.mkv")])
     func itemEncodesPath(_ dirPath: String, _ expectedID: String) throws {
-        let item = SMBFileSource.item(from: SMBEntry.file("Film.mkv", size: 10), share: "Media", in: dirPath)
+        let item = FileSource.item(from: SMBEntry.file("Film.mkv", size: 10), share: "Media", in: dirPath)
 
         #expect(item.id == ItemID(rawValue: expectedID))
         guard case .movie(let movie) = item else {
@@ -136,10 +109,10 @@ struct SMBFileSourceTests {
     /// browse applies the requested sort to BOTH groups. The per-field comparator semantics are
     /// pinned in `SMBBrowseSortTests`; this is the wiring.
     @Test("browse applies the sort to folders and media alike",
-          arguments: [(SMBBrowseSort(field: .name, direction: .ascending), ["Alpha", "Zelda"], ["a", "z"]),
-                      (SMBBrowseSort(field: .name, direction: .descending), ["Zelda", "Alpha"], ["z", "a"])])
+          arguments: [(BrowseSort(field: .name, direction: .ascending), ["Alpha", "Zelda"], ["a", "z"]),
+                      (BrowseSort(field: .name, direction: .descending), ["Zelda", "Alpha"], ["z", "a"])])
     func browseAppliesTheSortToBothGroups(
-        _ sort: SMBBrowseSort,
+        _ sort: BrowseSort,
         _ expectedFolders: [String],
         _ expectedMedia: [String]
     ) async throws {
@@ -214,18 +187,5 @@ struct SMBFileSourceTests {
         ])
         // The image's own size, which the thumbnail work is gated on.
         #expect(listing.artwork[ItemID(rawValue: "Media:Movies/Film.mkv")]?.size == 900)
-    }
-}
-
-/// Records the path each `list` call actually resolved to — the only way to observe root-vs-path
-/// resolution, which produces identical entries either way.
-private final class RecordingPathLister: SMBLister, @unchecked Sendable {
-    private(set) var listedPaths: [String] = []
-
-    func listShares() async throws -> [SMBShare] { [] }
-
-    func list(share: String, path: String) async throws -> [SMBDirectoryEntry] {
-        listedPaths.append(path)
-        return []
     }
 }
