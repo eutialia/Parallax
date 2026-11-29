@@ -295,9 +295,11 @@ actor MediaDemuxer {
         // stream's keyframes were listed from the same seek.
         case .time, .timeBeforeDecodeTime: try seek(toVideoTick: 0)
         }
-        var found: [IndexedKeyframe] = []
-        while let keyframe = try nextKeyframe(before: fileSize) { found.append(keyframe) }
-        return found
+        return try readingOn(ahead: Self.listingReadsAhead) {
+            var found: [IndexedKeyframe] = []
+            while let keyframe = try nextKeyframe(before: fileSize) { found.append(keyframe) }
+            return found
+        }
     }
 
     /// A sample is a seek and a short read far from every other, so the samples of a round
@@ -378,9 +380,11 @@ actor MediaDemuxer {
             // A video span needs nothing stored before its keyframe, and a listed keyframe is
             // where a read can start.
             try seek(to: keyframes[lower])
-            try readVideo(
-                from: lower == 0 ? Int64.min : spanTime(of: keyframes[lower]),
-                to: upper == keyframes.count ? Int64.max : spanTime(of: keyframes[upper]), into: sink)
+            try readingOn(ahead: 1) {
+                try readVideo(
+                    from: lower == 0 ? Int64.min : spanTime(of: keyframes[lower]),
+                    to: upper == keyframes.count ? Int64.max : spanTime(of: keyframes[upper]), into: sink)
+            }
             return
         }
         let audioUpperTime = takingLaterAudio ? Int64.max : upperTime
@@ -396,9 +400,11 @@ actor MediaDemuxer {
             } else {
                 try seek(to: keyframes[first])
             }
-            _ = try readAudio(
-                stream, from: earliest, to: audioUpperTime, videoEnd: upperTime, clock: clock,
-                startedEarlyEnough: true, into: sink)
+            _ = try readingOn(ahead: 1) {
+                try readAudio(
+                    stream, from: earliest, to: audioUpperTime, videoEnd: upperTime, clock: clock,
+                    startedEarlyEnough: true, into: sink)
+            }
             return
         }
         // Audio may be stored ahead of the keyframe it plays with, so the read starts earlier.
@@ -422,12 +428,26 @@ actor MediaDemuxer {
             }
             back = looked
             try seek(toByte: start ?? floor)
-            let tookItAll = try readAudio(
-                stream, from: earliest, to: audioUpperTime, videoEnd: upperTime, clock: clock,
-                startedEarlyEnough: start == nil, into: sink)
+            let tookItAll = try readingOn(ahead: 1) {
+                try readAudio(
+                    stream, from: earliest, to: audioUpperTime, videoEnd: upperTime, clock: clock,
+                    startedEarlyEnough: start == nil, into: sink)
+            }
             if tookItAll { return }
             back *= 2
         }
+    }
+
+    /// A listing reads the whole file and nothing drops it for another place, so 8 MB of it are
+    /// on their way at a time. A span's read is dropped at a seek, and leaves 2 MB behind.
+    private static let listingReadsAhead = 4
+
+    /// Runs a read that takes every packet up to where it ends, so `ahead` reads' worth of what
+    /// it comes to next are asked for before it reaches them.
+    private func readingOn<T>(ahead: Int, _ read: () throws -> T) rethrows -> T {
+        source.readsAhead = ahead
+        defer { source.readsAhead = 0 }
+        return try read()
     }
 
     /// `read`'s packets, collected.

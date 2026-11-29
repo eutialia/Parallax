@@ -12,6 +12,9 @@ final class DemuxerSource {
 
     private let cache: SessionBlockCache
     private var position: Int64 = 0
+    /// How many reads' worth after the block libavformat takes it comes to next: none while it
+    /// looks for something it stops at.
+    var readsAhead = 0
     /// What this demuxer's reads have fetched from the reader, rather than found kept.
     private(set) var bytesFetched = 0
     /// libavformat reports a failed read as a bare code. The reader's own error waits here for
@@ -67,7 +70,7 @@ final class DemuxerSource {
         let start = Int(position - index * Int64(SessionBlockCache.blockSize))
         // A reader may answer with less than was asked. The block then stops before `position`,
         // and what is there is still to be read.
-        let read = cache.block(index, fetched: &bytesFetched).flatMap { block in
+        let read = cache.block(index, ahead: readsAhead, fetched: &bytesFetched).flatMap { block in
             start < block.count
                 ? .success(block.dropFirst(start).prefix(length))
                 : cache.uncached(at: position, length: length, fetched: &bytesFetched)
