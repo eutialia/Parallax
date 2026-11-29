@@ -178,7 +178,9 @@ final class SessionBlockCache: @unchecked Sendable {
                 kept[oldest.key] = nil
             }
         }
-        uncounted.formIntersection(kept.keys)
+        // A block read ahead that was dropped before a demuxer took it is counted by whoever
+        // fetches it again.
+        uncounted = uncounted.filter(isPresent)
         condition.broadcast()
     }
 
