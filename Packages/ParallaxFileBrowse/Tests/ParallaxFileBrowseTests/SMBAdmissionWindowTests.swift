@@ -5,16 +5,16 @@ import ParallaxFileBrowse
 /// Pins the pure AIMD policy behind per-host thumbnail admission — seed widths, additive growth
 /// paced by the current limit, the hard ceiling, multiplicative shrink with a floor of 1, and
 /// recovery after a shrink. No actor, no queue; the gate integration lives in app-hosted tests.
-@Suite("SMBAdmissionWindow", .timeLimit(.minutes(3)))
+@Suite("AdmissionWindow", .timeLimit(.minutes(3)))
 struct SMBAdmissionWindowTests {
 
     struct SeedCase: Sendable, CustomTestStringConvertible {
         let name: String
-        let seed: SMBLinkClass?
+        let seed: LinkClass?
         let expectedLimit: Int
         var testDescription: String { name }
 
-        init(_ name: String, seed: SMBLinkClass?, expectedLimit: Int) {
+        init(_ name: String, seed: LinkClass?, expectedLimit: Int) {
             self.name = name
             self.seed = seed
             self.expectedLimit = expectedLimit
@@ -29,13 +29,13 @@ struct SMBAdmissionWindowTests {
 
     @Test("seed values per link class set the starting limit", arguments: seedCases)
     func seedLimits(_ testCase: SeedCase) {
-        let window = SMBAdmissionWindow(seed: testCase.seed)
+        let window = AdmissionWindow(seed: testCase.seed)
         #expect(window.limit == testCase.expectedLimit)
     }
 
     @Test("a full window of successes earns exactly one more integer slot")
     func growthNeedsFullWindowOfSuccesses() {
-        var window = SMBAdmissionWindow(seed: .lan)
+        var window = AdmissionWindow(seed: .lan)
         #expect(window.limit == 3)
 
         // Two successes on a limit-3 window must not raise the integer limit yet.
@@ -51,7 +51,7 @@ struct SMBAdmissionWindowTests {
 
     @Test("repeated successes never push the limit past the ceiling of 4")
     func ceilingCapsGrowth() {
-        var window = SMBAdmissionWindow(seed: .lan)
+        var window = AdmissionWindow(seed: .lan)
         // Far more than enough successes to climb past 4 if the ceiling were missing.
         for _ in 0..<200 {
             window.recordSuccess()
@@ -61,7 +61,7 @@ struct SMBAdmissionWindowTests {
 
     @Test("transport failure halves a wide window; floor stays at 1")
     func halvingAndFloor() {
-        var wide = SMBAdmissionWindow(seed: .lan)
+        var wide = AdmissionWindow(seed: .lan)
         // Grow past seed so the post-halve limit is observable (and not still 3).
         for _ in 0..<3 { wide.recordSuccess() }  // 3 → 4
         #expect(wide.limit == 4)
@@ -69,7 +69,7 @@ struct SMBAdmissionWindowTests {
         // window was 4.0 → 2.0; limit floors to 2.
         #expect(wide.limit == 2)
 
-        var floor = SMBAdmissionWindow(seed: .wan)
+        var floor = AdmissionWindow(seed: .wan)
         #expect(floor.limit == 1)
         floor.recordTransportFailure()
         #expect(floor.limit == 1)
@@ -79,7 +79,7 @@ struct SMBAdmissionWindowTests {
 
     @Test("a window that just failed can grow again on subsequent successes")
     func recoveryAfterShrink() {
-        var window = SMBAdmissionWindow(seed: .lan)
+        var window = AdmissionWindow(seed: .lan)
         for _ in 0..<3 { window.recordSuccess() }  // 3 → 4
         window.recordTransportFailure()            // 4 → 2
         #expect(window.limit == 2)

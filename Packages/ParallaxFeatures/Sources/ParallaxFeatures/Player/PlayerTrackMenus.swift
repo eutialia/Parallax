@@ -143,7 +143,7 @@ enum PlayerTrackMenus {
     /// resolver's `[index: label]`. Builds the same `.jellyfinStream`-id, client-rendered
     /// external tracks (so `selectSubtitleTrack` → `activateSidecarSubtitle` → the overlay
     /// path works identically) with the resolver's labels and the file extension as detail.
-    /// Ordered by index for a stable menu. `SMBSubtitleResolver` matches only the formats
+    /// Ordered by index for a stable menu. `SidecarSubtitleFinder` matches only the formats
     /// the renderer can draw, so every URL here is a row.
     static func externalSubtitleTracks(urls: [Int: URL], labels: [Int: String]) -> [SubtitleTrack] {
         let built = urls.keys.sorted().compactMap { index -> (track: SubtitleTrack, raw: String)? in

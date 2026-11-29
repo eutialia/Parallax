@@ -1,26 +1,12 @@
 import Foundation
 import ParallaxCore
 
-/// What a file's owner needs from its reader beyond the reads.
-public protocol SMBShareReading: RandomAccessReading {
-    /// Whether any request of this reader failed because the link did: the socket died, the
-    /// sign-in could not connect, or a reply did not come. A caller uses it to not blame the file.
-    var hadTransportFault: Bool { get async }
-    /// Ends the reader. Reads still waiting fail as cancelled at once, and the connection goes
-    /// back to the pool without waiting for the server.
-    func disconnect() async
-    /// Makes `disconnect` close the connection instead of returning it. For a connection held so
-    /// long, by a playback of hours, that it may have degraded without a read ever failing.
-    func markUnreusable() async
-}
-
-/// One file on a share, read at any offset: for the container probe, a sidecar image, and the
-/// local server that feeds AVPlayer.
+/// One file on an SMB share.
 ///
 /// The reader borrows one connection from the pool on its first request, opens the file once and
-/// keeps it open until `disconnect`. Reads started together are on the wire together, up to
+/// keeps it open until `close`. Reads started together are on the wire together, up to
 /// `maxOverlappingReads`.
-actor SMBRandomAccessReader: SMBShareReading {
+actor SMBRandomAccessReader: RemoteFile {
     /// The most that was measured: opening a 20 GB file took 6.6 s with one read at a time and
     /// 1.5 s with the file kept open and reads overlapping.
     static let maxOverlappingReads = 8
@@ -35,7 +21,7 @@ actor SMBRandomAccessReader: SMBShareReading {
         /// Requests that arrive while the first one is still opening the file wait for the same open.
         case opening(Task<Opened, any Error>)
         case open(Opened)
-        /// After `disconnect`, for good: a late read must not borrow a connection nothing returns.
+        /// After `close`, for good: a late read must not borrow a connection nothing returns.
         case closed
     }
 
@@ -94,7 +80,7 @@ actor SMBRandomAccessReader: SMBShareReading {
         unreusable = true
     }
 
-    func disconnect() async {
+    func close() async {
         guard case .open(let opened) = access else {
             access = .closed
             return
@@ -122,7 +108,7 @@ actor SMBRandomAccessReader: SMBShareReading {
         }
     }
 
-    /// A waiter resumes after the open published itself, and a `disconnect` can run in between.
+    /// A waiter resumes after the open published itself, and a `close` can run in between.
     private func opened(by opening: Task<Opened, any Error>) async throws -> Opened {
         let opened = try await opening.value
         guard case .open = access else { throw CancellationError() }
@@ -146,7 +132,7 @@ actor SMBRandomAccessReader: SMBShareReading {
             throw error
         }
         guard case .opening = access else {
-            // `disconnect` ran while the file was opening and had nothing to give back.
+            // `close` ran while the file was opening and had nothing to give back.
             borrowed.connection.release(file)
             await pool.checkin(borrowed)
             throw CancellationError()
@@ -157,7 +143,7 @@ actor SMBRandomAccessReader: SMBShareReading {
     }
 
     private func note(_ error: any Error) {
-        if let failure = error as? SMBError, failure.isTransport { transportFaulted = true }
+        if let failure = error as? FileShareError, failure.isTransport { transportFaulted = true }
     }
 
     // MARK: - Overlap

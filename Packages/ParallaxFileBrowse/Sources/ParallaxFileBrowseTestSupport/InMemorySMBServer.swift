@@ -4,12 +4,13 @@ import ParallaxCoreTestSupport
 import ParallaxFileBrowse
 
 /// An SMB server that exists only in memory, behind the same `SMBConnections` face the app uses.
+/// Its shares pass the cases every share passes (`FileShareContractCases`).
 ///
 /// A scenario scripts what its folders list and its files hold, makes a request fail, or holds
 /// requests at a gate, and reads back what was asked of it. Sign-ins are kept and reused the way
-/// the real pool keeps them, so a scenario can tell a reader that gave its connection back from
+/// the real pool keeps them, so a scenario can tell a file that gave its connection back from
 /// one that did not.
-public final class FakeSMBWorld: @unchecked Sendable {
+public final class InMemorySMBServer: @unchecked Sendable {
 
     /// The clock a sign-in's latency is counted on.
     public let clock: TestClock
@@ -28,7 +29,7 @@ public final class FakeSMBWorld: @unchecked Sendable {
 
     /// What listing a folder does.
     public enum ListingOutcome: Sendable {
-        case entries([SMBDirectoryEntry])
+        case entries([FileEntry])
         case fails(any Error)
     }
 
@@ -41,7 +42,7 @@ public final class FakeSMBWorld: @unchecked Sendable {
     /// Every sign-in passes here first. Closed, it is a host that never answers.
     public let connectGate = AsyncGate()
     /// Every listing, size and read passes here once signed in. Closed, it is a server that
-    /// stopped answering. A reader's requests waiting here fail as cancelled when it disconnects.
+    /// stopped answering. A file's requests waiting here fail as cancelled when it is closed.
     public let operationGate = AsyncGate()
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -51,7 +52,7 @@ public final class FakeSMBWorld: @unchecked Sendable {
         var flushes = 0
         /// Unused signed-in connections, by what they were signed in as.
         var idle: [String: Int] = [:]
-        var linkClasses: [String: SMBLinkClass] = [:]
+        var linkClasses: [String: LinkClass] = [:]
         var latencyByHost: [String: Duration] = [:]
         var password: String?
         var contents = Data()
@@ -60,7 +61,7 @@ public final class FakeSMBWorld: @unchecked Sendable {
         var listingOutcome = ListingOutcome.entries([])
         var listingScript: [ListingOutcome] = []
         var shareListOutcome = ShareListOutcome.shares([])
-        var folders: [FolderKey: [SMBDirectoryEntry]] = [:]
+        var folders: [FolderKey: [FileEntry]] = [:]
         var readRanges: [Range<UInt64>] = []
         var readPaths: [String] = []
         var listedPaths: [String] = []
@@ -113,7 +114,7 @@ public final class FakeSMBWorld: @unchecked Sendable {
     }
 
     /// What one folder of one share lists. `path` is share-relative; the root is `""`.
-    public func setFolder(_ entries: [SMBDirectoryEntry], share: String, path: String = "") {
+    public func setFolder(_ entries: [FileEntry], share: String, path: String = "") {
         state.withLock { $0.folders[FolderKey(share: share, path: path)] = entries }
     }
 
@@ -125,15 +126,12 @@ public final class FakeSMBWorld: @unchecked Sendable {
     /// The face the app is given.
     public func connections() -> SMBConnections {
         SMBConnections(
-            lister: { FakeSMBWorldLister(world: self, credentials: $0) },
-            reader: { FakeSMBReader(world: self, target: $0, path: $1) },
-            linkClass: { host in self.state.withLock { $0.linkClasses[host] } },
-            ensureLinkClass: { target in
-                if let known = self.state.withLock({ $0.linkClasses[target.host] }) { return known }
-                guard (try? await self.borrow(target)) != nil else { return nil }
-                self.giveBack(target)
-                return self.state.withLock { $0.linkClasses[target.host] }
+            shares: { credentials in
+                try await self.signIn(Target(credentials: credentials, share: "IPC$"))
+                try await self.pass(self.operationGate)
+                return try self.shares()
             },
+            share: { InMemoryShare(world: self, target: Target(credentials: $0, share: $1)) },
             flushIdle: {
                 self.state.withLock {
                     $0.flushes += 1
@@ -145,8 +143,19 @@ public final class FakeSMBWorld: @unchecked Sendable {
 
     // MARK: - Connections
 
+    /// What one connection is signed in as.
+    struct Target: Sendable {
+        let credentials: SMBCredentials
+        let share: String
+        var host: String { credentials.host }
+    }
+
+    func linkClass(host: String) -> LinkClass? {
+        state.withLock { $0.linkClasses[host] }
+    }
+
     /// Takes an unused connection signed in as `target`, or signs in.
-    func borrow(_ target: SMBConnectionTarget) async throws {
+    func borrow(_ target: Target) async throws {
         let key = Self.key(target)
         let kept = state.withLock { state in
             guard let count = state.idle[key], count > 0 else { return false }
@@ -158,29 +167,30 @@ public final class FakeSMBWorld: @unchecked Sendable {
         state.withLock { $0.linkClasses[target.host] = latency < .milliseconds(300) ? .lan : .wan }
     }
 
-    func giveBack(_ target: SMBConnectionTarget) {
+    func giveBack(_ target: Target) {
         state.withLock { $0.idle[Self.key(target), default: 0] += 1 }
     }
 
     /// One sign-in, and how long it took.
     @discardableResult
-    func signIn(_ target: SMBConnectionTarget) async throws -> Duration {
+    func signIn(_ target: Target) async throws -> Duration {
         try await pass(connectGate)
         let (accepted, latency): (Bool, Duration) = state.withLock { state in
             state.signIns += 1
-            return (state.password.map { $0 == target.password } ?? true, state.latencyByHost[target.host] ?? .zero)
+            return (state.password.map { $0 == target.credentials.password } ?? true, state.latencyByHost[target.host] ?? .zero)
         }
-        guard accepted else { throw SMBError.signInRefused }
+        guard accepted else { throw FileShareError.signInRefused }
         if latency > .zero { clock.advance(by: latency) }
         return latency
     }
 
-    private static func key(_ target: SMBConnectionTarget) -> String {
-        [target.host, target.domain, target.username, target.share, target.password].joined(separator: "\u{0}")
+    private static func key(_ target: Target) -> String {
+        let account = target.credentials
+        return [account.host, account.domain, account.username, target.share, account.password].joined(separator: "\u{0}")
     }
 
     /// Passes `gate`, or throws when the caller is cancelled while it waits there.
-    func pass(_ gate: AsyncGate, into waiter: FakeSMBWaiter = FakeSMBWaiter()) async throws {
+    func pass(_ gate: AsyncGate, into waiter: InMemoryWaiter = InMemoryWaiter()) async throws {
         Task {
             await gate.pass()
             waiter.finish(.success(()))
@@ -212,7 +222,7 @@ public final class FakeSMBWorld: @unchecked Sendable {
         return data.subdata(in: Int(range.lowerBound)..<Int(min(range.upperBound, UInt64(data.count))))
     }
 
-    func list(share: String, path: String) throws -> [SMBDirectoryEntry] {
+    func list(share: String, path: String) throws -> [FileEntry] {
         let outcome = state.withLock { state -> ListingOutcome in
             state.listedPaths.append(path.isEmpty ? "/" : path)
             if let entries = state.folders[FolderKey(share: share, path: path)] { return .entries(entries) }
@@ -233,37 +243,47 @@ public final class FakeSMBWorld: @unchecked Sendable {
     }
 }
 
-private struct FakeSMBWorldLister: SMBLister {
-    let world: FakeSMBWorld
-    let credentials: SMBCredentials
+private struct InMemoryShare: FileShare {
+    let world: InMemorySMBServer
+    let target: InMemorySMBServer.Target
 
-    func listShares() async throws -> [SMBShare] {
-        try await world.signIn(SMBConnectionTarget(credentials: credentials, share: "IPC$"))
-        try await world.pass(world.operationGate)
-        return try world.shares()
-    }
+    var name: String { target.share }
 
-    func list(share: String, path: String) async throws -> [SMBDirectoryEntry] {
-        let target = SMBConnectionTarget(credentials: credentials, share: share)
+    func list(_ path: String) async throws -> [FileEntry] {
         try await world.borrow(target)
         defer { world.giveBack(target) }
         try await world.pass(world.operationGate)
-        return try world.list(share: share, path: path)
+        return try world.list(share: target.share, path: path)
+    }
+
+    func open(_ path: String) -> any RemoteFile {
+        InMemoryFile(world: world, target: target, path: path)
+    }
+
+    var linkClass: LinkClass? {
+        get async { world.linkClass(host: target.host) }
+    }
+
+    func measureLinkClass() async -> LinkClass? {
+        if let known = world.linkClass(host: target.host) { return known }
+        guard (try? await world.borrow(target)) != nil else { return nil }
+        world.giveBack(target)
+        return world.linkClass(host: target.host)
     }
 }
 
-private actor FakeSMBReader: SMBShareReading {
-    private let world: FakeSMBWorld
-    private let target: SMBConnectionTarget
+private actor InMemoryFile: RemoteFile {
+    private let world: InMemorySMBServer
+    private let target: InMemorySMBServer.Target
     private let path: String
     private var holdsConnection = false
     private var isClosed = false
     private var isUnreusable = false
     private var transportFaulted = false
-    private var waiting: [Int: FakeSMBWaiter] = [:]
+    private var waiting: [Int: InMemoryWaiter] = [:]
     private var nextRequest = 0
 
-    init(world: FakeSMBWorld, target: SMBConnectionTarget, path: String) {
+    init(world: InMemorySMBServer, target: InMemorySMBServer.Target, path: String) {
         self.world = world
         self.target = target
         self.path = path
@@ -289,7 +309,7 @@ private actor FakeSMBReader: SMBShareReading {
         isUnreusable = true
     }
 
-    func disconnect() {
+    func close() {
         guard !isClosed else { return }
         isClosed = true
         for waiter in waiting.values { waiter.finish(.failure(CancellationError())) }
@@ -308,7 +328,7 @@ private actor FakeSMBReader: SMBShareReading {
                 }
                 holdsConnection = true
             }
-            let waiter = FakeSMBWaiter()
+            let waiter = InMemoryWaiter()
             let id = nextRequest
             nextRequest += 1
             waiting[id] = waiter
@@ -316,15 +336,15 @@ private actor FakeSMBReader: SMBShareReading {
             try await world.pass(world.operationGate, into: waiter)
             return try answer()
         } catch {
-            if let failure = error as? SMBError, failure.isTransport { transportFaulted = true }
+            if let failure = error as? FileShareError, failure.isTransport { transportFaulted = true }
             throw error
         }
     }
 }
 
-/// One wait that ends when its gate opens, when the reader disconnects, or when the caller is
+/// One wait that ends when its gate opens, when the file is closed, or when the caller is
 /// cancelled, whichever is first.
-final class FakeSMBWaiter: Sendable {
+final class InMemoryWaiter: Sendable {
     private struct State {
         var result: Result<Void, any Error>?
         var continuation: CheckedContinuation<Void, any Error>?

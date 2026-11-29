@@ -9,9 +9,9 @@ import ParallaxFileBrowse
 enum SMBBrowseSortVocabulary {
     /// Human-language direction pair for a field — what ascending/descending MEAN for it, natural
     /// order first. Shares the generic `SortDirectionOption` shape with `LibrarySortVocabulary`.
-    typealias DirectionOption = SortDirectionOption<SMBBrowseSort.Direction>
+    typealias DirectionOption = SortDirectionOption<BrowseSort.Direction>
 
-    static func label(for field: SMBBrowseSort.Field) -> String {
+    static func label(for field: BrowseSort.Field) -> String {
         switch field {
         case .name: "Name"
         case .dateModified: "Date Modified"
@@ -19,7 +19,7 @@ enum SMBBrowseSortVocabulary {
         }
     }
 
-    static func directionOptions(for field: SMBBrowseSort.Field) -> [DirectionOption] {
+    static func directionOptions(for field: BrowseSort.Field) -> [DirectionOption] {
         switch field {
         case .name:
             [
@@ -39,14 +39,14 @@ enum SMBBrowseSortVocabulary {
 /// iPhone/iPad nav-bar SMB sort menu: the direction tiles and the SMB field set (sort-only — no
 /// genre submenu, unlike the Jellyfin `LibrarySortMenuButton`).
 struct SMBBrowseSortButton: View {
-    let field: SMBBrowseSort.Field
-    let direction: SMBBrowseSort.Direction
-    let onSelectField: (SMBBrowseSort.Field) -> Void
-    let onSelectDirection: (SMBBrowseSort.Direction) -> Void
+    let field: BrowseSort.Field
+    let direction: BrowseSort.Direction
+    let onSelectField: (BrowseSort.Field) -> Void
+    let onSelectDirection: (BrowseSort.Direction) -> Void
 
     var body: some View {
         Menu {
-            SortMenuSections(fields: SMBBrowseSort.Field.allCases, field: field,
+            SortMenuSections(fields: BrowseSort.Field.allCases, field: field,
                              fieldLabel: SMBBrowseSortVocabulary.label(for:),
                              directionOptions: SMBBrowseSortVocabulary.directionOptions(for: field),
                              direction: direction,
@@ -70,8 +70,8 @@ struct SMBBrowseSortButton: View {
 /// tiles started ~104pt above the skeleton's and the render certified a screen the app never draws.
 /// `SMBBrowseSortChipSkeleton` stands in for exactly this row.
 struct SMBBrowseSortHeader: View {
-    @Binding var field: SMBBrowseSort.Field
-    @Binding var direction: SMBBrowseSort.Direction
+    @Binding var field: BrowseSort.Field
+    @Binding var direction: BrowseSort.Direction
 
     var body: some View {
         #if os(tvOS)
@@ -112,8 +112,8 @@ struct SMBBrowseSortChipSkeleton: View {
         #if os(tvOS)
         // Constant bindings, not `@State`: nothing can move them — the chip is hidden and disabled.
         SMBBrowseSortChip(
-            field: .constant(SMBBrowseSort.default.field),
-            direction: .constant(SMBBrowseSort.default.direction)
+            field: .constant(BrowseSort.default.field),
+            direction: .constant(BrowseSort.default.direction)
         )
         .skeletonStandIn(in: Capsule())
         .disabled(true)
@@ -132,8 +132,8 @@ struct SMBBrowseSortChipSkeleton: View {
 /// grid). Mirrors the `LibraryGridView` header chip: an untinted native `.glass` Menu with inline
 /// pickers (a tint recolors the tvOS focus platter, see `libraryHeaderMenu`).
 struct SMBBrowseSortChip: View {
-    @Binding var field: SMBBrowseSort.Field
-    @Binding var direction: SMBBrowseSort.Direction
+    @Binding var field: BrowseSort.Field
+    @Binding var direction: BrowseSort.Direction
 
     var body: some View {
         Menu {
@@ -144,7 +144,7 @@ struct SMBBrowseSortChip: View {
             }
             .pickerStyle(.inline)
             Picker("Sort By", selection: $field) {
-                ForEach(SMBBrowseSort.Field.allCases, id: \.self) { f in
+                ForEach(BrowseSort.Field.allCases, id: \.self) { f in
                     Text(SMBBrowseSortVocabulary.label(for: f)).tag(f)
                 }
             }

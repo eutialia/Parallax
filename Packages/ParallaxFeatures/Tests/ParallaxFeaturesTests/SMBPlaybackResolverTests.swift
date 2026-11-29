@@ -13,12 +13,12 @@ import ParallaxCoreTestSupport
 // MARK: - Scripted sibling listing
 
 /// What the video's folder lists, on every call. The resolver lists it through the real pooled
-/// lister over `FakeSMBWorld`.
+/// lister over `InMemorySMBServer`.
 private final class SiblingListing {
-    let entries: [SMBDirectoryEntry]
+    let entries: [FileEntry]
     var shouldThrow = false
 
-    init(entries: [SMBDirectoryEntry]) {
+    init(entries: [FileEntry]) {
         self.entries = entries
     }
 
@@ -60,7 +60,7 @@ struct SMBPlaybackResolverTests {
         listing: SiblingListing,
         resumeStore: SMBResumeStore? = nil,
         contents: Data? = AppWorld.mp4Bytes,
-        world: FakeSMBWorld? = nil
+        world: InMemorySMBServer? = nil
     ) async throws -> SMBPlaybackResolver {
         let store = makeIsolatedServerStore(label: "SMBPlaybackResolverTests")
         if let seedPassword {
@@ -68,11 +68,11 @@ struct SMBPlaybackResolverTests {
             try #require(id == makeRef().id, "makeRef()'s id must be the one addSMBServer derives")
         }
         let clock = TestClock()
-        let world = world ?? FakeSMBWorld(clock: clock)
+        let world = world ?? InMemorySMBServer(clock: clock)
         if let contents {
             world.setContents(contents)
         } else {
-            world.setFileSizeOutcome(.fails(SMBError.connectionLost))
+            world.setFileSizeOutcome(.fails(FileShareError.connectionLost))
         }
         world.setListingOutcome(listing.shouldThrow ? .fails(SiblingListing.StubError.listFailed) : .entries(listing.entries))
         return SMBPlaybackResolver(
@@ -135,9 +135,9 @@ struct SMBPlaybackResolverTests {
 
     @Test("a file that vanished since the listing fails as not found, not as a dropped connection")
     func vanishedFileFailsAsNotFound() async throws {
-        let world = FakeSMBWorld(clock: TestClock())
+        let world = InMemorySMBServer(clock: TestClock())
         let resolver = try await makeResolver(listing: SiblingListing(entries: []), world: world)
-        world.setFileSizeOutcome(.fails(SMBError.notFound))
+        world.setFileSizeOutcome(.fails(FileShareError.notFound))
 
         do {
             let result = try await resolver.resolve(makeItem(), ref: makeRef())
@@ -150,7 +150,7 @@ struct SMBPlaybackResolverTests {
 
     @Test("a played file's connection is dropped at cleanup, never returned to the pool")
     func playedFileDiscardsItsConnection() async throws {
-        let world = FakeSMBWorld(clock: TestClock())
+        let world = InMemorySMBServer(clock: TestClock())
         let resolver = try await makeResolver(listing: SiblingListing(entries: []), world: world)
 
         let result = try await resolver.resolve(makeItem(), ref: makeRef())

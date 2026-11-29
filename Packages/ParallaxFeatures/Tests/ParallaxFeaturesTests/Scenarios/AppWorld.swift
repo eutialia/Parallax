@@ -27,7 +27,7 @@ final class AppWorld {
     private(set) var app: AppModel
     let clock: TestClock
     /// Every SMB host the app connects to; scenarios script one NAS.
-    let nas: FakeSMBWorld
+    let nas: InMemorySMBServer
     let thumbnailer: RecordingThumbnailer
     /// Every playback engine the app built, in build order. The last one is playing.
     let engines: EngineLedger
@@ -92,7 +92,7 @@ final class AppWorld {
         let origin = clock.now
         let lan = try ScriptedLAN(lanServers)
         let keychain = FakeKeychain()
-        let nas = FakeSMBWorld(clock: clock)
+        let nas = InMemorySMBServer(clock: clock)
         let bonjour = ScriptedBonjour()
         let thumbnailer = RecordingThumbnailer()
         let engines = EngineLedger()
@@ -152,7 +152,7 @@ final class AppWorld {
 
     private init(
         environment: AppEnvironment, servers: [FakeJellyfinServer], clock: TestClock,
-        nas: FakeSMBWorld, thumbnailer: RecordingThumbnailer,
+        nas: InMemorySMBServer, thumbnailer: RecordingThumbnailer,
         engines: EngineLedger, audioSession: RecordingAudioSession, keychain: FakeKeychain,
         lan: ScriptedLAN, bonjour: ScriptedBonjour, reachability: ScriptedReachability, display: ScriptedDisplay,
         suiteName: String,
@@ -286,7 +286,7 @@ final class AppWorld {
     ) async throws {
         let names = [name] + siblings.keys.sorted()
         nas.setFolder(
-            names.map { SMBDirectoryEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil) }, share: "Media")
+            names.map { FileEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil) }, share: "Media")
         nas.setContents(contents)
         siblings.forEach { nas.setContents($1, atPath: $0) }
         let folder = await openSMBFolder(Self.smbRef, share: "Media")

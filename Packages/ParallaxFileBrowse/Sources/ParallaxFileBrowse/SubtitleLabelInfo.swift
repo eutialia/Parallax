@@ -1,7 +1,7 @@
 import Foundation
 import ParallaxCore
 
-/// Structured reading of a sidecar-subtitle label (`SMBSubtitleMatch.label`) — the
+/// Structured reading of a sidecar-subtitle label (`SidecarSubtitle.label`) — the
 /// filename-derived tag soup like `"zh.hi"`, `"en.forced"`, `"jptc"` — so menus can
 /// name the track the way server-backed sources do ("Chinese" + an SDH badge)
 /// instead of echoing the raw suffix.

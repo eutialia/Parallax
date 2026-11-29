@@ -5,7 +5,7 @@ import ParallaxFileBrowse
 import ParallaxJellyfin
 
 /// Navigation value for one level of an SMB share browse. Drilling into a folder just pushes a new
-/// value with the child's path. The lister/`SMBFileSource` is deliberately NOT carried here —
+/// value with the child's path. The lister/`FileSource` is deliberately NOT carried here —
 /// neither is `Hashable` — so each level's `SMBBrowseViewModel` builds its own from `ref` in
 /// `open()`. Rebuilding is cheap: the lister only borrows from the shared connection pool.
 public struct SMBBrowsePath: Hashable {
@@ -26,7 +26,7 @@ public struct SMBBrowsePath: Hashable {
 /// Backs one level of `SMBBrowseView`: builds the level's lister (`open()`), lists a single
 /// directory of a share into sorted subfolders (drill targets) and playable media, warms the
 /// thumbnails a viewport ahead, and plays a tapped file. One view model per browsed level — each
-/// builds its own lister/`SMBFileSource` (a lister can't ride the `Hashable` nav value). The lister
+/// builds its own lister/`FileSource` (a lister can't ride the `Hashable` nav value). The lister
 /// is a thin, stateless borrower of the shared connection pool, so a level owns no connection and
 /// has nothing to tear down.
 ///
@@ -36,7 +36,7 @@ public struct SMBBrowsePath: Hashable {
 /// returns, and never handed to another borrower. Cancelling on every back-navigation would
 /// therefore burn a warm connection each time. Letting the abandoned load finish instead returns the
 /// connection to the pool; it costs one bounded listing (the lister's hard ceiling caps it) plus
-/// this model and its `SMBFileSource` staying alive that long. Its writes DO land — and that is the
+/// this model and its `FileSource` staying alive that long. Its writes DO land — and that is the
 /// point: coming back to the level finds the listing already there instead of an empty wall,
 /// because the view rebuilds against this same model.
 ///
@@ -48,7 +48,7 @@ public struct SMBBrowsePath: Hashable {
 /// path ensures a slow, cancelled load can't overwrite the live directory. The level's path is
 /// fixed for the model's lifetime, so the guard collapses to the cancellation check — but it's
 /// kept explicit so the pattern remains readable. Failures map
-/// through `SMBFileSource.mapListError` to the same `AppError` `userMessage` the Jellyfin grid
+/// through `FileSource.mapListError` to the same `AppError` `userMessage` the Jellyfin grid
 /// surfaces (`LibraryGridViewModel`), so SMB and Jellyfin errors read in one voice.
 @Observable
 @MainActor
@@ -66,11 +66,11 @@ public final class SMBBrowseViewModel {
 
     public let path: SMBBrowsePath
     public private(set) var setup = Setup.opening
-    public private(set) var folders: [SMBDirectoryEntry] = []
+    public private(set) var folders: [FileEntry] = []
     public private(set) var media: [Item] = []
     /// Strict per-item sidecar-image matches for `media` (keyed by `ItemID`); only matched items
     /// appear. Threaded to each tile so the thumbnail provider prefers a real poster over a frame-grab.
-    public private(set) var artwork: [ItemID: SMBDirectoryEntry] = [:]
+    public private(set) var artwork: [ItemID: FileEntry] = [:]
     /// Why the last listing failed.
     public struct ListingFailure: Equatable {
         public let message: String
@@ -126,30 +126,30 @@ public final class SMBBrowseViewModel {
     /// change just re-lists this one directory (fast, and picks up any on-disk changes) instead of
     /// caching + re-sorting in memory. The previous listing stays on screen until the new one
     /// arrives (the view only shows a spinner when nothing is loaded yet).
-    public var sort: SMBBrowseSort = .default {
+    public var sort: BrowseSort = .default {
         didSet { if sort != oldValue { load() } }
     }
 
     // Picker lenses over the value-type `sort` (mirrors `LibraryGridViewModel`): views bind to
     // `$model.sortField` / `$model.sortDirection`, each setter writes back through `sort` so its
     // `didSet` reload fires, each getter reads the stored value so `@Observable` tracks it.
-    public var sortField: SMBBrowseSort.Field {
+    public var sortField: BrowseSort.Field {
         get { sort.field }
         // Adopt the field's natural direction (names A→Z, dates newest-first) rather than carry the
         // previous order, whose label would flip meaning ("Newest" → "Z to A") under a new field.
-        set { sort = SMBBrowseSort(field: newValue, direction: newValue.naturalDirection) }
+        set { sort = BrowseSort(field: newValue, direction: newValue.naturalDirection) }
     }
-    public var sortDirection: SMBBrowseSort.Direction {
+    public var sortDirection: BrowseSort.Direction {
         get { sort.direction }
-        set { sort = SMBBrowseSort(field: sort.field, direction: newValue) }
+        set { sort = BrowseSort(field: sort.field, direction: newValue) }
     }
 
-    private let makeLister: (SMBServerRef) async throws -> any SMBLister
+    private let openShare: (SMBServerRef, _ share: String) async throws -> any FileShare
     private let artworkProvider: MediaArtworkProvider
     private let playback: PlaybackPresenter
     /// Tells the app this level is live, so foreground refresh and offline recovery can reach it.
     private let onOpen: (SMBBrowseViewModel) -> Void
-    private var source: SMBFileSource?
+    private var source: FileSource?
     private var loadTask: Task<Void, Never>?
     /// The level's one open, kept after it settles so later calls do nothing. `openGeneration`
     /// lets a replaced open tell it is no longer the current one.
@@ -176,13 +176,13 @@ public final class SMBBrowseViewModel {
 
     init(
         path: SMBBrowsePath,
-        makeLister: @escaping (SMBServerRef) async throws -> any SMBLister,
+        openShare: @escaping (SMBServerRef, _ share: String) async throws -> any FileShare,
         artworkProvider: MediaArtworkProvider,
         playback: PlaybackPresenter,
         onOpen: @escaping (SMBBrowseViewModel) -> Void
     ) {
         self.path = path
-        self.makeLister = makeLister
+        self.openShare = openShare
         self.artworkProvider = artworkProvider
         self.playback = playback
         self.onOpen = onOpen
@@ -243,11 +243,11 @@ public final class SMBBrowseViewModel {
             if openGeneration == generation { openTask = nil }
         }
         do {
-            let lister = try await makeLister(path.ref)
+            let share = try await openShare(path.ref, path.share)
             // The factory awaits a Keychain read, so this level may already have been popped, or
             // the open replaced after a password change, by the time it returns.
             guard !Task.isCancelled else { return abandon() }
-            source = SMBFileSource(lister: lister, host: path.ref.data.host, share: path.share, root: "")
+            source = FileSource(share: share)
             setup = .open
             load()
         } catch {
@@ -338,7 +338,7 @@ public final class SMBBrowseViewModel {
                 listing = .listed
             } catch {
                 guard generation == loadGeneration, !Task.isCancelled else { return }
-                let appError = SMBFileSource.mapListError(error, share: share, path: path)
+                let appError = FileSource.mapListError(error, share: share, path: path)
                 let isSignInRefusal = if case .auth = appError { true } else { false }
                 listing = .failed(ListingFailure(message: appError.userMessage, isSignInRefusal: isSignInRefusal))
             }
@@ -400,7 +400,7 @@ public final class SMBBrowseViewModel {
         }
     }
 
-    private func show(_ listing: SMBBrowseListing) {
+    private func show(_ listing: BrowseListing) {
         folders = listing.folders
         media = listing.media
         artwork = listing.artwork
@@ -411,7 +411,7 @@ public final class SMBBrowseViewModel {
 /// Items a level hands its thumbnail prefetch, with the sidecar matches from the same listing.
 private struct PrefetchWindow: Sendable {
     let items: [Item]
-    let sidecars: [ItemID: SMBDirectoryEntry]
+    let sidecars: [ItemID: FileEntry]
 }
 
 /// A buffer while no appearance holds the level, or the stream of the appearance that does.

@@ -3,9 +3,9 @@ import Foundation
 /// How one SMB browse level orders its entries. Unlike Jellyfin's `ItemSort` (release date,
 /// rating, …), an SMB directory carries only what the filesystem records — a name and two
 /// timestamps — so the field set is deliberately small. Folder/file partitioning is NOT part of
-/// the sort: `SMBFileSource.browse` keeps folders in their own array, always above media, and this
+/// the sort: `FileSource.browse` keeps folders in their own array, always above media, and this
 /// only orders entries WITHIN a group.
-public struct SMBBrowseSort: Sendable, Hashable {
+public struct BrowseSort: Sendable, Hashable {
     public enum Field: Sendable, Hashable, CaseIterable {
         case name
         case dateModified
@@ -37,18 +37,18 @@ public struct SMBBrowseSort: Sendable, Hashable {
     /// Newest-created first — surfaces freshly-added media at the top of a share. A server that omits
     /// `createdAt` (no SMB `btime`) degrades gracefully: the comparator sorts those nil dates last and
     /// falls back to name A→Z, so the listing is never random.
-    public static let `default` = SMBBrowseSort(field: .dateCreated, direction: .descending)
+    public static let `default` = BrowseSort(field: .dateCreated, direction: .descending)
 }
 
-extension SMBBrowseSort {
+extension BrowseSort {
     /// Orders entries by the selected field/direction. A missing timestamp is treated as unknown and
     /// always sorts LAST (in either direction) so dateless rows don't masquerade as the newest or
     /// oldest; equal keys fall back to name A→Z for a stable, predictable order.
-    public func sorted(_ entries: [SMBDirectoryEntry]) -> [SMBDirectoryEntry] {
+    public func sorted(_ entries: [FileEntry]) -> [FileEntry] {
         entries.sorted(by: precedes)
     }
 
-    private func precedes(_ a: SMBDirectoryEntry, _ b: SMBDirectoryEntry) -> Bool {
+    private func precedes(_ a: FileEntry, _ b: FileEntry) -> Bool {
         switch field {
         case .name:
             return orderedByName(a, b)
@@ -59,13 +59,13 @@ extension SMBBrowseSort {
         }
     }
 
-    private func orderedByName(_ a: SMBDirectoryEntry, _ b: SMBDirectoryEntry) -> Bool {
+    private func orderedByName(_ a: FileEntry, _ b: FileEntry) -> Bool {
         let cmp = a.name.localizedCaseInsensitiveCompare(b.name)
         guard cmp != .orderedSame else { return false }
         return direction == .ascending ? cmp == .orderedAscending : cmp == .orderedDescending
     }
 
-    private func orderedByDate(_ lhs: Date?, _ rhs: Date?, _ a: SMBDirectoryEntry, _ b: SMBDirectoryEntry) -> Bool {
+    private func orderedByDate(_ lhs: Date?, _ rhs: Date?, _ a: FileEntry, _ b: FileEntry) -> Bool {
         switch (lhs, rhs) {
         case let (l?, r?):
             guard l != r else { return nameAscending(a, b) }   // tie-break by name
@@ -79,7 +79,7 @@ extension SMBBrowseSort {
         }
     }
 
-    private func nameAscending(_ a: SMBDirectoryEntry, _ b: SMBDirectoryEntry) -> Bool {
+    private func nameAscending(_ a: FileEntry, _ b: FileEntry) -> Bool {
         a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
     }
 }

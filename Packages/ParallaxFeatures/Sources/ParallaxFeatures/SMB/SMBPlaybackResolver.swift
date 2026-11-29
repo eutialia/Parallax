@@ -24,25 +24,24 @@ public struct SMBPlaybackResolver {
     let deviceProfileBuilder: DeviceProfileBuilder
 
     /// Throws `AppError.source(.notFound)` if the `ItemID` wasn't minted by
-    /// `SMBFileSource.itemID(share:path:)`, the `Unplayable` reason's `AppError` when AVPlayer
+    /// `FileSource.itemID(share:path:)`, the `Unplayable` reason's `AppError` when AVPlayer
     /// cannot play the file, and the read failure's `AppError` when the file could not be probed.
     public func resolve(_ item: Item, ref: SMBServerRef) async throws -> SMBPlaybackItem {
         let ctx = try await SMBSourceResolver.context(for: item, ref: ref, serverStore: serverStore)
+        let share = ctx.share(ref, on: connections)
 
         let subtitleURLs: [Int: URL]
         let subtitleLabels: [Int: String]
         do {
             let (directory, filename) = splitPath(ctx.path)
-            let lister = connections.lister(ref.credentials(password: ctx.password))
-            let resolver = SMBSubtitleResolver(lister: lister, host: ref.data.host, share: ctx.share, root: "")
-            let matches = try await resolver.subtitles(for: filename, in: directory)
+            let matches = try await SidecarSubtitleFinder(share: share).subtitles(for: filename, in: directory)
             // Label, then filename: loosened matching can emit colliding labels (several
             // "Default" subs), and a label-only sort would leave the index-to-URL map depending
             // on the lister's enumeration order.
-            let sorted = matches.sorted {
-                ($0.label, $0.url.lastPathComponent) < ($1.label, $1.url.lastPathComponent)
-            }
-            subtitleURLs = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($0.offset, $0.element.url) })
+            let sorted = matches.sorted { ($0.label, $0.path) < ($1.label, $1.path) }
+            subtitleURLs = Dictionary(uniqueKeysWithValues: sorted.enumerated().map {
+                ($0.offset, ShareFileURL.make(share: ctx.share, path: $0.element.path))
+            })
             subtitleLabels = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($0.offset, $0.element.label) })
         } catch {
             logger.warning("SMB subtitle resolution failed for \(ctx.path, privacy: .public): \(error, privacy: .public)")
@@ -54,7 +53,7 @@ public struct SMBPlaybackResolver {
         let delivery: SMBDelivery
         do {
             delivery = try await SMBDelivery.start(
-                reader: connections.reader(ctx.target(ref), ctx.path),
+                reader: share.open(ctx.path),
                 fileName: (ctx.path as NSString).lastPathComponent,
                 support: device.avPlayer, showsHDR: !device.hdr.isEmpty, clock: clock)
         } catch let reason as Unplayable {
@@ -64,7 +63,7 @@ public struct SMBPlaybackResolver {
             logger.warning("SMB probe timed out for \(ctx.path, privacy: .public) transportFault=\(transportFault)")
             throw AppError.source(.connectionLost)
         } catch SMBDelivery.ProbeFailure.unreadable(let underlying, _) {
-            throw SMBFileSource.mapReadError(underlying, share: ctx.share, path: ctx.path)
+            throw FileSource.mapReadError(underlying, share: ctx.share, path: ctx.path)
         }
 
         // No server holds SMB progress, so the offset comes from the on-device store.
@@ -82,16 +81,13 @@ public struct SMBPlaybackResolver {
         )
     }
 
-    /// Fetches the bytes of an `smb://` sidecar subtitle for the client-side overlay.
-    ///
-    /// The default `URLSession` `subtitleFetch` can't open `smb://`, so `PlayerView` routes the
-    /// SMB scheme here. Decodes the URL back to share + path (`SMBURL.parse`), reads the password
-    /// from the same Keychain slot `resolve` uses, opens a short-lived `SMBRandomAccessReader`,
-    /// and returns up to 4 MiB (a subtitle file larger than that isn't a subtitle file). Best-effort:
+    /// Fetches the bytes of a sidecar subtitle `resolve` named by a `ShareFileURL`, for the
+    /// client-side overlay. Reads the password from the same Keychain slot `resolve` uses, opens
+    /// the file on its share, and returns up to 4 MiB (a subtitle file larger than that isn't a subtitle file). Best-effort:
     /// nil on any failure, logged at warning WITHOUT credentials (the path may be logged, matching
     /// the reader's own precedent).
     public func subtitleData(for url: URL, ref: SMBServerRef) async -> Data? {
-        guard let (_, share, path) = SMBURL.parse(url) else {
+        guard let (share, path) = ShareFileURL.parse(url) else {
             logger.warning("SMB subtitle URL not decodable")
             return nil
         }
@@ -99,8 +95,8 @@ public struct SMBPlaybackResolver {
             logger.warning("SMB subtitle skipped — saved password unavailable")
             return nil
         }
-        let reader = connections.reader(SMBConnectionTarget(credentials: ref.credentials(password: password), share: share), path)
-        defer { Task { await reader.disconnect() } }
+        let reader = connections.share(ref.credentials(password: password), share).open(path)
+        defer { Task { await reader.close() } }
         do {
             let size = try await reader.fileSize
             let capped = Int(min(size, 4 * 1024 * 1024))

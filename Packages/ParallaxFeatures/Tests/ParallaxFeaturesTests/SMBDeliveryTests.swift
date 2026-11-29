@@ -14,7 +14,7 @@ struct SMBDeliveryTests {
 
     /// Records how its borrow was ended and runs a test-supplied check at release time. With
     /// `hangs` set, its reads never return, cancellation included.
-    private actor FakeReader: SMBShareReading {
+    private actor FakeReader: RemoteFile {
         private let data: Data
         private let hangs: Bool
         private var atDrain: (@Sendable () async -> Void)?
@@ -38,8 +38,8 @@ struct SMBDeliveryTests {
             return data.subdata(in: start..<min(start + length, data.count))
         }
 
-        func disconnect() async {
-            releases.append("disconnect")
+        func close() async {
+            releases.append("close")
             await atDrain?()
         }
 
@@ -67,7 +67,7 @@ struct SMBDeliveryTests {
 
         await delivery.stop()
 
-        #expect(await reader.releases == ["disconnect"])
+        #expect(await reader.releases == ["close"])
         #expect(servedAtDrain.withLock { $0 } == false)
     }
 
@@ -82,7 +82,7 @@ struct SMBDeliveryTests {
             if case Unplayable.refused(.unreadable) = $0 { true } else { false }
         }
 
-        #expect(await reader.releases == ["disconnect"])
+        #expect(await reader.releases == ["close"])
     }
 
     @Test("a reader whose read is stuck past the probe deadline is released without waiting on it, and the failure says whether the link faulted",
@@ -100,6 +100,6 @@ struct SMBDeliveryTests {
         await #expect { _ = try await start.value } throws: {
             if case SMBDelivery.ProbeFailure.timedOut(let transportFault) = $0 { transportFault == linkFaulted } else { false }
         }
-        #expect(await reader.releases == ["disconnect"])
+        #expect(await reader.releases == ["close"])
     }
 }

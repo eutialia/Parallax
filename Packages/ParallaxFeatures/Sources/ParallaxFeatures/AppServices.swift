@@ -20,26 +20,19 @@ public struct AppServices {
     public let deviceIdentityProvider: DeviceIdentityProvider
     public let lanDiscovery: LANServerDiscovery
     public let jellyfinLibraryRepoFactory: @Sendable (Session) async -> LibraryRepository
-    /// Builds the browse repository for a Jellyfin session. SMB no longer flows through a
-    /// `MediaRepository`: shares are listed directly via `makeSMBLister` + `SMBFileSource`, so
-    /// this is Jellyfin-only.
+    /// Builds the browse repository for a Jellyfin session. A file server's shares are browsed
+    /// through `openShare` and `FileSource` instead.
     public let mediaRepoFactory: @Sendable (Session) async -> any MediaRepository
-    /// ONE app-scoped SMB connection pool, shared by the browse listers, the thumbnail provider
-    /// and the playback resolver: a browse-then-play flow reuses the same warm authenticated
-    /// share connections (and the single cold-connect LAN/WAN classification) instead of
-    /// re-handshaking per surface. Listing a server's shares is the exception: it has no share
-    /// to key on, so it signs in for itself and closes that connection when it is done.
+    /// ONE app-scoped SMB connection pool, shared by browsing, the thumbnail provider and the
+    /// playback resolver: a browse-then-play flow reuses the same signed-in share connections
+    /// (and the one LAN/WAN classification) instead of signing in per surface.
     public let smbConnections: SMBConnections
-    /// Builds a lister for a configured SMB server, reading the password from the Keychain
-    /// (slot `token-<id>`). The one place SMB listers are constructed for browsing, so every SMB
-    /// surface (folder picker, file browse) shares the same credential read — and the same pooled
-    /// share connections, so no browse surface owns a connection lifetime of its own.
-    public let makeSMBLister: @Sendable (SMBServerRef) async throws -> any SMBLister
-    /// Builds a lister for credentials that are not saved yet — the add-server form, which has to
-    /// enumerate shares before anything reaches the Keychain. Takes one `SMBCredentials` value
-    /// rather than loose strings: a function type can't carry argument labels, and host/username/
-    /// password/domain are all `String`.
-    public let makeSMBListerForCredentials: @Sendable (SMBCredentials) -> any SMBLister
+    /// One share of a saved server, signed in with the password from the Keychain (slot
+    /// `token-<id>`). The one place a saved server's shares are opened, so every surface shares
+    /// the same credential read and the same pooled connections.
+    public let openShare: @Sendable (SMBServerRef, _ share: String) async throws -> any FileShare
+    /// A saved server's shares, signed in with the password from the Keychain.
+    public let listSMBShares: @Sendable (SMBServerRef) async throws -> [SMBShare]
     /// Foreground-reactivation hook: flushes dead idle SMB connections after the OS kills every
     /// socket during sleep, so the next browse re-list cold-connects instead of borrowing a corpse.
     public let flushSMBConnections: @Sendable () async -> Void
@@ -120,10 +113,6 @@ public struct AppServices {
 
         let connections = environment.smbConnections
         smbConnections = connections
-        // THE single SMB-lister construction site. Everything below routes through it, so every
-        // lister in the app shares one pool and one credential shape.
-        let makeSMBListerForCredentials = connections.lister
-        self.makeSMBListerForCredentials = makeSMBListerForCredentials
         let lifecycle = Log.retained(category: "AppLifecycle")
         flushSMBConnections = {
             lifecycle.mark("→ foreground SMB flush")
@@ -134,9 +123,13 @@ public struct AppServices {
         // `.auth(.credentialUnavailable)` on a lost Keychain slot instead of degrading to an
         // empty-password logon the server rejects with an error that reads as its fault (the
         // live-NAS EPERM incident).
-        makeSMBLister = { ref in
+        openShare = { ref, share in
             let password = try await store.smbPassword(for: ref.id)
-            return makeSMBListerForCredentials(ref.credentials(password: password))
+            return connections.share(ref.credentials(password: password), share)
+        }
+        listSMBShares = { ref in
+            let password = try await store.smbPassword(for: ref.id)
+            return try await connections.shares(ref.credentials(password: password))
         }
 
         // Image traffic presents the persisted deviceID from the same provider as auth, rather

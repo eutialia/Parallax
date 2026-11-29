@@ -10,16 +10,16 @@ enum SMBHost {
     /// is dropped when it comes.
     static func addresses(of host: String, before deadline: SMBDeadline) async throws -> [String] {
         let (name, port) = split(host)
-        guard !name.isEmpty else { throw SMBError.connectionLost }
+        guard !name.isEmpty else { throw FileShareError.connectionLost }
         if let numeric = lookUp(name, port: port, flags: AI_NUMERICHOST) { return numeric }
 
         let reply = SMBReply<[String]>()
         Thread.detachNewThread {
-            reply.settle(lookUp(name, port: port, flags: 0).map { .success($0) } ?? .failure(SMBError.connectionLost))
+            reply.settle(lookUp(name, port: port, flags: 0).map { .success($0) } ?? .failure(FileShareError.connectionLost))
         }
         let timer = Task {
             guard (try? await deadline.wait()) != nil else { return }
-            reply.settle(.failure(SMBError.timedOut))
+            reply.settle(.failure(FileShareError.timedOut))
         }
         defer { timer.cancel() }
         return try await reply.value()

@@ -38,14 +38,14 @@ private let browseWallCases: [BrowseWallCase] = [
 struct SMBBrowseRenderTests {
     private static let ref = makeSMBRef(id: "render", username: "guest", domain: "")
 
-    private static let folders: [SMBDirectoryEntry] = [
+    private static let folders: [FileEntry] = [
         "Winter 2024", "Spring 2024", "OVAs & Specials", "Extras", "Movies",
-    ].map { SMBDirectoryEntry(name: $0, isDirectory: true, size: 0, modifiedAt: nil) }
+    ].map { FileEntry(name: $0, isDirectory: true, size: 0, modifiedAt: nil) }
 
     private static let media: [Item] = [
         "The Grand Budapest Hotel (2014).mkv", "Sintel.2010.1080p.mp4", "Big Buck Bunny.webm",
         "Tears of Steel.mkv", "Cosmos Laundromat.mp4", "Spring.mkv", "Caminandes.webm",
-    ].map { SMBFileSource.item(from: .init(name: $0, isDirectory: false, size: 1_500_000_000, modifiedAt: nil), share: "Media", in: "Anime") }
+    ].map { FileSource.item(from: .init(name: $0, isDirectory: false, size: 1_500_000_000, modifiedAt: nil), share: "Media", in: "Anime") }
 
     /// The scale the capture renders at — @2x keeps the PNG legible when zoomed without
     /// tripling the file size, and it's the multiplier the pixel-size assertion checks against.

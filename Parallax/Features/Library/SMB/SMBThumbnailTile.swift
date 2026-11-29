@@ -20,7 +20,7 @@ struct SMBThumbnailTile: View {
     let provider: MediaArtworkProvider
     /// The strict sidecar-image match for this item (from the browse listing), or nil. Threaded into
     /// the provider so the sidecar tier can short-circuit the frame-grab.
-    var sidecar: SMBDirectoryEntry?
+    var sidecar: FileEntry?
     /// 16:9 by default — an SMB tile is a video frame-grab, which reads naturally wide. The grid
     /// passes the source-derived shape so the tile, its column count, and the cached thumbnail's
     /// crop all agree (a 16:9 frame forced into a 2:3 box overflowed and stole the cell's taps).

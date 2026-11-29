@@ -3,7 +3,7 @@ import Foundation
 /// Transport-agnostic sidecar-subtitle filename matching.
 ///
 /// Pure value logic — no I/O, no SMB types — so it is unit-testable in isolation and reusable for
-/// any sidecar-subtitle source (SMB today, local files later). `SMBSubtitleResolver` owns the
+/// any sidecar-subtitle source (SMB today, local files later). `SidecarSubtitleFinder` owns the
 /// listing/URL side and delegates every name decision here.
 ///
 /// ## Why this exists

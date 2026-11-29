@@ -9,12 +9,12 @@ import Testing
 @MainActor
 @Suite("SMB browse", .timeLimit(.minutes(1)))
 struct SMBBrowseScenarios {
-    private static func file(_ name: String, modified: TimeInterval = 0) -> SMBDirectoryEntry {
-        SMBDirectoryEntry(name: name, isDirectory: false, size: 1, modifiedAt: Date(timeIntervalSince1970: modified))
+    private static func file(_ name: String, modified: TimeInterval = 0) -> FileEntry {
+        FileEntry(name: name, isDirectory: false, size: 1, modifiedAt: Date(timeIntervalSince1970: modified))
     }
 
-    private static func folder(_ name: String) -> SMBDirectoryEntry {
-        SMBDirectoryEntry(name: name, isDirectory: true, size: 0, modifiedAt: nil)
+    private static func folder(_ name: String) -> FileEntry {
+        FileEntry(name: name, isDirectory: true, size: 0, modifiedAt: nil)
     }
 
     @Test("browsing a share lists folders above films in the chosen order, and opening a folder lists what's inside")
@@ -110,7 +110,7 @@ struct SMBBrowseScenarios {
         #expect(resolved.url.scheme == "http")
         #expect(resolved.url.lastPathComponent == "Heat.mp4")
         #expect(!resolved.url.absoluteString.contains("hunter2"))
-        #expect(resolved.subtitleURLs.values.map(\.absoluteString) == ["smb://nas.local/Media/Movies/Heat.en.srt"])
+        #expect(resolved.subtitleURLs.values.map(\.absoluteString) == [ShareFileURL.make(share: "Media", path: "Movies/Heat.en.srt").absoluteString])
         await resolved.cleanup()
     }
 }

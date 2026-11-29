@@ -2,12 +2,11 @@ import Foundation
 import OSLog
 import ParallaxCore
 
-/// Top-level media file accessor for a single SMB share + root path.
-/// Lists one directory level only (no recursion), filters to known media extensions.
-/// Credentials are never embedded in URLs — callers supply them via transport options.
-public struct SMBFileSource: Sendable {
+/// The media of one share, a folder level at a time: what the browse grid shows and the ids its
+/// items are played by.
+public struct FileSource: Sendable {
 
-    private static let logger = Log.custom(category: "SMBFileSource")
+    private static let logger = Log.custom(category: "FileSource")
 
     // Extensions the browser shows as media: an ALLOWLIST (not a blocklist), so non-media
     // siblings and temp-suffix partials (.part/.crdownload/.!qB/.aria2) never reach the grid.
@@ -24,24 +23,10 @@ public struct SMBFileSource: Sendable {
         "ogv", "ogm",
     ]
 
-    private let lister: any SMBLister
-    private let host: String
-    private let share: String
-    private let root: String
+    private let share: any FileShare
 
-    public init(lister: any SMBLister, host: String = "", share: String, root: String) {
-        self.lister = lister
-        self.host = host
+    public init(share: any FileShare) {
         self.share = share
-        self.root = root
-    }
-
-    /// Raw directory listing. Lists `path`; when `path` is empty, lists the configured `root`.
-    /// A non-empty `path` replaces `root` (it is not joined to it). No filtering.
-    /// Package-internal so `SMBSubtitleResolver` reuses this same root/path resolution.
-    func allEntries(in path: String) async throws -> [SMBDirectoryEntry] {
-        let listPath = path.isEmpty ? root : path
-        return try await lister.list(share: share, path: listPath)
     }
 
     /// True for a non-directory entry whose extension is a recognised playable media type.
@@ -51,7 +36,7 @@ public struct SMBFileSource: Sendable {
     /// loose cross-attach fallback OFF (a stub beside one real video reads as two videos, not one),
     /// rather than letting a grid concern silently flip subtitle matching. Shared so the count and
     /// `browse` agree on "is this a media-typed file".
-    static func isMediaFile(_ entry: SMBDirectoryEntry) -> Bool {
+    static func isMediaFile(_ entry: FileEntry) -> Bool {
         guard !entry.isDirectory else { return false }
         return mediaExtensions.contains((entry.name as NSString).pathExtension.lowercased())
     }
@@ -59,7 +44,8 @@ public struct SMBFileSource: Sendable {
     // MARK: - ItemID codec (public statics, shared by browse path + playback resolver)
 
     /// Encodes share + share-relative path into a stable `ItemID`.
-    /// Format: `"<share>:<path>"` — colons are not valid in SMB share names.
+    /// Format: `"<share>:<path>"`. Colons are not valid in SMB share names, and a WebDAV folder
+    /// name is decoded on its first colon too, so a colon in it stays in the share.
     public static func itemID(share: String, path: String) -> ItemID {
         ItemID(rawValue: "\(share):\(path)")
     }
@@ -79,9 +65,9 @@ public struct SMBFileSource: Sendable {
 
     // MARK: - Entry → Item mapping
 
-    /// Maps a single `SMBDirectoryEntry` to an `Item`, embedding the full share-relative path in
+    /// Maps a single `FileEntry` to an `Item`, embedding the full share-relative path in
     /// the `ItemID`. `dirPath` is the directory being listed; when empty the entry is at the root.
-    public static func item(from entry: SMBDirectoryEntry, share: String, in dirPath: String) -> Item {
+    public static func item(from entry: FileEntry, share: String, in dirPath: String) -> Item {
         let path = dirPath.isEmpty ? entry.name : "\(dirPath)/\(entry.name)"
         let title = (entry.name as NSString).deletingPathExtension
         let movie = Movie(
@@ -134,9 +120,9 @@ public struct SMBFileSource: Sendable {
     }
 
     /// What the user is told for a failed request. A refusal the app has no words for reads as a
-    /// lost connection, as does anything that is not an SMB failure.
+    /// lost connection, as does anything that is not a share's failure.
     private static func classify(_ error: Error) -> AppError {
-        switch error as? SMBError {
+        switch error as? FileShareError {
         case .signInRefused: .auth(.invalidCredentials)
         case .permissionDenied: .source(.permissionDenied)
         case .notFound: .source(.notFound)
@@ -144,33 +130,22 @@ public struct SMBFileSource: Sendable {
         }
     }
 
-    /// Builds an `smb://host/share/path` URL. Credentials are NEVER included in the string.
-    /// Path components are percent-encoded (see `SMBURL`) so `#`/`?` in a real filename don't
-    /// truncate the URL.
-    public func playableURL(for entry: SMBDirectoryEntry, in path: String) -> URL {
-        let listPath = path.isEmpty ? root : path
-        let trimmed = listPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let filePath = trimmed.isEmpty ? entry.name : "\(trimmed)/\(entry.name)"
-        return SMBURL.make(host: host, share: share, path: filePath)
-    }
-
     // MARK: - browse
 
-    /// One directory level at `path` (or the configured root when empty), partitioned into
+    /// One directory level at `path`, partitioned into
     /// subfolders and media (mapped to `Item`), each ordered by `sort`. Folders are kept in their
     /// own array so they ALWAYS render above media regardless of `sort`; the sort only orders within
     /// each group. Non-media files are excluded, and so are zero-byte stubs (an interrupted
     /// download's freshly-created placeholder can't play). A sparse/truncated file with a full logical
     /// size still passes; it leaves no listing-visible trace and is handled downstream by the
     /// thumbnail negative cache. No recursion.
-    public func browse(in path: String, sort: SMBBrowseSort = .default) async throws -> SMBBrowseListing {
-        let dirPath = path.isEmpty ? root : path
-        let entries = try await allEntries(in: path)
+    public func browse(in path: String, sort: BrowseSort = .default) async throws -> BrowseListing {
+        let entries = try await share.list(path)
         let folders = sort.sorted(entries.filter(\.isDirectory))
         // Keep the sorted media ENTRIES so sidecar matching can read each file's real name; the
         // `Item`s are mapped from them below and stay index-aligned.
         let mediaEntries = sort.sorted(entries.filter { Self.isMediaFile($0) && $0.size > 0 })
-        let media = mediaEntries.map { Self.item(from: $0, share: share, in: dirPath) }
+        let media = mediaEntries.map { Self.item(from: $0, share: share.name, in: path) }
 
         // Sidecar artwork, computed from the SAME single listing pass (no extra I/O). Only the image
         // siblings of THIS directory are candidates — `ArtworkSidecarMatcher` is strict (exact stem,
@@ -178,7 +153,7 @@ public struct SMBFileSource: Sendable {
         // Keyed by the item's `ItemID` so the browse view/thumbnail provider can look up a match
         // without re-deriving the path.
         let imageEntries = entries.filter { !$0.isDirectory && ArtworkSidecarMatcher.isImageFile(name: $0.name) }
-        var artwork: [ItemID: SMBDirectoryEntry] = [:]
+        var artwork: [ItemID: FileEntry] = [:]
         if !imageEntries.isEmpty {
             // One index per listing; each video then matches in O(1) instead of rescanning the
             // image names (a flat dump directory can hold thousands of each).
@@ -191,23 +166,23 @@ public struct SMBFileSource: Sendable {
                 }
             }
         }
-        return SMBBrowseListing(folders: folders, media: media, artwork: artwork)
+        return BrowseListing(folders: folders, media: media, artwork: artwork)
     }
 }
 
-// MARK: - SMBBrowseListing
+// MARK: - BrowseListing
 
 /// A single directory listing partitioned into subfolders and playable media items, plus the
 /// strict sidecar-image match (if any) for each media item.
-public struct SMBBrowseListing: Sendable {
-    public let folders: [SMBDirectoryEntry]
+public struct BrowseListing: Sendable {
+    public let folders: [FileEntry]
     public let media: [Item]
     /// Per-item sidecar artwork: the sibling image entry (`<stem>-thumb`/`-poster`/`.<ext>`) matched
     /// for a media item, keyed by its `ItemID`. Only matched items appear — a miss means "no strict
     /// sidecar; fall back to a frame-grab". Carries name + size so the thumbnail provider can build
     /// the share-relative path and gate on file size without a second listing.
-    public let artwork: [ItemID: SMBDirectoryEntry]
-    public init(folders: [SMBDirectoryEntry], media: [Item], artwork: [ItemID: SMBDirectoryEntry] = [:]) {
+    public let artwork: [ItemID: FileEntry]
+    public init(folders: [FileEntry], media: [Item], artwork: [ItemID: FileEntry] = [:]) {
         self.folders = folders
         self.media = media
         self.artwork = artwork

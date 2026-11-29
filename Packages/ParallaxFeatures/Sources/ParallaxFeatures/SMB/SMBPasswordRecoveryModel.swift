@@ -20,7 +20,7 @@ public final class SMBPasswordRecoveryModel {
     public private(set) var isVerifying = false
 
     private let id: ServerID
-    private let makeLister: @Sendable (SMBCredentials) -> any SMBLister
+    private let listShares: @Sendable (SMBCredentials) async throws -> [SMBShare]
     private let serverStore: ServerStore
     private let clock: any Clock<Duration>
     /// Called after the new password verified and was stored — the host reloads whatever it was
@@ -37,14 +37,14 @@ public final class SMBPasswordRecoveryModel {
     init(
         id: ServerID,
         data: SMBServerData,
-        makeLister: @escaping @Sendable (SMBCredentials) -> any SMBLister,
+        listShares: @escaping @Sendable (SMBCredentials) async throws -> [SMBShare],
         serverStore: ServerStore,
         clock: any Clock<Duration>,
         onRecovered: @escaping () -> Void
     ) {
         self.id = id
         self.data = data
-        self.makeLister = makeLister
+        self.listShares = listShares
         self.serverStore = serverStore
         self.clock = clock
         self.onRecovered = onRecovered
@@ -56,7 +56,7 @@ public final class SMBPasswordRecoveryModel {
         guard !isVerifying else { return }
         errorMessage = nil
         isVerifying = true
-        let (candidate, serverID, host, makeLister, store) = (password, id, data.host, makeLister, serverStore)
+        let (candidate, serverID, host, listShares, store) = (password, id, data.host, listShares, serverStore)
 
         verifyTask?.cancel()
         verifyTask = Task {
@@ -64,9 +64,9 @@ public final class SMBPasswordRecoveryModel {
                 // The store owns the ordering: it resolves the persisted server, runs this probe,
                 // and writes the Keychain only if the probe returns.
                 try await store.updateSMBPassword(candidate, for: serverID) { server, password in
-                    _ = try await makeLister(SMBCredentials(
+                    _ = try await listShares(SMBCredentials(
                         host: server.host, username: server.username, password: password, domain: server.domain
-                    )).listShares()
+                    ))
                 }
                 guard !Task.isCancelled else { return }
                 isVerifying = false
@@ -115,7 +115,7 @@ public final class SMBPasswordRecoveryModel {
                 return "The password checked out, but it couldn't be saved. Try again."
             }
         }
-        let appError = (error as? AppError) ?? SMBFileSource.mapShareListError(error, host: host)
+        let appError = (error as? AppError) ?? FileSource.mapShareListError(error, host: host)
         switch appError {
         case .auth:
             return "\(host) rejected that password. Check it and try again."

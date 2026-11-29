@@ -3,48 +3,47 @@ import Foundation
 // NOTE: `.sub` sidecar files are intentionally out of scope — they require a sibling `.idx`
 // index file to function. Implement as a follow-up once the player can handle dual-file subs.
 
-/// A subtitle file found alongside a video on an SMB share.
-public struct SMBSubtitleMatch: Sendable, Hashable {
+/// A subtitle file found beside a video.
+public struct SidecarSubtitle: Sendable, Hashable {
     /// Human-readable track label. A recovered language/qualifier tag (e.g. `"en"`, `"en.forced"`,
     /// `"jptc"`), the differing release group, an `"epNN"` anchor, or `"Default"` when nothing
     /// distinguishes the sub. Language tags are lowercased; `"Default"` is the literal fallback.
     public let label: String
 
-    /// `smb://host/share/path/filename` — credentials are NEVER embedded.
-    public let url: URL
+    /// The file, relative to the share.
+    public let path: String
 
-    public init(label: String, url: URL) {
+    public init(label: String, path: String) {
         self.label = label
-        self.url = url
+        self.path = path
     }
 }
 
-/// Finds subtitle sidecar files for a video on an SMB share by comparing sibling filenames.
+/// Finds the subtitle files beside a video by comparing sibling filenames.
 ///
 /// All filename-matching logic lives in `SubtitleMatcher` (pure, transport-agnostic, unit-tested in
-/// isolation). This type owns only the SMB side: list one directory level, count videos to decide
+/// isolation). This type owns only the listing: list one directory level, count videos to decide
 /// the lonely-video fallback, then ask the matcher for each subtitle sibling's label.
 ///
 /// Recognised subtitle extensions: `srt`, `ass`, `ssa`, `vtt`.
-public struct SMBSubtitleResolver: Sendable {
+public struct SidecarSubtitleFinder: Sendable {
 
     static let subtitleExtensions: Set<String> = ["srt", "ass", "ssa", "vtt"]
 
-    private let fileSource: SMBFileSource
+    private let share: any FileShare
 
-    public init(lister: any SMBLister, host: String = "", share: String, root: String) {
-        self.fileSource = SMBFileSource(lister: lister, host: host, share: share, root: root)
+    public init(share: any FileShare) {
+        self.share = share
     }
 
     /// Returns subtitle matches for `videoName` found in `path` (one directory level only).
     ///
     /// - Parameters:
     ///   - videoName: Basename of the video file, e.g. `"Movie.mkv"`.
-    ///   - path: Directory path relative to the configured root, e.g. `"Movies"`.
-    public func subtitles(for videoName: String, in path: String) async throws -> [SMBSubtitleMatch] {
-        // List once via SMBFileSource — allEntries rather than browse, since we need both the
-        // subtitle siblings AND a video count, and reuse playableURL so path-building stays in one place.
-        let allEntries = try await fileSource.allEntries(in: path)
+    ///   - path: The folder, relative to the share, e.g. `"Movies"`.
+    public func subtitles(for videoName: String, in path: String) async throws -> [SidecarSubtitle] {
+        let allEntries = try await share.list(path)
+        let folder = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         let video = SubtitleMatcher.NameModel(filename: videoName)
 
@@ -52,9 +51,9 @@ public struct SMBSubtitleResolver: Sendable {
         // A many-video season folder disables the fallback so it can't cross-attach. Counted per raw
         // entry (a listing never repeats a name) — no case-folding, so two case-distinct videos read
         // as two, keeping the guard-suspending fallback off.
-        let lonelyVideo = allEntries.lazy.filter(SMBFileSource.isMediaFile).count == 1
+        let lonelyVideo = allEntries.lazy.filter(FileSource.isMediaFile).count == 1
 
-        var matches: [SMBSubtitleMatch] = []
+        var matches: [SidecarSubtitle] = []
         for entry in allEntries {
             guard !entry.isDirectory else { continue }
             let ext = (entry.name as NSString).pathExtension.lowercased()
@@ -63,11 +62,7 @@ public struct SMBSubtitleResolver: Sendable {
             let sub = SubtitleMatcher.NameModel(filename: entry.name)
             guard let label = SubtitleMatcher.label(forSub: sub, video: video, lonelyVideo: lonelyVideo) else { continue }
 
-            // playableURL percent-encodes path components (SMBURL), so '#'/'?' siblings no
-            // longer truncate — and the encoding makes the construction total, so no sibling
-            // can fail to produce a URL.
-            let url = fileSource.playableURL(for: entry, in: path)
-            matches.append(SMBSubtitleMatch(label: label, url: url))
+            matches.append(SidecarSubtitle(label: label, path: folder.isEmpty ? entry.name : "\(folder)/\(entry.name)"))
         }
         return matches
     }

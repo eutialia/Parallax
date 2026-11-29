@@ -24,7 +24,7 @@ final class SMBConnection: Sendable {
     private let channel: SMBChannel
     private let clock: any Clock<Duration>
 
-    private init(clock: any Clock<Duration>) throws(SMBError) {
+    private init(clock: any Clock<Duration>) throws(FileShareError) {
         guard let context = smb2_init_context() else { throw .connectionLost }
         var descriptors: [Int32] = [0, 0]
         guard pipe(&descriptors) == 0 else {
@@ -50,15 +50,15 @@ final class SMBConnection: Sendable {
     static func connect(to target: SMBConnectionTarget, clock: any Clock<Duration>) async throws -> SMBConnection {
         let deadline = SMBDeadline(after: requestDeadline, on: clock)
         let addresses = try await SMBHost.addresses(of: target.host, before: deadline)
-        var failure: any Error = SMBError.connectionLost
+        var failure: any Error = FileShareError.connectionLost
         for address in addresses {
             let connection = try SMBConnection(clock: clock)
             do {
                 try await connection.signIn(to: address, target: target, deadline: deadline)
                 return connection
-            } catch SMBError.connectionLost {
+            } catch FileShareError.connectionLost {
                 connection.close()
-                failure = SMBError.connectionLost
+                failure = FileShareError.connectionLost
             } catch {
                 connection.close()
                 throw error
@@ -85,7 +85,7 @@ final class SMBConnection: Sendable {
     }
 
     /// One folder level. `path` is share-relative; empty is the share's root.
-    func list(_ path: String) async throws -> [SMBDirectoryEntry] {
+    func list(_ path: String) async throws -> [FileEntry] {
         let path = Self.shareRelative(path)
         return try await request { context, box in
             smb2_opendir_async(context, path, smbReplyArrived, box)
@@ -93,11 +93,11 @@ final class SMBConnection: Sendable {
             guard let data else { return [] }
             let directory = data.assumingMemoryBound(to: smb2dir.self)
             defer { smb2_closedir(context, directory) }
-            var entries: [SMBDirectoryEntry] = []
+            var entries: [FileEntry] = []
             while let entry = smb2_readdir(context, directory)?.pointee {
                 let name = String(cString: entry.name)
                 guard name != ".", name != ".." else { continue }
-                entries.append(SMBDirectoryEntry(
+                entries.append(FileEntry(
                     name: name,
                     isDirectory: entry.st.smb2_type == UInt32(SMB2_TYPE_DIRECTORY),
                     size: Int64(clamping: entry.st.smb2_size),
@@ -306,14 +306,14 @@ private final class SMBRequest {
 /// reason it is not.
 private struct SMBWork: @unchecked Sendable {
     let run: (_ context: UnsafeMutablePointer<smb2_context>) -> Void
-    let reject: (SMBError) -> Void
+    let reject: (FileShareError) -> Void
 }
 
 /// The way into a connection's thread from any other.
 private final class SMBChannel: Sendable {
     private struct State {
         var queue: [SMBWork] = []
-        var closing: SMBError?
+        var closing: FileShareError?
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -324,10 +324,10 @@ private final class SMBChannel: Sendable {
     }
 
     /// Why the connection is closing, nil while it is open.
-    var closing: SMBError? { state.withLock { $0.closing } }
+    var closing: FileShareError? { state.withLock { $0.closing } }
 
     func submit(_ work: SMBWork) {
-        let refused: SMBError? = state.withLock { state in
+        let refused: FileShareError? = state.withLock { state in
             if let closing = state.closing { return closing }
             state.queue.append(work)
             signal()
@@ -338,7 +338,7 @@ private final class SMBChannel: Sendable {
 
     /// Tells the thread to close the socket and fail what is on the wire with `reason`. The first
     /// reason given is the one that counts.
-    func shutDown(_ reason: SMBError) {
+    func shutDown(_ reason: FileShareError) {
         state.withLock { state in
             guard state.closing == nil else { return }
             state.closing = reason
@@ -347,7 +347,7 @@ private final class SMBChannel: Sendable {
     }
 
     /// The work queued since the last call, and whether the connection is closing.
-    func take() -> (work: [SMBWork], closing: SMBError?) {
+    func take() -> (work: [SMBWork], closing: FileShareError?) {
         state.withLock { state in
             defer { state.queue = [] }
             return (state.queue, state.closing)
@@ -445,11 +445,11 @@ private struct SMBLoop: @unchecked Sendable {
     /// its reason. Otherwise the server's NT status decides, read from the context and trusted only
     /// when it is the one this status came from. A failure with no such status leaves the
     /// connection in a state nobody knows, so it is closed.
-    private static func failure(_ status: Int32, context: UnsafeMutablePointer<smb2_context>, channel: SMBChannel) -> SMBError {
+    private static func failure(_ status: Int32, context: UnsafeMutablePointer<smb2_context>, channel: SMBChannel) -> FileShareError {
         if let closing = channel.closing { return closing }
         let ntStatus = UInt32(bitPattern: smb2_get_nterror(context))
         if ntStatus != 0, -nterror_to_errno(ntStatus) == status {
-            let failure = SMBError(ntStatus: ntStatus)
+            let failure = FileShareError(ntStatus: ntStatus)
             if case .refused = failure { channel.shutDown(.connectionLost) }
             return failure
         }

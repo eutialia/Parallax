@@ -159,7 +159,7 @@ public actor MediaArtworkProvider {
     /// Keychain), so a disk hit or a negative-cache skip returns WITHOUT a Keychain round-trip or the
     /// gate. Only a genuine miss joins gated generation, claiming the key visibly for the lifetime
     /// of this await (`hold`).
-    public func artwork(for item: Item, ref: SMBServerRef, sidecar: SMBDirectoryEntry?) async -> MediaArtwork {
+    public func artwork(for item: Item, ref: SMBServerRef, sidecar: FileEntry?) async -> MediaArtwork {
         guard let key = thumbnailKey(for: item, ref: ref) else { return .none }
 
         if let hit = await cache.existing(for: key) { return MediaArtwork(source: .local(hit.url), duration: hit.duration) }
@@ -178,7 +178,7 @@ public actor MediaArtworkProvider {
     ///
     /// The caller is the folder level on screen. Cancelling it releases every claim it holds, which
     /// cancels each generation nothing else still claims: leaving the folder withdraws its work.
-    func prefetch(_ items: [Item], ref: SMBServerRef, sidecars: [ItemID: SMBDirectoryEntry]) async {
+    func prefetch(_ items: [Item], ref: SMBServerRef, sidecars: [ItemID: FileEntry]) async {
         // Classify the host BEFORE scheduling: every generation bakes its link class at schedule
         // time, so without this an entire first-of-session batch reads nil — conservatively
         // WAN-serialised — and a LAN wall never sees its 3-permit concurrency until the batch
@@ -201,7 +201,7 @@ public actor MediaArtworkProvider {
     /// Joins `key`'s pending generation, or starts one, and counts one more claim on it. Synchronous,
     /// so a generation never exists without a claim. Every claim is released by exactly one `hold`.
     private func claim(
-        key: SMBThumbnailKey, item: Item, ref: SMBServerRef, sidecar: SMBDirectoryEntry?
+        key: SMBThumbnailKey, item: Item, ref: SMBServerRef, sidecar: FileEntry?
     ) -> Task<MediaArtwork, Never> {
         let generation = pending[key]?.task ?? Task { [self] in
             let artwork = await generate(key: key, item: item, ref: ref, sidecar: sidecar)
@@ -288,26 +288,32 @@ public actor MediaArtworkProvider {
     /// checkout (which the pool keeps warm for the first real fetch). Non-movie items can't build a
     /// context, so the probe rides the first movie in the batch.
     private func classifyHostIfNeeded(items: [Item], ref: SMBServerRef) async {
-        guard await connections.linkClass(ref.data.host) == nil else { return }
         guard let first = items.first(where: { if case .movie = $0 { return true } else { return false } }),
               let ctx = try? await SMBSourceResolver.context(for: first, ref: ref, serverStore: serverStore)
         else { return }
-        _ = await connections.ensureLinkClass(ctx.target(ref))
+        _ = await ctx.share(ref, on: connections).measureLinkClass()
     }
 
     // MARK: - Generation
 
-    /// One full generation: read the link class, acquire a gate permit for this host (or bail if
+    /// One full generation: assemble the credentials (the only Keychain read), read the link
+    /// class, acquire a gate permit for this host (or bail if
     /// the bounded prefetch backlog evicted this waiter or it was cancelled), run the held-permit pipeline
     /// (sidecar → thumbnailer), then release with a completion outcome that feeds the
     /// host's AIMD window. Never throws.
     private func generate(
-        key: SMBThumbnailKey, item: Item, ref: SMBServerRef, sidecar: SMBDirectoryEntry?
+        key: SMBThumbnailKey, item: Item, ref: SMBServerRef, sidecar: FileEntry?
     ) async -> MediaArtwork {
+        // A bad ItemID or a lost password slot is not a decode failure and says nothing about the
+        // link: nothing is poisoned and no permit is taken.
+        guard let ctx = try? await SMBSourceResolver.context(for: item, ref: ref, serverStore: serverStore) else {
+            return .none
+        }
+        let share = ctx.share(ref, on: connections)
         // Link class seeds this host's admission window on first sight; subsequent admissions
         // adapt from completion outcomes (grow on success, shrink on transport fault).
         let host = ref.data.host
-        let link = await connections.linkClass(host)
+        let link = await share.linkClass
 
         guard await gate.wait(key: key, host: host, link: link) else {
             // Evicted from the bounded prefetch backlog (superseded by newer windows before any
@@ -316,7 +322,7 @@ public actor MediaArtworkProvider {
             return .none
         }
         let (result, outcome) = await generateHoldingPermit(
-            key: key, item: item, ref: ref, sidecar: sidecar, link: link)
+            key: key, ctx: ctx, share: share, sidecar: sidecar, link: link)
         // No link class here: `link` was read before the (possibly minute-long) pipeline ran, and
         // the gate re-seeds only on a fresh arrival — see `ThumbnailGate.signal`.
         await gate.signal(host: host, outcome: outcome)
@@ -325,7 +331,7 @@ public actor MediaArtworkProvider {
 
     /// Runs under a held permit. Holds while a player owns the screen (the permit is kept), re-checks
     /// the disk + negative cache AFTER the hold (coalescing: a sibling's write or poisoning during a
-    /// long session is seen on resume), assembles credentials once, then tries sidecar → thumbnailer.
+    /// long session is seen on resume), then tries sidecar → thumbnailer.
     /// Returns the artwork plus the completion outcome for the LAST tier
     /// that actually ran (exactly one `signal` per `wait`). Never throws.
     ///
@@ -336,8 +342,8 @@ public actor MediaArtworkProvider {
     /// its own cancellation as a fall-through, and the probe and libsmb2 calls ignore cancellation,
     /// so without these checks a withdrawn generation would walk the rest of the ladder over SMB.
     private func generateHoldingPermit(
-        key: SMBThumbnailKey, item: Item, ref: SMBServerRef, sidecar: SMBDirectoryEntry?,
-        link: SMBLinkClass?
+        key: SMBThumbnailKey, ctx: SMBSourceContext, share: any FileShare, sidecar: FileEntry?,
+        link: LinkClass?
     ) async -> (MediaArtwork, ThumbnailFetchOutcome) {
         // Yield the uplink to playback first; the re-checks below run AFTER the hold.
         await awaitPlaybackIdle()
@@ -348,15 +354,6 @@ public actor MediaArtworkProvider {
         }
         if await isNegativelyCached(key) { return (.none, .inconclusive) }
 
-        // Assemble credentials (the only Keychain read). A bad ItemID / unbuildable URL / lost
-        // password slot is NOT a decode failure and says nothing about link health — don't poison,
-        // and don't let a repeating credential failure grow the window on zero traffic.
-        let ctx: SMBSourceContext
-        do {
-            ctx = try await SMBSourceResolver.context(for: item, ref: ref, serverStore: serverStore)
-        } catch {
-            return (.none, .inconclusive)
-        }
         let fileName = (ctx.path as NSString).lastPathComponent
 
         // Sidecar tier first: a strict sibling image is a truer poster than a mid-file frame, and
@@ -366,7 +363,7 @@ public actor MediaArtworkProvider {
         // that lost to the link can still shrink the AIMD window when the thumbnailer is quiet.
         var sidecarTransportFault = false
         if let sidecar {
-            switch await trySidecar(sidecar: sidecar, ctx: ctx, ref: ref, key: key,
+            switch await trySidecar(sidecar: sidecar, ctx: ctx, share: share, key: key,
                                     fileName: fileName, link: link) {
             case .resolved(let art):
                 return (art, .success)
@@ -377,7 +374,7 @@ public actor MediaArtworkProvider {
         guard !Task.isCancelled else { return (.none, .inconclusive) }
 
         let grab = await thumbnail(
-            ctx: ctx, ref: ref, key: key, fileName: fileName, link: link,
+            ctx: ctx, share: share, key: key, fileName: fileName, link: link,
             sidecarTransportFault: sidecarTransportFault)
         guard sidecarTransportFault else { return (grab.artwork, grab.outcome) }
         // The sidecar's read is link evidence too. A thumbnail that came back overrides it: the
@@ -416,8 +413,8 @@ public actor MediaArtworkProvider {
     /// bad" — but it does carry whether the tier's own failure was LINK evidence, which the caller
     /// folds into the admission outcome.
     private func trySidecar(
-        sidecar: SMBDirectoryEntry, ctx: SMBSourceContext, ref: SMBServerRef, key: SMBThumbnailKey,
-        fileName: String, link: SMBLinkClass?
+        sidecar: FileEntry, ctx: SMBSourceContext, share: any FileShare, key: SMBThumbnailKey,
+        fileName: String, link: LinkClass?
     ) async -> SidecarAttempt {
         let size = sidecar.size
         guard size > 0, size <= Self.maxSidecarBytes else { return .fellThrough(transportFault: false) }
@@ -426,7 +423,7 @@ public actor MediaArtworkProvider {
         // browse view builds child paths (parent/name, or bare name at the directory root).
         let directory = (ctx.path as NSString).deletingLastPathComponent
         let sidecarPath = directory.isEmpty ? sidecar.name : "\(directory)/\(sidecar.name)"
-        let reader = connections.reader(ctx.target(ref), sidecarPath)
+        let reader = share.open(sidecarPath)
         let start = elapsed()
         do {
             let capped = Int(size)
@@ -438,7 +435,7 @@ public actor MediaArtworkProvider {
             }
             let heic = try await ImageTranscode.encodeHEIC(image)
             // Clean lifecycle → the pooled connection checks back in reusable.
-            await reader.disconnect()
+            await reader.close()
             let elapsed = elapsed() - start
             guard let cached = await cache.store(heic, duration: nil, for: key) else {
                 // A write failure — not a decode failure, and the read itself worked. Fall through
@@ -456,7 +453,7 @@ public actor MediaArtworkProvider {
             // The reader's own flag cannot see the tier's ceiling, which cancels the read from
             // outside, so the ceiling counts as link evidence in its own right.
             let transportFault = await reader.hadTransportFault || error is CeilingReached
-            await reader.disconnect()
+            await reader.close()
             let elapsed = elapsed() - start
             Self.log.info("thumbnail sidecar FELL THROUGH: \(fileName, privacy: .public) [tier=sidecar \(Self.context(link), privacy: .public)] after \(elapsed.formattedSeconds, privacy: .public) (\(String(describing: error), privacy: .public)) — thumbnailer fallback")
             return .fellThrough(transportFault: transportFault)
@@ -467,10 +464,10 @@ public actor MediaArtworkProvider {
     /// the pool, and gives up at the generation's ceiling. A content-level failure poisons the
     /// key; a cancellation, a link fault, or a sidecar that lost to the link never does.
     private func thumbnail(
-        ctx: SMBSourceContext, ref: SMBServerRef, key: SMBThumbnailKey,
-        fileName: String, link: SMBLinkClass?, sidecarTransportFault: Bool
+        ctx: SMBSourceContext, share: any FileShare, key: SMBThumbnailKey,
+        fileName: String, link: LinkClass?, sidecarTransportFault: Bool
     ) async -> ThumbnailAttempt {
-        let reader = connections.reader(ctx.target(ref), ctx.path)
+        let reader = share.open(ctx.path)
         let start = elapsed()
         do {
             let frame = try await withCeiling(seconds: Self.generationTimeout) { [thumbnailer] in
@@ -478,7 +475,7 @@ public actor MediaArtworkProvider {
             }
             // Awaited: the caller releases the gate permit right after this returns, and the
             // pooled connection checks back in first.
-            await reader.disconnect()
+            await reader.close()
             let elapsed = elapsed() - start
             failures[key] = nil  // a decodable file: clear the in-memory stamp (store clears the disk marker)
             Self.log.info("thumbnail generated: \(fileName, privacy: .public) [tier=thumbnailer \(Self.context(link), privacy: .public)] in \(elapsed.formattedSeconds, privacy: .public)")
@@ -494,7 +491,7 @@ public actor MediaArtworkProvider {
             )
         } catch {
             let transportFault = await reader.hadTransportFault
-            await reader.disconnect()
+            await reader.close()
             // The failure marker gates the sidecar too, so a sidecar that lost to the link must
             // get its retry: only a file whose every tier answered is remembered as failed.
             if Self.shouldRecordFailure(error: error, hadTransportFault: transportFault),
@@ -627,11 +624,11 @@ public actor MediaArtworkProvider {
     /// `link=wan` — the shared diagnostic context fragment for the outcome logs. Permit counts are
     /// per-host adaptive state inside the gate, not a static fact of link class, so they are not
     /// fabricated here.
-    private static func context(_ link: SMBLinkClass?) -> String {
+    private static func context(_ link: LinkClass?) -> String {
         "link=\(linkLabel(link))"
     }
 
-    private static func linkLabel(_ link: SMBLinkClass?) -> String {
+    private static func linkLabel(_ link: LinkClass?) -> String {
         switch link {
         case .lan: "lan"
         case .wan: "wan"

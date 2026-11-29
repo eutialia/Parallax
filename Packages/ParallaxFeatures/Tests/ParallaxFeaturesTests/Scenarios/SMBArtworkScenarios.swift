@@ -15,8 +15,8 @@ struct SMBArtworkScenarios {
     func generationPausesUnderThePlayer() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
-            SMBDirectoryEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
-            SMBDirectoryEntry(name: "Ran.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: "Ran.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(AppWorld.mp4Bytes)
         let provider = world.app.services.mediaArtworkProvider
@@ -44,8 +44,8 @@ struct SMBArtworkScenarios {
     func hungSidecarFallsBackToAFrameGrab() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
-            SMBDirectoryEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
-            SMBDirectoryEntry(name: "Heat-poster.jpg", isDirectory: false, size: 512, modifiedAt: nil),
+            FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: "Heat-poster.jpg", isDirectory: false, size: 512, modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(AppWorld.mp4Bytes)
         let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
@@ -166,7 +166,7 @@ struct SMBArtworkScenarios {
     @Test("a file the share refuses to open is remembered as failed, so its tile is not probed again on every scroll")
     func unreadableFileBacksOff() async throws {
         let (world, provider, heat, ref) = try await Self.openHeat()
-        world.nas.setFileSizeOutcome(.fails(SMBError.permissionDenied))
+        world.nas.setFileSizeOutcome(.fails(FileShareError.permissionDenied))
 
         let artwork = await provider.artwork(for: heat, ref: ref, sidecar: nil)
         let nextScroll = await provider.artwork(for: heat, ref: ref, sidecar: nil)
@@ -217,8 +217,8 @@ struct SMBArtworkScenarios {
         let ref = AppWorld.smbRef
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
-            SMBDirectoryEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
-            SMBDirectoryEntry(name: "Heat-poster.jpg", isDirectory: false, size: Int64(TestFrames.scene.count), modifiedAt: nil),
+            FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: "Heat-poster.jpg", isDirectory: false, size: Int64(TestFrames.scene.count), modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(TestFrames.scene)
         let root = await world.openSMBFolder(ref, share: "Media")
@@ -318,12 +318,12 @@ struct SMBArtworkScenarios {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setLatency(.milliseconds(400), host: AppWorld.smbServer.host)
         world.nas.setFolder([
-            SMBDirectoryEntry(name: "Films", isDirectory: true, size: 0, modifiedAt: nil),
-            SMBDirectoryEntry(name: "Alpha.mp4", isDirectory: false, size: 4096, modifiedAt: Date(timeIntervalSince1970: 2)),
-            SMBDirectoryEntry(name: "Omega.mp4", isDirectory: false, size: 4096, modifiedAt: Date(timeIntervalSince1970: 1)),
+            FileEntry(name: "Films", isDirectory: true, size: 0, modifiedAt: nil),
+            FileEntry(name: "Alpha.mp4", isDirectory: false, size: 4096, modifiedAt: Date(timeIntervalSince1970: 2)),
+            FileEntry(name: "Omega.mp4", isDirectory: false, size: 4096, modifiedAt: Date(timeIntervalSince1970: 1)),
         ], share: "Media")
         world.nas.setFolder((1...8).map {
-            SMBDirectoryEntry(name: "Film \($0).mp4", isDirectory: false, size: 4096, modifiedAt: Date(timeIntervalSince1970: TimeInterval(100 - $0)))
+            FileEntry(name: "Film \($0).mp4", isDirectory: false, size: 4096, modifiedAt: Date(timeIntervalSince1970: TimeInterval(100 - $0)))
         }, share: "Media", path: "Films")
         world.nas.setContents(AppWorld.mp4Bytes)
         let hold = AsyncGate(open: false)
@@ -341,8 +341,8 @@ struct SMBArtworkScenarios {
 
     private static func addFile(_ name: String, to world: AppWorld, ref: SMBServerRef) async throws -> Item {
         world.nas.setFolder([
-            SMBDirectoryEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
-            SMBDirectoryEntry(name: name, isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: name, isDirectory: false, size: 4096, modifiedAt: nil),
         ], share: "Media")
         let root = await world.openSMBFolder(ref, share: "Media")
         try await world.until { root.media.count == 2 }
@@ -357,7 +357,7 @@ struct SMBArtworkScenarios {
         let ref = AppWorld.smbRef
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
-            SMBDirectoryEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
+            FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(contents)
         let root = await world.openSMBFolder(ref, share: "Media")

@@ -11,8 +11,8 @@ import Testing
 struct RecoveryScenarios {
     private struct NASUnreachable: Error {}
 
-    private static func file(_ name: String) -> SMBDirectoryEntry {
-        SMBDirectoryEntry(name: name, isDirectory: false, size: 1, modifiedAt: nil)
+    private static func file(_ name: String) -> FileEntry {
+        FileEntry(name: name, isDirectory: false, size: 1, modifiedAt: nil)
     }
 
     private static func den() -> FakeJellyfinServer {

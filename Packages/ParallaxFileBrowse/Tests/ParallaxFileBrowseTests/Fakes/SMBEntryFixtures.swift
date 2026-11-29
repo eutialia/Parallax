@@ -1,8 +1,10 @@
 import Foundation
+import ParallaxCoreTestSupport
 import ParallaxFileBrowse
+import ParallaxFileBrowseTestSupport
 
 /// Directory-entry builders shared by every listing-driven suite (file source, browse sort,
-/// subtitle resolver). Hand-writing `SMBDirectoryEntry(name:isDirectory:size:modifiedAt:)` per
+/// subtitle finder). Hand-writing `FileEntry(name:isDirectory:size:modifiedAt:)` per
 /// fixture buried the one field a test actually varies under four that never change.
 enum SMBEntry {
 
@@ -13,8 +15,8 @@ enum SMBEntry {
         size: Int64 = 1,
         modified: Date? = nil,
         created: Date? = nil
-    ) -> SMBDirectoryEntry {
-        SMBDirectoryEntry(name: name, isDirectory: false, size: size, modifiedAt: modified, createdAt: created)
+    ) -> FileEntry {
+        FileEntry(name: name, isDirectory: false, size: size, modifiedAt: modified, createdAt: created)
     }
 
     /// A subdirectory.
@@ -22,28 +24,28 @@ enum SMBEntry {
         _ name: String,
         modified: Date? = nil,
         created: Date? = nil
-    ) -> SMBDirectoryEntry {
-        SMBDirectoryEntry(name: name, isDirectory: true, size: 0, modifiedAt: modified, createdAt: created)
+    ) -> FileEntry {
+        FileEntry(name: name, isDirectory: true, size: 0, modifiedAt: modified, createdAt: created)
     }
 }
 
-/// An `SMBFileSource` over a canned listing. `host`/`share`/`root` default to the values the URL
-/// assertions expect; a test overrides only what it is about to assert on.
-func makeFileSource(
-    _ entries: [SMBDirectoryEntry],
-    host: String = "nas",
-    share: String = "Media",
-    root: String = ""
-) -> SMBFileSource {
-    SMBFileSource(lister: FakeSMBLister(entries: entries), host: host, share: share, root: root)
+/// A share whose every folder lists `entries`.
+func cannedShare(_ entries: [FileEntry], share: String = "Media") -> any FileShare {
+    let server = InMemorySMBServer(clock: TestClock())
+    server.setListingOutcome(.entries(entries))
+    return server.connections().share(SMBCredentials(host: "nas", username: "", password: ""), share)
 }
 
-/// An `SMBSubtitleResolver` over a canned listing, rooted where the resolver suites browse.
-func makeSubtitleResolver(
-    _ entries: [SMBDirectoryEntry],
-    host: String = "nas",
-    share: String = "Media",
-    root: String = "Movies"
-) -> SMBSubtitleResolver {
-    SMBSubtitleResolver(lister: FakeSMBLister(entries: entries), host: host, share: share, root: root)
+/// A `FileSource` over a canned listing.
+func makeFileSource(_ entries: [FileEntry], share: String = "Media") -> FileSource {
+    FileSource(share: cannedShare(entries, share: share))
+}
+
+/// A `SidecarSubtitleFinder` over a canned listing.
+func makeSubtitleResolver(_ entries: [FileEntry], share: String = "Media") -> SidecarSubtitleFinder {
+    SidecarSubtitleFinder(share: cannedShare(entries, share: share))
+}
+
+extension SidecarSubtitle {
+    var fileName: String { String(path.split(separator: "/").last ?? "") }
 }

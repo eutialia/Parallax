@@ -26,16 +26,21 @@ struct SMBShareCases {
                            password: password ?? account.password, domain: "WORKGROUP")
         }
 
-        func lister(_ account: SambaServer.Account = SambaServer.viewer, password: String? = nil) -> any SMBLister {
-            connections.lister(credentials(account, password: password))
+        func shares(_ account: SambaServer.Account = SambaServer.viewer, password: String? = nil) async throws -> [SMBShare] {
+            try await connections.shares(credentials(account, password: password))
         }
 
-        func source(share: String = "Media") -> SMBFileSource {
-            SMBFileSource(lister: lister(), host: relay.host, share: share, root: "")
+        func share(_ name: String = "Media", _ account: SambaServer.Account = SambaServer.viewer,
+                   password: String? = nil) -> any FileShare {
+            connections.share(credentials(account, password: password), name)
         }
 
-        func reader(_ path: String, share: String = "Media") -> any SMBShareReading {
-            connections.reader(SMBConnectionTarget(credentials: credentials(), share: share), path)
+        func source(share name: String = "Media") -> FileSource {
+            FileSource(share: share(name))
+        }
+
+        func reader(_ path: String, share name: String = "Media") -> any RemoteFile {
+            share(name).open(path)
         }
     }
 
@@ -46,7 +51,7 @@ struct SMBShareCases {
     @Test("When I connect with a correct account, I see the server's shares, without the hidden ones whose names end in $")
     func sharesAreListedWithoutHiddenOnes() async throws {
         let world = try await World()
-        let shares = try await world.lister().listShares().map(\.name).sorted()
+        let shares = try await world.shares().map(\.name).sorted()
         #expect(shares == ["Backup", "Locked", "Media"])
     }
 
@@ -54,10 +59,10 @@ struct SMBShareCases {
     func signInAndMissingFolderAreToldApart() async throws {
         let world = try await World()
         do {
-            _ = try await world.lister(password: "not-the-password").listShares()
+            _ = try await world.shares(password: "not-the-password")
             Issue.record("a wrong password listed shares")
         } catch {
-            guard case .auth(.invalidCredentials) = SMBFileSource.mapShareListError(error, host: world.relay.host) else {
+            guard case .auth(.invalidCredentials) = FileSource.mapShareListError(error, host: world.relay.host) else {
                 Issue.record("a wrong password failed as \(error)")
                 return
             }
@@ -66,7 +71,7 @@ struct SMBShareCases {
             _ = try await world.source().browse(in: "no-such-folder-\(UUID().uuidString)")
             Issue.record("a folder that is gone was browsed")
         } catch {
-            guard case .source(.notFound) = SMBFileSource.mapListError(error, share: "Media", path: "gone") else {
+            guard case .source(.notFound) = FileSource.mapListError(error, share: "Media", path: "gone") else {
                 Issue.record("a folder that is gone failed as \(error)")
                 return
             }
@@ -75,7 +80,7 @@ struct SMBShareCases {
             _ = try await world.source(share: "Gone").browse(in: "")
             Issue.record("a share that is gone was browsed")
         } catch {
-            guard case .source(.notFound) = SMBFileSource.mapListError(error, share: "Gone", path: "") else {
+            guard case .source(.notFound) = FileSource.mapListError(error, share: "Gone", path: "") else {
                 Issue.record("a share that is gone failed as \(error)")
                 return
             }
@@ -89,7 +94,7 @@ struct SMBShareCases {
             _ = try await world.source(share: "Locked").browse(in: "")
             Issue.record("a share the account cannot open was browsed")
         } catch {
-            guard case .source(.permissionDenied) = SMBFileSource.mapListError(error, share: "Locked", path: "") else {
+            guard case .source(.permissionDenied) = FileSource.mapListError(error, share: "Locked", path: "") else {
                 Issue.record("a share the account cannot open failed as \(error)")
                 return
             }
@@ -107,12 +112,12 @@ struct SMBShareCases {
         try Self.bytes(10).write(to: folder.url.appending(path: "Film-poster.jpg"))
         let before = Date.now.addingTimeInterval(-120)
 
-        let listing = try await world.source().browse(in: folder.path, sort: SMBBrowseSort(field: .name, direction: .ascending))
+        let listing = try await world.source().browse(in: folder.path, sort: BrowseSort(field: .name, direction: .ascending))
 
         #expect(listing.folders.map(\.name) == ["Season 1"])
         #expect(listing.folders.allSatisfy { $0.isDirectory })
         #expect(listing.media.count == 1)
-        #expect(listing.media.first?.id == SMBFileSource.itemID(share: "Media", path: "\(folder.path)/Film.mkv"))
+        #expect(listing.media.first?.id == FileSource.itemID(share: "Media", path: "\(folder.path)/Film.mkv"))
         guard case .movie(let film)? = listing.media.first else {
             Issue.record("the film is not in the listing")
             return
@@ -151,14 +156,14 @@ struct SMBShareCases {
         #expect(try await reader.read(offset: 299_000, length: 5000) == content.suffix(1000))
         #expect(try await reader.read(offset: 300_000, length: 10) == Data())
         #expect(try await reader.read(offset: 900_000, length: 10) == Data())
-        await reader.disconnect()
+        await reader.close()
 
         // Larger than one read request carries.
         let poster = Self.bytes(3_500_000)
         try poster.write(to: folder.url.appending(path: "Film-poster.jpg"))
         let large = world.reader("\(folder.path)/Film-poster.jpg")
         #expect(try await large.read(offset: 100, length: 4_000_000) == poster.dropFirst(100))
-        await large.disconnect()
+        await large.close()
         #expect(world.relay.traffic.connections == 1)
     }
 
@@ -173,7 +178,7 @@ struct SMBShareCases {
             _ = try await listing.value
             Issue.record("a server that never answered listed a folder")
         } catch {
-            guard case .source(.connectionLost) = SMBFileSource.mapListError(error, share: "Media", path: "") else {
+            guard case .source(.connectionLost) = FileSource.mapListError(error, share: "Media", path: "") else {
                 Issue.record("a silent server failed as \(error)")
                 return
             }
@@ -211,21 +216,21 @@ struct SMBShareCases {
         world.relay.releaseReplies()
         await #expect(throws: (any Error).self) { try await read.value }
         #expect(await reader.hadTransportFault)
-        await reader.disconnect()
+        await reader.close()
 
         let next = world.reader("\(folder.path)/Film.mkv")
         #expect(try await next.read(offset: 0, length: 200_000) == content)
-        await next.disconnect()
+        await next.close()
         #expect(world.relay.traffic.connections == 2)
     }
 
     @Test("After I change a server's password, the next request signs in with the new one")
     func changedPasswordSignsInAgain() async throws {
         let world = try await World()
-        _ = try await world.lister(SambaServer.rotating).list(share: "Media", path: "")
+        _ = try await world.share("Media", SambaServer.rotating).list("")
         try await world.server.setPassword("second-pass", for: SambaServer.rotating)
 
-        _ = try await world.lister(SambaServer.rotating, password: "second-pass").list(share: "Media", path: "")
+        _ = try await world.share("Media", SambaServer.rotating, password: "second-pass").list("")
 
         #expect(world.relay.traffic.connections == 2)
     }
@@ -246,7 +251,7 @@ struct SMBShareCases {
         await untilSettled { world.relay.traffic.closedByClient == 1 }
         #expect(world.relay.traffic.closedByClient == 1)
         #expect(try await playing.read(offset: 1000, length: 1000) == content[1000..<2000])
-        await playing.disconnect()
+        await playing.close()
         await untilSettled { world.relay.traffic.closedByClient == 2 }
         #expect(world.relay.traffic.closedByClient == 2)
         _ = try await world.source().browse(in: folder.path)
@@ -262,7 +267,7 @@ struct SMBShareCases {
         for reader in readers { _ = try await reader.read(offset: 0, length: 100) }
         #expect(world.relay.traffic.connections == 5)
 
-        for reader in readers { await reader.disconnect() }
+        for reader in readers { await reader.close() }
         await untilSettled { world.relay.traffic.closedByClient == 1 }
         #expect(world.relay.traffic.closedByClient == 1)
 
@@ -277,18 +282,17 @@ struct SMBShareCases {
     @Test("A host that connects in under 300 ms is lan. One slow connect on a lan host leaves it lan, and two in a row make it wan. Concurrent askers cause one connect, and a failed attempt is not repeated for 60 s")
     func linkClassFollowsConnectTime() async throws {
         let world = try await World()
-        let host = world.relay.host
-        let refused = SMBConnectionTarget(credentials: world.credentials(password: "not-the-password"), share: "Media")
-        let target = SMBConnectionTarget(credentials: world.credentials(), share: "Media")
+        let refused = world.share(password: "not-the-password")
+        let share = world.share()
 
-        #expect(await world.connections.ensureLinkClass(refused) == nil)
-        #expect(await world.connections.ensureLinkClass(target) == nil)
+        #expect(await refused.measureLinkClass() == nil)
+        #expect(await share.measureLinkClass() == nil)
         #expect(world.relay.traffic.connections == 1)
         world.clock.advance(by: .seconds(60))
 
         world.relay.holdReplies()
-        let first = Task { await world.connections.ensureLinkClass(target) }
-        let second = Task { await world.connections.ensureLinkClass(target) }
+        let first = Task { await share.measureLinkClass() }
+        let second = Task { await share.measureLinkClass() }
         await untilSettled { world.relay.traffic.count(.negotiate) == 2 }
         world.relay.releaseReplies()
         #expect(await first.value == .lan)
@@ -296,9 +300,9 @@ struct SMBShareCases {
         #expect(world.relay.traffic.connections == 2)
 
         try await slowConnect(in: world)
-        #expect(await world.connections.linkClass(host) == .lan)
+        #expect(await share.linkClass == .lan)
         try await slowConnect(in: world)
-        #expect(await world.connections.linkClass(host) == .wan)
+        #expect(await share.linkClass == .wan)
     }
 
     /// One sign-in whose replies arrive 400 ms after it started.
@@ -331,7 +335,7 @@ struct SMBShareCases {
             _ = try await listing.value
             Issue.record("a listing the server never answered returned")
         } catch {
-            guard case .source(.connectionLost) = SMBFileSource.mapListError(error, share: "Media", path: folder.path) else {
+            guard case .source(.connectionLost) = FileSource.mapListError(error, share: "Media", path: folder.path) else {
                 Issue.record("a stalled listing failed as \(error)")
                 return
             }
@@ -347,7 +351,7 @@ struct SMBShareCases {
         await untilSettled { world.relay.traffic.count(.read) == 1 }
         try await world.clock.waitForSleep(dueIn: .seconds(20))
         world.clock.advance(by: .seconds(20))
-        await #expect(throws: SMBError.timedOut) { try await read.value }
+        await #expect(throws: FileShareError.timedOut) { try await read.value }
         #expect(await reader.hadTransportFault)
         await untilSettled { world.relay.traffic.closedByClient == 2 }
         #expect(world.relay.traffic.closedByClient == 2)
@@ -391,7 +395,7 @@ struct SMBShareCases {
             try await group.waitForAll()
         }
         #expect(try await reader.fileSize == 400_000)
-        await reader.disconnect()
+        await reader.close()
 
         await untilSettled { world.relay.traffic.count(.close) == 1 }
         #expect(world.relay.traffic.count(.create) == 1)
@@ -420,7 +424,7 @@ struct SMBShareCases {
             }
         }
         await untilSettled { world.relay.traffic.count(.read) == 8 }
-        await reader.disconnect()
+        await reader.close()
         await untilSettled { cancelled.withLock { $0 } == 10 }
         #expect(cancelled.withLock { $0 } == 10)
 
@@ -435,7 +439,7 @@ struct SMBShareCases {
         world.relay.releaseReplies()
 
         #expect(try await nextRead.value == content)
-        await next.disconnect()
+        await next.close()
         #expect(world.relay.traffic.connections == 1)
         await untilSettled { world.relay.traffic.count(.close) == 2 }
         #expect(world.relay.traffic.count(.close) == 2)
@@ -455,7 +459,7 @@ struct SMBShareCases {
         world.relay.holdReplies(from: .create)
         let read = Task { try await reader.read(offset: 0, length: 1000) }
         await untilSettled { world.relay.traffic.count(.create) == opened + 1 }
-        await reader.disconnect()
+        await reader.close()
         world.relay.releaseReplies()
         await #expect(throws: CancellationError.self) { try await read.value }
 
@@ -463,7 +467,7 @@ struct SMBShareCases {
         #expect(world.relay.traffic.count(.close) == closed + 1)
         let next = world.reader("\(folder.path)/Film.mkv")
         #expect(try await next.read(offset: 0, length: 50_000) == content)
-        await next.disconnect()
+        await next.close()
         #expect(world.relay.traffic.connections == 1)
     }
 
@@ -477,12 +481,12 @@ struct SMBShareCases {
         #expect(try await reader.read(offset: 0, length: 50_000) == content)
 
         await reader.markUnreusable()
-        await reader.disconnect()
+        await reader.close()
 
         await untilSettled { world.relay.traffic.closedByClient == 1 }
         let next = world.reader("\(folder.path)/Film.mkv")
         #expect(try await next.read(offset: 0, length: 50_000) == content)
-        await next.disconnect()
+        await next.close()
         #expect(world.relay.traffic.connections == 2)
     }
 
@@ -510,7 +514,7 @@ struct SMBShareCases {
         for (index, read) in reads.enumerated() {
             #expect(try await read.value == content[(index * 10_000)..<((index + 1) * 10_000)])
         }
-        await reader.disconnect()
+        await reader.close()
         #expect(world.relay.traffic.connections == 1)
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// Transport-agnostic sidecar-ARTWORK filename matching for a browsed video.
 ///
 /// Pure value logic — no I/O, no SMB types — so it is unit-testable in isolation and reusable for
-/// any sidecar-image source (SMB today, local files later). `SMBFileSource.browse` owns the
+/// any sidecar-image source (SMB today, local files later). `FileSource.browse` owns the
 /// listing side and delegates every name decision here.
 ///
 /// ## Why this is DELIBERATELY strict — the opposite of `SubtitleMatcher`
