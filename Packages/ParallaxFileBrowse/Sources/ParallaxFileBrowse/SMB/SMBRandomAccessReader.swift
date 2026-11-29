@@ -4,7 +4,7 @@ import ParallaxCore
 /// One file on an SMB share.
 ///
 /// The reader borrows one connection from the pool on its first request, opens the file once and
-/// keeps it open until `close`. Reads started together are on the wire together, up to
+/// keeps it open until `close`. Requests started together are on the wire together, up to
 /// `maxOverlappingReads`.
 actor SMBRandomAccessReader: RemoteFile {
     /// The most that was measured: opening a 20 GB file took 6.6 s with one read at a time and
@@ -61,10 +61,49 @@ actor SMBRandomAccessReader: RemoteFile {
     }
 
     /// Up to `length` bytes at `offset`. A read that crosses the end returns what is left, and one
-    /// past the end returns nothing.
+    /// past the end returns nothing. A read longer than one request is sent as several at once,
+    /// each taking a slot of its own.
     func read(offset: UInt64, length: Int) async throws -> Data {
         guard length > 0 else { return Data() }
         let opened = try await openedFile()
+        let requests = Self.requests(for: length, at: offset)
+        let answers = try await withThrowingTaskGroup(of: (Int, Data).self) { group in
+            for (index, request) in requests.enumerated() {
+                group.addTask { (index, try await self.request(opened, at: request.offset, length: request.length)) }
+            }
+            var answers: [Int: Data] = [:]
+            for try await (index, answer) in group { answers[index] = answer }
+            return answers
+        }
+        var joined = Data(capacity: length)
+        for (index, request) in requests.enumerated() {
+            guard let answer = answers[index] else { break }
+            joined.append(answer)
+            if answer.count < request.length { break }
+        }
+        // The server shortens a request it has no credits for, so a short answer is not yet the
+        // end of the file. What follows it is asked for again, one request at a time, until one
+        // comes back empty.
+        while joined.count < length {
+            let (position, overflow) = offset.addingReportingOverflow(UInt64(joined.count))
+            guard !overflow else { break }
+            let more = try await request(opened, at: position, length: min(length - joined.count, SMBConnection.readChunk))
+            guard !more.isEmpty else { break }
+            joined.append(more)
+        }
+        return joined
+    }
+
+    /// The requests a read of `length` bytes at `offset` is sent as: `SMBConnection.readChunk`
+    /// each, the last one shorter. None starts past the last offset there is.
+    static func requests(for length: Int, at offset: UInt64) -> [(offset: UInt64, length: Int)] {
+        stride(from: 0, to: length, by: SMBConnection.readChunk).compactMap { start in
+            let (position, overflow) = offset.addingReportingOverflow(UInt64(start))
+            return overflow ? nil : (position, min(SMBConnection.readChunk, length - start))
+        }
+    }
+
+    private func request(_ opened: Opened, at offset: UInt64, length: Int) async throws -> Data {
         await takeReadSlot()
         defer { giveReadSlot() }
         try Task.checkCancellation()

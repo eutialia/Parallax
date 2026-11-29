@@ -148,21 +148,10 @@ final class SMBConnection: Sendable {
         }
     }
 
-    /// Up to `length` bytes at `offset`, and fewer only at the end of the file. Reads of one file
-    /// may overlap.
+    /// Up to `length` bytes at `offset`, `readChunk` at most, and fewer only at the end of the
+    /// file. Reads of one file may overlap.
     func read(_ file: SMBOpenFile, offset: UInt64, length: Int) async throws -> Data {
-        var collected = Data()
-        while collected.count < length {
-            let position = offset.addingReportingOverflow(UInt64(collected.count))
-            guard !position.overflow else { break }
-            let chunk = try await readOnce(file, offset: position.partialValue, length: min(length - collected.count, Self.readChunk))
-            guard !chunk.isEmpty else { break }
-            if collected.isEmpty { collected = chunk } else { collected.append(chunk) }
-        }
-        return collected
-    }
-
-    private func readOnce(_ file: SMBOpenFile, offset: UInt64, length: Int) async throws -> Data {
+        let length = min(length, Self.readChunk)
         let buffer = SMBAllocation(byteCount: length)
         return try await request(using: file) { context, handle, box in
             smb2_pread_async(

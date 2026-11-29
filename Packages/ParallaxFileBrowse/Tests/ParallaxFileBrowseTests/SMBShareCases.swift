@@ -517,4 +517,24 @@ struct SMBShareCases {
         await reader.close()
         #expect(world.relay.traffic.connections == 1)
     }
+
+    @Test("A read longer than one request carries is on the wire as several requests at once, and a short last one ends it")
+    func longReadGoesOutAsOverlappingRequests() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(2_600_000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        let reader = world.reader("\(folder.path)/Film.mkv")
+        #expect(try await reader.fileSize == 2_600_000)
+
+        world.relay.holdReplies(from: .read)
+        let whole = Task { try await reader.read(offset: 0, length: 3 << 20) }
+        // 1 MiB each: two whole ones and the one that crosses the end, none answered yet.
+        await untilSettled { world.relay.traffic.count(.read) == 3 }
+        world.relay.releaseReplies()
+
+        #expect(try await whole.value == content)
+        await reader.close()
+        #expect(world.relay.traffic.connections == 1)
+    }
 }
