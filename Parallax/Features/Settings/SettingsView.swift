@@ -32,12 +32,13 @@ struct SettingsView: View {
     /// add task is literally part of Settings.
     enum Route: Hashable {
         case server(Session)
-        case smbServer(SMBServerRef)
+        case fileServer(FileServerRef)
         case addServerChoose
         case addJellyfin
         /// Re-authenticating an existing, signed-out server; payload is its address to pre-fill.
         case signInAgain(String)
         case addSMB
+        case addWebDAV
         case subtitles
         case about
         case license(Acknowledgement)
@@ -80,7 +81,7 @@ struct SettingsView: View {
                     if let viewModel {
                         AddServerFlow(
                             onAddedJellyfin: { Task { await viewModel.didAddServer() } },
-                            onAddedSMB: { Task { await viewModel.refresh() } },
+                            onAddedFileServer: { Task { await viewModel.refresh() } },
                             onClose: { presentingAddServer = false }
                         )
                     }
@@ -117,14 +118,15 @@ struct SettingsView: View {
             if let vm = viewModel {
                 ServerSettingsView(session: session, vm: vm, app: app, onRemoved: { path = [] })
             }
-        case .smbServer(let ref):
+        case .fileServer(let ref):
             if let vm = viewModel {
-                SMBServerSettingsView(ref: ref, vm: vm, app: app, onRemoved: { path = [] })
+                FileServerSettingsView(ref: ref, vm: vm, app: app, onRemoved: { path = [] })
             }
         case .addServerChoose:
             AddServerChooseView(
                 onChooseJellyfin: { path.append(.addJellyfin) },
-                onChooseSMB: { path.append(.addSMB) }
+                onChooseSMB: { path.append(.addSMB) },
+                onChooseWebDAV: { path.append(.addWebDAV) }
             )
         case .addJellyfin:
             LoginView(onSignedIn: { handleAddedServer() })
@@ -143,8 +145,14 @@ struct SettingsView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
         case .addSMB:
-            SMBLoginView(app: app, onAdded: { handleAddedSMBServer() })
+            SMBLoginView(app: app, onAdded: { handleAddedFileServer() })
                 .navigationTitle("Add SMB Server")
+                #if !os(tvOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+        case .addWebDAV:
+            WebDAVLoginView(app: app, onAdded: { handleAddedFileServer() })
+                .navigationTitle("Add WebDAV Server")
                 #if !os(tvOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
@@ -174,7 +182,7 @@ struct SettingsView: View {
                 jellyfinServers: vm.sessions.map {
                     SettingsJellyfinRow(id: $0.id, name: $0.serverName, host: $0.displayHost)
                 },
-                smbServers: Self.smbServerRows(vm.smbServers),
+                fileServers: Self.fileServerRows(vm.fileServers),
                 signedOutJellyfinServers: Self.signedOutRows(vm.signedOutServers),
                 signOutError: vm.signOutErrorMessage,
                 onSelectJellyfin: { id in
@@ -182,7 +190,7 @@ struct SettingsView: View {
                         path.append(.server(session))
                     }
                 },
-                onSelectSMBServer: { ref in path.append(.smbServer(ref)) },
+                onSelectFileServer: { ref in path.append(.fileServer(ref)) },
                 onSignInSignedOut: { server in path.append(.signInAgain(server.serverURL)) },
                 onRemoveSignedOut: { id in Task { await vm.removeSignedOutServer(id) } },
                 onAddServer: {
@@ -212,11 +220,11 @@ struct SettingsView: View {
         servers.compactMap { SignedOutServerRow($0) }
     }
 
-    /// Maps each `.smb` `PersistedServer` to a display row — one row per server, one server per host.
-    static func smbServerRows(_ servers: [PersistedServer]) -> [SettingsSMBServerRow] {
+    /// Maps each file server `PersistedServer` to a display row, one row per server.
+    static func fileServerRows(_ servers: [PersistedServer]) -> [SettingsFileServerRow] {
         servers.compactMap { server in
-            guard case .smb(let data) = server.kind else { return nil }
-            return SettingsSMBServerRow(ref: SMBServerRef(id: server.id, data: data))
+            guard let data = server.kind.fileServer else { return nil }
+            return SettingsFileServerRow(ref: FileServerRef(id: server.id, data: data))
         }
     }
 
@@ -229,9 +237,9 @@ struct SettingsView: View {
         }
     }
 
-    /// After a successful SMB add: refresh the list and pop to root. Saving the share already
-    /// routed the new source (`SMBAddServerModel.save`).
-    private func handleAddedSMBServer() {
+    /// After a successful file-server add: refresh the list and pop to root. Saving already routed
+    /// the new source (`SMBAddServerModel.save`, `WebDAVAddServerModel.save`).
+    private func handleAddedFileServer() {
         Task {
             await viewModel?.refresh()
             path = []
@@ -247,7 +255,7 @@ struct SettingsView: View {
 private struct AddServerFlow: View {
     @Environment(AppModel.self) private var app
     var onAddedJellyfin: () -> Void
-    var onAddedSMB: () -> Void
+    var onAddedFileServer: () -> Void
     /// Explicit close (the presenter flips its `isPresented` state) instead of `@Environment(\.dismiss)`:
     /// reading `dismiss` in the view that owns a `NavigationStack` re-renders it on every push —
     /// `DismissAction`'s identity tracks the navigation state — which rebuilt the stack and looped the
@@ -260,7 +268,8 @@ private struct AddServerFlow: View {
         NavigationStack(path: $path) {
             AddServerChooseView(
                 onChooseJellyfin: { path.append(.addJellyfin) },
-                onChooseSMB: { path.append(.addSMB) }
+                onChooseSMB: { path.append(.addSMB) },
+                onChooseWebDAV: { path.append(.addWebDAV) }
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -274,8 +283,12 @@ private struct AddServerFlow: View {
                         .navigationTitle("Jellyfin")
                         .navigationBarTitleDisplayMode(.inline)
                 case .addSMB:
-                    SMBLoginView(app: app, onAdded: { onAddedSMB(); onClose() })
+                    SMBLoginView(app: app, onAdded: { onAddedFileServer(); onClose() })
                         .navigationTitle("Network Share")
+                        .navigationBarTitleDisplayMode(.inline)
+                case .addWebDAV:
+                    WebDAVLoginView(app: app, onAdded: { onAddedFileServer(); onClose() })
+                        .navigationTitle("WebDAV")
                         .navigationBarTitleDisplayMode(.inline)
                 default:
                     EmptyView()
@@ -310,12 +323,12 @@ struct SettingsJellyfinRow: Identifiable {
 }
 
 /// An SMB server's row data — one row per persisted server (one server per host).
-struct SettingsSMBServerRow: Identifiable {
-    let ref: SMBServerRef
+struct SettingsFileServerRow: Identifiable {
+    let ref: FileServerRef
     var id: ServerID { ref.id }
     var host: String { ref.data.host }
-    /// Row meta line: "SMB · N shares".
-    var meta: String { "SMB · \(ref.data.shareCountSubtitle)" }
+    /// Row meta line: "SMB · N shares", "WebDAV · N folders".
+    var meta: String { ref.data.meta }
 }
 
 /// Pure, previewable presentation of the settings root: the Servers, Playback, and Storage sections.
@@ -323,11 +336,11 @@ struct SettingsSMBServerRow: Identifiable {
 /// in a `#Preview` with mock data (the real screen, minus the network).
 struct SettingsContentView<Storage: View>: View {
     let jellyfinServers: [SettingsJellyfinRow]
-    let smbServers: [SettingsSMBServerRow]
+    let fileServers: [SettingsFileServerRow]
     var signedOutJellyfinServers: [SignedOutServerRow] = []
     var signOutError: String? = nil
     let onSelectJellyfin: (ServerID) -> Void
-    let onSelectSMBServer: (SMBServerRef) -> Void
+    let onSelectFileServer: (FileServerRef) -> Void
     var onSignInSignedOut: (SignedOutServerRow) -> Void = { _ in }
     var onRemoveSignedOut: (ServerID) -> Void = { _ in }
     let onAddServer: () -> Void
@@ -376,10 +389,10 @@ struct SettingsContentView<Storage: View>: View {
                     onRemove: onRemoveSignedOut
                 )
             }
-            ForEach(smbServers) { row in
-                Button { onSelectSMBServer(row.ref) } label: {
+            ForEach(fileServers) { row in
+                Button { onSelectFileServer(row.ref) } label: {
                     SettingsRowLabel(
-                        systemImage: "externaldrive.badge.wifi",
+                        systemImage: row.ref.data.systemImage,
                         iconSize: 22,
                         title: row.host,
                         subtitle: row.meta,
@@ -387,7 +400,7 @@ struct SettingsContentView<Storage: View>: View {
                     )
                 }
                 .tvListRowButton()
-                .accessibilityHint("Opens share settings")
+                .accessibilityHint("Opens server settings")
             }
             Button { onAddServer() } label: {
                 SettingsRowLabel(systemImage: "plus", title: "Add Server", isAccent: true)
@@ -427,9 +440,9 @@ private struct SettingsRootPreview: View {
             jellyfinServers: [
                 .init(id: ServerID(rawValue: "1"), name: "home-jellyfin", host: "jellyfin.example.lan"),
             ],
-            smbServers: [
-                .init(ref: SMBServerRef(id: ServerID(rawValue: "s1"), data: SMBServerData(host: "mynas.local", username: "", domain: "", shares: ["Media"]))),
-                .init(ref: SMBServerRef(id: ServerID(rawValue: "s2"), data: SMBServerData(host: "nas2.local", username: "", domain: "", shares: ["Media", "TV"]))),
+            fileServers: [
+                .init(ref: FileServerRef(id: ServerID(rawValue: "s1"), data: .smb(SMBServerData(host: "mynas.local", username: "", domain: "", shares: ["Media"])))),
+                .init(ref: FileServerRef(id: ServerID(rawValue: "s2"), data: .smb(SMBServerData(host: "nas2.local", username: "", domain: "", shares: ["Media", "TV"])))),
             ],
             // A server with no usable sign-in (token lost from the Keychain, or revoked by the
             // server): must render between the live Jellyfin and SMB rows, visibly marked, never
@@ -445,7 +458,7 @@ private struct SettingsRootPreview: View {
                 ),
             ].compactMap { SignedOutServerRow($0) },
             onSelectJellyfin: { _ in },
-            onSelectSMBServer: { _ in },
+            onSelectFileServer: { _ in },
             onAddServer: {},
             onSelectSubtitles: {},
             storage: {

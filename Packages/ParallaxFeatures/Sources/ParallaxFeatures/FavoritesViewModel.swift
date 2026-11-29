@@ -27,7 +27,7 @@ public final class FavoritesViewModel {
     /// One server's favorites. `id` is the source, so a section survives its items changing.
     ///
     /// Holds the `Session` directly rather than a `LibrarySource`: favorites are a Jellyfin concept
-    /// (SMB has no favorite flag), so every section is Jellyfin-backed by construction, and the
+    /// (file servers have no favorite flag), so every section is Jellyfin-backed by construction, and the
     /// tiles need the session anyway to build artwork URLs against their OWN server.
     public struct Section: Identifiable {
         public let session: Session
@@ -146,7 +146,7 @@ public final class FavoritesViewModel {
     ///
     /// A no-op when the SET of servers is unchanged: `run(in:)` re-runs this on every source
     /// change, including ones that have nothing to do with the server set (a "Visible Libraries"
-    /// edit, an SMB share re-selection). Rebuilding then would throw away every section's
+    /// edit, a share re-selection). Rebuilding then would throw away every section's
     /// loaded items, pagination, and the user's scroll position to refetch identical content.
     func load(
         sessions: [Session],

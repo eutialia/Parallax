@@ -32,7 +32,7 @@ struct LibraryRefTests {
     func smbJellyfinNoCollision() {
         let id = ServerID(rawValue: "nas-1")
         let j = MediaSourceID.jellyfin(id)
-        let s = MediaSourceID.smb(id)
+        let s = MediaSourceID.fileServer(id)
         #expect(j != s)
         let c = CollectionID(rawValue: "c")
         #expect(LibraryRef(source: j, collection: c) != LibraryRef(source: s, collection: c))

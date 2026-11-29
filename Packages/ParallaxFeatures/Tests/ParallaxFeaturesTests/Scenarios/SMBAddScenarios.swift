@@ -7,9 +7,9 @@ import Testing
 @Suite("SMB add and remove", .timeLimit(.minutes(1)))
 struct SMBAddScenarios {
     private static let shares = [
-        SMBShare(name: "Media", comment: "Movies & TV"),
-        SMBShare(name: "Photos", comment: ""),
-        SMBShare(name: "Backups", comment: ""),
+        OfferedShare(name: "Media", comment: "Movies & TV"),
+        OfferedShare(name: "Photos", comment: ""),
+        OfferedShare(name: "Backups", comment: ""),
     ]
 
     @Test("adding a discovered NAS from login lists its shares, saves the two picked, and lands on home with them as libraries")
@@ -103,7 +103,7 @@ struct SMBAddScenarios {
         #expect(world.app.router.destination == .home)
         #expect(await world.smbLibraries() == ["nas.local/Media", "nas.local/Photos"])
 
-        let settings = world.app.makeSMBServerSettings(id: makeSMBRef(nas).id, data: nas)
+        let settings = world.app.makeFileServerSettings(id: makeSMBRef(nas).id, data: .smb(nas))
         await settings.remove()
 
         #expect(await world.smbLibraries() == [])

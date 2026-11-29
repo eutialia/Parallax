@@ -1,15 +1,5 @@
 import Foundation
 
-/// One SMB share advertised by a server (name + optional comment/remark).
-public struct SMBShare: Sendable, Hashable {
-    public let name: String
-    public let comment: String
-    public init(name: String, comment: String) {
-        self.name = name
-        self.comment = comment
-    }
-}
-
 /// The account an SMB server is signed in to with.
 ///
 /// A value type rather than four loose `String`s because the app passes these across a closure

@@ -8,7 +8,7 @@ import ParallaxJellyfin
 @MainActor
 public final class SettingsViewModel {
     public private(set) var sessions: [Session] = []
-    public private(set) var smbServers: [PersistedServer] = []
+    public private(set) var fileServers: [PersistedServer] = []
     /// Jellyfin servers whose persisted row survives but whose Keychain token was lost (bundle-id/
     /// access-group change, device migration) — rendered as signed-out rows so they never ghost
     /// invisibly; re-signing-in heals them in place, removal discards them.
@@ -28,8 +28,8 @@ public final class SettingsViewModel {
     public func refresh() async {
         let serverStore = app.services.serverStore
         sessions = await serverStore.sessions
-        smbServers = await serverStore.servers.filter {
-            if case .smb = $0.kind { return true }
+        fileServers = await serverStore.servers.filter {
+            if $0.kind.fileServer != nil { return true }
             return false
         }
         signedOutServers = await serverStore.signedOutJellyfinServers
@@ -66,14 +66,14 @@ public final class SettingsViewModel {
     }
 
     /// Reload the list, then hand the router one fresh read of the whole source configuration: no
-    /// Jellyfin session left routes to login UNLESS an SMB source remains (then SMB-only home);
+    /// Jellyfin session left routes to login UNLESS a file-server source remains (then file-server-only home);
     /// otherwise the store's fallback active server, with a tab remount so the screens leave the
     /// previous server's content.
     ///
     /// The snapshot is read from the store rather than assembled from this view model's local
-    /// `sessions`/`smbServers`: those describe what the LIST shows, and reconstructing the router's
+    /// `sessions`/`fileServers`: those describe what the LIST shows, and reconstructing the router's
     /// input from them is what let the two disagree. Adding a second Jellyfin server changed
-    /// neither the active session nor SMB presence, so the reconstructed value was identical to the
+    /// neither the active session nor file-server presence, so the reconstructed value was identical to the
     /// previous one and the roots never rebuilt — the new server's libraries stayed missing until
     /// the next launch. `setIdentity` inside the snapshot is what makes that case visible.
     private func syncRouterToSources() async {

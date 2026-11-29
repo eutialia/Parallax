@@ -60,7 +60,7 @@ struct DiagnosticsView: View {
     /// Runs the foreground pool flush ON DEMAND, so the operation the post-resume watchdog kill
     /// hangs on can be reproduced without the browse-then-background-then-return dance.
     ///
-    /// The real trigger fires only from a VISIBLE `SMBBrowseView` returning to the foreground, which
+    /// The real trigger fires only from a VISIBLE `FileBrowseView` returning to the foreground, which
     /// makes it awkward to hit deliberately and impossible to hit repeatedly. This runs the identical
     /// closure, so the log gets the same `flushIdle` + `→/← disconnectShare` records with their
     /// elapsed times — which is what tells us whether those disconnects hang, with or without the

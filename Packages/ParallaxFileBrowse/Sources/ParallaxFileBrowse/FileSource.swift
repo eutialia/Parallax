@@ -44,23 +44,41 @@ public struct FileSource: Sendable {
     // MARK: - ItemID codec (public statics, shared by browse path + playback resolver)
 
     /// Encodes share + share-relative path into a stable `ItemID`.
-    /// Format: `"<share>:<path>"`. Colons are not valid in SMB share names, and a WebDAV folder
-    /// name is decoded on its first colon too, so a colon in it stays in the share.
+    /// Format: `"<share>:<path>"`, with `%` and `:` in the share written `%25` and `%3A`, so the
+    /// first colon always ends the share. An SMB share name has no colon, so its ids are what they
+    /// were before WebDAV; a WebDAV folder name can have one.
     public static func itemID(share: String, path: String) -> ItemID {
-        ItemID(rawValue: "\(share):\(path)")
+        let escaped = share.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: ":", with: "%3A")
+        return ItemID(rawValue: "\(escaped):\(path)")
     }
 
     /// Decodes an `ItemID` produced by `itemID(share:path:)`.
-    /// Splits on the FIRST colon only — share names never contain colons.
     /// Returns `nil` if the value has no colon (foreign / malformed ID), if the share portion is
     /// empty (e.g. `":Movies/Film.mkv"` — no share to anchor a URL on), or if the path portion is
     /// empty (e.g. `"Media:"`) — none of these is playable.
     public static func decodeItemID(_ id: ItemID) -> (share: String, path: String)? {
         guard let colon = id.rawValue.firstIndex(of: ":") else { return nil }
-        let share = String(id.rawValue[..<colon])
+        let share = unescapedShare(id.rawValue[..<colon])
         let path = String(id.rawValue[id.rawValue.index(after: colon)...])
         guard !share.isEmpty, !path.isEmpty else { return nil }
         return (share, path)
+    }
+
+    /// Undoes only the two escapes `itemID` writes, left to right.
+    private static func unescapedShare(_ escaped: Substring) -> String {
+        var share = ""
+        var rest = escaped
+        while let percent = rest.firstIndex(of: "%") {
+            share += rest[..<percent]
+            let code = rest[percent...].prefix(3)
+            switch code {
+            case "%25": share += "%"
+            case "%3A": share += ":"
+            default: share += code
+            }
+            rest = rest[code.endIndex...]
+        }
+        return share + rest
     }
 
     // MARK: - Entry → Item mapping
@@ -100,14 +118,14 @@ public struct FileSource: Sendable {
     /// never credentials.
     public static func mapListError(_ error: Error, share: String, path: String) -> AppError {
         let ns = error as NSError
-        logger.error("SMB list failed [share=\(share, privacy: .public) path=\(path, privacy: .public)]: \(ns.domain, privacy: .public)#\(ns.code) — \(ns.localizedDescription, privacy: .public)")
+        logger.error("List failed [share=\(share, privacy: .public) path=\(path, privacy: .public)]: \(ns.domain, privacy: .public)#\(ns.code) — \(ns.localizedDescription, privacy: .public)")
         return classify(error)
     }
 
     /// Maps a file read or stat failure to a typed `AppError`, classified as `mapListError` does.
     public static func mapReadError(_ error: Error, share: String, path: String) -> AppError {
         let ns = error as NSError
-        logger.error("SMB read failed [share=\(share, privacy: .public) path=\(path, privacy: .public)]: \(ns.domain, privacy: .public)#\(ns.code) — \(ns.localizedDescription, privacy: .public)")
+        logger.error("Read failed [share=\(share, privacy: .public) path=\(path, privacy: .public)]: \(ns.domain, privacy: .public)#\(ns.code) — \(ns.localizedDescription, privacy: .public)")
         return classify(error)
     }
 
@@ -115,7 +133,7 @@ public struct FileSource: Sendable {
     /// classification as `mapListError`, logged per host since no share is in play yet.
     public static func mapShareListError(_ error: Error, host: String) -> AppError {
         let ns = error as NSError
-        logger.error("SMB share list failed [host=\(host, privacy: .public)]: \(ns.domain, privacy: .public)#\(ns.code) — \(ns.localizedDescription, privacy: .public)")
+        logger.error("Share list failed [host=\(host, privacy: .public)]: \(ns.domain, privacy: .public)#\(ns.code) — \(ns.localizedDescription, privacy: .public)")
         return classify(error)
     }
 
@@ -126,6 +144,10 @@ public struct FileSource: Sendable {
         case .signInRefused: .auth(.invalidCredentials)
         case .permissionDenied: .source(.permissionDenied)
         case .notFound: .source(.notFound)
+        case .cannotSeek: .source(.cannotSeek)
+        case .untrustedCertificate: .source(.untrustedCertificate)
+        case .notWebDAV: .source(.notWebDAV)
+        case .unsupportedSignIn(let scheme): .source(.unsupportedSignIn(scheme: scheme))
         case .connectionLost, .timedOut, .refused, nil: .source(.connectionLost)
         }
     }
@@ -141,6 +163,7 @@ public struct FileSource: Sendable {
     /// thumbnail negative cache. No recursion.
     public func browse(in path: String, sort: BrowseSort = .default) async throws -> BrowseListing {
         let entries = try await share.list(path)
+        let sort = sort.applied(to: entries)
         let folders = sort.sorted(entries.filter(\.isDirectory))
         // Keep the sorted media ENTRIES so sidecar matching can read each file's real name; the
         // `Item`s are mapped from them below and stay index-aligned.
@@ -166,7 +189,7 @@ public struct FileSource: Sendable {
                 }
             }
         }
-        return BrowseListing(folders: folders, media: media, artwork: artwork)
+        return BrowseListing(folders: folders, media: media, artwork: artwork, sort: sort)
     }
 }
 
@@ -182,9 +205,13 @@ public struct BrowseListing: Sendable {
     /// sidecar; fall back to a frame-grab". Carries name + size so the thumbnail provider can build
     /// the share-relative path and gate on file size without a second listing.
     public let artwork: [ItemID: FileEntry]
-    public init(folders: [FileEntry], media: [Item], artwork: [ItemID: FileEntry] = [:]) {
+    /// The sort the listing is ordered by, which can differ from the one asked for
+    /// (`BrowseSort.applied(to:)`).
+    public let sort: BrowseSort
+    public init(folders: [FileEntry], media: [Item], artwork: [ItemID: FileEntry] = [:], sort: BrowseSort = .default) {
         self.folders = folders
         self.media = media
         self.artwork = artwork
+        self.sort = sort
     }
 }

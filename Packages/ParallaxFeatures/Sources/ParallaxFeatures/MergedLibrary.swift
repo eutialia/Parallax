@@ -13,14 +13,14 @@ enum MergedLibrary {
     /// The resolved groups plus a recovery signal for the nav roots.
     struct Outcome {
         /// One group per source that contributed at least one library: **Jellyfin servers first,
-        /// then SMB**, and within each kind the order the user added them (see
+        /// then file servers**, and within each kind the order the user added them (see
         /// `LibrarySource.sectionRank` for why kind outranks raw add order).
         var groups: [LibraryGroup]
         /// Sources whose library listing FAILED this pass — a Jellyfin `collections()` that threw
         /// (offline / server down), never a server that legitimately has no visible libraries.
         /// The roots gate offline auto-recovery on this and re-pull only these sources, so one
         /// dead server can't put the healthy ones into a retry loop (nor stay gone once it's back).
-        /// A successful-but-empty fetch and an SMB source are never in here — neither is a stall.
+        /// A successful-but-empty fetch and a file-server source are never in here — neither is a stall.
         var failedSourceIDs: Set<MediaSourceID>
         /// Display names of the sources in `failedSourceIDs`, in `servers` order. Carried alongside
         /// the ids because the failed sources contribute no group, so there is nothing left in
@@ -93,7 +93,7 @@ enum MergedLibrary {
     }
 
     /// The grouped library entries: one group per configured server, ordered **Jellyfin sections
-    /// first, then SMB**, and within each kind by the order the user added them (`servers` is the
+    /// first, then file servers**, and within each kind by the order the user added them (`servers` is the
     /// persisted array — `ServerStore` appends on add and rebuilds sessions by iterating it, so
     /// that order is stable across relaunch). `LibrarySource.sectionRank` carries the reasoning for
     /// ranking by kind rather than letting raw add order decide.
@@ -102,7 +102,7 @@ enum MergedLibrary {
     /// - Jellyfin: a LIVE request (`collections()` → `GET /Users/{id}/Views`). The collection list
     ///   is server-owned state the app never persists, so enumerating it needs the network — this is
     ///   the half that fails offline (that server's libraries disappear).
-    /// - SMB: network-free — the shares are the user's saved selection (persisted in `SMBServerData`),
+    /// - File servers: network-free — the shares are the user's saved selection (persisted in `FileServerData`),
     ///   so each maps straight to a `LibraryEntry` with no listing. They always resolve, online or
     ///   not; the network hit is deferred to opening a share.
     ///
@@ -136,8 +136,8 @@ enum MergedLibrary {
         let resolved: [(index: Int, group: LibraryGroup?, failed: MediaSourceID?)] =
             await withTaskGroup(of: (Int, LibraryGroup?, MediaSourceID?).self) { taskGroup in
                 for (index, server) in servers.enumerated() {
-                    switch server.kind {
-                    case .jellyfin:
+                    switch server.kind.fileServer {
+                    case nil:
                         // Skip a persisted Jellyfin row with no live session (lost token).
                         guard let session = sessions.first(where: { $0.id == server.id }) else { continue }
                         let hidden = hiddenCollectionIDs[server.id] ?? []
@@ -150,12 +150,12 @@ enum MergedLibrary {
                                 jellyfinRepo: jellyfinRepo
                             )
                         }
-                    case .smb(let data):
-                        // Built here, not in a child task: an SMB group is a pure mapping over the
+                    case let data?:
+                        // Built here, not in a child task: a file-server group is a pure mapping over the
                         // user's saved share list with no I/O, so there's nothing to overlap — and
-                        // `smbGroup` is a synchronous MainActor-isolated call, which a child task
+                        // `fileServerGroup` is a synchronous MainActor-isolated call, which a child task
                         // can't make.
-                        let group = smbGroup(id: server.id, data: data)
+                        let group = fileServerGroup(id: server.id, data: data)
                         taskGroup.addTask { (index, group, nil) }
                     }
                 }
@@ -178,7 +178,7 @@ enum MergedLibrary {
 
         let groups = assemble(restored)
 
-        // Only Jellyfin sources can fail (SMB resolves offline from the saved share list), so the
+        // Only Jellyfin sources can fail (file servers resolve offline from the saved share list), so the
         // names come from the sessions — walked in `servers` order so the list reads in the same
         // order as the sidebar rather than in whatever order the fan-out finished.
         let failedIDs = Set(restored.compactMap(\.failed))
@@ -193,7 +193,7 @@ enum MergedLibrary {
     /// last listing — no network. The roots put this up first and reveal on it, then run the real
     /// `resolve` behind it.
     ///
-    /// Returns an empty array when no Jellyfin server has a cached listing: SMB alone resolves
+    /// Returns an empty array when no Jellyfin server has a cached listing: file servers alone resolve
     /// offline anyway, so hydrating it buys nothing and would only make the roots reveal on a
     /// half-list they were about to get for free. The hidden-libraries and browsable filters are
     /// applied here rather than baked into the snapshot, so a "Visible Libraries" edit takes
@@ -207,8 +207,8 @@ enum MergedLibrary {
         var resolved: [(index: Int, group: LibraryGroup?, failed: MediaSourceID?)] = []
         var hasCachedJellyfin = false
         for (index, server) in servers.enumerated() {
-            switch server.kind {
-            case .jellyfin:
+            switch server.kind.fileServer {
+            case nil:
                 guard let session = sessions.first(where: { $0.id == server.id }),
                       let collections = await snapshots.libraries(forServerID: server.id.rawValue) else { continue }
                 hasCachedJellyfin = true
@@ -217,8 +217,8 @@ enum MergedLibrary {
                     source: .jellyfin(session),
                     hiddenCollectionIDs: hiddenCollectionIDs[server.id] ?? []
                 ), nil))
-            case .smb(let data):
-                resolved.append((index, smbGroup(id: server.id, data: data), nil))
+            case let data?:
+                resolved.append((index, fileServerGroup(id: server.id, data: data), nil))
             }
         }
         return hasCachedJellyfin ? assemble(resolved) : []
@@ -268,7 +268,7 @@ enum MergedLibrary {
         return entries.isEmpty ? nil : LibraryGroup(source: source, entries: entries)
     }
 
-    /// Jellyfin sections first, then SMB (`sectionRank`), and within a rank the order the user
+    /// Jellyfin sections first, then file servers (`sectionRank`), and within a rank the order the user
     /// added them — `index` is the position in `servers`, so the tie-break restores add order
     /// after a concurrent fan-out returned out of order.
     private static func assemble(
@@ -284,12 +284,12 @@ enum MergedLibrary {
             .map(\.group)
     }
 
-    /// One SMB server's group — one entry per selected share. The share name is the collection
+    /// One file server's group — one entry per selected share. The share name is the collection
     /// identity (round-tripped into the grid scope) and the display name; `.movies` mirrors the
     /// flat file-browse grid.
-    private static func smbGroup(id: ServerID, data: SMBServerData) -> LibraryGroup? {
+    private static func fileServerGroup(id: ServerID, data: FileServerData) -> LibraryGroup? {
         guard !data.shares.isEmpty else { return nil }
-        let source: LibrarySource = .smb(SMBServerRef(id: id, data: data))
+        let source: LibrarySource = .fileServer(FileServerRef(id: id, data: data))
         let entries = data.shares.map { share in
             LibraryEntry(
                 source: source,

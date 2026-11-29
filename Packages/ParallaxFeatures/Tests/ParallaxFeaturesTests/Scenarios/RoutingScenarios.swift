@@ -35,7 +35,7 @@ struct RoutingScenarios {
         let world = try await AppWorld.launch()
         try await world.until { world.app.launchGate.isFinished }
         world.nas.acceptOnly(password: "hunter2")
-        world.nas.setShareListOutcome(.shares([SMBShare(name: "Media", comment: "")]))
+        world.nas.setShareListOutcome(.shares([OfferedShare(name: "Media", comment: "")]))
         let add = world.app.makeSMBAddServer()
         add.host = "nas.local"
         add.username = "ana"

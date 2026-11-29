@@ -26,7 +26,7 @@ struct SMBShareCases {
                            password: password ?? account.password, domain: "WORKGROUP")
         }
 
-        func shares(_ account: SambaServer.Account = SambaServer.viewer, password: String? = nil) async throws -> [SMBShare] {
+        func shares(_ account: SambaServer.Account = SambaServer.viewer, password: String? = nil) async throws -> [OfferedShare] {
             try await connections.shares(credentials(account, password: password))
         }
 

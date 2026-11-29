@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The one margin story for every media WALL — the SMB browse levels, the Jellyfin library grid,
+/// The one margin story for every media WALL — the file-server browse levels, the Jellyfin library grid,
 /// the Favorites wall, and the loading skeletons that stand in for them. They must inset
 /// identically or the skeleton→loaded swap visibly shifts, so the geometry lives here once:
 ///
@@ -8,7 +8,7 @@ import SwiftUI
 /// - tvOS vertical: the 40pt focus-lift overscan INSIDE the scroll clip (a focused tile's lift at
 ///   the wall's edge needs room to grow; the title-safe-margin approach, not a disabled clip).
 /// - iOS vertical: whatever the surface passes (`iosVertical`) — the walls differ (12pt for the
-///   SMB browser, 0 for the poster grids, whose nav bar provides the breathing room).
+///   file-server browser, 0 for the poster grids, whose nav bar provides the breathing room).
 ///
 /// `tvRootChromeBypass` is the tvOS TAB-ROOT treatment: a `.sidebarAdaptable` root keeps the
 /// collapsed sidebar pill, and the system reserves a full-width 60pt safe-area band for that
@@ -24,11 +24,11 @@ import SwiftUI
 /// and tab bars "appear on top of content rather than on the same plane").
 ///
 /// Pass `true` only on surfaces tvOS hosts as tab ROOTS (the Jellyfin grid and Favorites are
-/// only ever roots there; SMB passes `path.path.isEmpty`). Inert off tvOS: iPhone pushes these
+/// only ever roots there; file servers pass `path.path.isEmpty`). Inert off tvOS: iPhone pushes these
 /// same views with normal nav-bar insets, and the iPad sidebar is a leading-edge overlay with no
 /// top band.
 extension View {
-    /// See the file header above for the full geometry story. Covers the SMB browse, Jellyfin
+    /// See the file header above for the full geometry story. Covers the file-server browse, Jellyfin
     /// library, and Favorites walls + their skeletons. Deliberately NOT the search surfaces:
     /// the tvOS `.searchable` screen ignores the safe area entirely and clears the pill via
     /// `AppLayout.tvSearchTopClearance` — a different chrome problem with its own knob.

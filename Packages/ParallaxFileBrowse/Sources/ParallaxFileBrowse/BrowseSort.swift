@@ -34,9 +34,8 @@ public struct BrowseSort: Sendable, Hashable {
         self.direction = direction
     }
 
-    /// Newest-created first — surfaces freshly-added media at the top of a share. A server that omits
-    /// `createdAt` (no SMB `btime`) degrades gracefully: the comparator sorts those nil dates last and
-    /// falls back to name A→Z, so the listing is never random.
+    /// Newest-created first — surfaces freshly-added media at the top of a share. A folder where no
+    /// entry has a created date is ordered by modified date instead (`applied(to:)`).
     public static let `default` = BrowseSort(field: .dateCreated, direction: .descending)
 }
 
@@ -77,6 +76,13 @@ extension BrowseSort {
         case (.none, .none):
             return nameAscending(a, b)
         }
+    }
+
+    /// The sort a folder of `entries` is ordered by: this one, except that a folder where no entry
+    /// has a created date (a WebDAV server that keeps none) is ordered by modified date instead.
+    public func applied(to entries: [FileEntry]) -> BrowseSort {
+        guard field == .dateCreated, !entries.isEmpty, entries.allSatisfy({ $0.createdAt == nil }) else { return self }
+        return BrowseSort(field: .dateModified, direction: direction)
     }
 
     private func nameAscending(_ a: FileEntry, _ b: FileEntry) -> Bool {

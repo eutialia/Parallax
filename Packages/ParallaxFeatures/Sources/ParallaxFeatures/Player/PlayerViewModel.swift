@@ -8,13 +8,13 @@ import ParallaxJellyfin
 import ParallaxPlayback
 import ParallaxSubtitles
 
-/// The active SMB/local session's resume-tracking state — see `PlayerViewModel.smbSession`.
+/// The active SMB/local session's resume-tracking state — see `PlayerViewModel.fileSession`.
 /// Existence ⟺ there's a live SMB session with an id (non-optional `itemID`); Jellyfin
 /// sessions leave it nil. Cleared as ONE value via `clearSMBSession()`.
-private struct SMBSessionState {
-    /// The playing item's identity — the `SMBResumeStore` key progress beats persist under.
-    /// Set from `SMBPlaybackItem.itemID` in `start(smbItem:)`.
-    var itemID: ItemID
+private struct FileSessionState {
+    /// The `FileResumeStore` key progress beats persist under. Set from
+    /// `FilePlaybackItem.resumeKey` in `start(fileItem:)`.
+    var resumeKey: FileResumeKey
     /// When a resume position was last persisted, on `PlayerViewModel.elapsed` — throttles the
     /// `.playing`/`.paused` beat writes to one per ~10s, mirroring the Jellyfin progress-report
     /// cadence. Nil until the first write, which always goes out.
@@ -707,7 +707,7 @@ public final class PlayerViewModel {
     private let fetchDetail: @Sendable (ItemID) async throws -> ItemDetail
     /// The local resume store SMB progress beats persist into. Injectable so tests read/write
     /// an isolated suite-backed store instead of `UserDefaults.standard`.
-    private let smbResumeStore: SMBResumeStore
+    private let fileResumeStore: FileResumeStore
     /// Persists a track pick into the user's server-side language preferences
     /// (PlaybackInfoService.rememberTrackSelection in production). Defaulted to
     /// a no-op so tests and previews don't need the wiring.
@@ -719,9 +719,9 @@ public final class PlayerViewModel {
     private var resolved: ResolvedPlayback?
     /// The SMB path's subtitle rows the app draws itself: the text streams stored in the file,
     /// then the files beside it. `resolved` is nil there, so the Jellyfin machinery cannot build
-    /// them. Set in `start(smbItem:)` and appended to the engine's inventory on every `.ready`
+    /// them. Set in `start(fileItem:)` and appended to the engine's inventory on every `.ready`
     /// beat, which would otherwise replace them.
-    private var smbSubtitleTracks: [SubtitleTrack] = []
+    private var subtitleFileTracks: [SubtitleTrack] = []
     /// Server subtitle stream index → the id of the published menu row that renders it.
     /// Written with the menu in the `.ready` inventory beat; the only reader is the
     /// server-preferred default, which is expressed in STREAM indices while the rows are
@@ -884,23 +884,23 @@ public final class PlayerViewModel {
     private var pendingFromBeginning = false
     /// The SMB resolve closure for the current local session (nil for Jellyfin), kept so
     /// `retry()` can replay the SMB path — which sets neither `playingItem` nor `pendingItemID`.
-    private var smbResolve: (() async throws -> SMBPlaybackItem)?
+    private var fileResolve: (() async throws -> FilePlaybackItem)?
     /// Stops the SMB delivery and releases its reader when the current session ends (nil on
     /// every Jellyfin session). An orphaned delivery holds an SMB connection and a
     /// LAN-reachable file URL, so it must die with the session: `tearDownSMBBridge()` runs
     /// and clears it.
-    private var smbCleanup: (@Sendable () async -> Void)?
+    private var fileCleanup: (@Sendable () async -> Void)?
     /// The active SMB/local session's resume-tracking state, folded into one value so the
     /// "reset the trust bit wherever the item id clears" invariant is STRUCTURAL: clearing
     /// the session (`clearSMBSession()`) drops the id, the trust bit, and the throttle clock
     /// together, and awaits the in-flight save — they can't drift apart. Nil for Jellyfin
-    /// sessions (the server owns their resume) and until `start(smbItem:)` sets it.
+    /// sessions (the server owns their resume) and until `start(fileItem:)` sets it.
     ///
-    /// The SMB HTTP-bridge cleanup (`smbCleanup`) is deliberately NOT folded in: it's armed
+    /// The SMB HTTP-bridge cleanup (`fileCleanup`) is deliberately NOT folded in: it's armed
     /// earlier (during resolve, before the id exists) and torn down later (in `stop()`, AFTER
     /// `engine.teardown()`, so the engine finishes reading the bridge), so a single-clear path
     /// couldn't reproduce its ordering — it keeps its own lifecycle above.
-    private var smbSession: SMBSessionState?
+    private var fileSession: FileSessionState?
     private var currentAudioStreamIndex: Int?
     private var currentSubtitleStreamIndex: Int?
 
@@ -948,7 +948,7 @@ public final class PlayerViewModel {
         fetchSegments: @escaping @Sendable (ItemID) async -> [MediaSegment] = { _ in [] },
         fetchAdjacent: @escaping @Sendable (ItemID, ItemID) async -> AdjacentEpisodes = { _, _ in .none },
         fetchDelivery: @escaping @Sendable (String) async -> TranscodeDelivery? = { _ in nil },
-        smbResumeStore: SMBResumeStore,
+        fileResumeStore: FileResumeStore,
         fetchArtwork: @escaping @Sendable (ItemDetail) async -> Data? = { _ in nil }
     ) {
         self.deviceProfileBuilder = deviceProfileBuilder
@@ -966,7 +966,7 @@ public final class PlayerViewModel {
         self.succession = EpisodeSuccession(fetchSegments: fetchSegments, fetchAdjacent: fetchAdjacent)
         self.reporter = SessionReporter(playbackInfo: playbackInfo, clock: clock)
         self.diagnostics = SessionDiagnostics(clock: clock, fetchDelivery: fetchDelivery)
-        self.smbResumeStore = smbResumeStore
+        self.fileResumeStore = fileResumeStore
         self.accent = PlayerAccent(fetchArtwork: fetchArtwork)
         subtitleDisplay.onFailed = { [weak self] document in
             self?.sidecarFailed(document)
@@ -1247,16 +1247,16 @@ public final class PlayerViewModel {
     }
 
     /// SMB/local presentation entry: raise the loading veil, resolve the
-    /// `SMBPlaybackItem` (Keychain + sidecar subs) off the tap, then delegate to
-    /// `start(smbItem:)`. The resolve is the long off-tap step — the analog of the
+    /// `FilePlaybackItem` (Keychain + sidecar subs) off the tap, then delegate to
+    /// `start(fileItem:)`. The resolve is the long off-tap step — the analog of the
     /// Jellyfin `start(itemID:)` detail fetch — so a failure here lands on the same
     /// failure scrim instead of silently no-op'ing the video.
     ///
-    /// Delegation, not duplication: `start(smbItem:)` owns the audio-session
+    /// Delegation, not duplication: `start(fileItem:)` owns the audio-session
     /// activation, `isStartingPlayback`, and the real `loadAndPlay`. This method only
     /// owns the pre-resolve veil + the resolve's own error mapping, so the audio
     /// session is never double-activated and `phase` is managed in one place per step.
-    func start(resolvingSMB resolve: @escaping () async throws -> SMBPlaybackItem) async {
+    func start(resolvingFile resolve: @escaping () async throws -> FilePlaybackItem) async {
         guard !isClosed else { return }
         let generation = sessionGeneration
         claimStart(generation, cold: false)
@@ -1264,10 +1264,10 @@ public final class PlayerViewModel {
         coverLoading()
         // Kept so the failure scrim's "Try again" can replay the SMB path (retry() otherwise
         // reads only the Jellyfin playingItem/pendingItemID, which this path never sets).
-        smbResolve = resolve
+        fileResolve = resolve
         do {
             let item = try await diagnostics.timingResolve(route: { _ in .smb }, resolve)
-            // Superseded during the resolve: `smbCleanup` is the replacement's slot now, so this
+            // Superseded during the resolve: `fileCleanup` is the replacement's slot now, so this
             // bridge is reaped here, and nothing of this start is written.
             guard isNewestStart(generation) else {
                 await item.cleanup()
@@ -1277,18 +1277,18 @@ public final class PlayerViewModel {
             // started the bridge, and `checkStillActive()` throws when a
             // dismissal landed in the resolve window (the common exit case). Stashing here
             // means the live bridge is reachable — the `stop()` backstop (`runPlayer` always
-            // runs it) reads this property — instead of being dropped un-reaped. `start(smbItem:)`
+            // runs it) reads this property — instead of being dropped un-reaped. `start(fileItem:)`
             // re-stashes the same value; idempotent.
-            smbCleanup = item.cleanup
+            fileCleanup = item.cleanup
             // The resolve is the off-tap window an exit usually lands in — bail before
-            // delegating so a dismissed player can't start audio. `start(smbItem:)`
+            // delegating so a dismissed player can't start audio. `start(fileItem:)`
             // re-checks after activating the session.
             try checkStillActive(generation: generation)
-            await start(smbItem: item, generation: generation)
+            await start(fileItem: item, generation: generation)
         } catch is CancellationError {
             // Exit raced the resolve — the view is gone. Reap the bridge we just stashed:
             // if `stop()` already ran (`runPlayer` ending the session during the resolve), it
-            // reaped nothing — `smbCleanup` was still nil then — and won't run again, so the
+            // reaped nothing — `fileCleanup` was still nil then — and won't run again, so the
             // bridge would strand. `tearDownSMBBridge()` is idempotent
             // (nil-before-await), so it's safe even if a concurrent `stop()` also reaps it.
             await tearDownSMBBridge()
@@ -1308,16 +1308,16 @@ public final class PlayerViewModel {
     /// `resolved` deliberately stays nil: the beat handler's `if let resolved`
     /// blocks then skip all Jellyfin reporting, so a local session never reports
     /// progress to a server it has none of.
-    func start(smbItem: SMBPlaybackItem) async {
-        await start(smbItem: smbItem, generation: sessionGeneration)
+    func start(fileItem: FilePlaybackItem) async {
+        await start(fileItem: fileItem, generation: sessionGeneration)
     }
 
-    private func start(smbItem: SMBPlaybackItem, generation: Int) async {
+    private func start(fileItem: FilePlaybackItem, generation: Int) async {
         guard !isClosed else { return }
         claimStart(generation, cold: true)
         defer { endColdStart(generation) }
         coverLoading()
-        itemTitle = smbItem.title
+        itemTitle = fileItem.title
         episodeNumber = nil
         // No Jellyfin item: skip resolve, DeviceProfile, keepalive, segments, and
         // neighbor lookups (all server features). `resolved` stays nil.
@@ -1326,10 +1326,10 @@ public final class PlayerViewModel {
         // bridge, so ANY failure below — audio-session, an exit-during-load fence, or the load
         // itself — must be able to tear it down. `stop()` is the backstop (`runPlayer` always
         // calls it); the `.failed` catches below clean up explicitly for the no-exit failures.
-        smbCleanup = smbItem.cleanup
+        fileCleanup = fileItem.cleanup
         // The local-resume session: progress beats + stop()'s final write persist positions
         // under `itemID` (exactly where the resolver's startTime came from).
-        smbSession = SMBSessionState(itemID: smbItem.itemID)
+        fileSession = FileSessionState(resumeKey: fileItem.resumeKey)
         do {
             do {
                 try await audioSession.activate()
@@ -1339,12 +1339,12 @@ public final class PlayerViewModel {
             }
             try checkStillActive(generation: generation)
             // The rows go up now, before the engine's inventory lands on `.ready`.
-            subtitleURLs = smbItem.subtitleURLs
-            fileSubtitles = Dictionary(smbItem.fileSubtitles.map { ($0.stream, $0) }) { first, _ in first }
-            smbSubtitleTracks = PlayerTrackMenus.fileSubtitleTracks(smbItem.fileSubtitles)
-                + PlayerTrackMenus.externalSubtitleTracks(urls: smbItem.subtitleURLs, labels: smbItem.subtitleLabels)
-            availableSubtitleTracks = smbSubtitleTracks
-            let asset = PlayerAssetFactory.asset(for: smbItem)
+            subtitleURLs = fileItem.subtitleURLs
+            fileSubtitles = Dictionary(fileItem.fileSubtitles.map { ($0.stream, $0) }) { first, _ in first }
+            subtitleFileTracks = PlayerTrackMenus.fileSubtitleTracks(fileItem.fileSubtitles)
+                + PlayerTrackMenus.externalSubtitleTracks(urls: fileItem.subtitleURLs, labels: fileItem.subtitleLabels)
+            availableSubtitleTracks = subtitleFileTracks
+            let asset = PlayerAssetFactory.asset(for: fileItem)
             try await loadAndPlay(asset, reusingEngine: false, generation: generation)
         } catch {
             // Superseded: the bridge slot, the audio session and the phase are the replacement's.
@@ -1369,8 +1369,8 @@ public final class PlayerViewModel {
     /// Invokes + clears the SMB bridge cleanup exactly once. Nil'ing before the await makes it
     /// idempotent against the racing `stop()`/`tearDownEngine()` sites; a no-op on Jellyfin.
     private func tearDownSMBBridge() async {
-        if let cleanup = smbCleanup {
-            smbCleanup = nil
+        if let cleanup = fileCleanup {
+            fileCleanup = nil
             await cleanup()
         }
     }
@@ -1379,17 +1379,17 @@ public final class PlayerViewModel {
     /// Jellyfin progress-report cadence, shared by the `.playing` and `.paused` beat arms.
     /// Fire-and-forget into the store actor so a beat never blocks on UserDefaults.
     private func saveSMBResumeThrottled() {
-        guard let session = smbSession else { return }
+        guard let session = fileSession else { return }
         let now = elapsed()
         if let last = session.lastResumeWrite, now - last < .seconds(10) { return }
-        smbSession?.lastResumeWrite = now
+        fileSession?.lastResumeWrite = now
         let position = currentPosition
         let duration = hasKnownDuration ? currentDuration : nil
-        let itemID = session.itemID
+        let resumeKey = session.resumeKey
         let previous = session.resumeSaveTask
-        smbSession?.resumeSaveTask = Task {
+        fileSession?.resumeSaveTask = Task {
             await previous?.value
-            await smbResumeStore.save(position: position, duration: duration, for: itemID)
+            await fileResumeStore.save(position: position, duration: duration, for: resumeKey)
         }
     }
 
@@ -1401,8 +1401,8 @@ public final class PlayerViewModel {
     /// it needs FIRST, since this clears it. (The SMB bridge cleanup is separate — see
     /// `tearDownSMBBridge`; it's torn down after engine teardown, not with the session.)
     private func clearSMBSession() async {
-        guard let session = smbSession else { return }
-        smbSession = nil
+        guard let session = fileSession else { return }
+        fileSession = nil
         await session.resumeSaveTask?.value
     }
 
@@ -1544,7 +1544,7 @@ public final class PlayerViewModel {
 
     /// (Re)build or reuse the engine for `asset`, load, fence, and play —
     /// the shared tail of every play path. `beginPlayback` (Jellyfin) and
-    /// `start(smbItem:)` (SMB) both end here, so the engine lifecycle (subscription,
+    /// `start(fileItem:)` (SMB) both end here, so the engine lifecycle (subscription,
     /// Now Playing wiring, load-failure teardown, rate
     /// re-apply) lives in exactly one place.
     private func loadAndPlay(
@@ -1785,17 +1785,17 @@ public final class PlayerViewModel {
         // produced a beat (failed load, exit during resolve) must not wipe the stored
         // resume it was about to honor — the Jellyfin analog of reportStoppedIfNeeded's
         // open-session gate. Nil after: the session is over.
-        if let session = smbSession {
-            // Captured before clearing: the terminal write below needs the id.
-            let itemID = session.itemID
+        if let session = fileSession {
+            // Captured before clearing: the terminal write below needs the key.
+            let resumeKey = session.resumeKey
             // Clears the session (id + throttle clock) and awaits a stale throttled
             // save so it can't outrun this terminal write.
             await clearSMBSession()
             if CMTimeGetSeconds(currentPosition) > 0 {
-                await smbResumeStore.save(
+                await fileResumeStore.save(
                     position: currentPosition,
                     duration: hasKnownDuration ? currentDuration : nil,
-                    for: itemID
+                    for: resumeKey
                 )
             }
         }
@@ -1816,7 +1816,7 @@ public final class PlayerViewModel {
         accent.reset()
         pendingItemID = nil
         pendingFromBeginning = false
-        smbResolve = nil
+        fileResolve = nil
         currentAudioStreamIndex = nil
         currentSubtitleStreamIndex = nil
         // A reload in flight is abandoned by reloadTranscode's exit fence; clear the intent
@@ -1843,7 +1843,7 @@ public final class PlayerViewModel {
         fileSubtitles = [:]
         landedSubtitle = nil
         pendingSubtitlePick = nil
-        smbSubtitleTracks = []
+        subtitleFileTracks = []
         currentPosition = .zero
         lastPosition = .zero
         // The session is over, so any outstanding scrub target is too — a `retry()`/
@@ -1869,12 +1869,12 @@ public final class PlayerViewModel {
     public func retry() async {
         let item = playingItem
         let id = pendingItemID
-        let smb = smbResolve
+        let smb = fileResolve
         // Captured before resetForReplay() clears it (same pattern as item/id above) —
         // a retry after a failed restart must stay a restart, not quietly resume.
         let fromBeginning = pendingFromBeginning
         await replay(origin: .retry) {
-            if let smb { await self.start(resolvingSMB: smb) }
+            if let smb { await self.start(resolvingFile: smb) }
             else if let item { await self.start(item: item, fromBeginning: fromBeginning) }
             else if let id { await self.start(itemID: id, fromBeginning: fromBeginning) }
             else { Log.playback.error("retry() had no item or id to replay") }
@@ -3017,7 +3017,7 @@ public final class PlayerViewModel {
             // SMB/local: no server session, so the beat persists the position locally instead
             // (same throttle; a pause right before dismissal is covered by stop()'s final save,
             // gated only on a nonzero position — see stop()).
-            if smbSession != nil { saveSMBResumeThrottled() }
+            if fileSession != nil { saveSMBResumeThrottled() }
             return
         }
         if await reporter.reportLiveBeat(position: position, isPaused: isPaused,
@@ -3032,7 +3032,7 @@ public final class PlayerViewModel {
     /// dying engine's trailing ones and a superseded item's late callbacks never arrive.
     private func handle(_ state: PlaybackState) async {
         // NOTE: do NOT gate the whole handler on `resolved` here. The SMB/local path
-        // (`start(smbItem:)`) leaves `resolved` nil but still drives phase/position/
+        // (`start(fileItem:)`) leaves `resolved` nil but still drives phase/position/
         // track/buffering beats through this surface. Each Jellyfin *reporting* call
         // below is gated on `resolved` individually instead — so a local session
         // updates the UI but never reports progress to a server it has none of.
@@ -3056,7 +3056,7 @@ public final class PlayerViewModel {
                 let subtitleMenu = PlayerTrackMenus.directPlaySubtitleMenu(
                     engineTracks: tracks.subtitles,
                     resolved: resolved,
-                    smbExternals: smbSubtitleTracks
+                    fileExternals: subtitleFileTracks
                 )
                 availableSubtitleTracks = subtitleMenu.tracks
                 subtitleRowIDsByStream = subtitleMenu.rowIDsByStream
@@ -3189,10 +3189,10 @@ public final class PlayerViewModel {
             // session (nil'ing the id) BEFORE the store clear so stop()'s final save (the
             // dismiss lands right after) can't resurrect the position this just cleared;
             // `clearSMBSession` also awaits a stale throttled save so it can't outrun it.
-            if let session = smbSession {
-                let itemID = session.itemID
+            if let session = fileSession {
+                let resumeKey = session.resumeKey
                 await clearSMBSession()
-                await smbResumeStore.clear(itemID)
+                await fileResumeStore.clear(resumeKey)
             }
             await reporter.reportStoppedIfNeeded(at: lastPosition)
             // Deferred onto a fresh task so the in-flight `.ended` beat unwinds the engine's
@@ -3311,7 +3311,7 @@ extension PlayerViewModel {
             audioSession: PreviewAudioSession(),
             nowPlaying: PreviewNowPlaying(),
             subtitleFetch: { _ in .rejected },
-            smbResumeStore: SMBResumeStore(defaults: .standard)
+            fileResumeStore: FileResumeStore(defaults: .standard)
         )
         vm.itemTitle = "The Grand Budapest Hotel"
         vm.surface = .playing

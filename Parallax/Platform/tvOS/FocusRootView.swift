@@ -68,7 +68,7 @@ struct FocusRootView: View {
         guard wantsSMB || wantsJellyfin else { return }
         for entry in groups.allEntries {
             switch entry.source {
-            case .smb where wantsSMB, .jellyfin where wantsJellyfin:
+            case .fileServer where wantsSMB, .jellyfin where wantsJellyfin:
                 selectedTab = .collection(entry.id)
                 return
             default:

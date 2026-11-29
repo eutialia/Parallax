@@ -25,7 +25,7 @@ struct ServerStoreSMBOnlyProbeTests {
         let (store, suiteName) = defaults("all-smb")
         try JellyfinFixtures.seedPersistedServers([smb("smb-a"), smb("smb-b", host: "other.local")],
                                                   suiteName: suiteName)
-        #expect(ServerStore.persistedSetupIsSMBOnly(defaults: store))
+        #expect(ServerStore.persistedSetupHasOnlyFileServers(defaults: store))
     }
 
     /// One Jellyfin server is enough to earn the full story: there IS a bootstrap to cover.
@@ -34,7 +34,7 @@ struct ServerStoreSMBOnlyProbeTests {
         let (store, suiteName) = defaults("mixed-\(withSMB)")
         let servers = withSMB ? [jellyfin("jf-1"), smb("smb-a")] : [jellyfin("jf-1")]
         try JellyfinFixtures.seedPersistedServers(servers, suiteName: suiteName)
-        #expect(!ServerStore.persistedSetupIsSMBOnly(defaults: store))
+        #expect(!ServerStore.persistedSetupHasOnlyFileServers(defaults: store))
     }
 
     /// A first run has no sources at all — vacuously "no Jellyfin", but emphatically not the
@@ -42,10 +42,10 @@ struct ServerStoreSMBOnlyProbeTests {
     @Test("a setup with nothing configured is not SMB-only")
     func emptySetup() throws {
         let (store, suiteName) = defaults("empty")
-        #expect(!ServerStore.persistedSetupIsSMBOnly(defaults: store))
+        #expect(!ServerStore.persistedSetupHasOnlyFileServers(defaults: store))
 
         try JellyfinFixtures.seedPersistedServers([], suiteName: suiteName)
-        #expect(!ServerStore.persistedSetupIsSMBOnly(defaults: store))
+        #expect(!ServerStore.persistedSetupHasOnlyFileServers(defaults: store))
     }
 
     /// Bytes that don't decode as the current shape (a legacy v1 blob, a truncated write) must
@@ -54,6 +54,6 @@ struct ServerStoreSMBOnlyProbeTests {
     func undecodableBytes() {
         let (store, suiteName) = defaults("garbage")
         JellyfinFixtures.seedPersistedBytes(Data("{ not json".utf8), suiteName: suiteName)
-        #expect(!ServerStore.persistedSetupIsSMBOnly(defaults: store))
+        #expect(!ServerStore.persistedSetupHasOnlyFileServers(defaults: store))
     }
 }

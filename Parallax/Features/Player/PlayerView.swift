@@ -158,7 +158,7 @@ struct PlayerView: View {
             // Playback Lab seam: hand the live view model to a scripted lab run (no-op when no
             // lab is active). Before start(), so the lab observes the loading phase from its
             // first beat.
-            if case .smb = request.target { PlaybackLabRunner.active?.attach(vm) }
+            if case .file = request.target { PlaybackLabRunner.active?.attach(vm) }
             #endif
         }
     }

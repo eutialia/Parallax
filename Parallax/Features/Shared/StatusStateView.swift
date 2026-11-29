@@ -19,7 +19,7 @@ import SwiftUI
 /// `ignoresSafeArea` extends the centering region through the top and bottom safe areas
 /// (inline nav bars, the search drawer, tab bars), so the message sits at the same screen
 /// position on every surface. Without it, each host centered in its own leftover region —
-/// SMB browse sat lower than Home by half its title bar, Search by half its drawer field
+/// file-server browse sat lower than Home by half its title bar, Search by half its drawer field
 /// (the iPad empty-state "different heights" bug). Inside a full-bleed `ScrollView`
 /// (Home) the viewport already spans the screen and the modifier is inert, so scroll and
 /// non-scroll hosts land on the same optical center.
@@ -33,8 +33,8 @@ struct StatusStateView: View {
         case searchNoResults
     }
 
-    /// The single recovery button a state may offer under its message (e.g. "Enter Password…" on an
-    /// SMB share whose saved credential stopped working). One action, not a stack: an empty/error
+    /// The single recovery button a state may offer under its message (e.g. "Enter Password…" on a
+    /// file-server share whose saved credential stopped working). One action, not a stack: an empty/error
     /// screen with a menu of choices stops being a status and starts being a form.
     struct Action {
         let title: String
@@ -75,7 +75,7 @@ struct StatusStateView: View {
 
     /// The anchor the shell centers: the glyph+title unit's center — NOT the whole
     /// block's. Whole-block centering let the MESSAGE's line count move the anchor
-    /// (device-measured: SMB's 2½-line share error hung its paragraph 10pt deeper and
+    /// (device-measured: a file server's 2½-line share error hung its paragraph 10pt deeper and
     /// lifted its glyph 11pt higher than Search's one-liner, reading as misaligned
     /// screens even with identical containers). Pinning the glyph+title leaves copy
     /// length affecting only how far the message hangs below — which genuinely must
@@ -174,7 +174,7 @@ struct StatusStateView: View {
 
 extension EnvironmentValues {
     /// Whether a bare `StatusStateView` provides its own tvOS focus target. Defaults on — the
-    /// no-focusable-content screens (empty SMB folder, SMB-only Home, failed feeds) are exactly
+    /// no-focusable-content screens (empty file-server folder, file-server-only Home, failed feeds) are exactly
     /// where the remote otherwise goes dead. The Search screen turns it off: its states always
     /// render under the system search keyboard (and, on tvOS, the persistent scope chips), so
     /// focus always has a real home and the invisible surface must not compete with it.
@@ -208,7 +208,7 @@ extension EnvironmentValues {
 // drawer search field don't exist on tvOS (whose empty states render bare, like the
 // previews above).
 #if !os(tvOS)
-/// The SMB browse shape: an inline nav title + trailing toolbar button above a bare
+/// The file-server browse shape: an inline nav title + trailing toolbar button above a bare
 /// (non-scroll) empty state. Guards the one-screen-height rule — the glyph block must
 /// center on the SCREEN, not in the shorter region under the bar (compare against
 /// "Failure · in ScrollView" at the same canvas size; the two centers must match).

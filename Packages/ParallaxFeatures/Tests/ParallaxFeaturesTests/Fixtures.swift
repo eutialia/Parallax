@@ -1,6 +1,8 @@
 import Foundation
 import ParallaxCore
 import ParallaxCoreTestSupport
+import ParallaxFileBrowse
+import ParallaxFileBrowseTestSupport
 @testable import ParallaxFeatures
 import ParallaxJellyfin
 import ParallaxTestPolling
@@ -139,9 +141,19 @@ func makeSMBServerData(
     SMBServerData(host: host, username: username, domain: domain, shares: shares)
 }
 
-/// `data` under the id `ServerStore.addSMBServer` gives it.
-func makeSMBRef(_ data: SMBServerData = makeSMBServerData()) -> SMBServerRef {
-    SMBServerRef(id: ServerStore.smbServerID(host: data.host), data: data)
+/// `data` under the id `ServerStore.addFileServer` gives it.
+func makeSMBRef(_ data: SMBServerData = makeSMBServerData()) -> FileServerRef {
+    FileServerRef(id: ServerStore.smbServerID(host: data.host), data: .smb(data))
+}
+
+/// A resume position's key for `item` on one SMB server.
+func resumeKey(_ item: String) -> FileResumeKey {
+    FileResumeKey(server: ServerStore.smbServerID(host: "nas.local"), item: ItemID(rawValue: item))
+}
+
+/// The app's file servers with `smb` as the SMB side, and a WebDAV side no fake server answers.
+func makeFileShares(_ smb: SMBConnections) -> FileShares {
+    FileShares(smb: smb, webDAV: WebDAVConnections(configuration: FakeWebDAVServer.configuration))
 }
 
 /// A `ServerStore` on its own `UserDefaults` suite and a fake Keychain.
@@ -164,22 +176,22 @@ enum SMBTestFixtures {
     static func withResumeStore<Result>(
         suite: String,
         isolation: isolated (any Actor)? = #isolation,
-        _ body: (SMBResumeStore) async throws -> Result
+        _ body: (FileResumeStore) async throws -> Result
     ) async throws -> Result {
         // The UUID is what makes it safe: suites run in parallel, and a parameterized test's cases
         // all report the same `#function`.
         let suiteName = "SMBTestFixtures.\(suite).\(UUID().uuidString)"
         UserDefaults().removePersistentDomain(forName: suiteName)
         defer { UserDefaults().removePersistentDomain(forName: suiteName) }
-        return try await body(SMBResumeStore(defaults: try #require(UserDefaults(suiteName: suiteName))))
+        return try await body(FileResumeStore(defaults: try #require(UserDefaults(suiteName: suiteName))))
     }
 
     /// A resume store on a throwaway suite, for subjects that need one but write nothing through it.
-    static func inertResumeStore() -> SMBResumeStore {
+    static func inertResumeStore() -> FileResumeStore {
         let suiteName = "SMBTestFixtures.inert-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        return SMBResumeStore(defaults: defaults)
+        return FileResumeStore(defaults: defaults)
     }
 
     /// A thumbnail cache over a fresh temp directory, removed however `body` exits. The eviction
@@ -191,7 +203,7 @@ enum SMBTestFixtures {
         sweepInterval: Int? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         isolation: isolated (any Actor)? = #isolation,
-        _ body: (SMBThumbnailCache, URL) async throws -> Result
+        _ body: (FileThumbnailCache, URL) async throws -> Result
     ) async throws -> Result {
         // Canonical: on macOS the temp directory sits under `/var`, which a directory listing
         // reports as `/private/var`, and the suites compare URLs from both.
@@ -200,9 +212,9 @@ enum SMBTestFixtures {
         let directory = URL(filePath: canonical ?? temporary.path(), directoryHint: .isDirectory)
             .appendingPathComponent("smb-thumb-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let cache: SMBThumbnailCache
+        let cache: FileThumbnailCache
         if let sizeCapBytes, let trimTargetBytes, let sweepInterval {
-            cache = SMBThumbnailCache(
+            cache = FileThumbnailCache(
                 directory: directory,
                 now: now,
                 sizeCapBytes: sizeCapBytes,
@@ -210,12 +222,12 @@ enum SMBTestFixtures {
                 sweepInterval: sweepInterval
             )
         } else {
-            cache = SMBThumbnailCache(directory: directory, now: now)
+            cache = FileThumbnailCache(directory: directory, now: now)
         }
         return try await body(cache, directory)
     }
 
-    /// An `SMBThumbnailKey` with every field defaulted to the value most tests used, so a test that
+    /// An `FileThumbnailKey` with every field defaulted to the value most tests used, so a test that
     /// varies ONE discriminator says so by passing that one argument.
     static func thumbnailKey(
         serverID: String = "smb-nas",
@@ -223,8 +235,8 @@ enum SMBTestFixtures {
         path: String = "Movies/Film.mkv",
         size: Int64 = 1234,
         modifiedAt: Date? = Date(timeIntervalSince1970: 1_000)
-    ) -> SMBThumbnailKey {
-        SMBThumbnailKey(serverID: serverID, share: share, path: path, size: size, modifiedAt: modifiedAt)
+    ) -> FileThumbnailKey {
+        FileThumbnailKey(serverID: serverID, share: share, path: path, size: size, modifiedAt: modifiedAt)
     }
 }
 

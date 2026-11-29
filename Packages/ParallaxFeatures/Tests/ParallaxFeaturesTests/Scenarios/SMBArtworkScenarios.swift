@@ -20,7 +20,7 @@ struct SMBArtworkScenarios {
         ], share: "Media")
         world.nas.setContents(AppWorld.mp4Bytes)
         let provider = world.app.services.mediaArtworkProvider
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { root.media.count == 2 }
         let (heat, ran) = (root.media[0], root.media[1])
 
@@ -48,7 +48,7 @@ struct SMBArtworkScenarios {
             FileEntry(name: "Heat-poster.jpg", isDirectory: false, size: 512, modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(AppWorld.mp4Bytes)
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { root.media.count == 1 }
         let heat = root.media[0]
         let poster = try #require(root.artwork[heat.id])
@@ -163,6 +163,20 @@ struct SMBArtworkScenarios {
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
 
+    @Test("after the update, a thumbnail made before names carried their server is shown without a new grab, and removing its server deletes it")
+    func thumbnailFromBeforeServerNamesIsKeptThenDeleted() async throws {
+        let (world, provider, heat, ref) = try await Self.openHeat()
+        try world.leaveThumbnailFromBeforeServerNames(for: try Self.key(of: heat, ref: ref), frame: TestFrames.scene)
+
+        let artwork = await provider.artwork(for: heat, ref: ref, sidecar: nil)
+        #expect(Self.frame(of: artwork) == "scene")
+        #expect(artwork.duration == .seconds(42))
+        #expect(world.thumbnailer.grabs == 0)
+
+        await world.app.makeFileServerSettings(id: ref.id, data: ref.data).remove()
+        #expect(world.thumbnailFiles == [])
+    }
+
     @Test("a file the share refuses to open is remembered as failed, so its tile is not probed again on every scroll")
     func unreadableFileBacksOff() async throws {
         let (world, provider, heat, ref) = try await Self.openHeat()
@@ -221,7 +235,7 @@ struct SMBArtworkScenarios {
             FileEntry(name: "Heat-poster.jpg", isDirectory: false, size: Int64(TestFrames.scene.count), modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(TestFrames.scene)
-        let root = await world.openSMBFolder(ref, share: "Media")
+        let root = await world.openFileFolder(ref, share: "Media")
         try await world.until { root.media.count == 1 }
         let heat = root.media[0]
         let poster = try #require(root.artwork[heat.id])
@@ -331,20 +345,20 @@ struct SMBArtworkScenarios {
         return (world, hold)
     }
 
-    private static func key(of item: Item, ref: SMBServerRef) throws -> SMBThumbnailKey {
-        guard case .movie(let movie) = item, let (share, path) = SMBSourceResolver.shareAndPath(for: item) else {
+    private static func key(of item: Item, ref: FileServerRef) throws -> FileThumbnailKey {
+        guard case .movie(let movie) = item, let (share, path) = FileSourceResolver.shareAndPath(for: item) else {
             throw StateNotFound()
         }
-        return SMBThumbnailKey(
+        return FileThumbnailKey(
             serverID: ref.id.rawValue, share: share, path: path, size: movie.size ?? 0, modifiedAt: movie.dateAdded)
     }
 
-    private static func addFile(_ name: String, to world: AppWorld, ref: SMBServerRef) async throws -> Item {
+    private static func addFile(_ name: String, to world: AppWorld, ref: FileServerRef) async throws -> Item {
         world.nas.setFolder([
             FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
             FileEntry(name: name, isDirectory: false, size: 4096, modifiedAt: nil),
         ], share: "Media")
-        let root = await world.openSMBFolder(ref, share: "Media")
+        let root = await world.openFileFolder(ref, share: "Media")
         try await world.until { root.media.count == 2 }
         return try #require(root.media.first { "\($0.id)".contains(name) })
     }
@@ -353,14 +367,14 @@ struct SMBArtworkScenarios {
 
     private static func openHeat(
         contents: Data = AppWorld.mp4Bytes
-    ) async throws -> (AppWorld, MediaArtworkProvider, Item, SMBServerRef) {
+    ) async throws -> (AppWorld, MediaArtworkProvider, Item, FileServerRef) {
         let ref = AppWorld.smbRef
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
             FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil),
         ], share: "Media")
         world.nas.setContents(contents)
-        let root = await world.openSMBFolder(ref, share: "Media")
+        let root = await world.openFileFolder(ref, share: "Media")
         try await world.until { root.media.count == 1 }
         return (world, world.app.services.mediaArtworkProvider, root.media[0], ref)
     }
@@ -376,20 +390,20 @@ struct SMBArtworkScenarios {
 }
 
 private extension AppWorld {
-    /// Puts a level of the Media share on screen, as `SMBBrowseView`'s `.task` does. Cancelling the
+    /// Puts a level of the Media share on screen, as `FileBrowseView`'s `.task` does. Cancelling the
     /// returned task is SwiftUI taking the level off screen.
-    func showSMBLevel(_ path: String) -> (SMBBrowseViewModel, Task<Void, Never>) {
-        showSMBLevel(app.makeSMBBrowse(SMBBrowsePath(ref: AppWorld.smbRef, share: "Media", path: path)))
+    func showSMBLevel(_ path: String) -> (FileBrowseViewModel, Task<Void, Never>) {
+        showSMBLevel(app.makeFileBrowse(FileBrowsePath(ref: AppWorld.smbRef, share: "Media", path: path)))
     }
 
     /// Puts an already built level back on screen, as popping back to it does.
-    func showSMBLevel(_ level: SMBBrowseViewModel) -> (SMBBrowseViewModel, Task<Void, Never>) {
+    func showSMBLevel(_ level: FileBrowseViewModel) -> (FileBrowseViewModel, Task<Void, Never>) {
         (level, Task { await level.appear() })
     }
 
     /// Takes a level off screen the way pushing past it or popping it does: SwiftUI cancels its
     /// `.task` and runs its `onDisappear`.
-    func leave(_ level: SMBBrowseViewModel, _ screen: Task<Void, Never>) {
+    func leave(_ level: FileBrowseViewModel, _ screen: Task<Void, Never>) {
         screen.cancel()
         level.isOnScreen = false
     }

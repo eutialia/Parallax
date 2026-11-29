@@ -23,6 +23,7 @@ struct ConnectSourceView: View {
         /// Re-authenticating a known server; payload is its address to pre-fill.
         case signInAgain(String)
         case smb
+        case webdav
     }
 
     /// Servers Parallax still has on file but can no longer sign requests for. Non-empty when the
@@ -57,7 +58,8 @@ struct ConnectSourceView: View {
                 }
                 ServerTypeChoiceGroup(
                     onChooseJellyfin: { path.append(.jellyfin) },
-                    onChooseSMB: { path.append(.smb) }
+                    onChooseSMB: { path.append(.smb) },
+                    onChooseWebDAV: { path.append(.webdav) }
                 )
             }
             .navigationDestination(for: ConnectRoute.self) { route in
@@ -82,6 +84,13 @@ struct ConnectSourceView: View {
                     // (`SMBAddServerModel.save`), which unmounts this view.
                     SMBLoginView(app: app, onAdded: {})
                         .navigationTitle("Network Share")
+                        #if !os(tvOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        #endif
+                case .webdav:
+                    // Saving routes the first source home, as SMB's does, which unmounts this view.
+                    WebDAVLoginView(app: app, onAdded: {})
+                        .navigationTitle("WebDAV")
                         #if !os(tvOS)
                         .navigationBarTitleDisplayMode(.inline)
                         #endif
@@ -127,10 +136,7 @@ private struct ConnectPreview: View {
                     }
                 }
             }
-            SettingsGroup(footer: "More server types are on the way.") {
-                SettingsListRow(image: "JellyfinGlyph", iconSize: 22, title: "Jellyfin Server", subtitle: "Sign in to your media server", accessory: .chevron) {}
-                SettingsListRow(systemImage: "externaldrive.badge.wifi", iconSize: 22, title: "Network Share", subtitle: "Connect over SMB to a shared folder", accessory: .chevron) {}
-            }
+            ServerTypeChoiceGroup(onChooseJellyfin: {}, onChooseSMB: {}, onChooseWebDAV: {})
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .screenFloor()

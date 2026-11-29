@@ -105,7 +105,7 @@ extension AppModel {
     func loadHome() async {
         let token = router.libraryReloadToken
         // No Jellyfin session to feed Home: transient during bootstrapping (the source set lands
-        // shortly and the token moves, re-running this), and for good in an SMB-only setup, where
+        // shortly and the token moves, re-running this), and for good in a file-server-only setup, where
         // Home is the placeholder.
         guard router.activeServerID != nil else {
             home = nil
@@ -121,7 +121,7 @@ extension AppModel {
         // never transiently empty here (stable actor state, `load()` is already done), so an empty
         // list means the cached id is genuinely stale. Re-sync the router to the store's truth
         // instead of releasing the launch reveal onto an endless skeleton: with no Jellyfin session
-        // it falls to SMB-only home if an SMB source remains, else to `.login` (which finishes the
+        // it falls to file-server-only home if a file-server source remains, else to `.login` (which finishes the
         // launch stage), where the user can re-authenticate.
         guard !feeds.isEmpty else {
             home = nil
@@ -132,7 +132,7 @@ extension AppModel {
         // feeds and their repos are fixed at init, so signing into a second server, or into the
         // same one with a new token, must not leave the old model in place. Comparing sessions
         // rather than rebuilding unconditionally keeps the loaded shelves on screen when the token
-        // moved for an unrelated reason (a visible-libraries edit, an SMB share re-selection),
+        // moved for an unrelated reason (a visible-libraries edit, a share re-selection),
         // which would otherwise flash the skeleton for no new content.
         if home?.sources != feeds.map(\.source) {
             let model = HomeViewModel(feeds: feeds, userDataActions: userDataActions, snapshots: services.snapshots)

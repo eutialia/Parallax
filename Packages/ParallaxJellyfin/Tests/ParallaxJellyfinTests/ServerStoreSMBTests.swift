@@ -34,12 +34,12 @@ struct ServerStoreSMBTests {
 
     // MARK: - Tests
 
-    @Test("addSMBServer persists .smb PersistedServer, stores password in Keychain, does not touch sessions or active")
+    @Test("addFileServer persists .smb PersistedServer, stores password in Keychain, does not touch sessions or active")
     func addPersistsServerAndPassword() async throws {
         let (store, _, keychain) = freshStore()
         let data = smbData()
 
-        let id = try await store.addSMBServer(data, password: "s3cr3t")
+        let id = try await store.addFileServer(.smb(data), password: "s3cr3t")
 
         // ID scheme: "smb-<host>" — deterministic so a re-add heals the row in place instead of
         // duplicating it, and prefixed so it can never collide with a Jellyfin server id.
@@ -73,8 +73,8 @@ struct ServerStoreSMBTests {
     func reAddIsIdempotent() async throws {
         let (store, _, keychain) = freshStore()
 
-        let id1 = try await store.addSMBServer(smbData(shares: ["Media"]), password: "old-pass")
-        let id2 = try await store.addSMBServer(smbData(shares: ["Media", "TV"]), password: "new-pass")
+        let id1 = try await store.addFileServer(.smb(smbData(shares: ["Media"])), password: "old-pass")
+        let id2 = try await store.addFileServer(.smb(smbData(shares: ["Media", "TV"])), password: "new-pass")
 
         // Same id — host-keyed
         #expect(id1 == id2)
@@ -100,7 +100,7 @@ struct ServerStoreSMBTests {
         let (store, _, keychain) = freshStore()
         let data = smbData()
 
-        let id = try await store.addSMBServer(data, password: "s3cr3t")
+        let id = try await store.addFileServer(.smb(data), password: "s3cr3t")
         try await store.remove(id)
 
         // Gone from servers
@@ -115,35 +115,35 @@ struct ServerStoreSMBTests {
         #expect(keychain.deleteCalls.contains(ServerStore.tokenAccount(for: id)))
     }
 
-    @Test("hasSMBServers reflects SMB presence and ignores Jellyfin-only configs")
+    @Test("hasFileServers reflects SMB presence and ignores Jellyfin-only configs")
     func hasSMBServersTracksSMBOnly() async throws {
         let (store, _, _) = freshStore()
 
         // Empty store: no SMB.
-        var hasSMB = await store.hasSMBServers
+        var hasSMB = await store.hasFileServers
         #expect(hasSMB == false)
 
         // A Jellyfin session alone must NOT count as an SMB source (it drives login-vs-home
         // via the active session, not the auxiliary-source flag).
         try await store.add(sampleSession())
-        hasSMB = await store.hasSMBServers
+        hasSMB = await store.hasFileServers
         #expect(hasSMB == false)
 
         // Adding an SMB server flips it true.
-        let id = try await store.addSMBServer(smbData(), password: "pw")
-        hasSMB = await store.hasSMBServers
+        let id = try await store.addFileServer(.smb(smbData()), password: "pw")
+        hasSMB = await store.hasFileServers
         #expect(hasSMB == true)
 
         // Removing the SMB server flips it back (the Jellyfin session remains).
         try await store.remove(id)
-        hasSMB = await store.hasSMBServers
+        hasSMB = await store.hasFileServers
         #expect(hasSMB == false)
     }
 
     @Test("setShares replaces an SMB server's shares and leaves its password intact")
     func setSharesUpdatesShares() async throws {
         let (store, _, keychain) = freshStore()
-        let id = try await store.addSMBServer(smbData(shares: ["Media"]), password: "pw")
+        let id = try await store.addFileServer(.smb(smbData(shares: ["Media"])), password: "pw")
 
         try await store.setShares(["Media", "TV", "Music"], for: id)
 
@@ -161,7 +161,7 @@ struct ServerStoreSMBTests {
     func setSharesNoOpForNonSMB() async throws {
         let (store, _, _) = freshStore()
         try await store.add(sampleSession(id: "jf-1"))
-        let smbID = try await store.addSMBServer(smbData(shares: ["Media"]), password: "pw")
+        let smbID = try await store.addFileServer(.smb(smbData(shares: ["Media"])), password: "pw")
 
         try await store.setShares(["X"], for: ServerID(rawValue: "jf-1"))           // non-SMB
         try await store.setShares(["X"], for: ServerID(rawValue: "does-not-exist")) // unknown
@@ -176,7 +176,7 @@ struct ServerStoreSMBTests {
         #expect(d.shares == ["Media"])   // untouched
     }
 
-    // MARK: - updateSMBPassword
+    // MARK: - updateFileServerPassword
 
     /// Marker thrown by the test verifier so a refusal is distinguishable from any other failure.
     private struct VerificationRefused: Error {}
@@ -189,20 +189,20 @@ struct ServerStoreSMBTests {
         var password: String?
         var wasCalled = false
 
-        func record(_ data: SMBServerData, _ password: String) {
-            self.data = data
+        func record(_ data: FileServerData, _ password: String) {
+            if case .smb(let smb) = data { self.data = smb }
             self.password = password
             wasCalled = true
         }
     }
 
-    @Test("updateSMBPassword stores the new password under the existing slot and leaves the row untouched")
+    @Test("updateFileServerPassword stores the new password under the existing slot and leaves the row untouched")
     func updatePasswordStoresUnderSameSlot() async throws {
         let (store, _, keychain) = freshStore()
-        let id = try await store.addSMBServer(smbData(shares: ["Media"]), password: "old-pass")
+        let id = try await store.addFileServer(.smb(smbData(shares: ["Media"])), password: "old-pass")
 
         let probe = VerifyProbe()
-        try await store.updateSMBPassword("new-pass", for: id) { data, password in
+        try await store.updateFileServerPassword("new-pass", for: id) { data, password in
             probe.record(data, password)
         }
 
@@ -212,11 +212,11 @@ struct ServerStoreSMBTests {
         #expect(probe.data?.username == "alice")
         #expect(probe.password == "new-pass")
 
-        // Same account key `addSMBServer` wrote — a second slot would leave the reader reading the
+        // Same account key `addFileServer` wrote — a second slot would leave the reader reading the
         // dead one forever.
         let stored: String? = try await keychain.read(tokenKey(for: id))
         #expect(stored == "new-pass")
-        #expect(try await store.smbPassword(for: id) == "new-pass")
+        #expect(try await store.fileServerPassword(for: id) == "new-pass")
 
         // The row itself is untouched: one server, same id, same shares.
         let servers = await store.servers
@@ -231,11 +231,11 @@ struct ServerStoreSMBTests {
     @Test("A refused verification rethrows and leaves the stored password untouched")
     func updatePasswordRefusedKeepsOldSecret() async throws {
         let (store, _, keychain) = freshStore()
-        let id = try await store.addSMBServer(smbData(), password: "old-pass")
+        let id = try await store.addFileServer(.smb(smbData()), password: "old-pass")
         let storeCallsBefore = keychain.storeCalls.count
 
         await #expect(throws: VerificationRefused.self) {
-            try await store.updateSMBPassword("wrong-pass", for: id) { _, _ in
+            try await store.updateFileServerPassword("wrong-pass", for: id) { _, _ in
                 throw VerificationRefused()
             }
         }
@@ -250,7 +250,7 @@ struct ServerStoreSMBTests {
     /// refused the same way — writing one would leave a secret nothing references (and, for the
     /// Jellyfin case, would clobber a live bearer token, since both kinds share the slot naming).
     @Test(
-        "updateSMBPassword refuses an id that isn't a persisted SMB server, without verifying or writing",
+        "updateFileServerPassword refuses an id that isn't a persisted SMB server, without verifying or writing",
         arguments: ["jf-1", "does-not-exist"]
     )
     func updatePasswordRejectsNonSMBIDs(rawID: String) async throws {
@@ -263,12 +263,12 @@ struct ServerStoreSMBTests {
         // The specific case, not just the type — `.persistenceFailed` passing here would let the
         // guard silently regress into a late write failure.
         let thrown = await #expect(throws: ServerStore.ServerStoreError.self) {
-            try await store.updateSMBPassword("pw", for: ServerID(rawValue: rawID)) { data, password in
+            try await store.updateFileServerPassword("pw", for: ServerID(rawValue: rawID)) { data, password in
                 probe.record(data, password)
             }
         }
-        guard case .notAnSMBServer(let refusedID) = thrown else {
-            Issue.record("expected .notAnSMBServer, got \(String(describing: thrown))"); return
+        guard case .notAFileServer(let refusedID) = thrown else {
+            Issue.record("expected .notAFileServer, got \(String(describing: thrown))"); return
         }
         #expect(refusedID == rawID)
 
@@ -287,15 +287,15 @@ struct ServerStoreSMBTests {
     @Test("A server removed while verification is in flight is refused the late write")
     func updatePasswordRefusesWriteAfterConcurrentRemove() async throws {
         let (store, _, keychain) = freshStore()
-        let id = try await store.addSMBServer(smbData(), password: "old-pass")
+        let id = try await store.addFileServer(.smb(smbData()), password: "old-pass")
 
         let thrown = await #expect(throws: ServerStore.ServerStoreError.self) {
-            try await store.updateSMBPassword("new-pass", for: id) { _, _ in
+            try await store.updateFileServerPassword("new-pass", for: id) { _, _ in
                 try await store.remove(id)
             }
         }
-        guard case .notAnSMBServer = thrown else {
-            Issue.record("expected .notAnSMBServer, got \(String(describing: thrown))"); return
+        guard case .notAFileServer = thrown else {
+            Issue.record("expected .notAFileServer, got \(String(describing: thrown))"); return
         }
 
         // The remove's deletion is the last word — no resurrected slot, no ghost row.
@@ -312,7 +312,7 @@ struct ServerStoreSMBTests {
         // Add Jellyfin first so it becomes active
         try await store.add(jfSession)
         let smbData = smbData()
-        let smbID = try await store.addSMBServer(smbData, password: "pw")
+        let smbID = try await store.addFileServer(.smb(smbData), password: "pw")
 
         let servers = await store.servers
         #expect(servers.count == 2)
@@ -324,7 +324,7 @@ struct ServerStoreSMBTests {
         #expect(sessions.count == 1)
         #expect(sessions.first?.id == jfSession.id)
 
-        // active is still the Jellyfin session — addSMBServer must not change it
+        // active is still the Jellyfin session — addFileServer must not change it
         let active = await store.active
         #expect(active?.id == jfSession.id)
 

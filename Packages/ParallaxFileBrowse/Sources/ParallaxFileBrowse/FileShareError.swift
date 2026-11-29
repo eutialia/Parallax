@@ -10,7 +10,18 @@ public enum FileShareError: Error, Sendable, Equatable {
     case connectionLost
     /// No reply arrived before the request's deadline.
     case timedOut
-    /// The server answered with a refusal that is none of the above.
+    /// The server sent the whole file where a part of it was asked for, so every read would
+    /// download all of it.
+    case cannotSeek
+    /// The server's TLS certificate is not one the device trusts.
+    case untrustedCertificate
+    /// The address answers, but not as a WebDAV server.
+    case notWebDAV
+    /// The server asks for a kind of sign-in other than a user name and password sent as Basic,
+    /// named by `scheme`, such as Digest.
+    case unsupportedSignIn(scheme: String)
+    /// The server answered with a refusal that is none of the above: an NT status for SMB, an
+    /// HTTP status for WebDAV.
     case refused(status: UInt32)
 
     /// Whether the link failed, as opposed to the server answering no.

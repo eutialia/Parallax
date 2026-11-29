@@ -5,10 +5,10 @@ public actor ServerStore {
     public enum ServerStoreError: Error, Sendable {
         case persistenceFailed(underlying: String)
         case decodeFailed(underlying: String)
-        /// A write meant for an existing SMB server named an id that isn't one (unknown, or a
+        /// A write meant for an existing file server named an id that isn't one (unknown, or a
         /// Jellyfin row). Refused rather than guessed at: writing a password for a row that
         /// doesn't exist would leave a secret nothing references.
-        case notAnSMBServer(id: String)
+        case notAFileServer(id: String)
     }
 
     /// The legacy v1 on-disk shape: a flat Jellyfin-only record. Kept ONLY as
@@ -76,24 +76,24 @@ public actor ServerStore {
         self.snapshots = snapshots
     }
 
-    /// Whether the persisted setup is SMB-only: at least one server configured, and
-    /// every one of them SMB. Reads the same `UserDefaults` blob `load()` does, without
+    /// Whether the persisted setup has only file servers: at least one server configured, and
+    /// every one of them SMB or WebDAV. Reads the same `UserDefaults` blob `load()` does, without
     /// rebuilding sessions or touching the Keychain — so it answers synchronously at app
     /// init, before any actor hop. The launch gate uses it to pick the warm-launch
-    /// micro-reveal: an SMB-only setup has no server bootstrap to cover, so the full
+    /// micro-reveal: such a setup has no server bootstrap to cover, so the full
     /// "working" story would be describing work that never happens.
     ///
     /// Conservative by construction: bytes that don't decode as the current shape
     /// (a legacy v1 blob, a partial migration) answer `false` and get the full story.
-    public nonisolated static func persistedSetupIsSMBOnly(defaults: UserDefaults = .standard) -> Bool {
+    public nonisolated static func persistedSetupHasOnlyFileServers(defaults: UserDefaults = .standard) -> Bool {
         guard let data = defaults.data(forKey: persistedServersKey.name),
               let servers = try? JSONDecoder().decode([PersistedServer].self, from: data),
               !servers.isEmpty
         else { return false }
-        return servers.allSatisfy { if case .smb = $0.kind { return true }; return false }
+        return servers.allSatisfy { $0.kind.fileServer != nil }
     }
 
-    /// Every persisted server, regardless of kind (Jellyfin sessions + SMB
+    /// Every persisted server, regardless of kind (Jellyfin sessions + file
     /// servers). `sessions` is the Jellyfin-only subset that has a live token.
     public var servers: [PersistedServer] { persistedServers }
 
@@ -111,10 +111,10 @@ public actor ServerStore {
         }
     }
 
-    /// Whether any SMB server is configured. The router doesn't read this directly — it goes
+    /// Whether any file server is configured. The router doesn't read this directly — it goes
     /// through `SourceSnapshot.hasAuxiliarySources` below, which this property feeds.
-    public var hasSMBServers: Bool {
-        persistedServers.contains { if case .smb = $0.kind { return true }; return false }
+    public var hasFileServers: Bool {
+        persistedServers.contains { $0.kind.fileServer != nil }
     }
 
     /// Everything the app's router needs to describe the current source configuration, read in ONE
@@ -127,7 +127,7 @@ public actor ServerStore {
     public var sourceSnapshot: SourceSnapshot {
         SourceSnapshot(
             activeSessionID: active?.id,
-            hasAuxiliarySources: hasSMBServers,
+            hasAuxiliarySources: hasFileServers,
             // Order-sensitive, and includes each row's LIVE token: re-signing into a signed-out row
             // keeps its persisted id but must still re-fire the roots, because that row goes from
             // contributing no libraries to contributing its collections; and re-signing a live row
@@ -425,20 +425,25 @@ public actor ServerStore {
         ServerID(rawValue: "smb-\(host)")
     }
 
-    /// Persists a configured SMB server. The password goes to the SAME opaque
-    /// Keychain slot Jellyfin uses for bearer tokens (`token-<id>`), so
-    /// `remove(_:)` already cleans it up.
+    /// A WebDAV server's id: `"webdav-\(address)"`, stable across re-adds in the same way.
+    public static func webDAVServerID(address: URL) -> ServerID {
+        ServerID(rawValue: "webdav-\(address.absoluteString)")
+    }
+
+    /// Persists a configured file server. The password goes to the SAME opaque Keychain slot
+    /// Jellyfin uses for bearer tokens (`token-<id>`), so `remove(_:)` already cleans it up.
     ///
-    /// The `ServerID` is `smbServerID(host:)`. Re-adding the same host reuses the
-    /// same id, so shares and credentials update in-place rather than duplicating
-    /// the row.
+    /// The id is `smbServerID(host:)` or `webDAVServerID(address:)`. Re-adding the same server
+    /// reuses it, so shares and credentials update in place rather than duplicating the row.
     ///
-    /// Does NOT touch `loadedSessions` or `activeID` — SMB servers have no
-    /// `Session`, and making one "active" would nil-route the Jellyfin-keyed
-    /// router to the login screen.
+    /// Does NOT touch `loadedSessions` or `activeID` — file servers have no `Session`, and
+    /// making one "active" would nil-route the Jellyfin-keyed router to the login screen.
     @discardableResult
-    public func addSMBServer(_ data: SMBServerData, password: String) async throws -> ServerID {
-        let id = Self.smbServerID(host: data.host)
+    public func addFileServer(_ data: FileServerData, password: String) async throws -> ServerID {
+        let id = switch data {
+        case .smb(let smb): Self.smbServerID(host: smb.host)
+        case .webdav(let webdav): Self.webDAVServerID(address: webdav.address)
+        }
         let key = Self.secretKey(for: id)
 
         do {
@@ -447,7 +452,7 @@ public actor ServerStore {
             throw ServerStoreError.persistenceFailed(underlying: String(describing: error))
         }
 
-        let server = PersistedServer(id: id, kind: .smb(data))
+        let server = PersistedServer(id: id, kind: PersistedServerKind(data))
         if let existingIndex = persistedServers.firstIndex(where: { $0.id == id }) {
             persistedServers[existingIndex] = server
         } else {
@@ -463,20 +468,20 @@ public actor ServerStore {
         return id
     }
 
-    /// Re-supplies the password of an ALREADY-PERSISTED SMB server, in place.
+    /// Re-supplies the password of an ALREADY-PERSISTED file server, in place.
     ///
-    /// The recovery twin of `addSMBServer`, for the case where the row survived but its Keychain
+    /// The recovery twin of `addFileServer`, for the case where the row survived but its Keychain
     /// slot didn't (access-group change after a bundle-id rename, device migration) or the password
-    /// changed server-side. Everything the server is — host, account, domain, selected shares — is
+    /// changed server-side. Everything the server is — address, account, picked shares — is
     /// still in UserDefaults, so nothing about the row is touched and no row is ever created: an id
-    /// that isn't a persisted SMB server throws `.notAnSMBServer` instead of writing a secret
-    /// nothing references. That's what keeps this from being a back door around `addSMBServer`.
+    /// that isn't a persisted file server throws `.notAFileServer` instead of writing a secret
+    /// nothing references. That's what keeps this from being a back door around `addFileServer`.
     ///
-    /// `verify` is the credential test. This actor can't reach SMB itself (the protocol lives in
-    /// `ParallaxFileBrowse`, which this package deliberately doesn't depend on), so the caller hands
-    /// in the probe; it receives the server's persisted identity plus the candidate password and
-    /// throws if the server refuses the sign-in. The Keychain write happens ONLY after it returns,
-    /// so a wrong password leaves the stored one exactly as it was.
+    /// `verify` is the credential test. This actor can't reach the server itself (the protocols
+    /// live in `ParallaxFileBrowse`, which this package deliberately doesn't depend on), so the
+    /// caller hands in the probe; it receives the server's persisted identity plus the candidate
+    /// password and throws if the server refuses the sign-in. The Keychain write happens ONLY after
+    /// it returns, so a wrong password leaves the stored one exactly as it was.
     /// A verification throw is rethrown verbatim so the caller can render its own error.
     ///
     /// `verify` suspends this actor, so the world can change under it: the server can be removed
@@ -484,22 +489,20 @@ public actor ServerStore {
     /// task can be cancelled (its UI already reported the attempt dead). Both are re-checked AFTER
     /// the await — the row again, cancellation explicitly — so a stale success can't write a secret
     /// nothing references or one the user believes was never saved.
-    public func updateSMBPassword(
+    public func updateFileServerPassword(
         _ password: String,
         for id: ServerID,
-        verify: @Sendable (SMBServerData, String) async throws -> Void
+        verify: @Sendable (FileServerData, String) async throws -> Void
     ) async throws {
-        guard let server = persistedServers.first(where: { $0.id == id }),
-              case .smb(let data) = server.kind else {
-            throw ServerStoreError.notAnSMBServer(id: id.rawValue)
+        guard let data = persistedServers.first(where: { $0.id == id })?.kind.fileServer else {
+            throw ServerStoreError.notAFileServer(id: id.rawValue)
         }
 
         try await verify(data, password)
 
         try Task.checkCancellation()
-        guard let current = persistedServers.first(where: { $0.id == id }),
-              case .smb = current.kind else {
-            throw ServerStoreError.notAnSMBServer(id: id.rawValue)
+        guard persistedServers.first(where: { $0.id == id })?.kind.fileServer != nil else {
+            throw ServerStoreError.notAFileServer(id: id.rawValue)
         }
 
         do {
@@ -507,18 +510,17 @@ public actor ServerStore {
         } catch {
             throw ServerStoreError.persistenceFailed(underlying: String(describing: error))
         }
-        Log.persistence.info("ServerStore.updateSMBPassword: re-stored the password for \(id.rawValue)")
+        Log.persistence.info("ServerStore.updateFileServerPassword: re-stored the password for \(id.rawValue)")
     }
 
-    /// Replaces the selected `shares` on an already-persisted SMB server. No-op for an
-    /// unknown id or a non-SMB server. Persists with the same revert-on-failure discipline
+    /// Replaces the picked shares or folders on an already-persisted file server. No-op for an
+    /// unknown id or a Jellyfin server. Persists with the same revert-on-failure discipline
     /// as the other writers; the password slot is untouched.
     public func setShares(_ shares: [String], for id: ServerID) async throws {
         guard let index = persistedServers.firstIndex(where: { $0.id == id }),
-              case .smb(let data) = persistedServers[index].kind else { return }
-        let updated = SMBServerData(host: data.host, username: data.username, domain: data.domain, shares: shares)
+              let data = persistedServers[index].kind.fileServer else { return }
         let previous = persistedServers
-        persistedServers[index] = PersistedServer(id: id, kind: .smb(updated))
+        persistedServers[index] = PersistedServer(id: id, kind: PersistedServerKind(data.picking(shares)))
         do {
             try await settings.set(persistedServers, for: Self.persistedServersKey)
         } catch {
@@ -594,29 +596,29 @@ public actor ServerStore {
         }
     }
 
-    /// The persisted SMB password for `id`. `addSMBServer` ALWAYS stores one — even a guest's
+    /// The persisted password of the file server `id`. `addFileServer` ALWAYS stores one — even a guest's
     /// empty string — so a clean Keychain miss means the slot was LOST (access-group change,
     /// device migration), never "no password": that's surfaced as `.auth(.credentialUnavailable)`
     /// instead of being degraded into an empty-password logon the server rejects with an error
     /// that reads as its fault (the live-NAS EPERM incident).
-    public func smbPassword(for id: ServerID) async throws -> String {
+    public func fileServerPassword(for id: ServerID) async throws -> String {
         let key = Self.secretKey(for: id)
         let stored: String?
         do {
             stored = try await keychain.read(key)
         } catch {
-            Log.persistence.error("ServerStore.smbPassword: Keychain read failed for \(id.rawValue) — \(error.localizedDescription)")
-            throw AppError.unexpected("SMB password read failed", underlying: AnySendableError(error))
+            Log.persistence.error("ServerStore.fileServerPassword: Keychain read failed for \(id.rawValue) — \(error.localizedDescription)")
+            throw AppError.unexpected("File server password read failed", underlying: AnySendableError(error))
         }
         guard let stored else {
-            Log.persistence.error("ServerStore.smbPassword: slot missing for \(id.rawValue)")
+            Log.persistence.error("ServerStore.fileServerPassword: slot missing for \(id.rawValue)")
             throw AppError.auth(.credentialUnavailable)
         }
         return stored
     }
 
     /// The opaque Keychain account that holds a server's secret — the Jellyfin bearer token
-    /// for `.jellyfin`, the password for `.smb`. Internal so package tests address the same slot.
+    /// for `.jellyfin`, the password for a file server. Internal so package tests address the same slot.
     static func tokenAccount(for id: ServerID) -> String {
         "token-\(id.rawValue)"
     }

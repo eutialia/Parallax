@@ -23,16 +23,17 @@ public struct AppServices {
     /// Builds the browse repository for a Jellyfin session. A file server's shares are browsed
     /// through `openShare` and `FileSource` instead.
     public let mediaRepoFactory: @Sendable (Session) async -> any MediaRepository
-    /// ONE app-scoped SMB connection pool, shared by browsing, the thumbnail provider and the
-    /// playback resolver: a browse-then-play flow reuses the same signed-in share connections
-    /// (and the one LAN/WAN classification) instead of signing in per surface.
-    public let smbConnections: SMBConnections
+    /// The app's file servers: ONE SMB connection pool and one WebDAV session, shared by browsing,
+    /// the thumbnail provider and the playback resolver, so a browse-then-play flow reuses the
+    /// same signed-in connections (and the one LAN/WAN classification) instead of signing in per
+    /// surface.
+    public let fileShares: FileShares
     /// One share of a saved server, signed in with the password from the Keychain (slot
     /// `token-<id>`). The one place a saved server's shares are opened, so every surface shares
     /// the same credential read and the same pooled connections.
-    public let openShare: @Sendable (SMBServerRef, _ share: String) async throws -> any FileShare
-    /// A saved server's shares, signed in with the password from the Keychain.
-    public let listSMBShares: @Sendable (SMBServerRef) async throws -> [SMBShare]
+    public let openShare: @Sendable (FileServerRef, _ share: String) async throws -> any FileShare
+    /// What a saved server offers to pick, signed in with the password from the Keychain.
+    public let listShares: @Sendable (FileServerRef) async throws -> [OfferedShare]
     /// Foreground-reactivation hook: flushes dead idle SMB connections after the OS kills every
     /// socket during sleep, so the next browse re-list cold-connects instead of borrowing a corpse.
     public let flushSMBConnections: @Sendable () async -> Void
@@ -45,15 +46,15 @@ public struct AppServices {
     /// Sidecar subtitle bytes travel over the same transport as every Jellyfin request.
     let urlSession: URLSession
     public let smbDiscovery: SMBBonjourDiscovery
-    /// Local resume positions for SMB playback: no server holds them.
-    public let smbResumeStore: SMBResumeStore
-    /// Resolves a browsed SMB `Item` into a ready-to-play `SMBPlaybackItem` (decodes the share
+    /// Local resume positions for file-server playback: no server holds them.
+    public let fileResumeStore: FileResumeStore
+    /// Resolves a browsed file-server `Item` into a ready-to-play `FilePlaybackItem` (decodes the share
     /// path, reads the Keychain password, matches sidecar subs). Shares the graph's `ServerStore` so a tapped file resolves its
     /// credentials from the same slot it was browsed under, and the graph's pool so its sidecar
     /// lister and probe/subtitle readers ride the warm connections.
-    public let smbPlaybackResolver: SMBPlaybackResolver
+    public let filePlaybackResolver: FilePlaybackResolver
     /// Generates + caches frame-grab posters for source-neutral items that carry no server
-    /// artwork (SMB). App-scoped so generated thumbnail URLs survive grid teardown/re-entry.
+    /// artwork (file servers). App-scoped so generated thumbnail URLs survive grid teardown/re-entry.
     public let mediaArtworkProvider: MediaArtworkProvider
     public let diagnostics: DiagnosticsEdge
 
@@ -111,25 +112,27 @@ public struct AppServices {
         )
         playbackInfoFactory = { session in await playbackStore.service(for: session) }
 
-        let connections = environment.smbConnections
-        smbConnections = connections
+        let shares = FileShares(
+            smb: environment.smbConnections,
+            webDAV: WebDAVConnections(configuration: environment.urlSessionConfiguration))
+        fileShares = shares
         let lifecycle = Log.retained(category: "AppLifecycle")
         flushSMBConnections = {
             lifecycle.mark("→ foreground SMB flush")
-            await connections.flushIdle()
+            await shares.smb.flushIdle()
             lifecycle.mark("← foreground SMB flush")
         }
-        // The password comes through `ServerStore.smbPassword(for:)`, which throws
+        // The password comes through `ServerStore.fileServerPassword(for:)`, which throws
         // `.auth(.credentialUnavailable)` on a lost Keychain slot instead of degrading to an
         // empty-password logon the server rejects with an error that reads as its fault (the
         // live-NAS EPERM incident).
         openShare = { ref, share in
-            let password = try await store.smbPassword(for: ref.id)
-            return connections.share(ref.credentials(password: password), share)
+            let password = try await store.fileServerPassword(for: ref.id)
+            return shares.share(ref.data, share, password: password)
         }
-        listSMBShares = { ref in
-            let password = try await store.smbPassword(for: ref.id)
-            return try await connections.shares(ref.credentials(password: password))
+        listShares = { ref in
+            let password = try await store.fileServerPassword(for: ref.id)
+            return try await shares.offered(ref.data, password: password)
         }
 
         // Image traffic presents the persisted deviceID from the same provider as auth, rather
@@ -148,16 +151,16 @@ public struct AppServices {
         diagnostics = environment.diagnostics
 
         smbDiscovery = SMBBonjourDiscovery(browse: environment.browseSMBServices)
-        let resumeStore = SMBResumeStore(defaults: defaults)
-        smbResumeStore = resumeStore
-        smbPlaybackResolver = SMBPlaybackResolver(
-            serverStore: store, connections: connections, resumeStore: resumeStore, clock: environment.clock,
+        let resumeStore = FileResumeStore(defaults: defaults)
+        fileResumeStore = resumeStore
+        filePlaybackResolver = FilePlaybackResolver(
+            serverStore: store, connections: shares, resumeStore: resumeStore, clock: environment.clock,
             deviceProfileBuilder: profileBuilder
         )
         mediaArtworkProvider = MediaArtworkProvider(
             thumbnailer: environment.thumbnailer,
             serverStore: store,
-            connections: connections,
+            connections: shares,
             cacheDirectory: environment.cachesDirectory.appending(path: "SMBThumbnails", directoryHint: .isDirectory),
             clock: environment.clock,
             now: environment.now

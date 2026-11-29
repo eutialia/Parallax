@@ -59,14 +59,14 @@ struct PlaybackPresenterTests {
         }
     }
 
-    @Test("playSMB sets a .smb target carrying the item + ref (no Jellyfin session)")
+    @Test("playFile sets a .smb target carrying the item + ref (no Jellyfin session)")
     func playSMBSetsSMBTarget() {
         let presenter = PlaybackPresenter(clock: TestClock())
         #expect(presenter.request == nil)
         let item = Item.movie(LibraryFixtures.movie(id: "Media:Movies/Example.mkv", title: "Example"))
         let ref = makeSMBRef()
-        presenter.playSMB(item, ref: ref)
-        guard case .smb(let carriedItem, let carriedRef) = presenter.request?.target else {
+        presenter.playFile(item, ref: ref)
+        guard case .file(let carriedItem, let carriedRef) = presenter.request?.target else {
             Issue.record("expected an smb target")
             return
         }

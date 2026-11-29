@@ -286,7 +286,7 @@ private extension View {
 /// resting glyph color matches the real sidebar.
 private struct SMBSidebarTabGlyphPreview: View {
     private let smbEntry = LibraryEntry(
-        source: .smb(SMBServerRef(id: ServerID(rawValue: "preview"), data: SMBServerData(host: "nas.local", username: "guest", domain: "", shares: ["Media"]))),
+        source: .fileServer(FileServerRef(id: ServerID(rawValue: "preview"), data: .smb(SMBServerData(host: "nas.local", username: "guest", domain: "", shares: ["Media"])))),
         collection: MediaCollection(id: CollectionID(rawValue: "Media"), name: "Media", collectionType: .movies, primaryTag: nil)
     )
 

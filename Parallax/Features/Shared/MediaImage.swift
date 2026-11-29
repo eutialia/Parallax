@@ -6,7 +6,7 @@ import ParallaxJellyfin
 struct MediaImage: View {
     /// What the image renders from. Jellyfin keeps its per-`Session` Nuke pipeline
     /// (which carries auth at the URLSession layer) — it does NOT route through
-    /// `ArtworkSource`. The neutral `artwork` case serves SMB's local thumbnails
+    /// `ArtworkSource`. The neutral `artwork` case serves file-server local thumbnails
     /// over the shared pipeline.
     private enum Content {
         case jellyfin(ImageRef?, Session)
@@ -58,7 +58,7 @@ struct MediaImage: View {
     }
 
     /// Source-neutral artwork: a local file thumbnail, or none.
-    /// Used by non-Jellyfin sources (SMB). `.none` shows the same gray placeholder as
+    /// Used by non-Jellyfin sources (file servers). `.none` shows the same gray placeholder as
     /// a missing Jellyfin poster.
     init(
         artwork: ArtworkSource,
@@ -103,7 +103,7 @@ struct MediaImage: View {
     /// streams in, then the loaded image fades in on top (network/disk loads ease in over 0.25s;
     /// memory-cache hits appear instantly — see `ArtworkFadeIn`). For Jellyfin content that carries a
     /// BlurHash we decode it into a blurred impression of the incoming poster (a soft colour field
-    /// that matches the artwork) instead of a flat gray box; everything else — SMB/local artwork, or a
+    /// that matches the artwork) instead of a flat gray box; everything else — file-server/local artwork, or a
     /// Jellyfin ref with no hash — keeps the flat `Color.artworkPlaceholder`. Only reached by `.fill`
     /// and `.boxed`; `.logo` deliberately draws no placeholder (transparent PNGs sit over artwork).
     @ViewBuilder
@@ -183,7 +183,7 @@ struct MediaImage: View {
     /// per-session auth. Mirrors `LazyImageRenderer`'s presentation (resizable +
     /// aspect-fill/fit + the same frame treatment per style).
     ///
-    /// `allowsHitTesting(false)`: the artwork is purely decorative — the enclosing control (the SMB
+    /// `allowsHitTesting(false)`: the artwork is purely decorative — the enclosing control (the file-server
     /// grid `Button`) owns the tap. A `.fill` thumbnail with a wider aspect than its box (a 16:9
     /// video frame in a 2:3 poster cell) overflows horizontally; left interactive, that overflow
     /// steals taps from the `Button` and from neighbouring cells (only the last-drawn tile in a row

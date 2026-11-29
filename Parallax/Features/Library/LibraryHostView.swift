@@ -7,7 +7,7 @@ import ParallaxFeatures
 /// sidebar and tvOS focus root show, loaded by the root — and owns the load / empty / failure
 /// states. `LibraryListView` below is pure presentation.
 ///
-/// There is no separate SMB-only list: an SMB-only config is just a resolution with no Jellyfin
+/// There is no separate file-server-only list: a file-server-only config is just a resolution with no Jellyfin
 /// groups and no Favorites card, so one view covers both.
 struct LibraryHostView: View {
     @Environment(AppModel.self) private var app

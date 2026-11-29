@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:" xmlns:ns0="DAV:">
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/dav/Movies/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/Big%20Buck%20Bunny.jpg</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>300</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/dav/Movies/Archive/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/notes.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/%e6%97%a5%e6%9c%ac%e8%aa%9e%e3%81%ae%e6%98%a0%e7%94%bb.mkv</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>300</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/Episode%20%231%3f.mp4</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>300</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/empty.mkv</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>0</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/Big%20Buck%20Bunny.en.srt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>38</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/dav/Movies/Action%20Films/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/100%25%20Real.mkv</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>300</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/partial.mkv.part</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>300</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/dav/Movies/Big%20Buck%20Bunny.mkv</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>4096</lp1:getcontentlength>
+<lp1:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-11-28T23:07:57Z</lp1:creationdate>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+</D:multistatus>

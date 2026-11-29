@@ -41,7 +41,7 @@ public final class JellyfinSearchViewModel {
     /// scope row's visibility so it enters/leaves in the same motion as the content swap
     /// (both flip on the same debounced state transition, unlike the raw keystroke).
     public var hasActiveSearch: Bool { state != .idle }
-    /// Every searchable source. Sources that can't answer yet (SMB, until it has an index) report
+    /// Every searchable source. Sources that can't answer yet (file servers, until they have an index) report
     /// `canSearch == false` and are filtered out here, so they contribute nothing rather than
     /// erroring — see `SearchProviding`. `nil` until the first `refreshProviders()` lands: a query
     /// that runs before then has no sources to ask, which is not the same as having none.
@@ -53,7 +53,7 @@ public final class JellyfinSearchViewModel {
     /// Monotonic token so only the LATEST query may write results. The consumer loop serializes
     /// debounced queries, but `retry()` calls `runQuery` directly (offline recovery), so a recovery
     /// query can overlap an in-flight debounced one (MainActor is reentrant across `await search`).
-    /// Last query wins — mirrors `LibraryGridViewModel`/`SMBBrowseViewModel`'s generation guard.
+    /// Last query wins — mirrors `LibraryGridViewModel`/`FileBrowseViewModel`'s generation guard.
     private var queryGeneration = 0
 
     /// The sources this model searches, in order — see `matches(_:)`.
@@ -61,7 +61,7 @@ public final class JellyfinSearchViewModel {
 
     /// Whether this model already answers for exactly `candidates`. The `canSearch` filter is
     /// applied here so the rebuild test can't drift from the filtering `refreshProviders()` stores —
-    /// otherwise a source that reports `canSearch == false` (SMB, until it has an index) would never
+    /// otherwise a source that reports `canSearch == false` (file servers, until they have an index) would never
     /// compare equal and the providers would be rebuilt on every token.
     func matches(_ candidates: [any SearchProviding]) -> Bool {
         sourceIDs == candidates.filter(\.canSearch).map(\.source.sourceID)

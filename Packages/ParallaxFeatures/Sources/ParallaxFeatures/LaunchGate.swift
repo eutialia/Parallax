@@ -49,7 +49,7 @@ public final class LaunchGate {
 
     /// The story is a first-impression piece — it earns its ~2.6s by covering a
     /// boot the user would otherwise watch. A launch with cached content to show
-    /// (or an SMB-only setup with no bootstrap at all) has nothing to cover, so
+    /// (or a file-server-only setup with no bootstrap at all) has nothing to cover, so
     /// it's born finished: content appears immediately, no stage, no reveal.
     /// `rearm()` still revives the full story for the post-sign-in moment.
     public init(playsStory: Bool = true, clock: any Clock<Duration>) {
