@@ -162,7 +162,7 @@ final class SessionBlockCache: @unchecked Sendable {
         condition.lock()
         defer { condition.unlock() }
         fetch.result = blocks
-        for asked in index..<index + count where fetching[asked] === fetch { fetching[asked] = nil }
+        for asked in index..<index + count { fetching[asked] = nil }
         if case .success(let blocks) = blocks {
             fetchedBytes += blocks.values.reduce(0) { $0 + $1.count }
             // A block that came back short is kept only where the file ends: elsewhere the next

@@ -63,6 +63,37 @@ struct MediaDeliveryLargeFileTests {
         #expect(abs(segments.reduce(0, +) - 60) < 0.1, "\(segments)")
     }
 
+    /// Sixty seconds padded to 120 MB, with no index. Reads that start in its middle wait, so
+    /// those on their way at once pile up there.
+    @Test("a file with no index, read whole for its keyframes, has several reads of the share on their way at once")
+    func fileReadWholeIsReadAheadOf() async throws {
+        let reader = try PaddedRecording(
+            transportStream: BridgeFixture.data("numbered-mp2-long-gop.ts"), packetSize: 188, padding: .halves(170, 170))
+        try #require(reader.size < 256 << 20)
+        reader.wedgeReads(startingIn: 40 << 20..<100 << 20)
+        let opening = Task { try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock()) }
+
+        await untilSettled { reader.wedgedReadCount >= 4 }
+        let together = reader.wedgedReadCount
+        reader.release()
+        let file = try await opening.value
+        await file.stop()
+
+        #expect(together >= 4)
+    }
+
+    @Test("a segment's read asks the share for 2 MB at a time from its first request")
+    func segmentIsReadTwoMegabytesAtATime() async throws {
+        let reader = try PaddedRecording()
+        let file = try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock())
+        let readsToOpen = reader.readLengths.count
+        _ = try await file.bytes("v-2.m4s")
+        let lengths = reader.readLengths.dropFirst(readsToOpen)
+        await file.stop()
+
+        #expect(lengths.first == 2 << 20, "\(lengths)")
+    }
+
     @Test("stopping a bridged delivery while a read is stuck returns within 2 s, and stopping it again does nothing")
     func stopWhileAReadIsStuck() async throws {
         let clock = TestClock()

@@ -38,6 +38,7 @@ final class PaddedRecording: RandomAccessReading, Sendable {
         var failingPast: Int?
         var bytesSinceArmed = 0
         var reads = 0
+        var lengths: [Int] = []
         var readWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
     }
 
@@ -103,6 +104,9 @@ final class PaddedRecording: RandomAccessReading, Sendable {
 
     var readsStarted: Int { state.withLock { $0.reads } }
 
+    /// How many bytes each read so far asked for, in the order they arrived.
+    var readLengths: [Int] { state.withLock { $0.lengths } }
+
     func takeFurthest() -> Int { state.withLock { defer { $0.furthest = 0 }; return $0.furthest } }
 
     func awaitReads(_ count: Int) async {
@@ -153,6 +157,7 @@ final class PaddedRecording: RandomAccessReading, Sendable {
     func read(offset: UInt64, length: Int) async throws -> Data {
         let (wedged, reached) = state.withLock { state in
             state.reads += 1
+            state.lengths.append(length)
             let reads = state.reads
             defer { state.readWaiters.removeAll { $0.count <= reads } }
             let wedged = state.wedgedPast.map { Int(offset) + length > $0 } ?? false
