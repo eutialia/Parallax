@@ -20,8 +20,8 @@ extension AppModel {
         let hold = playback.holdDevice()
         defer { playback.releaseDevice(hold) }
         let vm = switch request.target {
-        case .smb(let item, let ref):
-            makeSMBPlayer(item: item, ref: ref)
+        case .file(let item, let ref):
+            makeFilePlayer(item: item, ref: ref)
         case .detail(_, let session, _), .itemID(_, let session, _):
             await makeJellyfinPlayer(session: session)
         }
@@ -32,8 +32,8 @@ extension AppModel {
         playback.setExitHandler(for: request.id) { [weak vm] in vm?.beginExit() }
         install(vm)
         switch request.target {
-        case .smb(let item, let ref):
-            await vm.start(resolvingSMB: { [resolver = services.smbPlaybackResolver] in
+        case .file(let item, let ref):
+            await vm.start(resolvingFile: { [resolver = services.filePlaybackResolver] in
                 try await resolver.resolve(item, ref: ref)
             })
         case .detail(let detail, _, let fromBeginning):
@@ -52,21 +52,21 @@ extension AppModel {
     }
 
     /// A server-less player reporting to no one, which resolves the file under the veil.
-    private func makeSMBPlayer(
-        item: Item, ref: SMBServerRef
+    private func makeFilePlayer(
+        item: Item, ref: FileServerRef
     ) -> PlayerViewModel {
         // Sidecar subtitles are named by a `ShareFileURL` (the local server serves only the video
         // file), which an HTTP fetch can't open: they go through the resolver, which keeps the
         // Keychain out of the player, and everything else over HTTP.
-        let resolver = services.smbPlaybackResolver
+        let resolver = services.filePlaybackResolver
         let session = services.urlSession
         return PlayerViewModel(
             deviceProfileBuilder: services.deviceProfileBuilder,
             clock: clock,
             playbackInfo: NoOpPlaybackReporting(),
             resolve: { _, _, _, _ in
-                // Unreachable on the SMB path — `start(resolvingSMB:)` delegates to
-                // `start(smbItem:)`, which never calls the Jellyfin resolve.
+                // Unreachable on the file-server path — `start(resolvingFile:)` delegates to
+                // `start(fileItem:)`, which never calls the Jellyfin resolve.
                 throw AppError.playback(.unsupportedFormat(reason: nil))
             },
             engineFactory: services.playbackEngineFactory,
@@ -78,7 +78,7 @@ extension AppModel {
                 }
                 return await Self.fetchSubtitle(url, over: session)
             },
-            smbResumeStore: services.smbResumeStore
+            fileResumeStore: services.fileResumeStore
         )
     }
 
@@ -106,7 +106,7 @@ extension AppModel {
             fetchSegments: { (try? await repo.mediaSegments(for: $0)) ?? [] },
             fetchAdjacent: { (try? await repo.adjacentEpisodes(seriesID: $0, episodeID: $1)) ?? .none },
             fetchDelivery: { await info.transcodingDelivery(playSessionID: $0) },
-            smbResumeStore: services.smbResumeStore,
+            fileResumeStore: services.fileResumeStore,
             // Poster bytes for the scrub bar's accent hue. Through the session's own image
             // pipeline, not a bare URLSession: the image endpoints reject anonymous reads on an
             // auth-required server, and the pipeline is the one thing that carries the token. It
@@ -162,12 +162,12 @@ extension AppModel {
 extension PlaybackPresenter.Request.Target {
     /// Whether the source this player was opened from is still configured as it was: the same
     /// Jellyfin session (same server, same token, since the player's repos carry it) or the same
-    /// SMB server.
+    /// file server.
     func isLive(sessions: [Session], servers: [PersistedServer]) -> Bool {
         switch self {
         case .detail(_, let session, _), .itemID(_, let session, _):
             sessions.contains { $0.id == session.id && $0.accessToken == session.accessToken }
-        case .smb(_, let ref):
+        case .file(_, let ref):
             servers.contains { $0.id == ref.id }
         }
     }

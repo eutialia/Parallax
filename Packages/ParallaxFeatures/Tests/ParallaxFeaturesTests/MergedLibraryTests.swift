@@ -53,7 +53,7 @@ struct MergedLibraryTests {
         )
 
         #expect(outcome.groups.map(\.id) == [
-            .jellyfin(jSession.id), .smb(nas1.id), .smb(nas2.id),
+            .jellyfin(jSession.id), .fileServer(nas1.id), .fileServer(nas2.id),
         ])
         #expect(outcome.groups.map(\.title) == ["Server jelly", "nas1.local", "nas2.local"])
         // The flattened view (stale-tab snapping reads it) follows the same order.
@@ -82,7 +82,7 @@ struct MergedLibraryTests {
 
         // Jellyfin band in add order (second was added before first), then the SMB band likewise.
         #expect(outcome.groups.map(\.id) == [
-            .jellyfin(second.id), .jellyfin(first.id), .smb(nasA.id), .smb(nasB.id),
+            .jellyfin(second.id), .jellyfin(first.id), .fileServer(nasA.id), .fileServer(nasB.id),
         ])
     }
 
@@ -224,7 +224,7 @@ struct MergedLibraryTests {
         )
 
         // The healthy Jellyfin server and the local shares are untouched by the dead one.
-        #expect(outcome.groups.map(\.id) == [.jellyfin(up.id), .smb(smb.id)])
+        #expect(outcome.groups.map(\.id) == [.jellyfin(up.id), .fileServer(smb.id)])
         // Only the failed source is flagged, so recovery re-pulls just that one.
         #expect(outcome.failedSourceIDs == [.jellyfin(down.id)])
         #expect(outcome.hasFailures)
@@ -270,7 +270,7 @@ struct MergedLibraryTests {
         )
 
         #expect(outcome.entries.map(\.collection.name) == ["Films"])
-        #expect(outcome.entries[0].source.sourceID == .smb(smb.id))
+        #expect(outcome.entries[0].source.sourceID == .fileServer(smb.id))
         // An SMB-only config must not trigger offline recovery on a network it doesn't need.
         #expect(outcome.hasFailures == false)
     }

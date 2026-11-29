@@ -67,7 +67,7 @@ final class PlaybackRefreshScreens {
 }
 
 struct WeakLevel {
-    weak var level: SMBBrowseViewModel?
+    weak var level: FileBrowseViewModel?
 }
 
 extension AppModel {
@@ -124,7 +124,7 @@ extension AppModel {
         for await returns in Observations({ self.lifecycle.foregroundReturns }) where returns != seen {
             seen = returns
             guard !playback.isPlayerPresent else { continue }
-            let onScreen = smbLevels.compactMap(\.level).filter(\.isOnScreen)
+            let onScreen = fileLevels.compactMap(\.level).filter(\.isOnScreen)
             guard !onScreen.isEmpty else { continue }
             let healthy = onScreen.filter { $0.setup == .open && !$0.isStalled && !$0.isLoading }
             await services.flushSMBConnections()
@@ -132,10 +132,10 @@ extension AppModel {
         }
     }
 
-    func trackSMBLevel(_ level: SMBBrowseViewModel) {
-        smbLevels.removeAll { $0.level == nil }
-        if !smbLevels.contains(where: { $0.level === level }) {
-            smbLevels.append(WeakLevel(level: level))
+    func trackFileLevel(_ level: FileBrowseViewModel) {
+        fileLevels.removeAll { $0.level == nil }
+        if !fileLevels.contains(where: { $0.level === level }) {
+            fileLevels.append(WeakLevel(level: level))
         }
         recoverableScreens.track(level, isStalled: { $0.isStalled }, recover: { await $0.recover() })
     }

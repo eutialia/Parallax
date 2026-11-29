@@ -277,8 +277,8 @@ struct ServerStoreMigrationTests {
         let harness = JellyfinFixtures.serverStore("ServerStoreMigrationTests-smb-reload")
 
         // First store: add an SMB server with multiple shares.
-        let id = try await harness.store.addSMBServer(
-            JellyfinFixtures.smbData(host: "nas", shares: ["Media", "TV"]),
+        let id = try await harness.store.addFileServer(
+            .smb(JellyfinFixtures.smbData(host: "nas", shares: ["Media", "TV"])),
             password: "pw"
         )
 

@@ -3,7 +3,7 @@ import ParallaxFileBrowse
 import ParallaxJellyfin
 import ParallaxFeatures
 
-/// Multi-select share picker shown after a successful `listShares()`. Each `SMBShare` returned
+/// Multi-select share picker shown after a successful `listShares()`. Each `OfferedShare` returned
 /// by the server is presented as a toggleable row; the user picks which shares to mount as
 /// libraries. Confirming saves the server through the add flow (`SMBAddServerModel.save`) and fires
 /// `onAdded`. The enumeration is already done by the time this appears, so the picker holds no
@@ -76,10 +76,10 @@ struct SMBShareSelectionView: View {
 #if DEBUG
 #Preview("SMB share selector · rows", traits: .fixedLayout(width: 540, height: 600)) {
     let stubShares = [
-        SMBShare(name: "Media", comment: "Movies & TV"),
-        SMBShare(name: "Backups", comment: ""),
-        SMBShare(name: "Photos", comment: "Family photos"),
-        SMBShare(name: "Downloads", comment: ""),
+        OfferedShare(name: "Media", comment: "Movies & TV"),
+        OfferedShare(name: "Backups", comment: ""),
+        OfferedShare(name: "Photos", comment: "Family photos"),
+        OfferedShare(name: "Downloads", comment: ""),
     ]
     ScrollView {
         VStack(spacing: Space.s18) {

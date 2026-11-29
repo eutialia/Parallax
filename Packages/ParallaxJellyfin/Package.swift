@@ -40,6 +40,7 @@ let package = Package(
             name: "ParallaxJellyfinTestSupport",
             dependencies: [
                 "ParallaxJellyfin",
+                .product(name: "ParallaxCoreTestSupport", package: "ParallaxCore"),
                 .product(name: "JellyfinAPI", package: "jellyfin-sdk-swift"),
                 .product(name: "Get", package: "Get"),
             ],

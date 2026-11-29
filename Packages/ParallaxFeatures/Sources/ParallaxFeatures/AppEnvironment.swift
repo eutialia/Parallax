@@ -13,7 +13,7 @@ public struct AppEnvironment {
     public let defaults: UserDefaults
     /// Application Support on device. Snapshots are cached under it.
     public let storageDirectory: URL
-    /// Caches on device. Generated SMB thumbnails live under it: the OS may purge them.
+    /// Caches on device. Generated file-server thumbnails live under it: the OS may purge them.
     public let cachesDirectory: URL
     /// The transport every Jellyfin client runs on.
     public let urlSessionConfiguration: URLSessionConfiguration
@@ -35,7 +35,7 @@ public struct AppEnvironment {
     /// One element each time the device's HDR playback eligibility may have moved: a display
     /// connected or disconnected, Low Power Mode, other system resource shifts.
     public let hdrEligibilityChanges: @Sendable () -> AsyncStream<Void>
-    /// A tile's picture of an SMB file: its cover art, or a frame of its video.
+    /// A tile's picture of a file-server file: its cover art, or a frame of its video.
     public let thumbnailer: any Thumbnailing
     public let makePlaybackEngine: @MainActor @Sendable () -> any PlaybackEngine
     /// The lock screen and the remote commands, one per player.

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<D:multistatus xmlns:D="DAV:">
+<D:response>
+<D:href>/Movies/</D:href>
+<D:propstat>
+<D:prop>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype><D:collection/></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/Big%20Buck%20Bunny.jpg</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>300</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/Archive/</D:href>
+<D:propstat>
+<D:prop>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype><D:collection/></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/notes.txt</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>11</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/%E6%97%A5%E6%9C%AC%E8%AA%9E%E3%81%AE%E6%98%A0%E7%94%BB.mkv</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>300</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/Episode%20%231%3F.mp4</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>300</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/empty.mkv</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>0</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/Big%20Buck%20Bunny.en.srt</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>38</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/Action%20Films/</D:href>
+<D:propstat>
+<D:prop>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype><D:collection/></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/100%25%20Real.mkv</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>300</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/partial.mkv.part</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>300</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response>
+<D:href>/Movies/Big%20Buck%20Bunny.mkv</D:href>
+<D:propstat>
+<D:prop>
+<D:getcontentlength>4096</D:getcontentlength>
+<D:getlastmodified>Mon, 15 Jan 2024 16:30:00 GMT</D:getlastmodified>
+<D:resourcetype></D:resourcetype>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+</D:multistatus>

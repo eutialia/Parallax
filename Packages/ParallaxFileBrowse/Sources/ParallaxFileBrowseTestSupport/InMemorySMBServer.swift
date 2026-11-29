@@ -35,7 +35,7 @@ public final class InMemorySMBServer: @unchecked Sendable {
 
     /// What listing the server's shares does.
     public enum ShareListOutcome: Sendable {
-        case shares([SMBShare])
+        case shares([OfferedShare])
         case fails(any Error)
     }
 
@@ -55,10 +55,10 @@ public final class InMemorySMBServer: @unchecked Sendable {
         var linkClasses: [String: LinkClass] = [:]
         var latencyByHost: [String: Duration] = [:]
         var password: String?
-        var contents = Data()
+        var contents: Data?
         var contentsByPath: [String: Data] = [:]
         var fileSizeOutcome = FileSizeOutcome.fromContents
-        var listingOutcome = ListingOutcome.entries([])
+        var listingOutcome = ListingOutcome.fails(FileShareError.notFound)
         var listingScript: [ListingOutcome] = []
         var shareListOutcome = ShareListOutcome.shares([])
         var folders: [FolderKey: [FileEntry]] = [:]
@@ -86,7 +86,8 @@ public final class InMemorySMBServer: @unchecked Sendable {
         state.withLock { $0.latencyByHost[host] = duration }
     }
 
-    /// The bytes of every file that has none of its own.
+    /// The bytes of every file that has none of its own. Until this or `setContents(_:atPath:)` is
+    /// called, a file is not there.
     public func setContents(_ data: Data) {
         state.withLock { $0.contents = data }
     }
@@ -99,7 +100,8 @@ public final class InMemorySMBServer: @unchecked Sendable {
         state.withLock { $0.fileSizeOutcome = outcome }
     }
 
-    /// What a folder with no listing of its own does, once the script has run out.
+    /// What a folder with no listing of its own does, once the script has run out. Until this is
+    /// called, a folder with no listing of its own is not there.
     public func setListingOutcome(_ outcome: ListingOutcome) {
         state.withLock { $0.listingOutcome = outcome }
     }
@@ -206,18 +208,21 @@ public final class InMemorySMBServer: @unchecked Sendable {
             return state.fileSizeOutcome
         }
         switch outcome {
-        case .fromContents: return UInt64(state.withLock { ($0.contentsByPath[path] ?? $0.contents).count })
+        case .fromContents:
+            guard let data = state.withLock({ $0.contentsByPath[path] ?? $0.contents }) else { throw FileShareError.notFound }
+            return UInt64(data.count)
         case .reports(let size): return size
         case .fails(let error): throw error
         }
     }
 
-    func read(atPath path: String, range: Range<UInt64>) -> Data {
+    func read(atPath path: String, range: Range<UInt64>) throws -> Data {
         let data = state.withLock { state in
             state.readPaths.append(path)
             state.readRanges.append(range)
             return state.contentsByPath[path] ?? state.contents
         }
+        guard let data else { throw FileShareError.notFound }
         guard range.lowerBound < UInt64(data.count) else { return Data() }
         return data.subdata(in: Int(range.lowerBound)..<Int(min(range.upperBound, UInt64(data.count))))
     }
@@ -235,7 +240,7 @@ public final class InMemorySMBServer: @unchecked Sendable {
         }
     }
 
-    func shares() throws -> [SMBShare] {
+    func shares() throws -> [OfferedShare] {
         switch state.withLock({ $0.shareListOutcome }) {
         case .shares(let shares): return shares
         case .fails(let error): throw error
@@ -301,7 +306,7 @@ private actor InMemoryFile: RemoteFile {
         guard length > 0 else { return Data() }
         let end = offset.addingReportingOverflow(UInt64(length))
         return try await request {
-            self.world.read(atPath: self.path, range: offset..<(end.overflow ? .max : end.partialValue))
+            try self.world.read(atPath: self.path, range: offset..<(end.overflow ? .max : end.partialValue))
         }
     }
 

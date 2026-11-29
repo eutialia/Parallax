@@ -22,7 +22,7 @@ public final class SMBAddServerModel {
     /// cancel) resets this ONE value.
     public private(set) var isConnecting = false
     /// What the validated connection listed, for the share picker.
-    public private(set) var discoveredShares: [SMBShare] = []
+    public private(set) var discoveredShares: [OfferedShare] = []
     /// Drives the pushed share picker.
     public var showShareSelector = false
 
@@ -35,7 +35,7 @@ public final class SMBAddServerModel {
         !host.trimmingCharacters(in: .whitespaces).isEmpty && !isConnecting
     }
 
-    private let listShares: @Sendable (SMBCredentials) async throws -> [SMBShare]
+    private let listShares: @Sendable (SMBCredentials) async throws -> [OfferedShare]
     private let serverStore: ServerStore
     private let discovery: SMBBonjourDiscovery
     private let lifecycle: AppLifecycle
@@ -55,7 +55,7 @@ public final class SMBAddServerModel {
     @ObservationIgnored private var stage = "idle"
 
     init(
-        listShares: @escaping @Sendable (SMBCredentials) async throws -> [SMBShare],
+        listShares: @escaping @Sendable (SMBCredentials) async throws -> [OfferedShare],
         serverStore: ServerStore,
         discovery: SMBBonjourDiscovery,
         lifecycle: AppLifecycle,
@@ -169,8 +169,8 @@ public final class SMBAddServerModel {
         isSaving = true
         saveError = nil
         do {
-            try await serverStore.addSMBServer(
-                SMBServerData(host: host, username: username, domain: domain, shares: selectedShares.sorted()),
+            try await serverStore.addFileServer(
+                .smb(SMBServerData(host: host, username: username, domain: domain, shares: selectedShares.sorted())),
                 password: password
             )
         } catch {

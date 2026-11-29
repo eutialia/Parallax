@@ -31,7 +31,7 @@ public enum StartupProfile: String, CaseIterable, Sendable {
 }
 
 /// Synchronous `UserDefaults`-backed persistence for the selected `StartupProfile`
-/// (`debug.startupTuning.v1`). Synchronous by design (mirrors `SMBResumeStore`'s
+/// (`debug.startupTuning.v1`). Synchronous by design (mirrors `FileResumeStore`'s
 /// `defaults:` seam, minus the actor): the engine factory in the app's `AppEnvironment.live()` reads
 /// it inline from a non-async `@Sendable` closure, and `UserDefaults` is already
 /// thread-safe, so no actor hop is needed for a handful of infrequent writes.

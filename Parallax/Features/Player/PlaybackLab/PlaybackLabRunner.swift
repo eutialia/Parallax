@@ -85,9 +85,9 @@ final class PlaybackLabRunner {
             if scenario.resume != true {
                 // Deterministic start: a prior run's saved position would silently
                 // shift what every scenario measures (see PlaybackLabScenario.resume).
-                await services.smbResumeStore.clear(item.id)
+                await services.fileResumeStore.clear(FileResumeKey(server: ref.id, item: item.id))
             }
-            playback.playSMB(item, ref: ref)
+            playback.playFile(item, ref: ref)
             try await waitForViewModel()
             for step in scenario.timeline {
                 try await execute(step)
@@ -108,7 +108,7 @@ final class PlaybackLabRunner {
 
     // MARK: - Setup
 
-    private func addSource() async throws -> SMBServerRef {
+    private func addSource() async throws -> FileServerRef {
         let server = scenario.server
         let data = SMBServerData(
             host: server.host,
@@ -117,14 +117,14 @@ final class PlaybackLabRunner {
             shares: [server.share]
         )
         // Idempotent across repeated runs: the deterministic ServerID makes
-        // addSMBServer replace the existing row in place.
-        let id = try await services.serverStore.addSMBServer(data, password: server.password)
-        return SMBServerRef(id: id, data: data)
+        // addFileServer replace the existing row in place.
+        let id = try await services.serverStore.addFileServer(.smb(data), password: server.password)
+        return FileServerRef(id: id, data: .smb(data))
     }
 
     /// Lists the lab folder through the browse wall's own listing call, so the
     /// ItemID/URL the resolver sees is indistinguishable from a user tap.
-    private func resolveItem(ref: SMBServerRef) async throws -> Item {
+    private func resolveItem(ref: FileServerRef) async throws -> Item {
         let source = FileSource(share: try await services.openShare(ref, scenario.server.share))
         let listing: BrowseListing
         do {

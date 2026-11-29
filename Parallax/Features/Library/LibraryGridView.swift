@@ -19,8 +19,8 @@ private enum LibraryContentPhase: Hashable {
 /// which stacks one `LibraryGridViewModel` per server under its own header rather than merging them.
 struct LibraryGridView: View {
     let collection: MediaCollection
-    /// The Jellyfin session backing this grid. The grid is Jellyfin-only — SMB shares route to
-    /// `SMBBrowseView` from the sidebar/list, never here — so the session drives both the repo
+    /// The Jellyfin session backing this grid. The grid is Jellyfin-only — file-server shares route to
+    /// `FileBrowseView` from the sidebar/list, never here — so the session drives both the repo
     /// (`mediaRepoFactory(session)`) and per-tile detail pushes (via `ItemNavigator`).
     let session: Session
 
@@ -31,7 +31,7 @@ struct LibraryGridView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Jellyfin items carry 2:3 portrait posters; this drives BOTH the tile aspect ratio and the
     /// column count so the grid, its first-load placeholder, and the load-more strip stay in
-    /// lockstep. (SMB's 16:9 landscape wall lives in `SMBBrowseView`, not here.)
+    /// lockstep. (the file-server 16:9 landscape wall lives in `FileBrowseView`, not here.)
     private var columns: Int { AppLayout.posterGridColumns(idiom: idiom) }
     @State private var viewModel: LibraryGridViewModel?
 

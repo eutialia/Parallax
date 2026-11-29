@@ -16,7 +16,7 @@ import ParallaxFeatures
 struct LibraryListView: View {
     /// One group per source, in add order. Already filtered (hidden + unsupported types).
     let groups: [LibraryGroup]
-    /// Whether to offer the cross-server Favorites card. False in an SMB-only config (favorites are
+    /// Whether to offer the cross-server Favorites card. False in a file-server-only config (favorites are
     /// a Jellyfin concept). `FavoritesView` resolves its own servers, so no session is threaded
     /// through — a single one would have been the wrong shape anyway now that the wall spans them all.
     var showsFavorites: Bool = false
@@ -49,7 +49,7 @@ struct LibraryListView: View {
                         // A single source needs no header — there's nothing to disambiguate it
                         // from, and a lone server name above the only section is noise. This is
                         // also what replaced the old `.navigationSubtitle(session.serverName)`,
-                        // which named ONE server above a list that already mixed Jellyfin and SMB.
+                        // which named ONE server above a list that already mixed Jellyfin and file servers.
                         if groups.needsPerSourceTitles {
                             LibrarySectionHeader(title: group.title)
                         }
@@ -70,8 +70,8 @@ struct LibraryListView: View {
         }
         // Don't clip a focused card's lift at the scroll bounds.
         .tvScrollClipDisabled()
-        // One drill-down dispatch for every source (Jellyfin grid / SMB folder browser).
-        .smbLibraryDestination()
+        // One drill-down dispatch for every source (Jellyfin grid / file-server folder browser).
+        .fileLibraryDestination()
         .navigationDestination(for: FavoritesRoute.self) { _ in
             FavoritesView()
                 .tvHidesTabSidebar()
@@ -123,9 +123,9 @@ private struct LibrarySectionHeader: View {
 #if DEBUG
 /// Two servers' libraries in the card list — the shape that only exists once a second source is
 /// configured. The point is to check that the section headers read as *grouping labels* under the
-/// "Library" title rather than competing with it, and that a Jellyfin banner and an SMB card sit
+/// "Library" title rather than competing with it, and that a Jellyfin banner and a file-server card sit
 /// legibly in the same column. Jellyfin banner art needs a live server, so both groups here are
-/// SMB-sourced (self-painted cards) — the layout question is the headers and rhythm, not the art.
+/// file-server-sourced (self-painted cards) — the layout question is the headers and rhythm, not the art.
 private struct LibraryListSectionsPreview: View {
     var body: some View {
         NavigationStack {
@@ -149,15 +149,15 @@ private struct LibraryListSectionsGrid: View {
     }
 
     private static func group(host: String, shares: [String]) -> LibraryGroup {
-        let ref = SMBServerRef(
+        let ref = FileServerRef(
             id: ServerID(rawValue: "smb-\(host)"),
-            data: SMBServerData(host: host, username: "guest", domain: "", shares: shares)
+            data: .smb(SMBServerData(host: host, username: "guest", domain: "", shares: shares))
         )
         return LibraryGroup(
-            source: .smb(ref),
+            source: .fileServer(ref),
             entries: shares.map { share in
                 LibraryEntry(
-                    source: .smb(ref),
+                    source: .fileServer(ref),
                     collection: MediaCollection(
                         id: CollectionID(rawValue: share),
                         name: share,
@@ -200,7 +200,7 @@ private struct LibraryListSectionsGrid: View {
 #endif
 
 /// One library banner in the card list, dispatched by source: a Jellyfin collection renders its
-/// server banner art, an SMB share the neutral self-painted card. Both push the SAME
+/// server banner art, a file-server share the neutral self-painted card. Both push the SAME
 /// `LibraryEntry` navigation value, so `libraryEntryDestination(for:)` is the one place the
 /// source branch lives (Jellyfin used to push a bare `MediaCollection` through a second
 /// destination, which couldn't carry which server it came from).
@@ -212,7 +212,7 @@ struct LibraryEntryCell: View {
             switch entry.source {
             case .jellyfin(let session):
                 LibraryCard(collection: entry.collection, session: session)
-            case .smb:
+            case .fileServer:
                 LibraryCard(smb: entry.collection)
             }
         }

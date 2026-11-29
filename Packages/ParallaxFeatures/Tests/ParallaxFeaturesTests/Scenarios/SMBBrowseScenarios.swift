@@ -9,8 +9,10 @@ import Testing
 @MainActor
 @Suite("SMB browse", .timeLimit(.minutes(1)))
 struct SMBBrowseScenarios {
-    private static func file(_ name: String, modified: TimeInterval = 0) -> FileEntry {
-        FileEntry(name: name, isDirectory: false, size: 1, modifiedAt: Date(timeIntervalSince1970: modified))
+    private static func file(_ name: String, modified: TimeInterval = 0, created: TimeInterval = 0) -> FileEntry {
+        FileEntry(
+            name: name, isDirectory: false, size: 1, modifiedAt: Date(timeIntervalSince1970: modified),
+            createdAt: Date(timeIntervalSince1970: created))
     }
 
     private static func folder(_ name: String) -> FileEntry {
@@ -21,12 +23,13 @@ struct SMBBrowseScenarios {
     func browsingListsFoldersAndFilesInOrder() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
-            Self.folder("Shows"), Self.file("Heat.mkv", modified: 300), Self.folder("Movies"),
-            Self.file("Alien.mp4", modified: 100), Self.file("notes.txt"), Self.file("Brazil.avi", modified: 200),
+            Self.folder("Shows"), Self.file("Heat.mkv", modified: 300, created: 10), Self.folder("Movies"),
+            Self.file("Alien.mp4", modified: 100, created: 30), Self.file("notes.txt"),
+            Self.file("Brazil.avi", modified: 200, created: 20),
         ], share: "Media")
         world.nas.setFolder([Self.file("Ran.mkv"), Self.file("Ikiru.mkv")], share: "Media", path: "Movies")
 
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { !root.isLoading }
         #expect(root.folders.map(\.name) == ["Movies", "Shows"])
         #expect(root.media.map(\.displayTitle) == ["Alien", "Brazil", "Heat"])
@@ -35,7 +38,7 @@ struct SMBBrowseScenarios {
         try await world.until { root.media.map(\.displayTitle) == ["Heat", "Brazil", "Alien"] }
         #expect(root.folders.map(\.name) == ["Movies", "Shows"])
 
-        let movies = await world.openSMBFolder(AppWorld.smbRef, share: "Media", path: "Movies")
+        let movies = await world.openFileFolder(AppWorld.smbRef, share: "Media", path: "Movies")
         try await world.until { !movies.isLoading }
         #expect(movies.folders.isEmpty)
         #expect(movies.media.map(\.displayTitle) == ["Ikiru", "Ran"])
@@ -48,7 +51,7 @@ struct SMBBrowseScenarios {
         world.nas.setFolder([Self.folder("Movies")], share: "Media")
         world.loseSMBPassword(of: AppWorld.smbRef)
 
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         #expect(root.setup == .failed(
             message: "The saved password couldn't be read. Enter it again in this server's settings to reconnect.",
             isCredentialLoss: true
@@ -56,7 +59,7 @@ struct SMBBrowseScenarios {
         #expect(!root.isStalled)
 
         var recovered = false
-        let recovery = world.app.makeSMBPasswordRecovery(id: AppWorld.smbRef.id, data: AppWorld.smbServer) { recovered = true }
+        let recovery = world.app.makePasswordRecovery(id: AppWorld.smbRef.id, data: .smb(AppWorld.smbServer)) { recovered = true }
         recovery.password = "hunter3"
         recovery.submit()
         try await world.until { !recovery.isVerifying }
@@ -76,7 +79,7 @@ struct SMBBrowseScenarios {
     func cancelledFirstAppearanceOpensOnTheNext() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([Self.folder("Movies")], share: "Media")
-        let level = world.app.makeSMBBrowse(SMBBrowsePath(ref: AppWorld.smbRef, share: "Media", path: ""))
+        let level = world.app.makeFileBrowse(FileBrowsePath(ref: AppWorld.smbRef, share: "Media", path: ""))
 
         let firstAppearance = Task { await level.appear() }
         firstAppearance.cancel()
@@ -95,18 +98,18 @@ struct SMBBrowseScenarios {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([Self.file("Heat.mp4"), Self.file("Heat.en.srt")], share: "Media", path: "Movies")
         world.nas.setContents(AppWorld.mp4Bytes)
-        let movies = await world.openSMBFolder(AppWorld.smbRef, share: "Media", path: "Movies")
+        let movies = await world.openFileFolder(AppWorld.smbRef, share: "Media", path: "Movies")
         try await world.until { !movies.isLoading }
 
         movies.play(try #require(movies.media.first))
 
-        guard case .smb(let item, let ref) = world.app.playback.request?.target else {
+        guard case .file(let item, let ref) = world.app.playback.request?.target else {
             Issue.record("the presenter holds no SMB play request: \(String(describing: world.app.playback.request?.target))")
             return
         }
         #expect(item.displayTitle == "Heat")
         #expect(ref == AppWorld.smbRef)
-        let resolved = try await world.app.services.smbPlaybackResolver.resolve(item, ref: ref)
+        let resolved = try await world.app.services.filePlaybackResolver.resolve(item, ref: ref)
         #expect(resolved.url.scheme == "http")
         #expect(resolved.url.lastPathComponent == "Heat.mp4")
         #expect(!resolved.url.absoluteString.contains("hunter2"))

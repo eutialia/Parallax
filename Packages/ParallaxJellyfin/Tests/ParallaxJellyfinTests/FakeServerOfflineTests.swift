@@ -1,4 +1,5 @@
 import Foundation
+import ParallaxCoreTestSupport
 import Testing
 import ParallaxCore
 @testable import ParallaxJellyfin

@@ -44,6 +44,7 @@ let package = Package(
                 "ParallaxFileBrowseTestSupport",
                 .product(name: "ParallaxCoreTestSupport", package: "ParallaxCore"),
             ],
+            resources: [.copy("Fixtures")],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

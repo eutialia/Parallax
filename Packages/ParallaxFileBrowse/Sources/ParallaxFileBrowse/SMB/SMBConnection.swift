@@ -111,7 +111,7 @@ final class SMBConnection: Sendable {
 
     /// The server's disk shares, without those whose names end in `$`. Only a connection signed in
     /// to `IPC$` can ask.
-    func shares() async throws -> [SMBShare] {
+    func shares() async throws -> [OfferedShare] {
         try await request { context, box in
             smb2_share_enum_async(context, SMB2_SHARE_INFO_1, smbReplyArrived, box)
         } finish: { context, data in
@@ -123,7 +123,7 @@ final class SMBConnection: Sendable {
                 let name = String(cString: share.netname)
                 let isDisk = share.type & 0x0FFF_FFFF == UInt32(SMB2_SHARE_TYPE_DISKTREE)
                 guard isDisk, !name.hasSuffix("$") else { return nil }
-                return SMBShare(name: name, comment: share.remark.map { String(cString: $0) } ?? "")
+                return OfferedShare(name: name, comment: share.remark.map { String(cString: $0) } ?? "")
             }
         }
     }

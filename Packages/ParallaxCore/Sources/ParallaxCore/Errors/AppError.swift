@@ -104,6 +104,14 @@ public enum SourceFailure: Sendable {
     case notFound
     case permissionDenied
     case connectionLost
+    /// The server sends a whole file when part of it is asked for.
+    case cannotSeek
+    /// The server's certificate is not one the device trusts.
+    case untrustedCertificate
+    /// The address is not a WebDAV server.
+    case notWebDAV
+    /// The server asks for a kind of sign-in the app does not speak, named by `scheme`.
+    case unsupportedSignIn(scheme: String)
 
     public var userMessage: String {
         switch self {
@@ -113,6 +121,22 @@ public enum SourceFailure: Sendable {
             return "You don't have access to that item."
         case .connectionLost:
             return "The connection dropped. Try again."
+        case .cannotSeek:
+            return "This server can't send part of a file, so its videos can't play."
+        case .untrustedCertificate:
+            return "The server's certificate isn't trusted by this device."
+        case .notWebDAV:
+            return "This address isn't a WebDAV server."
+        case .unsupportedSignIn(let scheme):
+            return "This server asks for \(scheme) sign-in, which Parallax doesn't support."
+        }
+    }
+
+    /// Whether `userMessage` says what is wrong, so a screen shows it instead of its own guess.
+    public var explainsItself: Bool {
+        switch self {
+        case .cannotSeek, .untrustedCertificate, .notWebDAV, .unsupportedSignIn: true
+        case .notFound, .permissionDenied, .connectionLost: false
         }
     }
 }

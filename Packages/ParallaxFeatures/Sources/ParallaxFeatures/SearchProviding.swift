@@ -5,9 +5,9 @@ import ParallaxJellyfin
 /// One searchable source. Search aggregates across every configured source, so it talks to this
 /// rather than to a Jellyfin repository directly.
 ///
-/// `canSearch` is the seam for SMB (and any future local source): a source that has no search index
+/// `canSearch` is the seam for file servers (and any future local source): a source that has no search index
 /// yet reports `false` and is skipped, contributing nothing instead of throwing. That keeps the
-/// aggregate honest — "this source can't answer" is not "the search failed" — and means SMB
+/// aggregate honest — "this source can't answer" is not "the search failed" — and means file-server
 /// filename search can arrive as a new conformer with no changes to the view model, the results
 /// view, or the tab's visibility rule.
 protocol SearchProviding: Sendable {

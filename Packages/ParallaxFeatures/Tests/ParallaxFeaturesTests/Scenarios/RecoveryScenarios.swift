@@ -97,7 +97,7 @@ struct RecoveryScenarios {
     func smbFolderRelistsAfterReturn() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([Self.file("Alien.mp4")], share: "Media")
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { root.media.map { $0.displayTitle } == ["Alien"] }
         let signedIn = world.nas.signIns
 
@@ -115,7 +115,7 @@ struct RecoveryScenarios {
     func coldLaunchActivationDoesNotRelist() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setListingOutcome(.fails(NASUnreachable()))
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { root.isStalled }
 
         // Both re-list flows key on this edge, and it moves synchronously: zero means neither runs.
@@ -136,8 +136,8 @@ struct RecoveryScenarios {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([Self.file("Alien.mp4")], share: "Media")
         world.nas.setListingOutcome(.fails(NASUnreachable()))
-        let root = await world.openSMBFolder(AppWorld.smbRef, share: "Media")
-        let movies = await world.openSMBFolder(AppWorld.smbRef, share: "Media", path: "Movies")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
+        let movies = await world.openFileFolder(AppWorld.smbRef, share: "Media", path: "Movies")
         try await world.until { root.media.map { $0.displayTitle } == ["Alien"] && movies.isStalled }
         world.settleLaunch()
 

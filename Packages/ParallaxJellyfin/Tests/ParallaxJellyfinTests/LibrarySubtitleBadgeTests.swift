@@ -1,4 +1,5 @@
 import Foundation
+import ParallaxCoreTestSupport
 import ParallaxCore
 import ParallaxJellyfin
 import ParallaxJellyfinTestSupport

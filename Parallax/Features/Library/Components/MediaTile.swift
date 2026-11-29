@@ -17,7 +17,7 @@ import ParallaxCore
 struct MediaTile: View {
     /// The optional detail row under the thumbnail. Line one is the tile's `title` (one label
     /// source, no duplication); line two is a two-ended detail line — `leading` hugs the left edge,
-    /// `trailing` the right. For SMB that's the file size on the left and the duration on the right,
+    /// `trailing` the right. For file servers that's the file size on the left and the duration on the right,
     /// so both show at once and neither replaces the other (the duration just fills in on the right
     /// once the frame-grab resolves it). A non-nil value renders the row; nil hides it (Jellyfin
     /// posters carry identity unaided).
@@ -55,8 +55,8 @@ struct MediaTile: View {
         )
     }
 
-    /// Source-neutral tile for non-Jellyfin items (SMB): a local thumbnail or the placeholder, with
-    /// the same chrome as the Jellyfin tile and the metadata row the SMB grid populates.
+    /// Source-neutral tile for non-Jellyfin items (file servers): a local thumbnail or the placeholder, with
+    /// the same chrome as the Jellyfin tile and the metadata row the file-server grid populates.
     init(
         title: String,
         artwork: ArtworkSource,
@@ -118,9 +118,9 @@ struct MediaTile: View {
     /// a lockup-managing button nothing supplies the thumbnail↔text gap.
     func lockup() -> Lockup { Lockup(tile: self) }
 
-    /// Lockup whose artwork loads asynchronously (the SMB frame-grab tiles): the task rides ONLY
+    /// Lockup whose artwork loads asynchronously (the file-server frame-grab tiles): the task rides ONLY
     /// the thumbnail sibling — attached to the whole tuple-transparent Lockup it would distribute
-    /// onto every sibling and fetch twice (the reason `SMBThumbnailTile` was stuck with the
+    /// onto every sibling and fetch twice (the reason `FileThumbnailTile` was stuck with the
     /// contained form, costing it the tvOS caption nudge).
     func lockup(
         thumbnailTaskID: ItemID,
@@ -227,7 +227,7 @@ struct MediaTile: View {
     .background(Color.background)
 }
 
-/// The SMB landscape tile with its metadata row: filename on top, then file size (leading) and
+/// The file-server landscape tile with its metadata row: filename on top, then file size (leading) and
 /// duration (trailing) beneath, under a 16:9 frame-grab placeholder. Second tile is the cached/old
 /// case — size only, no duration resolved yet.
 #Preview("SMB metadata row", traits: .sizeThatFitsLayout) {
@@ -282,7 +282,7 @@ struct MediaTile: View {
     .background(Color.background)
 }
 
-/// Shift-free check for the SMB grid: the skeleton's reserved metadata band (left) must match the
+/// Shift-free check for the file-server grid: the skeleton's reserved metadata band (left) must match the
 /// loaded `MediaTile.metadataRow` height (right) so the load→loaded swap doesn't jump. Render on an
 /// iOS destination and confirm the thumbnail bottoms and the text bands below them line up.
 #Preview("SMB skeleton ↔ loaded parity", traits: .sizeThatFitsLayout) {

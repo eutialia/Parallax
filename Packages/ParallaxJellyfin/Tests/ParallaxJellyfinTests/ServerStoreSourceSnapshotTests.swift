@@ -35,8 +35,8 @@ struct ServerStoreSourceSnapshotTests {
     func identityComposition() async throws {
         let store = freshStore()
         try await store.add(session("alpha"))
-        _ = try await store.addSMBServer(
-            JellyfinFixtures.smbData(host: "nas.local", shares: ["Media"]),
+        _ = try await store.addFileServer(
+            .smb(JellyfinFixtures.smbData(host: "nas.local", shares: ["Media"])),
             password: "pw"
         )
         try await store.add(session("beta"))
@@ -123,8 +123,8 @@ struct ServerStoreSourceSnapshotTests {
     @Test("An SMB server sets hasAuxiliarySources and lands in the identity")
     func smbServerInSnapshot() async throws {
         let store = freshStore()
-        _ = try await store.addSMBServer(
-            SMBServerData(host: "nas.local", username: "alice", domain: "", shares: ["Media"]),
+        _ = try await store.addFileServer(
+            .smb(SMBServerData(host: "nas.local", username: "alice", domain: "", shares: ["Media"])),
             password: "pw"
         )
         let snapshot = await store.sourceSnapshot

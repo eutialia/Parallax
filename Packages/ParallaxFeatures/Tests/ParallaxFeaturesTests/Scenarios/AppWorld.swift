@@ -49,13 +49,13 @@ final class AppWorld {
     }
     /// A second handle on the app's thumbnail cache, stamping with the world's wall time as the
     /// app's own does.
-    func thumbnailCache() -> SMBThumbnailCache {
-        SMBThumbnailCache(directory: thumbnailCacheDirectory, now: environment.now)
+    func thumbnailCache() -> FileThumbnailCache {
+        FileThumbnailCache(directory: thumbnailCacheDirectory, now: environment.now)
     }
     /// Leaves for `key` the failure marker builds that grabbed frames through AVFoundation wrote: a
     /// `.fail` beside the thumbnails, named as the cache names the key's files, holding nine
     /// attempts with the last one just now, which those builds backed off for a day.
-    func leaveOldRouteFailureMarker(for key: SMBThumbnailKey) throws -> URL {
+    func leaveOldRouteFailureMarker(for key: FileThumbnailKey) throws -> URL {
         let hash = Data("\(key.serverID)\u{0}\(key.share)\u{0}\(key.path)".utf8).sha256Hex
         let mtime = key.modifiedAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? "na"
         let marker = thumbnailCacheDirectory.appending(path: "\(hash)-\(key.size)-\(mtime).fail")
@@ -63,6 +63,17 @@ final class AppWorld {
         try Data("9\n\(Int64(environment.now().timeIntervalSince1970))".utf8).write(to: marker)
         return marker
     }
+    /// Leaves for `key` the thumbnail builds before names carried their server wrote: `frame` as a
+    /// `.heic` and a 42-second duration, under the name without the server's prefix.
+    func leaveThumbnailFromBeforeServerNames(for key: FileThumbnailKey, frame: Data) throws {
+        let hash = Data("\(key.serverID)\u{0}\(key.share)\u{0}\(key.path)".utf8).sha256Hex
+        let mtime = key.modifiedAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? "na"
+        let base = thumbnailCacheDirectory.appending(path: "\(hash)-\(key.size)-\(mtime)")
+        try FileManager.default.createDirectory(at: thumbnailCacheDirectory, withIntermediateDirectories: true)
+        try frame.write(to: base.appendingPathExtension("heic"))
+        try Data("42000".utf8).write(to: base.appendingPathExtension("dur"))
+    }
+
     /// Where the world's wall time (`AppEnvironment.now`) starts; the test clock moves it on.
     nonisolated static let wallClockOrigin = Date(timeIntervalSince1970: 1_800_000_000)
     private var lifetime: Task<Void, Never>
@@ -77,11 +88,13 @@ final class AppWorld {
     /// tasks call them. `signedIn` accounts and `savedSMB` servers (with their passwords) were saved
     /// by an earlier launch; `discovering` are the servers that answer a LAN discovery broadcast.
     /// `avPlayer` is what the device's AVPlayer plays. `savedSettings` are settings blobs an
-    /// earlier build wrote, by key.
+    /// earlier build wrote, by key, and `savedDefaults` the user defaults it wrote.
     static func launch(
         signedIn accounts: [(server: FakeJellyfinServer, user: String)] = [],
         savedSMB: [(server: SMBServerData, password: String)] = [],
+        savedWebDAV: [(server: WebDAVServerData, password: String)] = [],
         savedSettings: [String: Data] = [:],
+        savedDefaults: [String: Any] = [:],
         discovering lanServers: [FakeJellyfinServer] = [],
         launchReveal: LaunchRevealCoverage = .home,
         avPlayer: AVPlayerSupport = .baseline
@@ -99,9 +112,11 @@ final class AppWorld {
         let audioSession = RecordingAudioSession()
         let reachability = ScriptedReachability()
         let display = ScriptedDisplay(avPlayer: avPlayer)
+        let defaults = UserDefaults(suiteName: suiteName)!
+        savedDefaults.forEach { defaults.set($1, forKey: $0) }
         let environment = AppEnvironment(
             keychain: keychain,
-            defaults: UserDefaults(suiteName: suiteName)!,
+            defaults: defaults,
             storageDirectory: storageDirectory,
             cachesDirectory: storageDirectory.appending(path: "Caches", directoryHint: .isDirectory),
             urlSessionConfiguration: StubHTTPTransport.configuration,
@@ -135,7 +150,10 @@ final class AppWorld {
             try await earlierLaunch.services.serverStore.add(account.server.session(signedInAs: account.user))
         }
         for saved in savedSMB {
-            try await earlierLaunch.services.serverStore.addSMBServer(saved.server, password: saved.password)
+            try await earlierLaunch.services.serverStore.addFileServer(.smb(saved.server), password: saved.password)
+        }
+        for saved in savedWebDAV {
+            try await earlierLaunch.services.serverStore.addFileServer(.webdav(saved.server), password: saved.password)
         }
 
         let world = AppWorld(
@@ -271,9 +289,9 @@ final class AppWorld {
         try #require(await app.services.serverStore.sessions.first { $0.id.rawValue == server.id })
     }
 
-    /// Opens one level of an SMB share, as `SMBBrowseView` does when it appears.
-    func openSMBFolder(_ ref: SMBServerRef, share: String, path: String = "") async -> SMBBrowseViewModel {
-        let level = app.makeSMBBrowse(SMBBrowsePath(ref: ref, share: share, path: path))
+    /// Opens one level of an SMB share, as `FileBrowseView` does when it appears.
+    func openFileFolder(_ ref: FileServerRef, share: String, path: String = "") async -> FileBrowseViewModel {
+        let level = app.makeFileBrowse(FileBrowsePath(ref: ref, share: share, path: path))
         level.isOnScreen = true
         await level.open()
         return level
@@ -282,17 +300,37 @@ final class AppWorld {
     /// Lists one film with `contents` behind it on the share, with the files in `beside` next to
     /// it, and taps it, leaving the presenter holding its play request.
     func playSMBFilm(
-        named name: String = "Heat.mp4", contents: Data = AppWorld.mp4Bytes, beside siblings: [String: Data] = [:]
+        named name: String = "Heat.mp4", contents: Data = AppWorld.mp4Bytes, beside siblings: [String: Data] = [:],
+        on ref: FileServerRef = AppWorld.smbRef
     ) async throws {
         let names = [name] + siblings.keys.sorted()
         nas.setFolder(
             names.map { FileEntry(name: $0, isDirectory: false, size: 1, modifiedAt: nil) }, share: "Media")
         nas.setContents(contents)
         siblings.forEach { nas.setContents($1, atPath: $0) }
-        let folder = await openSMBFolder(Self.smbRef, share: "Media")
+        let folder = await openFileFolder(ref, share: "Media")
         try await until { !folder.isLoading }
         let title = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
         folder.play(try #require(folder.media.first { $0.displayTitle == title }))
+    }
+
+    /// Puts one film with `contents`, and the files in `beside` next to it, in `folder` on a WebDAV
+    /// server, lists the folder and taps the film, leaving the presenter holding its play request.
+    func playWebDAVFilm(
+        named name: String = "Heat.mp4", contents: Data = AppWorld.mp4Bytes, beside siblings: [String: Data] = [:],
+        on server: FakeWebDAVServer, ref: FileServerRef, folder: String = "Movies"
+    ) async throws {
+        server.addFile("\(folder)/\(name)", contents: contents)
+        siblings.forEach { server.addFile("\(folder)/\($0)", contents: $1) }
+        let level = await openFileFolder(ref, share: folder)
+        try await until { !level.isLoading }
+        let title = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
+        level.play(try #require(level.media.first { $0.displayTitle == title }))
+    }
+
+    /// The files in the thumbnail cache.
+    var thumbnailFiles: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: thumbnailCacheDirectory.path)) ?? []).sorted()
     }
 
     // MARK: - Player
@@ -389,6 +427,14 @@ final class AppWorld {
         await dismissPlayer().value
     }
 
+    /// Closes the player and lets its slide-out finish, so the next tap presents.
+    func closePlayerAndSlideOut() async throws {
+        await closePlayer()
+        try await clock.waitForSleep(dueIn: .milliseconds(600))
+        clock.advance(by: .milliseconds(600))
+        try await until { !self.app.playback.isPlayerPresent }
+    }
+
     /// Closes the player the way the Close chevron does, without waiting: the returned session
     /// ends once the player has stopped.
     func dismissPlayer() -> Task<Void, Never> {
@@ -458,7 +504,7 @@ final class AppWorld {
 
     /// The Keychain lost the saved SMB server's password (a device migration, an access-group
     /// change). The account is `ServerStore`'s slot for that server.
-    func loseSMBPassword(of ref: SMBServerRef) {
+    func loseSMBPassword(of ref: FileServerRef) {
         keychain.setAbsent(account: "token-\(ref.id.rawValue)")
     }
 
@@ -511,7 +557,7 @@ final class AppWorld {
             )
         case .itemID(let itemID, let session, let fromBeginning):
             return PlayRequest(item: itemID.rawValue, server: session.serverName, fromBeginning: fromBeginning)
-        case .smb, nil:
+        case .file, nil:
             return nil
         }
     }
@@ -521,6 +567,14 @@ final class AppWorld {
         await app.services.serverStore.servers.flatMap { server -> [String] in
             guard case .smb(let data) = server.kind else { return [] }
             return data.shares.map { "\(data.host)/\($0)" }
+        }
+    }
+
+    /// The WebDAV libraries the library list shows: one `host/folder` per picked folder.
+    var webDAVLibraries: [String] {
+        app.libraries.groups.flatMap { group -> [String] in
+            guard case .fileServer(let ref) = group.source, case .webdav = ref.data else { return [] }
+            return group.entries.map { "\(ref.data.host)/\($0.collection.name)" }
         }
     }
 
@@ -727,6 +781,11 @@ private struct OfflineHandoffServer: DiagnosticsHandoffServing {
 extension AppWorld {
     nonisolated static let smbServer = SMBServerData(host: "nas.local", username: "ana", domain: "WORKGROUP", shares: ["Media"])
     nonisolated static let smbRef = makeSMBRef(smbServer)
+
+    /// A saved WebDAV server's ref, under the id the store files it by.
+    nonisolated static func webDAVRef(_ data: WebDAVServerData) -> FileServerRef {
+        FileServerRef(id: ServerStore.webDAVServerID(address: data.address), data: .webdav(data))
+    }
     nonisolated static let mkvBytes = Data([0x1A, 0x45, 0xDF, 0xA3] + Array(repeating: 0, count: 60))
     /// A complete h264/aac MP4: the shape AVPlayer plays directly.
     nonisolated static let mp4Bytes = ISOBMFFFixtures.mp4(traks: [

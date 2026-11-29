@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Backs Settings' Storage card: the generated SMB thumbnail cache's on-disk size, and clearing it.
+/// Backs Settings' Storage card: the generated file-server thumbnail cache's on-disk size, and clearing it.
 @Observable
 @MainActor
 public final class ThumbnailCacheModel {

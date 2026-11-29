@@ -17,7 +17,7 @@ public final class AppModel {
     /// App-wide network reachability.
     public let connectivity: ConnectivityMonitor
     /// The scene's activity, forwarded by the app root. Its returns from the background drive
-    /// offline recovery and the SMB foreground refresh.
+    /// offline recovery and the file-server foreground refresh.
     public let lifecycle = AppLifecycle()
     /// App-wide favorite/played mutations + change broadcast, so every screen showing an item
     /// reflects a toggle made on any other.
@@ -25,7 +25,7 @@ public final class AppModel {
     /// App-wide subtitle appearance. Read by the player overlay and edited from Settings.
     public let subtitlePreferences: SubtitlePreferences
     /// Home's feed across every signed-in Jellyfin server. nil while none feeds it, which in an
-    /// SMB-only setup is for good.
+    /// file-server-only setup is for good.
     public internal(set) var home: HomeViewModel?
     /// The library list every navigation root shows.
     public internal(set) var libraries = LibraryList()
@@ -40,7 +40,7 @@ public final class AppModel {
     let clock: any Clock<Duration>
     let recoverableScreens = RecoverableScreens()
     let playbackRefreshScreens = PlaybackRefreshScreens()
-    @ObservationIgnored var smbLevels: [WeakLevel] = []
+    @ObservationIgnored var fileLevels: [WeakLevel] = []
 
     /// Sessions whose access token the server itself rejected (HTTP 401). A stream rather than a
     /// direct call so the network layer never has to know about the router or the main actor, and
@@ -71,7 +71,7 @@ public final class AppModel {
     /// becomes a toll, so these launches show content immediately with no stage:
     ///
     /// - a cached Home feed means launch opens onto real content, and
-    /// - an SMB-only setup has no server bootstrap at all — shares are browsed on demand.
+    /// - a file-server-only setup has no server bootstrap at all — shares are browsed on demand.
     ///
     /// Both probes are synchronous (a directory listing and a `UserDefaults` decode — no
     /// Keychain, no network, no actor hop), which is what lets the decision happen before
@@ -79,7 +79,7 @@ public final class AppModel {
     /// dropped — plays the story, as does a post-sign-in `rearm()`.
     private static func playsLaunchStory(snapshots: SnapshotStore, defaults: UserDefaults) -> Bool {
         if snapshots.hasCachedHomeFeed { return false }
-        if ServerStore.persistedSetupIsSMBOnly(defaults: defaults) { return false }
+        if ServerStore.persistedSetupHasOnlyFileServers(defaults: defaults) { return false }
         return true
     }
 
@@ -124,11 +124,11 @@ public final class AppModel {
         }
     }
 
-    // MARK: - SMB screens
+    // MARK: - File server screens
 
     public func makeSMBAddServer() -> SMBAddServerModel {
         SMBAddServerModel(
-            listShares: services.smbConnections.shares,
+            listShares: services.fileShares.smb.shares,
             serverStore: services.serverStore,
             discovery: services.smbDiscovery,
             lifecycle: lifecycle,
@@ -137,23 +137,32 @@ public final class AppModel {
         )
     }
 
-    public func makeSMBBrowse(_ path: SMBBrowsePath) -> SMBBrowseViewModel {
-        SMBBrowseViewModel(
+    public func makeWebDAVAddServer() -> WebDAVAddServerModel {
+        WebDAVAddServerModel(
+            offered: services.fileShares.offered,
+            serverStore: services.serverStore,
+            clock: clock,
+            onSaved: { [weak self] in await self?.routeToSources() }
+        )
+    }
+
+    public func makeFileBrowse(_ path: FileBrowsePath) -> FileBrowseViewModel {
+        FileBrowseViewModel(
             path: path,
             openShare: services.openShare,
             artworkProvider: services.mediaArtworkProvider,
             playback: playback,
-            onOpen: { [weak self] in self?.trackSMBLevel($0) }
+            onOpen: { [weak self] in self?.trackFileLevel($0) }
         )
     }
 
-    public func makeSMBPasswordRecovery(
-        id: ServerID, data: SMBServerData, onRecovered: @escaping () -> Void
-    ) -> SMBPasswordRecoveryModel {
-        SMBPasswordRecoveryModel(
+    public func makePasswordRecovery(
+        id: ServerID, data: FileServerData, onRecovered: @escaping () -> Void
+    ) -> FilePasswordRecoveryModel {
+        FilePasswordRecoveryModel(
             id: id,
             data: data,
-            listShares: services.smbConnections.shares,
+            offered: services.fileShares.offered,
             serverStore: services.serverStore,
             clock: clock,
             onRecovered: onRecovered
@@ -173,13 +182,14 @@ public final class AppModel {
         DiagnosticsHandoffModel(edge: services.diagnostics)
     }
 
-    public func makeSMBServerSettings(id: ServerID, data: SMBServerData) -> SMBServerSettingsModel {
-        SMBServerSettingsModel(
+    public func makeFileServerSettings(id: ServerID, data: FileServerData) -> FileServerSettingsModel {
+        FileServerSettingsModel(
             id: id,
             data: data,
-            listShares: services.listSMBShares,
+            listShares: services.listShares,
             serverStore: services.serverStore,
             router: router,
+            forgetArtwork: { [provider = services.mediaArtworkProvider] in await provider.forgetServer($0) },
             routeToSources: { [weak self] in await self?.routeToSources() }
         )
     }
@@ -243,7 +253,7 @@ public final class AppModel {
         }
     }
 
-    /// SMB thumbnail generation yields the uplink to the player: the full-screen player covers the
+    /// File-server thumbnail generation yields the uplink to the player: the full-screen player covers the
     /// grid WITHOUT cancelling its cells' artwork requests, so without this hold the frame-grab
     /// pipeline keeps streaming over the same link the stream is using. `isPlayerPresent` (not
     /// `request`) so the hold spans the teardown grace too. The loop awaits each edge before the

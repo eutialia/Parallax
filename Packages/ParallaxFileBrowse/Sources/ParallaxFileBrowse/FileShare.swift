@@ -58,3 +58,14 @@ public enum LinkClass: Sendable, Equatable {
     case lan
     case wan
 }
+
+/// A share or folder a server offers an account, before the user picks it: an SMB share with the
+/// server's comment on it, or a WebDAV folder, which has none.
+public struct OfferedShare: Sendable, Hashable {
+    public let name: String
+    public let comment: String
+    public init(name: String, comment: String) {
+        self.name = name
+        self.comment = comment
+    }
+}

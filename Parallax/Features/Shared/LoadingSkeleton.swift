@@ -131,13 +131,13 @@ struct SkeletonItem: Identifiable, Hashable {
 
 /// Tile placeholder — mirrors `MediaTile`. Poster grids show the bare artwork block (0 lines);
 /// tiles with an under-thumbnail caption reserve it by line count so the loading→loaded swap
-/// doesn't shift the grid: 2 = filename + duration (`MediaTile.metadataRow`, the SMB video tiles
+/// doesn't shift the grid: 2 = filename + duration (`MediaTile.metadataRow`, the file-server video tiles
 /// and episode shelves), 1 = a lone name line (`FolderBrowseCard`).
 ///
 /// The artwork↔caption gap is nobody's constant: on iOS/iPadOS it's `MediaTile.metadataGap` (the
 /// contained `TileContainedStack`), on tvOS the LOADED captioned tile is a `.borderless` button
 /// lockup and the SYSTEM owns the gap — render-measured 14pt wider than the token, which drifted
-/// every captioned tv row by that much (SMB, search episodes, series episode shelves). So the
+/// every captioned tv row by that much (file servers, search episodes, series episode shelves). So the
 /// placeholder doesn't reserve a number: at `.tv` with captions it builds the SAME composition the
 /// loaded tile does and inherits the system's gap.
 ///
@@ -161,7 +161,7 @@ struct MediaTileSkeleton: View {
     var body: some View {
         if idiom == .tv, metadataLines > 0 {
             // `TileLockup` is exactly what `MediaTile.Lockup` renders and `pressableTileButton()`
-            // is the style every captioned tv call site wraps it in (`SMBBrowseGrid`,
+            // is the style every captioned tv call site wraps it in (`FileBrowseGrid`,
             // `SeriesDetailView.seasonShelf`) — so this is the loaded tile's own gap, not a copy.
             //
             // Captionless tiles (poster grids, Home shelves) stay contained: with no caption there
@@ -358,10 +358,10 @@ struct AdaptivePosterGridLoadingSkeleton: View {
     let tileCount: Int
     /// Fixed column count. Mirrors `MediaGrid`.
     var fixedColumns: Int
-    /// Tile shape — `.poster` for Jellyfin grids, `.landscape` for SMB frame-grab grids, so the
+    /// Tile shape — `.poster` for Jellyfin grids, `.landscape` for file-server frame-grab grids, so the
     /// skeleton matches the loaded tiles and the swap stays shift-free.
     var aspectRatio: CGFloat = MediaImage.poster
-    /// Under-thumbnail caption lines to reserve (SMB grids) so the swap to loaded tiles is
+    /// Under-thumbnail caption lines to reserve (file-server grids) so the swap to loaded tiles is
     /// shift-free — see `MediaTileSkeleton.metadataLines`.
     var metadataLines: Int = 0
     /// See the type doc: false only inside a bigger placeholder that owns the screen's clock.
@@ -385,12 +385,12 @@ struct AdaptivePosterGridLoadingSkeleton: View {
     }
 }
 
-/// First-list placeholder for one SMB browse level, built on the wall's OWN containers: the real
-/// `SMBBrowseSortChipSkeleton` (an `SMBBrowseSortChip` standing in for itself — tvOS only, empty
+/// First-list placeholder for one file-server browse level, built on the wall's OWN containers: the real
+/// `FileBrowseSortChipSkeleton` (an `FileBrowseSortChip` standing in for itself — tvOS only, empty
 /// elsewhere), then
-/// two real `SMBBrowseSection`s at the shared `smbBrowseGridColumns` density, redacted so each
+/// two real `FileBrowseSection`s at the shared `fileBrowseGridColumns` density, redacted so each
 /// header renders as a bar at its own line box. Nothing here re-implements a header, a gap or a
-/// column count: change `SMBBrowseGrid` and this moves with it.
+/// column count: change `FileBrowseGrid` and this moves with it.
 ///
 /// The CONTRACT, now that it renders the same containers: the chip row's footprint, each section
 /// header's line box and header→grid gap, the section→section gap, the column count and spacing, the
@@ -402,15 +402,15 @@ struct AdaptivePosterGridLoadingSkeleton: View {
 ///
 /// Built from the sections directly (not `AdaptivePosterGridLoadingSkeleton`) so ONE
 /// `skeletonShimmer()` clock drives the whole screen.
-struct SMBBrowseLoadingSkeleton: View {
+struct FileBrowseLoadingSkeleton: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
         // Chip in a spacing-0 wrapper mirroring the loaded tree (`VStack(spacing: 0) { sortHeader;
-        // SMBBrowseGrid }`): its own bottom clearance is the ONLY gap under it — parking it inside
+        // FileBrowseGrid }`): its own bottom clearance is the ONLY gap under it — parking it inside
         // the section-spaced stack double-gapped the first section 52pt low.
         VStack(alignment: .leading, spacing: 0) {
-            SMBBrowseSortChipSkeleton()
+            FileBrowseSortChipSkeleton()
             VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
                 // Folders carry a single name line under the card; videos the filename + duration
                 // pair — mirror both so neither section's rows land short/tall before the swap.
@@ -432,11 +432,11 @@ struct SMBBrowseLoadingSkeleton: View {
         .tvFocusableSurface()
     }
 
-    /// One titled group — the real `SMBBrowseSection` with a placeholder grid inside it.
+    /// One titled group — the real `FileBrowseSection` with a placeholder grid inside it.
     private func section(_ title: String, rows: Int, metadataLines: Int) -> some View {
-        SMBBrowseSection(title) {
+        FileBrowseSection(title) {
             LazyVGrid(
-                columns: smbBrowseGridColumns(idiom: idiom),
+                columns: fileBrowseGridColumns(idiom: idiom),
                 spacing: AppLayout.posterGridRowSpacing(idiom: idiom)
             ) {
                 ForEach(0..<(AppLayout.landscapeGridColumns(idiom: idiom) * rows), id: \.self) { _ in
@@ -991,7 +991,7 @@ private struct LoadedEpisodeShelves: View {
     }
 }
 
-/// The tv twin — the second captioned-tile surface (after the SMB wall) where the `.borderless`
+/// The tv twin — the second captioned-tile surface (after the file-server wall) where the `.borderless`
 /// lockup, not `MediaTile.metadataGap`, sets the thumbnail↔caption gap. PASS = both shelves' header
 /// bars, first tiles AND second-shelf tops line up, which is only true because
 /// `MediaTileSkeleton` builds its tv placeholder through the same lockup the loaded tile uses.
@@ -1003,13 +1003,13 @@ private struct LoadedEpisodeShelves: View {
     }
 }
 
-// MARK: - SMB browse wall parity
+// MARK: - File-server browse wall parity
 
-/// The scroll shell `SMBBrowseView` puts the wall and its skeleton in, so the parity check measures
+/// The scroll shell `FileBrowseView` puts the wall and its skeleton in, so the parity check measures
 /// the screen the app draws rather than a bare grid. `tvRootChromeBypass: true` is the SHARE-ROOT
 /// call site's setting (the level that sits under the tab chrome); a pushed folder level bypasses
 /// nothing, so what this preview certifies is the share root's inset, not both call sites at once.
-private struct SMBWallShell<Content: View>: View {
+private struct FileWallShell<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -1019,11 +1019,11 @@ private struct SMBWallShell<Content: View>: View {
     }
 }
 
-/// The loaded browse wall's shape: the shipping `SMBBrowseSortHeader` (tvOS only, empty elsewhere)
-/// over the two `SMBBrowseSection`s the skeleton stands in for, at the idiom's landscape column
+/// The loaded browse wall's shape: the shipping `FileBrowseSortHeader` (tvOS only, empty elsewhere)
+/// over the two `FileBrowseSection`s the skeleton stands in for, at the idiom's landscape column
 /// count, with the REAL cells — a `FolderBrowseCard` (one caption line) and the `MediaTile` an
-/// `SMBThumbnailTile` resolves to before its frame-grab lands (two caption lines). The real tile is
-/// used rather than `SMBThumbnailTile` itself so the preview needs no `MediaArtworkProvider`
+/// `FileThumbnailTile` resolves to before its frame-grab lands (two caption lines). The real tile is
+/// used rather than `FileThumbnailTile` itself so the preview needs no `MediaArtworkProvider`
 /// (thumbnailers + a `ServerStore`) to answer a layout question; the tile it composes is identical.
 ///
 /// The chip row is not optional dressing: leaving it out landed the tv render's loaded tiles ~104pt
@@ -1033,17 +1033,17 @@ private struct LoadedSMBWall: View {
 
     var body: some View {
         let count = AppLayout.landscapeGridColumns(idiom: idiom)
-        // `SMBBrowseView.content`'s own shape: a spacing-0 wrapper so the chip row's bottom
-        // clearance is the only gap under it — the same wrapper `SMBBrowseLoadingSkeleton` uses.
+        // `FileBrowseView.content`'s own shape: a spacing-0 wrapper so the chip row's bottom
+        // clearance is the only gap under it — the same wrapper `FileBrowseLoadingSkeleton` uses.
         VStack(alignment: .leading, spacing: 0) {
             // Constant bindings — nothing in a preview moves the sort.
-            SMBBrowseSortHeader(
+            FileBrowseSortHeader(
                 field: .constant(BrowseSort.default.field),
                 direction: .constant(BrowseSort.default.direction)
             )
             VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
-                SMBBrowseSection("Folders") {
-                    smbParityGrid(idiom: idiom, count: count) { _ in
+                FileBrowseSection("Folders") {
+                    fileParityGrid(idiom: idiom, count: count) { _ in
                         // Wrapped + styled exactly as the wall wraps it (`NavigationLink` there, same
                         // `pressableTileButton()` style): on tvOS that style is `.borderless`, which
                         // OWNS the tile↔caption gap, so an unwrapped cell would measure a lockup the
@@ -1052,8 +1052,8 @@ private struct LoadedSMBWall: View {
                             .pressableTileButton()
                     }
                 }
-                SMBBrowseSection("Videos") {
-                    smbParityGrid(idiom: idiom, count: count * 2) { _ in
+                FileBrowseSection("Videos") {
+                    fileParityGrid(idiom: idiom, count: count * 2) { _ in
                         Button {} label: {
                             MediaTile(
                                 title: "Big Buck Bunny.mkv",
@@ -1072,12 +1072,12 @@ private struct LoadedSMBWall: View {
     }
 }
 
-private func smbParityGrid<Cell: View>(
+private func fileParityGrid<Cell: View>(
     idiom: AppIdiom,
     count: Int,
     @ViewBuilder cell: @escaping (Int) -> Cell
 ) -> some View {
-    LazyVGrid(columns: smbBrowseGridColumns(idiom: idiom), spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
+    LazyVGrid(columns: fileBrowseGridColumns(idiom: idiom), spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
         ForEach(0..<count, id: \.self) { cell($0) }
     }
 }
@@ -1093,16 +1093,16 @@ private func smbParityGrid<Cell: View>(
 /// rows sit ~17pt apart). That's the harness disagreeing with itself, not a bug in the skeleton.
 #Preview("SMB browse skeleton ↔ wall (regular)", traits: .fixedLayout(width: 1400, height: 900)) {
     SkeletonParity(idiom: .regular, columnWidth: 700) {
-        SMBWallShell { SMBBrowseLoadingSkeleton() }
+        FileWallShell { FileBrowseLoadingSkeleton() }
     } loaded: {
-        SMBWallShell { LoadedSMBWall() }
+        FileWallShell { LoadedSMBWall() }
     }
 }
 
 /// The tv half of the same check — and two of its metrics are out of reach from an iOS render, so
 /// judge them on a tvOS destination or not at all:
 ///
-/// - The sort chip row. `SMBBrowseSortHeader` and its stand-in are both `#if os(tvOS)` inside, so
+/// - The sort chip row. `FileBrowseSortHeader` and its stand-in are both `#if os(tvOS)` inside, so
 ///   on iOS the row is simply absent from both halves; what an iOS render shows is the SECTIONS at
 ///   the tv idiom's spacing tokens.
 /// - The thumbnail↔caption gap. On tvOS both halves are `.borderless` button lockups whose gap the
@@ -1110,9 +1110,9 @@ private func smbParityGrid<Cell: View>(
 ///   stack, so an iOS render exercises neither the lockup nor its gap.
 #Preview("SMB browse skeleton ↔ wall (tv)", traits: .fixedLayout(width: 1920, height: 1200)) {
     SkeletonParity(idiom: .tv, columnWidth: 960) {
-        SMBWallShell { SMBBrowseLoadingSkeleton() }
+        FileWallShell { FileBrowseLoadingSkeleton() }
     } loaded: {
-        SMBWallShell { LoadedSMBWall() }
+        FileWallShell { LoadedSMBWall() }
     }
 }
 

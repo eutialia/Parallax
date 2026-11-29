@@ -9,8 +9,8 @@ import SwiftUI
 ///   `@ViewBuilder` (a `TupleView`), so an enclosing `.borderless` button sees two children and
 ///   applies the caption-avoidance nudge. A contained `VStack` here suppresses the nudge and the
 ///   focused frame lands on the text (device-verified on Apple TV, 2026-07).
-///   Nested custom-View layers stay transparent to that walk (the SMB tile already stacks
-///   `SMBThumbnailTile.Lockup → MediaTile.Lockup → …` and the nudge survives), so wrapping the
+///   Nested custom-View layers stay transparent to that walk (the file-server tile already stacks
+///   `FileThumbnailTile.Lockup → MediaTile.Lockup → …` and the nudge survives), so wrapping the
 ///   siblings in this shared view changes nothing the engine sees.
 /// - iOS: a single `TileContainedStack` — the contained form callers modify.
 ///
@@ -45,7 +45,7 @@ struct TileLockup<Artwork: View, Caption: View>: View {
     let caption: Caption
     let accessibility: Accessibility
     /// iOS-only tap region for the whole contained tile (thumbnail + caption + the gap between),
-    /// matching the folder card / SMB tile. nil = no `contentShape` (the artwork owns the tap).
+    /// matching the folder card / file-server tile. nil = no `contentShape` (the artwork owns the tap).
     let iOSContentShapeRadius: CGFloat?
     /// An async load that must run exactly once: it rides the ARTWORK sibling on tvOS (attached to
     /// the tuple it would fire per-sibling) and the whole contained view on iOS. Presence must be

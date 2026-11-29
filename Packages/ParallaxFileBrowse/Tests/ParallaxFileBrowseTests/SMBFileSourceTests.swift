@@ -47,10 +47,11 @@ struct SMBFileSourceTests {
     // MARK: - ItemID codec
 
     @Test("decodeItemID round-trips itemID(share:path:)",
-          arguments: ["Movies/Film.mkv", "Film.mkv", "A/B/C/Deep Film.mkv", "Show?/Ep#1.mkv"])
-    func itemIDRoundTrips(_ path: String) throws {
-        let decoded = try #require(FileSource.decodeItemID(FileSource.itemID(share: "Media", path: path)))
-        #expect(decoded.share == "Media")
+          arguments: ["Media", "Sci-Fi: Classics", "50% off", "a%3Ab:c%25"],
+          ["Movies/Film.mkv", "Film.mkv", "A/B/C/Deep Film.mkv", "Show?/Ep#1.mkv", "Act: One/50%.mkv"])
+    func itemIDRoundTrips(_ share: String, _ path: String) throws {
+        let decoded = try #require(FileSource.decodeItemID(FileSource.itemID(share: share, path: path)))
+        #expect(decoded.share == share)
         #expect(decoded.path == path)
     }
 

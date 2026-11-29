@@ -144,7 +144,7 @@ func makePlayerVM(
         fetchSegments: fetchSegments,
         fetchAdjacent: fetchAdjacent,
         fetchDelivery: fetchDelivery,
-        smbResumeStore: SMBTestFixtures.inertResumeStore(),
+        fileResumeStore: SMBTestFixtures.inertResumeStore(),
         fetchArtwork: fetchArtwork
     )
 }

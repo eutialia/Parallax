@@ -39,8 +39,8 @@ public nonisolated struct SourcedItem: Identifiable, Hashable, Sendable {
     public var id: SourcedItemID { SourcedItemID(source: source.sourceID, item: item.id) }
 
     /// The Jellyfin session backing this item, when it came from a Jellyfin server. Home is
-    /// Jellyfin-only today (SMB has no watch-progress feed), so its tiles unwrap this; Search will
-    /// carry SMB hits once a file-source provider exists.
+    /// Jellyfin-only today (file servers have no watch-progress feed), so its tiles unwrap this; Search will
+    /// carry file-server hits once a file-source provider exists.
     public var jellyfinSession: Session? {
         if case .jellyfin(let session) = source { return session }
         return nil

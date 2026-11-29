@@ -15,17 +15,17 @@ public final class PlaybackPresenter {
     public struct Request: Identifiable {
         public enum Target {
             /// Detail already in hand (a detail page's Play button) — no refetch.
-            /// Carries its Jellyfin `Session`; SMB has none (`.smb` below).
+            /// Carries its Jellyfin `Session`; a file server has none (`.file` below).
             /// `fromBeginning` is the explicit restart intent (the context menu's
             /// "Play from Beginning" — Task 4): true skips any saved resume position.
             case detail(ItemDetail, Session, fromBeginning: Bool)
             /// Play by id — the player resolves it under its loading veil. Carries
             /// the Jellyfin `Session` it resolves against and the same restart intent.
             case itemID(ItemID, Session, fromBeginning: Bool)
-            /// Play a browsed SMB file — the player resolves the `SMBPlaybackItem`
+            /// Play a browsed file-server file — the player resolves the `FilePlaybackItem`
             /// (Keychain + sidecar subs) under its loading veil, no `Session` involved.
-            /// No restart intent: SMB tracks no server-side resume state.
-            case smb(Item, SMBServerRef)
+            /// No restart intent: file servers track no server-side resume state.
+            case file(Item, FileServerRef)
         }
 
         public let id = UUID()
@@ -109,11 +109,11 @@ public final class PlaybackPresenter {
         present(.init(target: .detail(detail, session, fromBeginning: fromBeginning)))
     }
 
-    /// Play a browsed SMB file. The player resolves the `SMBPlaybackItem` under its
-    /// loading veil (via `AppServices.smbPlaybackResolver`), so a resolution
+    /// Play a browsed file-server file. The player resolves the `FilePlaybackItem` under its
+    /// loading veil (via `AppServices.filePlaybackResolver`), so a resolution
     /// failure lands on the failure scrim like the Jellyfin id path.
-    public func playSMB(_ item: Item, ref: SMBServerRef) {
-        present(.init(target: .smb(item, ref)))
+    public func playFile(_ item: Item, ref: FileServerRef) {
+        present(.init(target: .file(item, ref)))
     }
 
     /// One player session's claim on the engines and the audio session.

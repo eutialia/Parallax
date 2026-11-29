@@ -18,18 +18,18 @@ enum PlayerTrackMenus {
     /// Only an image stream the engine can't be matched to falls back to a server
     /// burn-in pick — a full re-encode, so it is the last resort, not the default.
     ///
-    /// **SMB keeps the engine's inventory** and appends `smbExternals`: the text
+    /// **SMB keeps the engine's inventory** and appends `fileExternals`: the text
     /// subtitles stored in the file (`fileSubtitleTracks`) and the subtitle files
     /// matched to it by name, all drawn by our own libass.
     static func directPlaySubtitleMenu(
         engineTracks: [SubtitleTrack],
         resolved: ResolvedPlayback?,
-        smbExternals: [SubtitleTrack]
+        fileExternals: [SubtitleTrack]
     ) -> DirectPlaySubtitleMenu {
         let streams = resolved?.mediaStreams.filter { $0.kind == .subtitle } ?? []
         guard let resolved, !streams.isEmpty else {
             return DirectPlaySubtitleMenu(
-                tracks: engineTracks + (resolved.map(externalSubtitleTracks) ?? smbExternals),
+                tracks: engineTracks + (resolved.map(externalSubtitleTracks) ?? fileExternals),
                 rowIDsByStream: [:]
             )
         }

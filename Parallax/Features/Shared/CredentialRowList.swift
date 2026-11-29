@@ -12,7 +12,7 @@ struct CredentialRow: Identifiable {
     var isSecure: Bool = false
     var keyboard: UIKeyboardType = .default
     /// Drives Password AutoFill / the QuickType bar over the Continuity / Remote keyboard for
-    /// `.username`/`.password` rows. Left nil (SMB rows) it's a no-op.
+    /// `.username`/`.password` rows. Left nil (file-server rows) it's a no-op.
     var textContentType: UITextContentType?
 }
 
@@ -22,7 +22,7 @@ struct CredentialRow: Identifiable {
 /// one full-screen keyboard per field, and the prescription for anything beyond a little data is to
 /// minimize entry or let people use another device. There is no "advance to the next field" pattern to
 /// build because Apple doesn't ship one — typing on the remote is meant to be rare. (Jellyfin's
-/// no-typing path is Quick Connect; this is SMB's minimal-entry path.)
+/// no-typing path is Quick Connect; this is the file servers' minimal-entry path.)
 ///
 /// Each field is a display-only PILL (label + current value + chevron). Selecting a pill raises the
 /// system keyboard for THAT field: a hidden `UITextField` per row lives behind the pills and we call

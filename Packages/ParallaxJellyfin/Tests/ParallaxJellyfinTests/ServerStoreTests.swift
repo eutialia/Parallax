@@ -157,25 +157,25 @@ struct ServerStoreTests {
     @Test("smbPassword returns the stored password, including a stored-empty guest password")
     func smbPasswordReadsStored() async throws {
         let harness = JellyfinFixtures.serverStore()
-        let id = try await harness.store.addSMBServer(
-            JellyfinFixtures.smbData(host: "nas", username: "", domain: "", shares: []),
+        let id = try await harness.store.addFileServer(
+            .smb(JellyfinFixtures.smbData(host: "nas", username: "", domain: "", shares: [])),
             password: ""
         )
-        // addSMBServer always stores the password — even a guest's empty one — so a stored-empty
+        // addFileServer always stores the password — even a guest's empty one — so a stored-empty
         // read must come back as "", NOT be confused with a lost slot.
-        #expect(try await harness.store.smbPassword(for: id) == "")
+        #expect(try await harness.store.fileServerPassword(for: id) == "")
     }
 
     @Test("smbPassword throws credentialUnavailable when the slot is lost")
     func smbPasswordThrowsOnLostSlot() async throws {
         let harness = JellyfinFixtures.serverStore()
-        let id = try await harness.store.addSMBServer(JellyfinFixtures.smbData(host: "nas"), password: "secret")
+        let id = try await harness.store.addFileServer(.smb(JellyfinFixtures.smbData(host: "nas")), password: "secret")
         try await harness.keychain.delete(JellyfinFixtures.tokenKey(for: id))
 
         // A lost slot must throw, not degrade to a guest logon the server rejects with an error
         // that reads as its own fault.
         do {
-            _ = try await harness.store.smbPassword(for: id)
+            _ = try await harness.store.fileServerPassword(for: id)
             Issue.record("a lost slot must throw, not degrade to a guest logon")
         } catch let error as AppError {
             guard case .auth(.credentialUnavailable) = error else {
@@ -191,14 +191,14 @@ struct ServerStoreTests {
     @Test("A Keychain read fault surfaces as unexpected, not as a missing credential")
     func smbPasswordReadFault() async throws {
         let harness = JellyfinFixtures.serverStore()
-        let id = try await harness.store.addSMBServer(JellyfinFixtures.smbData(host: "nas"), password: "secret")
+        let id = try await harness.store.addFileServer(.smb(JellyfinFixtures.smbData(host: "nas")), password: "secret")
         harness.keychain.setReadError(
             account: ServerStore.tokenAccount(for: id),
             error: Keychain.KeychainError.unexpectedStatus(-25308)
         )
 
         do {
-            _ = try await harness.store.smbPassword(for: id)
+            _ = try await harness.store.fileServerPassword(for: id)
             Issue.record("a read fault must throw")
         } catch let error as AppError {
             guard case .unexpected = error else {

@@ -16,7 +16,7 @@ struct ThumbnailGateTests {
 
     private let testHost = "host"
 
-    private func key(_ path: String) -> SMBThumbnailKey {
+    private func key(_ path: String) -> FileThumbnailKey {
         SMBTestFixtures.thumbnailKey(path: path)
     }
 

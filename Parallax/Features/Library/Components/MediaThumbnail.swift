@@ -48,7 +48,7 @@ struct MediaThumbnail: View {
     @Environment(\.itemZoomNavigationValue) private var itemZoomNavigation
 
     /// The thumbnail's artwork source. Jellyfin items carry their `Session` so `MediaImage` can use
-    /// the per-session auth pipeline; other sources (SMB) pass a neutral `ArtworkSource` (a local
+    /// the per-session auth pipeline; other sources (file servers) pass a neutral `ArtworkSource` (a local
     /// thumbnail, or `.none` for the placeholder).
     private enum Artwork {
         case jellyfin(ImageRef?, Session)
@@ -88,7 +88,7 @@ struct MediaThumbnail: View {
         self.accessibilityLabel = accessibilityLabel
     }
 
-    /// Source-neutral thumbnail for non-Jellyfin items (SMB): a local thumbnail or the placeholder,
+    /// Source-neutral thumbnail for non-Jellyfin items (file servers): a local thumbnail or the placeholder,
     /// with the same badge/footer chrome as the Jellyfin path.
     init(
         artwork: ArtworkSource,

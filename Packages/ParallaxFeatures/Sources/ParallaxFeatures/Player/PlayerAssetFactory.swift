@@ -19,7 +19,7 @@ enum PlayerAssetFactory {
     }
 
     /// A browsed SMB file, resolved by the caller.
-    static func asset(for smbItem: SMBPlaybackItem) -> PlayableAsset {
-        PlayableAsset(url: smbItem.url, startTime: smbItem.startTime)
+    static func asset(for fileItem: FilePlaybackItem) -> PlayableAsset {
+        PlayableAsset(url: fileItem.url, startTime: fileItem.startTime)
     }
 }

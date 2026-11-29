@@ -12,7 +12,7 @@
 public nonisolated struct LibraryGroup: Identifiable, Hashable, Sendable {
     public let source: LibrarySource
     /// This source's libraries, in the order the source returned them (Jellyfin's own view order;
-    /// the user's saved share order for SMB).
+    /// the user's saved share order for file servers).
     public let entries: [LibraryEntry]
 
     public init(source: LibrarySource, entries: [LibraryEntry]) {
@@ -22,13 +22,13 @@ public nonisolated struct LibraryGroup: Identifiable, Hashable, Sendable {
 
     public var id: MediaSourceID { source.sourceID }
 
-    /// The section header: the Jellyfin server's name, or the SMB host.
+    /// The section header: the Jellyfin server's name, or the file server's host.
     public var title: String { source.displayName }
 }
 
 nonisolated extension Array where Element == LibraryGroup {
     /// Every entry across every group, flattened in group order. The roots' stale-tab snapping and
-    /// the SMB-only list want a flat list; the sidebar wants the groups. Both read the same
+    /// the file-server-only list want a flat list; the sidebar wants the groups. Both read the same
     /// resolution rather than resolving twice.
     public var allEntries: [LibraryEntry] { flatMap(\.entries) }
 

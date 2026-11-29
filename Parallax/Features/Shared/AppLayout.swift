@@ -62,7 +62,7 @@ enum AppLayout {
     static let tvControlHeight: CGFloat = 64
 
     /// Max content width for the settings / form surfaces (the Settings tab's server + storage cards,
-    /// the SMB add form). tvOS widens it for the same reason as `tvControlHeight`: the 10-foot type
+    /// the file-server add forms). tvOS widens it for the same reason as `tvControlHeight`: the 10-foot type
     /// renders ~1.5× the iOS size, so the iOS measure crammed the rows into wrapping, oversized lines.
     /// Centered via a trailing `.frame(maxWidth: .infinity)` at each call site. One knob per family so
     /// the surfaces can't drift apart. The logged-out Connect flow now shares this same scaffold.
@@ -122,8 +122,8 @@ enum AppLayout {
         }
     }
 
-    /// Section-to-section gap in the SMB browse wall (Folders → Videos) — one token shared by
-    /// `SMBBrowseGrid` and `SMBBrowseLoadingSkeleton` so the skeleton's rhythm can't silently
+    /// Section-to-section gap in the file-server browse wall (Folders → Videos) — one token shared by
+    /// `FileBrowseGrid` and `FileBrowseLoadingSkeleton` so the skeleton's rhythm can't silently
     /// drift from the loaded wall's. Row spacing plus a little group air.
     static func browseSectionGap(idiom: AppIdiom) -> CGFloat {
         posterGridRowSpacing(idiom: idiom) + Space.s12
@@ -213,11 +213,11 @@ enum AppLayout {
         }
     }
 
-    /// Column count for a wall of 16:9 landscape tiles — the SMB folder browser's subfolders +
+    /// Column count for a wall of 16:9 landscape tiles — the file-server folder browser's subfolders +
     /// video thumbnails. Denser than `libraryListColumns` (which sizes the big top-level library
     /// BANNERS, one-/two-up): a browsed video is a small frame-grab, so it wants the 4-up
-    /// density the SMB library grid used before the share-hierarchy refactor folded it into the
-    /// banner grid (the "only two columns" regression). tvOS goes one denser (5-up) — the 10-foot
+    /// density the file-server library grid needs, which the banner grid must not
+    /// replace (the "only two columns" regression). tvOS goes one denser (5-up) — the 10-foot
     /// canvas fits it and 4-up read too sparse there.
     static func landscapeGridColumns(idiom: AppIdiom) -> Int {
         switch idiom {

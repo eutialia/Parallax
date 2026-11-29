@@ -20,12 +20,12 @@ public final class AppRouter {
     /// here (not in `RootTabView` `@State`) because `ServerStore` is an actor
     /// with no SwiftUI observation: the app-side router is the single source of
     /// truth, updated by every site that changes the active session. nil when no
-    /// Jellyfin session is signed in — including a valid SMB-only configuration.
+    /// Jellyfin session is signed in — including a valid file-server-only configuration.
     public private(set) var activeServerID: ServerID?
 
-    /// Whether any non-Jellyfin source (SMB today; local/other later) is configured.
+    /// Whether any non-Jellyfin source (file servers today; local/other later) is configured.
     /// Combined with `activeServerID` to choose login vs home: a config with no Jellyfin
-    /// session but ≥1 SMB server is a real home (browse those libraries), not a login
+    /// session but ≥1 file server is a real home (browse those libraries), not a login
     /// dead-end. Maintained by every site that updates the configured source set.
     private(set) var hasAuxiliarySources = false
 
@@ -36,16 +36,16 @@ public final class AppRouter {
     /// the stale group list until the next launch.
     private(set) var sourceSetIdentity = ""
 
-    /// Any browsable source at all — a live Jellyfin session OR an auxiliary (SMB) source.
+    /// Any browsable source at all — a live Jellyfin session OR an auxiliary (file-server) source.
     /// The tab roots gate their per-source loads on this (was `activeServerID != nil`,
-    /// which stranded SMB-only configs on an endless skeleton).
+    /// which stranded file-server-only configs on an endless skeleton).
     public var hasAnySource: Bool { activeServerID != nil || hasAuxiliarySources }
 
     /// Whether ANY configured source can answer a search — the Search tab's visibility gate.
     ///
     /// Only Jellyfin servers can today, so this is currently "is a Jellyfin session signed in".
     /// It's stated as its own question rather than inlined as `activeServerID != nil` because
-    /// that's the seam: when SMB grows a filename index, its `SearchProviding.canSearch` flips
+    /// that's the seam: when a file server grows a filename index, its `SearchProviding.canSearch` flips
     /// true and this predicate is the ONE place that has to learn about it — the roots, the view
     /// model, and the results view all already work off the provider list.
     public var hasSearchableSource: Bool { activeServerID != nil }
@@ -61,12 +61,12 @@ public final class AppRouter {
     public init() {}
 
     /// Bump to force the roots to rebuild their merged library list when the SET of configured
-    /// servers changes without the active Jellyfin session changing (e.g. an SMB server
+    /// servers changes without the active Jellyfin session changing (e.g. a file server
     /// added/removed). Distinct from a session switch, which already moves `activeServerID`.
     public func bumpLibraryRevision() { libraryRevision += 1 }
 
     /// Reload key for the roots' library `.task`: re-fires on a Jellyfin server switch, a
-    /// server-set change (revision bump), AND when auxiliary (SMB) sources appear/disappear. The
+    /// server-set change (revision bump), AND when auxiliary (file-server) sources appear/disappear. The
     /// full-tab `.id(activeServerID)` remount stays keyed on the session only — a revision bump
     /// rebuilds `entries` without tearing down every tab.
     ///
@@ -77,14 +77,14 @@ public final class AppRouter {
     ///    non-active one signed out). Those are invisible to the other terms.
     /// 2. A cold launch renders the roots during `.bootstrapping` (RootView shows RootTabView for
     ///    both `.bootstrapping` and `.home`), so the library task fires once BEFORE
-    ///    `ServerStore.load()` resolves — with no source it bails to an empty list. For an SMB-only
+    ///    `ServerStore.load()` resolves — with no source it bails to an empty list. For a file-server-only
     ///    config the active id stays nil and the revision stays 0 across the bootstrap→home flip, so
     ///    without a set term the token never changes and that empty result sticks (empty sidebar).
     ///    The identity goes from "" to the real fingerprint, re-firing the task. (This subsumes the
     ///    `hasAuxiliarySources` term it replaced, which only handled case 2.)
     ///
     /// `libraryRevision` remains for changes to the CONTENTS of an unchanged source set — a
-    /// "Visible Libraries" edit, or an SMB share re-selection — which no source fingerprint can see.
+    /// "Visible Libraries" edit, or a share re-selection — which no source fingerprint can see.
     public var libraryReloadToken: String {
         "\(activeServerID?.rawValue ?? "-")#\(libraryRevision)#\(sourceSetIdentity)"
     }
