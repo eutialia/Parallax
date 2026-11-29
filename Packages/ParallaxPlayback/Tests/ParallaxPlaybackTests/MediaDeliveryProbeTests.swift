@@ -533,6 +533,61 @@ struct MediaDeliveryProbeTests {
         #expect(reads.count == expected, "\(reads)")
     }
 
+    /// Answers its size only once a read has arrived, or once given up on.
+    private final class SizeAfterReadReader: RandomAccessReading {
+        let data: Data
+        private let state = Mutex((readArrived: false, gaveUp: false, sizeWaiter: nil as CheckedContinuation<Void, Never>?))
+        /// Whether the size was still waiting for a read when it was given up on.
+        var gaveUp: Bool { state.withLock { $0.gaveUp } }
+
+        init(_ data: Data) { self.data = data }
+
+        func giveUp() {
+            state.withLock { state in
+                state.gaveUp = state.sizeWaiter != nil
+                return state.sizeWaiter.take()
+            }?.resume()
+        }
+
+        var fileSize: UInt64 {
+            get async throws {
+                await withCheckedContinuation { continuation in
+                    let arrived = state.withLock { state in
+                        if !state.readArrived { state.sizeWaiter = continuation }
+                        return state.readArrived
+                    }
+                    if arrived { continuation.resume() }
+                }
+                return UInt64(data.count)
+            }
+        }
+
+        func read(offset: UInt64, length: Int) async throws -> Data {
+            state.withLock { state in
+                state.readArrived = true
+                return state.sizeWaiter.take()
+            }?.resume()
+            return try await InMemoryRandomAccessReader(data: data).read(offset: offset, length: length)
+        }
+    }
+
+    @Test("a file's size and its first bytes are asked of the share at the same time")
+    func sizeAndFirstBytesAreAskedTogether() async throws {
+        let reader = SizeAfterReadReader(Self.film(moovAfterMdat: false))
+        let opening = Task {
+            try await MediaDelivery.start(reading: reader, fileName: "clip.mp4", support: .baseline, clock: TestClock())
+        }
+        let givingUp = Task {
+            try await Task.sleep(for: .seconds(2))
+            reader.giveUp()
+        }
+        let delivery = try await opening.value
+        givingUp.cancel()
+        await delivery.stop()
+
+        #expect(!reader.gaveUp, "the size was asked for and answered before any read was sent")
+    }
+
     @Test("an MP4 with a moov longer than what the open reads first has the rest of it read once", arguments: [false, true])
     func longMoovIsReadOnce(moovAfterMdat: Bool) async throws {
         let traks = [Fixture.trak(stsdEntries: ["avc1"], handler: "vide")]
