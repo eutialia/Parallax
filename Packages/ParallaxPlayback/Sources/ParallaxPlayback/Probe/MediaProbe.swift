@@ -108,8 +108,10 @@ enum MediaProbe {
     private static let boxLooks = 4
 
     static func probe(_ reader: any RandomAccessReading) async throws -> MediaProbeResult {
+        // Asked for together: neither needs the other's answer, and each is a round trip.
+        async let firstBytes = reader.read(offset: 0, length: headLength)
         let size = try await reader.fileSize
-        let head = try await reader.read(offset: 0, length: Int(min(size, UInt64(headLength))))
+        let head = try await firstBytes
 
         if head.count >= 8, fourCharString(head, at: 4) == "ftyp" {
             let majorBrand = head.count >= 12 ? fourCharString(head, at: 8) : ""
