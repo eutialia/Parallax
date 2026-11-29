@@ -488,22 +488,94 @@ struct MediaDeliveryProbeTests {
         }
     }
 
-    /// Baseline H.264 has no B slices, so its show times need no checking against them.
+    private static func reads(opening file: Data, named name: String = "clip.mp4") async throws -> [Range<UInt64>] {
+        let reader = RecordingReader(file)
+        let delivery = try await MediaDelivery.start(
+            reading: reader, fileName: name, support: .baseline, clock: TestClock())
+        await delivery.stop()
+        return reader.reads
+    }
+
+    /// Baseline H.264 has no B slices, so its show times need no checking against them. The
+    /// samples are 1.3 MB, so a check of them reads the share past what the open read first.
     @Test("a Baseline stream's samples are not read for B slices")
     func baselineSamplesAreNotRead() async throws {
-        let samples = (0..<64).map { _ in Fixture.h264Sample(nalLengthSize: 4, sliceType: 0) }
-        let file = Fixture.h264HazardMp4(
-            sttsEntries: [(count: 64, delta: 1000)], ctts: .absent, sampleData: samples,
-            spsNALs: [Fixture.h264SPS(profileIdc: 66, frameMbsOnlyFlag: 1)])
-        let samplesStart = UInt64(file.count - samples.reduce(0) { $0 + $1.count })
-        let reader = RecordingReader(file)
+        func file(profile: Int) -> Data {
+            let samples = (0..<64).map { _ -> Data in
+                let sample = Fixture.h264Sample(nalLengthSize: 4, sliceType: 0)
+                return sample + Data(count: 20_000 - sample.count)
+            }
+            return Fixture.h264HazardMp4(
+                sttsEntries: [(count: 64, delta: 1000)], ctts: .absent, sampleData: samples,
+                spsNALs: [Fixture.h264SPS(profileIdc: profile, frameMbsOnlyFlag: 1)])
+        }
+        try #require(try await Self.reads(opening: file(profile: 77)).count > 1, "a Main stream's samples are read")
 
+        let reads = try await Self.reads(opening: file(profile: 66))
+
+        #expect(reads.count == 1, "\(reads)")
+    }
+
+    // MARK: - Reads of the share
+
+    private static func film(moovAfterMdat: Bool) -> Data {
+        Fixture.mp4(traks: [
+            Fixture.trak(stsdEntries: ["avc1"], handler: "vide"),
+            Fixture.trak(stsdEntries: ["mp4a"], handler: "soun"),
+        ], mdatByteCount: 1 << 20, moovAfterMdat: moovAfterMdat)
+    }
+
+    @Test("an MP4 opens with one read of the share when its moov is in its first 256 KB, and with two when its moov follows its samples",
+          arguments: [(false, 1), (true, 2)])
+    func mp4OpensInFewReads(moovAfterMdat: Bool, expected: Int) async throws {
+        let reads = try await Self.reads(opening: Self.film(moovAfterMdat: moovAfterMdat))
+
+        #expect(reads.count == expected, "\(reads)")
+    }
+
+    @Test("an MP4 with a moov longer than what the open reads first has the rest of it read once", arguments: [false, true])
+    func longMoovIsReadOnce(moovAfterMdat: Bool) async throws {
+        let traks = [Fixture.trak(stsdEntries: ["avc1"], handler: "vide")]
+            + (0..<3).map { _ in Fixture.box("trak", Data(count: 100_000)) }
+        let file = Fixture.mp4(traks: traks, mdatByteCount: 1 << 20, moovAfterMdat: moovAfterMdat)
+        let moov = try #require(Self.topLevelBoxes(of: file).first { range in
+            file.subdata(in: range.lowerBound + 4..<range.lowerBound + 8) == Data("moov".utf8)
+        })
+
+        let reads = try await Self.reads(opening: file)
+        let ofMoov = reads.filter { $0.overlaps(UInt64(moov.lowerBound)..<UInt64(moov.upperBound)) }
+
+        #expect(ofMoov.count == 2, "\(reads), moov at \(moov)")
+        #expect(ofMoov.dropFirst().first?.lowerBound == ofMoov.first?.upperBound, "\(reads), moov at \(moov)")
+        #expect(reads.count <= 3, "\(reads)")
+    }
+
+    @Test("the player's request for bytes the open read is answered without reading the share again", arguments: [false, true])
+    func openingBytesAreServedFromWhatTheOpenRead(moovAfterMdat: Bool) async throws {
+        let file = Self.film(moovAfterMdat: moovAfterMdat)
+        let reader = RecordingReader(file)
         let delivery = try await MediaDelivery.start(
             reading: reader, fileName: "clip.mp4", support: .baseline, clock: TestClock())
-        let reads = reader.reads
+        let readsToOpen = reader.reads.count
+        var request = URLRequest(url: delivery.url)
+        request.setValue("bytes=0-99999", forHTTPHeaderField: "Range")
+        let (body, _) = try await ephemeralHTTPSession().data(for: request)
+        let readsToAnswer = reader.reads.count - readsToOpen
+        request.setValue("bytes=200000-399999", forHTTPHeaderField: "Range")
+        let (crossing, _) = try await ephemeralHTTPSession().data(for: request)
         await delivery.stop()
 
-        #expect(reads.allSatisfy { $0.upperBound <= samplesStart }, "\(reads), samples from \(samplesStart)")
+        #expect(body == file.prefix(100_000))
+        #expect(readsToAnswer == 0)
+        #expect(crossing == file.subdata(in: 200_000..<400_000))
+        #expect(reader.reads.dropFirst(readsToOpen) == [262_144..<400_000])
+    }
+
+    @Test("a bridged file's first 256 KB are read from the share once")
+    func bridgedFileReadsItsStartOnce() async throws {
+        let reads = try await Self.reads(opening: try BridgeFixture.data("h264-mkvmerge"), named: "clip.mkv")
+
+        #expect(reads.filter { $0.lowerBound == 0 }.count == 1, "\(reads)")
     }
 
     // MARK: - Interlacing

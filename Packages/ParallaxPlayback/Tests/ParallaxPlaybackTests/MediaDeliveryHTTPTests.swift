@@ -237,12 +237,13 @@ struct MediaDeliveryHTTPTests {
     func keepAliveSequentialRequestsBothSucceed() async throws {
         try await withDirect { url, data, reader in
             let before = reader.bytesRead
-            let heads = Self.request(url, "Range: bytes=0-999\r\n")
-                + Self.request(url, "Range: bytes=1000-1999\r\nConnection: close\r\n")
+            // Past the file's first 256 KB, which the open read and keeps.
+            let heads = Self.request(url, "Range: bytes=300000-300999\r\n")
+                + Self.request(url, "Range: bytes=301000-301999\r\nConnection: close\r\n")
             let responses = WireResponse.all(in: try await Self.exchange(url, heads))
 
             #expect(responses.map(\.status) == [206, 206])
-            #expect(responses.map(\.body) == [data.subdata(in: 0..<1000), data.subdata(in: 1000..<2000)])
+            #expect(responses.map(\.body) == [data.subdata(in: 300_000..<301_000), data.subdata(in: 301_000..<302_000)])
             #expect(reader.bytesRead - before == 2000)
         }
     }

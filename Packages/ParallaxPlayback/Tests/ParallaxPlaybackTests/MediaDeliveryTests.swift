@@ -206,7 +206,7 @@ struct MediaDeliveryTests {
             reading: counting, fileName: "clip.mkv", support: .baseline, clock: TestClock())
         await delivery.stop()
         let readsToOpen = await counting.reads
-        try #require(readsToOpen > 3)
+        try #require(readsToOpen > 1)
 
         for failing in 1...readsToOpen {
             await #expect("read \(failing) of \(readsToOpen)") {
