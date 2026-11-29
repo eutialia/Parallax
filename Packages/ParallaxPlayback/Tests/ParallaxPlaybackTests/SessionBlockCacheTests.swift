@@ -120,10 +120,18 @@ struct SessionBlockCacheTests {
 
     /// `block(index)` on a thread of its own, as a demuxer's queue calls it.
     private static func block(_ index: Int64, ahead: Int = 0, of cache: SessionBlockCache) async -> Result<Data, any Error> {
+        await counted(index, ahead: ahead, of: cache).block
+    }
+
+    /// The block, and what taking it added to the bytes its caller is told it fetched.
+    private static func counted(
+        _ index: Int64, ahead: Int, of cache: SessionBlockCache
+    ) async -> (block: Result<Data, any Error>, fetched: Int) {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
                 var fetched = 0
-                continuation.resume(returning: cache.block(index, ahead: ahead, fetched: &fetched))
+                let block = cache.block(index, ahead: ahead, fetched: &fetched)
+                continuation.resume(returning: (block, fetched))
             }
         }
     }
@@ -168,6 +176,27 @@ struct SessionBlockCacheTests {
         #expect(throughFirstRead.first == [0, perRead])
         #expect(throughFirstRead.dropFirst().sorted { $0[0] < $1[0] } == aheadOfFirst)
         #expect(await Self.requests(reader).last == [UInt64(ahead + 1) * perRead, perRead])
+    }
+
+    /// The first read's eight blocks are its caller's as they arrive. One read ahead is the
+    /// caller's that first takes it, whether it is still on its way or already kept.
+    @Test("a read that goes on in order is told of each byte fetched for it once, as it takes the block the byte is in")
+    func bytesReadAheadAreCountedAsTheyAreTaken() async throws {
+        let reader = GatedReader()
+        let cache = SessionBlockCache(reader: reader, size: 16 << 20)
+        let perRead = Int64(SessionBlockCache.blocksPerRead)
+
+        async let first = Self.counted(0, ahead: 1, of: cache)
+        await reader.waitForReads(1)
+        await reader.open()
+        let atStart = await first.fetched
+        await reader.waitForReads(2)
+        var after: [Int] = []
+        for index in 1..<2 * perRead { after.append(await Self.counted(index, ahead: 1, of: cache).fetched) }
+
+        #expect(atStart == Int(perRead) * SessionBlockCache.blockSize)
+        #expect(after == (1..<2 * perRead).map { $0 < perRead ? 0 : SessionBlockCache.blockSize })
+        #expect(cache.bytes.fetched >= atStart + after.reduce(0, +))
     }
 
     @Test("a block asked for while another read's request for it is on its way waits for that request")
