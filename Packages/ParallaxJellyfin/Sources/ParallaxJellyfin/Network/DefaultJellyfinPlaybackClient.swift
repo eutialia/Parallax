@@ -3,20 +3,18 @@ import Get
 import JellyfinAPI
 import ParallaxCore
 
-/// SDK-backed playback client. Builds a fresh JellyfinClient per call exactly
-/// like DefaultJellyfinLibraryClient — cheap value-type config, no shared
-/// mutable state. URL helpers use the public client.url(with:queryAPIKey:) /
+/// SDK-backed playback client. Its requests share one transport, so they reuse the connection
+/// to the server. URL helpers use the public client.url(with:queryAPIKey:) /
 /// client.url(path:) so ApiKey lands in the query.
 public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendable {
     private let session: Session
     private let identity: DeviceIdentity
-    /// Called when this server rejects the session's access token (HTTP 401) — see
-    /// `JellyfinResponseValidator`.
-    private let onTokenRejected: @Sendable (Session) -> Void
-    /// See `DefaultJellyfinLibraryClient.sessionConfiguration` — the injected transport that lets
-    /// tests drive the real request path against a stub `URLProtocol`.
-    private let sessionConfiguration: URLSessionConfiguration
+    private let client: ShieldedJellyfinClient
 
+    /// - Parameters:
+    ///   - onTokenRejected: called when this server rejects the session's access token (HTTP
+    ///     401), see `JellyfinResponseValidator`.
+    ///   - sessionConfiguration: see `DefaultJellyfinLibraryClient.init`.
     public init(
         session: Session,
         identity: DeviceIdentity,
@@ -25,24 +23,18 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
     ) {
         self.session = session
         self.identity = identity
-        self.onTokenRejected = onTokenRejected
-        self.sessionConfiguration = sessionConfiguration
-    }
-
-    private func client() -> ShieldedJellyfinClient {
-        let config = JellyfinClient.Configuration(
-            url: session.serverURL,
-            accessToken: session.accessToken,
-            client: identity.client,
-            deviceName: identity.deviceName,
-            deviceID: identity.deviceID,
-            version: identity.version
-        )
         // Playback shares the browse chokepoint on purpose: a token revoked mid-session kills
         // the stream too, and reporting it here turns "the server returned an error" into the
         // accurate "your session expired" — plus the same sign-in-again route out.
-        return ShieldedJellyfinClient(JellyfinClient(
-            configuration: config,
+        client = ShieldedJellyfinClient(JellyfinClient(
+            configuration: JellyfinClient.Configuration(
+                url: session.serverURL,
+                accessToken: session.accessToken,
+                client: identity.client,
+                deviceName: identity.deviceName,
+                deviceID: identity.deviceID,
+                version: identity.version
+            ),
             delegate: JellyfinResponseValidator(session: session, onTokenRejected: onTokenRejected),
             sessionConfiguration: sessionConfiguration
         ))
@@ -66,7 +58,7 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
         )
 
         let request = Paths.getPostedPlaybackInfo(itemID: itemID, body)
-        return try await client().send(request).value
+        return try await client.send(request).value
     }
 
     /// Builds the `PlaybackInfoDto` POST body for `GetPostedPlaybackInfo`.
@@ -123,13 +115,13 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
         )
         // queryAPIKey: true appends ApiKey to the query — AVPlayer won't
         // send the Authorization header on segment fetches.
-        return client().url(with: videoRequest, queryAPIKey: true)
+        return client.url(with: videoRequest, queryAPIKey: true)
     }
 
     public func transcodeURL(relativePath: String) -> URL? {
         // The server's transcodingURL already contains every query param,
         // including ApiKey. We only resolve it against the server base URL.
-        client().url(path: relativePath)
+        client.url(path: relativePath)
     }
 
     public func subtitleStreamURL(itemID: String, mediaSourceID: String, streamIndex: Int, format: String) -> URL? {
@@ -146,33 +138,33 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
         )
         // queryAPIKey: true puts ApiKey in the query (same as streamURL) so the
         // sidecar fetch authenticates without an auth header.
-        return client().url(with: request, queryAPIKey: true)
+        return client.url(with: request, queryAPIKey: true)
     }
 
     // MARK: - Progress reporting (non-deprecated /Sessions/Playing paths)
 
     public func reportStart(_ info: PlaybackStateInfo) async throws {
-        try await client().send(Paths.reportPlaybackStart(info))
+        try await client.send(Paths.reportPlaybackStart(info))
     }
 
     public func reportProgress(_ info: PlaybackStateInfo) async throws {
-        try await client().send(Paths.reportPlaybackProgress(info))
+        try await client.send(Paths.reportPlaybackProgress(info))
     }
 
     public func reportStopped(_ info: PlaybackStopInfo) async throws {
-        try await client().send(Paths.reportPlaybackStopped(info))
+        try await client.send(Paths.reportPlaybackStopped(info))
     }
 
     // MARK: - Encoding lifecycle
 
     public func stopEncoding(playSessionID: String) async throws {
-        try await client().send(
+        try await client.send(
             Paths.stopEncodingProcess(deviceID: identity.deviceID, playSessionID: playSessionID)
         )
     }
 
     public func pingSession(playSessionID: String) async throws {
-        try await client().send(Paths.pingPlaybackSession(playSessionID: playSessionID))
+        try await client.send(Paths.pingPlaybackSession(playSessionID: playSessionID))
     }
 
     // MARK: - Delivery probe (copy vs re-encode)
@@ -183,7 +175,7 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
         // query filter narrows the list server-side; the mapper re-checks it.
         var params = Paths.GetSessionsParameters()
         params.deviceID = identity.deviceID
-        let sessions = try await client().send(Paths.getSessions(parameters: params)).value
+        let sessions = try await client.send(Paths.getSessions(parameters: params)).value
         return Self.delivery(fromSessions: sessions, deviceID: identity.deviceID)
     }
 
@@ -213,7 +205,7 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
     // MARK: - User configuration
 
     public func currentUserConfiguration() async throws -> UserConfiguration {
-        let response = try await client().send(Paths.getCurrentUser)
+        let response = try await client.send(Paths.getCurrentUser)
         guard let configuration = response.value.configuration else {
             throw AppError.unexpected("GetCurrentUser returned no configuration", underlying: nil)
         }
@@ -221,7 +213,7 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
     }
 
     public func updateUserConfiguration(_ configuration: UserConfiguration) async throws {
-        try await client().send(Paths.updateUserConfiguration(userID: userID, configuration))
+        try await client.send(Paths.updateUserConfiguration(userID: userID, configuration))
     }
 }
 
