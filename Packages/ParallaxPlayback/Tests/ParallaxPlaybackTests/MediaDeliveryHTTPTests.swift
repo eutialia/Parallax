@@ -419,7 +419,7 @@ struct MediaDeliveryHTTPTests {
     @Test("a streamed body that fails before its first fragment is a 500, and the connection serves on")
     func streamFailingBeforeItsFirstPieceIs500() async throws {
         let whole = try await cleanBodies(["v-3.m4s"])
-        let reader = FailingOnceReader(data: try BridgeFixture.data(Self.bridged))
+        let reader = FailingReader(data: try BridgeFixture.data(Self.bridged))
         try await withBridged(reading: reader) { file in
             let url = file.url(of: "v-3.m4s")
             reader.failNextRead()
@@ -435,10 +435,10 @@ struct MediaDeliveryHTTPTests {
     @Test("a streamed body that fails after its first fragment closes the connection without the last chunk")
     func streamFailingLaterClosesWithoutTheLastChunk() async throws {
         let whole = try await cleanBodies(["a0-0.m4s"], of: Self.fourTracks)
-        let reader = FailingOnceReader(data: try BridgeFixture.data(Self.fourTracks))
+        let reader = FailingReader(data: try BridgeFixture.data(Self.fourTracks))
         try await withBridged(Self.fourTracks, reading: reader) { file in
             let url = file.url(of: "a0-0.m4s")
-            reader.failNextRead()
+            reader.failEveryRead()
             let raw = try await Self.exchange(url, Self.request(url))
             let response = try #require(WireResponse.all(in: raw).first)
 

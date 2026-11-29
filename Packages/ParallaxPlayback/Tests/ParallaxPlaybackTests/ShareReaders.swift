@@ -20,20 +20,27 @@ final class CountingReader: RandomAccessReading {
     }
 }
 
-/// Fails the next read after `failNextRead`, as a share does when its connection drops.
-final class FailingOnceReader: RandomAccessReading {
+/// Fails reads as a share does when its connection drops: the next one, or every one from now on.
+final class FailingReader: RandomAccessReading {
     struct Dropped: Error {}
+    private enum Failing { case none, next, every }
     let data: Data
-    private let failing = Mutex(false)
+    private let failing = Mutex(Failing.none)
 
     init(data: Data) { self.data = data }
 
-    func failNextRead() { failing.withLock { $0 = true } }
+    func failNextRead() { failing.withLock { $0 = .next } }
+
+    func failEveryRead() { failing.withLock { $0 = .every } }
 
     var fileSize: UInt64 { get async throws { UInt64(data.count) } }
 
     func read(offset: UInt64, length: Int) async throws -> Data {
-        if failing.withLock({ defer { $0 = false }; return $0 }) { throw Dropped() }
+        let fails = failing.withLock { failing in
+            defer { if failing == .next { failing = .none } }
+            return failing != .none
+        }
+        if fails { throw Dropped() }
         return try await InMemoryRandomAccessReader(data: data).read(offset: offset, length: length)
     }
 }

@@ -433,7 +433,7 @@ struct MediaDeliverySegmentTests {
         let expected = try await whole.bytes("v-3.m4s")
         await whole.stop()
 
-        let reader = FailingOnceReader(data: data)
+        let reader = FailingReader(data: data)
         let file = try await DeliveredFile.start(reading: reader, named: "h264-mkvmerge.mkv")
         reader.failNextRead()
         await #expect(throws: (any Error).self) { try await file.bytes("v-3.m4s") }
