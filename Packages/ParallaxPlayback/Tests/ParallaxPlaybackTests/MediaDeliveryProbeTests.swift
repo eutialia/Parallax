@@ -626,6 +626,52 @@ struct MediaDeliveryProbeTests {
         #expect(reader.reads.dropFirst(readsToOpen) == [262_144..<400_000])
     }
 
+    @Test("bytes the player asks for past what the open read are read from the share each time they are asked for")
+    func bytesReadOnceTheFilePlaysAreNotKept() async throws {
+        let reader = RecordingReader(Self.film(moovAfterMdat: false))
+        let delivery = try await MediaDelivery.start(
+            reading: reader, fileName: "clip.mp4", support: .baseline, clock: TestClock())
+        let readsToOpen = reader.reads.count
+        var request = URLRequest(url: delivery.url)
+        request.setValue("bytes=500000-599999", forHTTPHeaderField: "Range")
+        _ = try await ephemeralHTTPSession().data(for: request)
+        _ = try await ephemeralHTTPSession().data(for: request)
+        await delivery.stop()
+
+        #expect(reader.reads.dropFirst(readsToOpen) == [500_000..<600_000, 500_000..<600_000])
+    }
+
+    @Test("of a moov longer than 8 MB, the player's request reads only the end, past the 8 MB the open kept, from the share again")
+    func longestMoovIsKeptUpToEightMegabytes() async throws {
+        let traks = [Fixture.trak(stsdEntries: ["avc1"], handler: "vide"), Fixture.box("trak", Data(count: 9 << 20))]
+        let file = Fixture.mp4(traks: traks, mdatByteCount: 1 << 20)
+        let moov = try #require(Self.topLevelBoxes(of: file).first { range in
+            file.subdata(in: range.lowerBound + 4..<range.lowerBound + 8) == Data("moov".utf8)
+        })
+        let reader = RecordingReader(file)
+        let delivery = try await MediaDelivery.start(
+            reading: reader, fileName: "clip.mp4", support: .baseline, clock: TestClock())
+        let readsToOpen = reader.reads.count
+        var request = URLRequest(url: delivery.url)
+        request.setValue("bytes=0-\(moov.upperBound - 1)", forHTTPHeaderField: "Range")
+        let (body, _) = try await ephemeralHTTPSession().data(for: request)
+        await delivery.stop()
+
+        #expect(body == file.prefix(moov.upperBound))
+        let again = reader.reads.dropFirst(readsToOpen)
+        #expect(again.count == 1 && again.allSatisfy { $0.lowerBound > 7 << 20 }, "\(reader.reads)")
+    }
+
+    @Test("a bridged file shorter than 256 KB is read from the share once")
+    func shortBridgedFileIsReadOnce() async throws {
+        let file = try BridgeFixture.data("anamorphic")
+        try #require(file.count < 1 << 18)
+
+        let reads = try await Self.reads(opening: file, named: "clip.mkv")
+
+        #expect(reads.count == 1, "\(reads)")
+    }
+
     @Test("a bridged file's first 256 KB are read from the share once")
     func bridgedFileReadsItsStartOnce() async throws {
         let reads = try await Self.reads(opening: try BridgeFixture.data("h264-mkvmerge"), named: "clip.mkv")

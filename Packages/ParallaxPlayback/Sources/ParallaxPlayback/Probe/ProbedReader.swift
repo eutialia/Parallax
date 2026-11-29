@@ -6,8 +6,8 @@ import Synchronization
 /// bytes next, the file's first block and an MP4's `moov`, and is given them from here, not
 /// from the share again.
 final class ProbedReader: RandomAccessReading {
-    /// A film's `moov` is a few megabytes. A read that would take what is kept past this is
-    /// not kept.
+    /// A film's `moov` is a few megabytes. Of a read that would take what is kept past this, only
+    /// the start that fits is kept.
     static let mostKept = 8 << 20
 
     private struct Kept {
@@ -38,25 +38,37 @@ final class ProbedReader: RandomAccessReading {
     }
 
     func read(offset: UInt64, length: Int) async throws -> Data {
+        try await read(offset: offset, length: length, keeping: true)
+    }
+
+    /// Up to `count` bytes at `offset` of what is kept, empty when nothing kept holds `offset`.
+    func held(at offset: UInt64, count: Int) -> Data {
+        kept.withLock { Self.bytes(at: offset, count: count, in: $0.stretches) }
+    }
+
+    /// `keeping` false for a read nothing asks for again, such as one box's header.
+    func read(offset: UInt64, length: Int, keeping: Bool) async throws -> Data {
         let (held, atEnd) = kept.withLock { kept in
             let held = Self.bytes(at: offset, count: length, in: kept.stretches)
             return (held, kept.fileSize.map { offset + UInt64(held.count) >= $0 } ?? false)
         }
         if held.count == length || atEnd { return held }
         let after = offset + UInt64(held.count)
-        if !held.isEmpty { return held + (try await read(offset: after, length: length - held.count)) }
+        if !held.isEmpty { return held + (try await read(offset: after, length: length - held.count, keeping: keeping)) }
         let data = try await reader.read(offset: offset, length: length)
+        guard keeping else { return data }
         kept.withLock { kept in
-            guard kept.isKeeping, !data.isEmpty, kept.bytes + data.count <= Self.mostKept else { return }
-            kept.stretches.append((offset, data))
-            kept.bytes += data.count
+            let fitting = data.prefix(Self.mostKept - kept.bytes)
+            guard kept.isKeeping, !fitting.isEmpty else { return }
+            kept.stretches.append((offset, Data(fitting)))
+            kept.bytes += fitting.count
         }
         return data
     }
 
     /// Up to `count` bytes at `offset` out of the stretch that holds the most of them, empty
     /// when none holds `offset`.
-    static func bytes(at offset: UInt64, count: Int, in stretches: [(offset: UInt64, data: Data)]) -> Data {
+    private static func bytes(at offset: UInt64, count: Int, in stretches: [(offset: UInt64, data: Data)]) -> Data {
         stretches
             .filter { $0.offset <= offset && offset - $0.offset < UInt64($0.data.count) }
             .map { stretch in
