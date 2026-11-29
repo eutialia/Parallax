@@ -104,10 +104,12 @@ public struct MediaDelivery: Sendable {
 
     /// What serves the file. Throws an `Unplayable`, or the reader's own error.
     private static func responder(
-        reading reader: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
+        reading file: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
         progress: ListingProgress, clock: some Clock<Duration>
     ) async throws -> any MediaResponder {
+        let reader = ProbedReader(file)
         let probe = try await MediaProbe.probe(reader)
+        reader.stopKeeping()
         let unmended = probe.avPlayerHazards.subtracting(mendedHazards)
         switch DirectPlay.verdict(for: probe, support: support) {
         // The bridge copies a stream as it is stored, so it would carry the hazard to AVPlayer.

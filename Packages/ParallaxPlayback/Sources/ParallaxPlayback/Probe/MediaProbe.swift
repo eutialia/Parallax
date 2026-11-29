@@ -95,8 +95,17 @@ enum MediaProbe {
     /// sync byte). Three in a row is the signature.
     private static let tsStrides = [(first: 0, stride: 188), (first: 4, stride: 192)]
 
-    /// Enough of the file to see three M2TS sync bytes; every other magic fits in it.
-    private static let headLength = 4 + 2 * 192 + 1
+    /// One block of the bridge's cache, which a bridged file's demuxer reads first. It holds
+    /// every magic, and the `moov` of a short MP4 that stores it ahead of its samples.
+    static let headLength = 1 << 18
+
+    /// What the box walk reads where a box's header is not in memory yet: the header alone is
+    /// a round trip for 8 bytes, and a `moov` stored after the samples often fits in this.
+    private static let boxLookLength = 1 << 16
+
+    /// A fragmented file has a box every few seconds, so only its first boxes are read
+    /// `boxLookLength` at a time.
+    private static let boxLooks = 4
 
     static func probe(_ reader: any RandomAccessReading) async throws -> MediaProbeResult {
         let size = try await reader.fileSize
@@ -105,7 +114,7 @@ enum MediaProbe {
         if head.count >= 8, fourCharString(head, at: 4) == "ftyp" {
             let majorBrand = head.count >= 12 ? fourCharString(head, at: 8) : ""
             let container: Container = majorBrand == "qt  " ? .mov : .mp4
-            return try await probeMP4(reader: reader, fileSize: size, container: container)
+            return try await probeMP4(reader: reader, fileSize: size, container: container, head: head)
         }
 
         if head.count >= 4,
@@ -148,9 +157,11 @@ enum MediaProbe {
     private static func probeMP4(
         reader: any RandomAccessReading,
         fileSize: UInt64,
-        container: Container
+        container: Container,
+        head: Data
     ) async throws -> MediaProbeResult {
-        let (moovRange, firstFragment, incomplete) = try await walkTopLevel(reader: reader, fileSize: fileSize)
+        let (moovRange, firstFragment, incomplete, looked) = try await walkTopLevel(
+            reader: reader, fileSize: fileSize, head: head)
 
         guard let moovRange else {
             return MediaProbeResult(container: container, videoCodec: .none, audioCodecs: .none, isComplete: false)
@@ -160,7 +171,11 @@ enum MediaProbe {
             return MediaProbeResult(container: container, videoCodec: .unknown, audioCodecs: .unknown, isComplete: !incomplete)
         }
 
-        let moovData = try await reader.read(offset: moovRange.offset, length: Int(moovRange.size))
+        // The walk came by the start of the `moov`, or all of it.
+        let start = ProbedReader.bytes(at: moovRange.offset, count: Int(moovRange.size), in: looked)
+        let rest = start.count == Int(moovRange.size) ? Data() : try await reader.read(
+            offset: moovRange.offset + UInt64(start.count), length: Int(moovRange.size) - start.count)
+        let moovData = start + rest
         let (video, audio, hazards, profile) = await parseMoov(moovData, firstFragment: firstFragment, reader: reader)
         return MediaProbeResult(
             container: container, videoCodec: video, audioCodecs: audio,
@@ -171,20 +186,34 @@ enum MediaProbe {
     /// Walks top-level boxes from offset 0. Records the first `moov` and `moof` boxes' ranges
     /// (does not stop there — a later box can still overrun EOF and the whole
     /// file must be walked to know that). `incomplete` is true when any box's
-    /// declared extent overruns `fileSize`.
+    /// declared extent overruns `fileSize`. `looked` is `head` and what the walk read past it
+    /// `boxLookLength` at a time.
     private static func walkTopLevel(
         reader: any RandomAccessReading,
-        fileSize: UInt64
-    ) async throws -> (moovRange: FileRange?, firstFragment: FileRange?, incomplete: Bool) {
+        fileSize: UInt64,
+        head: Data
+    ) async throws -> (
+        moovRange: FileRange?, firstFragment: FileRange?, incomplete: Bool, looked: [(offset: UInt64, data: Data)]
+    ) {
         var offset: UInt64 = 0
         var moovRange: FileRange?
         var firstFragment: FileRange?
         var incomplete = false
+        var looked = [(offset: UInt64(0), data: head)]
 
         while offset < fileSize {
             guard offset + 8 <= fileSize else { incomplete = true; break }
-            let header = try await reader.read(offset: offset, length: 8)
-            guard header.count == 8 else { incomplete = true; break }
+            // A header is 8 bytes, or 16 with a largesize.
+            let wanted = Int(min(16, fileSize - offset))
+            var header = ProbedReader.bytes(at: offset, count: wanted, in: looked)
+            if header.count < wanted {
+                let wide = looked.count <= boxLooks
+                let read = try await reader.read(
+                    offset: offset, length: Int(min(UInt64(wide ? boxLookLength : 16), fileSize - offset)))
+                if wide { looked.append((offset, read)) }
+                header = read.subdata(in: read.startIndex..<read.startIndex + min(wanted, read.count))
+            }
+            guard header.count >= 8 else { incomplete = true; break }
 
             let size32 = readUInt32BE(header, at: 0)
             let type = fourCharString(header, at: 4)
@@ -192,10 +221,8 @@ enum MediaProbe {
             var headerLen: UInt64 = 8
             var boxSize: UInt64
             if size32 == 1 {
-                guard offset + 16 <= fileSize else { incomplete = true; break }
-                let large = try await reader.read(offset: offset + 8, length: 8)
-                guard large.count == 8 else { incomplete = true; break }
-                boxSize = readUInt64BE(large, at: 0)
+                guard header.count == 16 else { incomplete = true; break }
+                boxSize = readUInt64BE(header, at: 8)
                 headerLen = 16
             } else if size32 == 0 {
                 boxSize = fileSize - offset
@@ -217,7 +244,7 @@ enum MediaProbe {
             offset = extent
         }
 
-        return (moovRange, firstFragment, incomplete)
+        return (moovRange, firstFragment, incomplete, looked)
     }
 
     private typealias FileRange = (offset: UInt64, size: UInt64)
