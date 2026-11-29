@@ -62,11 +62,12 @@ actor SMBRandomAccessReader: RemoteFile {
 
     /// Up to `length` bytes at `offset`. A read that crosses the end returns what is left, and one
     /// past the end returns nothing. A read longer than one request is sent as several at once,
-    /// each taking a slot of its own.
+    /// each taking a slot of its own. Once the file's size is known, nothing past it is asked for.
     func read(offset: UInt64, length: Int) async throws -> Data {
-        guard length > 0 else { return Data() }
+        let wanted = cachedFileSize.map { offset < $0 ? Int(clamping: min(UInt64(length), $0 - offset)) : 0 } ?? length
+        guard wanted > 0 else { return Data() }
         let opened = try await openedFile()
-        let requests = Self.requests(for: length, at: offset)
+        let requests = Self.requests(for: wanted, at: offset)
         let answers = try await withThrowingTaskGroup(of: (Int, Data).self) { group in
             for (index, request) in requests.enumerated() {
                 group.addTask { (index, try await self.request(opened, at: request.offset, length: request.length)) }
@@ -75,23 +76,32 @@ actor SMBRandomAccessReader: RemoteFile {
             for try await (index, answer) in group { answers[index] = answer }
             return answers
         }
-        var joined = Data(capacity: length)
-        for (index, request) in requests.enumerated() {
-            guard let answer = answers[index] else { break }
-            joined.append(answer)
-            if answer.count < request.length { break }
-        }
         // The server shortens a request it has no credits for, so a short answer is not yet the
-        // end of the file. What follows it is asked for again, one request at a time, until one
-        // comes back empty.
-        while joined.count < length {
-            let (position, overflow) = offset.addingReportingOverflow(UInt64(joined.count))
-            guard !overflow else { break }
-            let more = try await request(opened, at: position, length: min(length - joined.count, SMBConnection.readChunk))
-            guard !more.isEmpty else { break }
-            joined.append(more)
+        // end of the file. Only what it left out is asked for again; the answers after it stay.
+        var joined = Data(capacity: wanted)
+        for (index, request) in requests.enumerated() {
+            let missing = try await bytes(opened, from: offset + UInt64(joined.count), to: request.offset)
+            joined.append(missing.data)
+            if missing.endsFile { return joined }
+            joined.append(answers[index] ?? Data())
         }
+        let (end, overflow) = offset.addingReportingOverflow(UInt64(wanted))
+        joined.append(try await bytes(opened, from: offset + UInt64(joined.count), to: overflow ? .max : end).data)
         return joined
+    }
+
+    /// The bytes from `start` up to `end`, one request at a time. `endsFile` when a request came
+    /// back empty: the file ends there.
+    private func bytes(_ opened: Opened, from start: UInt64, to end: UInt64) async throws -> (data: Data, endsFile: Bool) {
+        var data = Data()
+        while start + UInt64(data.count) < end {
+            let position = start + UInt64(data.count)
+            let more = try await request(
+                opened, at: position, length: Int(clamping: min(end - position, UInt64(SMBConnection.readChunk))))
+            guard !more.isEmpty else { return (data, true) }
+            data.append(more)
+        }
+        return (data, false)
     }
 
     /// The requests a read of `length` bytes at `offset` is sent as: `SMBConnection.readChunk`

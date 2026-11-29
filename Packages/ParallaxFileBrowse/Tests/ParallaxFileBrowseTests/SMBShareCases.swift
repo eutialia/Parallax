@@ -518,7 +518,7 @@ struct SMBShareCases {
         #expect(world.relay.traffic.connections == 1)
     }
 
-    @Test("A read longer than one request carries is on the wire as several requests at once, and a short last one ends it")
+    @Test("A read longer than one request carries is on the wire as several requests at once, and none is sent past the end of a file whose size is known")
     func longReadGoesOutAsOverlappingRequests() async throws {
         let world = try await World()
         let folder = try world.server.makeMediaFolder()
@@ -534,6 +534,7 @@ struct SMBShareCases {
         world.relay.releaseReplies()
 
         #expect(try await whole.value == content)
+        #expect(world.relay.traffic.count(.read) == 3, "a request was sent past the file's end")
         await reader.close()
         #expect(world.relay.traffic.connections == 1)
     }
