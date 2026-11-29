@@ -2,17 +2,17 @@ import Foundation
 import JellyfinAPI
 import ParallaxCore
 
+/// SDK-backed browse client. Its requests share one transport, so they reuse the connection to
+/// the server.
 public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable {
     private let session: Session
-    private let identity: DeviceIdentity
-    /// Called when this server rejects the session's access token (HTTP 401) — see
-    /// `JellyfinResponseValidator`.
-    private let onTokenRejected: @Sendable (Session) -> Void
-    /// The transport every request runs on. Defaulted to `.default` so production is unchanged;
-    /// tests hand in a configuration carrying a stub `URLProtocol` so the real request/response
-    /// path is exercised without a live server.
-    private let sessionConfiguration: URLSessionConfiguration
+    private let client: ShieldedJellyfinClient
 
+    /// - Parameters:
+    ///   - onTokenRejected: called when this server rejects the session's access token (HTTP
+    ///     401), see `JellyfinResponseValidator`.
+    ///   - sessionConfiguration: the transport every request runs on. Tests hand in one carrying
+    ///     a stub `URLProtocol`, so the real request and response path runs without a server.
     public init(
         session: Session,
         identity: DeviceIdentity,
@@ -20,24 +20,17 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         sessionConfiguration: URLSessionConfiguration = .default
     ) {
         self.session = session
-        self.identity = identity
-        self.onTokenRejected = onTokenRejected
-        self.sessionConfiguration = sessionConfiguration
-    }
-
-    private func client() -> ShieldedJellyfinClient {
-        let config = JellyfinClient.Configuration(
-            url: session.serverURL,
-            accessToken: session.accessToken,
-            client: identity.client,
-            deviceName: identity.deviceName,
-            deviceID: identity.deviceID,
-            version: identity.version
-        )
         // The validator sees every response this client receives, so a dead token is caught
         // whichever screen happens to ask first.
-        return ShieldedJellyfinClient(JellyfinClient(
-            configuration: config,
+        client = ShieldedJellyfinClient(JellyfinClient(
+            configuration: JellyfinClient.Configuration(
+                url: session.serverURL,
+                accessToken: session.accessToken,
+                client: identity.client,
+                deviceName: identity.deviceName,
+                deviceID: identity.deviceID,
+                version: identity.version
+            ),
             delegate: JellyfinResponseValidator(session: session, onTokenRejected: onTokenRejected),
             sessionConfiguration: sessionConfiguration
         ))
@@ -51,7 +44,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         var params = Paths.GetUserViewsParameters()
         params.userID = userID
         let request = Paths.getUserViews(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -85,7 +78,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         }
 
         let request = Paths.getItems(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return (response.value.items ?? [], response.value.totalRecordCount ?? 0)
     }
 
@@ -98,7 +91,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.imageTypeLimit = 1
         params.enableImageTypes = [.primary, .backdrop, .logo, .thumb]
         let request = Paths.getItems(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -112,7 +105,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.ids = [itemID]
         params.fields = [.overview, .genres, .taglines, .studios, .people, .chapters]
         let request = Paths.getItems(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         guard var dto = response.value.items?.first else {
             throw AppError.unexpected("getItemDetail: no item returned for id \(itemID)", underlying: nil)
         }
@@ -123,7 +116,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
             streamParams.userID = userID
             streamParams.ids = [itemID]
             streamParams.fields = [.mediaStreams]
-            let streamResponse = try await client().send(Paths.getItems(parameters: streamParams))
+            let streamResponse = try await client.send(Paths.getItems(parameters: streamParams))
             dto.mediaStreams = streamResponse.value.items?.first?.mediaStreams
         }
         return dto
@@ -134,7 +127,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.userID = userID
         params.fields = [.primaryImageAspectRatio]
         let request = Paths.getSeasons(seriesID: seriesID, parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -151,7 +144,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.sortBy = [.indexNumber]
         params.sortOrder = [.ascending]
         let request = Paths.getItems(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -164,7 +157,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.enableImageTypes = [.primary, .backdrop, .thumb]
         params.mediaTypes = [.video]
         let request = Paths.getResumeItems(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -176,7 +169,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.imageTypeLimit = 1
         params.enableImageTypes = [.primary, .backdrop, .thumb]
         let request = Paths.getNextUp(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -191,7 +184,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.enableUserData = true
         params.isGroupItems = false
         let request = Paths.getLatestMedia(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value
     }
 
@@ -204,7 +197,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.includeItemTypes = scope.includeItemTypes
         params.fields = [.primaryImageAspectRatio]
         let request = Paths.getItems(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -212,7 +205,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         let request = isFavorite
             ? Paths.markFavoriteItem(itemID: itemID, userID: userID)
             : Paths.unmarkFavoriteItem(itemID: itemID, userID: userID)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.toUserItemData()
     }
 
@@ -220,7 +213,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         let request = isPlayed
             ? Paths.markPlayedItem(itemID: itemID, userID: userID)
             : Paths.markUnplayedItem(itemID: itemID, userID: userID)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.toUserItemData()
     }
 
@@ -233,7 +226,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.imageTypeLimit = 1
         params.enableImageTypes = [.primary, .backdrop, .thumb]
         let request = Paths.getNextUp(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items?.first
     }
 
@@ -241,7 +234,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         // Only the kinds the player acts on (Skip Intro/Recap, Next Episode); the
         // server filters the rest out so we don't pay for preview/commercial.
         let request = Paths.getItemSegments(itemID: itemID, includeSegmentTypes: [.intro, .recap, .outro])
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -257,7 +250,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         params.imageTypeLimit = 1
         params.enableImageTypes = [.primary, .backdrop, .thumb]
         let request = Paths.getEpisodes(seriesID: seriesID, parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items ?? []
     }
 
@@ -269,7 +262,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         case .favorites: params.isFavorite = true
         }
         let request = Paths.getGenres(parameters: params)
-        let response = try await client().send(request)
+        let response = try await client.send(request)
         return response.value.items?.compactMap(\.name) ?? []
     }
 }
