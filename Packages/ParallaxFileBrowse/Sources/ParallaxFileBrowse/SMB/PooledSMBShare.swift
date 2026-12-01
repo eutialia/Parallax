@@ -3,11 +3,10 @@ import ParallaxCore
 
 /// The server's disk shares, without those whose names end in `$`. Signs in to `IPC$`, asks, and
 /// closes: the pool keys on a share and this call has none.
-func listSMBShares(_ credentials: SMBCredentials, clock: any Clock<Duration>) async throws -> [OfferedShare] {
+func listSMBShares(_ credentials: SMBCredentials, on server: any SMBServer) async throws -> [OfferedShare] {
     SMBDiagnostics.lister.info("→ listShares \(credentials.host)")
     do {
-        let connection = try await SMBConnection.connect(
-            to: SMBConnectionTarget(credentials: credentials, share: "IPC$"), clock: clock)
+        let connection = try await server.signIn(credentials, share: "IPC$")
         defer { connection.close() }
         let shares = try await connection.shares()
         SMBDiagnostics.lister.info("← listShares ok \(credentials.host) shares=\(shares.count)")

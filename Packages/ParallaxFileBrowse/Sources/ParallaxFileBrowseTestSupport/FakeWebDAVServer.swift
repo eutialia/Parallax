@@ -157,6 +157,19 @@ public final class FakeWebDAVServer: Sendable {
         state.withLock { $0.challenge = header }
     }
 
+    /// Leaves every request from now on unanswered until `releaseResponses()`, as a server that
+    /// stopped answering does.
+    public func holdResponses() {
+        stub.holdReplies()
+    }
+
+    public func releaseResponses() {
+        stub.releaseReplies()
+    }
+
+    /// How many requests `holdResponses()` has left unanswered so far.
+    public var heldResponseCount: Int { stub.heldReplyCount }
+
     /// Answers every request with `reply` until it is nil again.
     public func failRequests(with reply: StubHTTPTransport.Reply?) {
         state.withLock { $0.failure = reply }

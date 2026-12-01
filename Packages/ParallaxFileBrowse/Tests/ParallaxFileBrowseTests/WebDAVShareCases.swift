@@ -69,6 +69,28 @@ struct WebDAVShareCases {
         #expect(listing.folders.allSatisfy { ($0.createdAt != nil) == saved.keepsCreatedDates })
     }
 
+    /// nginx keeps no creation date, so newest-created can only mean newest-modified there.
+    @Test("A folder on a server that keeps no created dates, browsed newest-created first, is ordered newest-modified first")
+    func noCreatedDatesOrdersByModified() async throws {
+        let server = FakeWebDAVServer(dialect: .nginx)
+        let day: TimeInterval = 86_400
+        let start = Date(timeIntervalSince1970: 1_705_336_200)
+        server.addFolder("Movies/Archive", modified: start)
+        server.addFolder("Movies/Zebra", modified: start + day)
+        server.addFile("Movies/Alien.mkv", contents: Self.bytes(10), modified: start)
+        server.addFile("Movies/Brazil.mkv", contents: Self.bytes(10), modified: start + 2 * day)
+        server.addFile("Movies/Casablanca.mkv", contents: Self.bytes(10), modified: start + day)
+        let connections = WebDAVConnections(configuration: FakeWebDAVServer.configuration)
+
+        let listing = try await FileSource(share: connections.share(server.account(), folder: "Movies"))
+            .browse(in: "", sort: .default)
+
+        #expect(listing.sort == BrowseSort(field: .dateModified, direction: .descending))
+        #expect(listing.folders.map(\.name) == ["Zebra", "Archive"])
+        let films = listing.media.compactMap { if case .movie(let film) = $0 { film.title } else { nil } }
+        #expect(films == ["Brazil", "Casablanca", "Alien"])
+    }
+
     @Test("A file or folder whose name has a space, #, ?, %, : or non-Latin letters opens and plays",
           arguments: [FakeWebDAVServer.Dialect.apache, .nginx])
     func awkwardNamesOpen(_ dialect: FakeWebDAVServer.Dialect) async throws {

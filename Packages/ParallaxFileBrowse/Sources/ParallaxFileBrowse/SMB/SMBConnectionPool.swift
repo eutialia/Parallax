@@ -21,7 +21,7 @@ actor SMBConnectionPool {
 
     /// A connection out of the pool, to be given back with `checkin`.
     struct Borrowed: Sendable {
-        let connection: SMBConnection
+        let connection: any SMBServerConnection
         /// Whether it was signed in before this borrow. Only such a one can be dead without the
         /// server being unreachable.
         let isWarm: Bool
@@ -30,7 +30,7 @@ actor SMBConnectionPool {
     }
 
     private struct Idle {
-        let connection: SMBConnection
+        let connection: any SMBServerConnection
         let since: Duration
     }
 
@@ -41,6 +41,7 @@ actor SMBConnectionPool {
         case measured(SMBLinkHistory)
     }
 
+    private let server: any SMBServer
     private let clock: any Clock<Duration>
     /// Time on `clock` since the pool was made.
     private let uptime: @Sendable () -> Duration
@@ -51,7 +52,8 @@ actor SMBConnectionPool {
     private var flushEpoch = 0
     private var sweep: Task<Void, Never>?
 
-    init(clock: any Clock<Duration>) {
+    init(server: any SMBServer, clock: any Clock<Duration>) {
+        self.server = server
         self.clock = clock
         uptime = Self.stopwatch(on: clock)
     }
@@ -83,9 +85,9 @@ actor SMBConnectionPool {
 
         let start = uptime()
         SMBDiagnostics.pool.info("→ sign in \(target.host)/\(target.share)")
-        let connection: SMBConnection
+        let connection: any SMBServerConnection
         do {
-            connection = try await SMBConnection.connect(to: target, clock: clock)
+            connection = try await server.signIn(target.credentials, share: target.share)
         } catch {
             SMBDiagnostics.pool.error("← sign in FAILED \(target.host)/\(target.share) error=\(error.networkDiagnostic)")
             throw error
@@ -243,6 +245,10 @@ struct SMBConnectionTarget: Sendable {
             domain: credentials.domain,
             share: share
         )
+    }
+
+    var credentials: SMBCredentials {
+        SMBCredentials(host: host, username: username, password: password, domain: domain)
     }
 
     var key: SMBConnectionKey {
