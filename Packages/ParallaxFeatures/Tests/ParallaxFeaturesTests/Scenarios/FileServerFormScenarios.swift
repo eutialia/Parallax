@@ -300,7 +300,9 @@ struct FileServerFormScenarios {
 
         #expect(recovery.primaryTitle == "Save Password")
         #expect(!recovery.isVerifying)
+        try await world.until { () async in world.nas.signInsWaiting == 0 }
         await world.nas.connectGate.open()
         #expect(!recovered)
+        #expect(world.nas.signIns == 0)
     }
 }
