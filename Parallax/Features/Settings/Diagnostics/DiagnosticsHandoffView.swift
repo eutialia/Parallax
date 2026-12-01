@@ -40,12 +40,12 @@ struct DiagnosticsHandoffView: View {
         switch model.phase {
         case .starting:
             SettingsListRow(systemImage: "wifi", title: "Starting…")
-        case .serving:
+        case .serving(let address):
             VStack(alignment: .leading, spacing: Space.s12) {
                 Text("Open this address in a browser on your phone or computer:")
                     .font(.rowSubtitle)
                     .foregroundStyle(Color.secondaryLabel)
-                Text(model.address ?? "")
+                Text(address)
                     .font(.system(size: 46, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Color.label)
                     .textCase(.lowercase)
