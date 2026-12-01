@@ -16,10 +16,11 @@ This file holds only what you would get wrong without being told. Workflow lives
 
 - **No platform drift.** `#if os(...)` never appears in `Packages/`; pre-commit and CI reject it. UI may differ per platform, logic may not. A feature on one platform exists on all of them unless hardware makes it impossible.
 - **Packages import no SwiftUI, UIKit or Combine.** Observation is allowed: `ParallaxFeatures` holds the `@Observable` models the views bind to. A value only UIKit knows (the idiom, a screen size) comes in as a parameter.
-- **Logic leaves the views.** A view's `.task`, `.onChange` or button calls one method on `AppModel` or a feature model; the flow itself lives in `ParallaxFeatures`. Anything that touches the network, disk, keychain, clock or hardware reaches the package only through `AppEnvironment`, so `AppWorld` can fake it.
+- **Logic leaves the views.** A view's `.task`, `.onChange` or button calls one method on `AppModel` or a feature model; the flow itself lives in `ParallaxFeatures`. Anything that touches the network, disk, keychain, clock or hardware reaches the package only through `AppEnvironment`, so `AppWorld` can fake it. `scripts/check-edges-through-environment.sh` rejects a direct read of the wall clock, `UserDefaults.standard`, a shared session, the process or the locale.
 - **Navigation shape.** iPad is a `TabView` with `.sidebarAdaptable` and `TabSection`. iPhone is a bottom `TabView`. Drill-downs use `NavigationStack`. Never a `NavigationSplitView` at the root.
 - **Tab structure keys on `userInterfaceIdiom`; content layout keys on the screen.** A phone-idiom `TabView` draws a tab bar even on the iPhone Duo's regular × regular inner display, so the sidebar branch stays on idiom. Content forms (`appIdiom`) go regular only when both size classes are regular: large iPhones report regular width in landscape, and a width-only branch turns them into an iPad. Player control sizes stay on idiom so they hold steady across a fold.
-- **ParallaxFileBrowse is tested at its ends.** A behavior is one case that enters where ParallaxFeatures or the app does and fakes only the server and the clock. A unit test there is a property of a public pure function. No `@testable import` in its tests; pre-commit and CI reject it.
+- **Every package is tested at its ends.** An end is a call the app or ParallaxFeatures makes into a package. A behavior is one case that enters at an end and fakes only what lies outside the repo: a server, a share, the clock, the disk, and what the device reports. A pure decision gets a property test, internal or not, in a file named `…Properties.swift`. An example test of an internal is allowed only for a real input no case at an end can produce; its file opens with `// No end reaches:` and names that input. `scripts/check-tests-at-the-ends.sh` enforces this for the packages it lists, in pre-commit and CI; a package joins the list once it passes.
+- **Views decide nothing a user reads.** What a control says, its fallback, its accessibility label, and whether it shows or is enabled come from a model in `ParallaxFeatures`, so a scenario asserts them. A view keeps layout, motion, and focus. `scripts/view-reads.sh` lists, by the compiler's index, every package value and method the app reads that no test reaches; a read not in `scripts/view-reads-baseline.txt` fails it, and so does a listed one a test now reaches.
 - **Subtitles render what the author wrote.** App styling is an opt-in override, default off. Colors and positions are kept; fonts are the acceptable loss. Noto is the only font source, bundled; never a system-font fallback.
 
 ## Swift skills
@@ -52,7 +53,7 @@ Headless `xcodebuild` is the default. Reach for the Xcode MCP only for what head
 - The SMB cases sign in to Samba in a container and need OrbStack running.
 - `-only-testing:` and the `verify.sh` filter take the Swift type name. The `@Suite` display name matches nothing and fakes a pass.
 - Real-keychain suites self-skip on unentitled simulator hosts. A skip is expected, a failure is real.
-- Run the tests for what you changed, and before a PR, `scripts/verify.sh` and the iOS and tvOS builds. CI runs only the drift checks; the builds and tests are local.
+- Run the tests for what you changed, and before a PR, `scripts/verify.sh`, the iOS and tvOS builds, and `scripts/heavy.sh scripts/view-reads.sh`. CI runs only the drift checks; the builds and tests are local.
 
 ### Xcode MCP
 

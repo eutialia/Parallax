@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 RESOLVED=Parallax.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-ACK=Parallax/Features/Settings/About/Acknowledgements.swift
+ACK=Packages/ParallaxFeatures/Sources/ParallaxFeatures/Acknowledgements.swift
 CREDITS=CREDITS.md
 
 MISSING=0
