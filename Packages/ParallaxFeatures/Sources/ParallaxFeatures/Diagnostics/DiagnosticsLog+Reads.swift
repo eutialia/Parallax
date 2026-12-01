@@ -14,6 +14,11 @@ extension DiagnosticsLog {
         await Task.detached(priority: .userInitiated) { self.text(of: session) }.value
     }
 
+    /// Every retained run written as one file under the log's export directory.
+    nonisolated func writeExport() async throws -> URL {
+        try await Task.detached(priority: .userInitiated) { try self.exportReport() }.value
+    }
+
     /// Every retained run as one file, read into memory.
     nonisolated func exportFile() async throws -> DiagnosticsExportFile {
         try await Task.detached(priority: .userInitiated) {
