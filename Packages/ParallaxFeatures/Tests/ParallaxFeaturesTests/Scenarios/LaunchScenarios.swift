@@ -88,7 +88,7 @@ struct LaunchScenarios {
         try await world.until { world.app.launchGate.releasedAtRawTime != nil }
     }
 
-    @Test("the launch stage stays up over the loaded Home until its reveal has played out, then comes down")
+    @Test("the launch stage stays up over the loaded Home until its reveal has played out, then comes down, and a frame drawn after that keeps it down")
     func stageComesDownOnceTheRevealPlaysOut() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
@@ -101,9 +101,28 @@ struct LaunchScenarios {
 
         #expect(LaunchClock.isComplete(elapsed: 3, releasedAtRawTime: released))
         gate.finish()
+        #expect(gate.isFinished)
+        gate.finish()
 
         #expect(gate.isFinished)
         #expect(gate.releasedAtRawTime == released)
+    }
+
+    @Test("landing on login while the launch stage still waits for Home takes the stage down at once and stops its 15-second watchdog")
+    func loginMidHoldTakesTheStageDown() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        den.holdResponses(to: .libraryList)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")], launchReveal: .homeAndLibraries)
+        world.showLaunchStage()
+        try await world.clock.waitForSleep(dueIn: .seconds(15))
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+
+        await settings.signOut(try #require(settings.sessions.first))
+
+        #expect(world.app.launchGate.isFinished)
+        try await world.until { () async in !world.clock.pendingSleeps.contains(.seconds(15)) }
+        #expect(world.app.launchGate.releasedAtRawTime == nil)
     }
 
     @Test("closing the app while the launch is still loading does not open the reveal")
