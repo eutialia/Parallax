@@ -127,7 +127,7 @@ struct SMBAddScenarios {
         #expect(world.app.router.destination == .login)
     }
 
-    @Test("a host that never answers ends the connect at the sign-in's 20-second deadline, saying it couldn't connect")
+    @Test("a host that never answers ends the connect after 10 seconds, saying it timed out")
     func silentHostTimesOut() async throws {
         let world = try await AppWorld.launch()
         let add = world.app.makeSMBAddServer()
@@ -136,13 +136,13 @@ struct SMBAddScenarios {
         add.host = "nas.local"
         add.connect()
         await world.nas.connectGate.awaitArrivals()
-        try await world.clock.waitForSleep(dueIn: .seconds(20))
-        #expect(world.clock.pendingSleeps.first == .seconds(20), "something can end the connect before the sign-in's deadline")
+        try await world.clock.waitForSleep(dueIn: .seconds(10))
+        #expect(world.clock.pendingSleeps.first == .seconds(10), "something can end the connect before the form gives up")
         #expect(add.isConnecting)
-        world.clock.advance(by: .seconds(20))
+        world.clock.advance(by: .seconds(10))
         try await world.until { !add.isConnecting }
 
-        #expect(add.connectionError == "Couldn't connect to nas.local. Check the host and credentials.")
+        #expect(add.connectionError == "Timed out. Check the host and try again.")
         #expect(!add.showShareSelector)
         await world.nas.connectGate.open()
     }

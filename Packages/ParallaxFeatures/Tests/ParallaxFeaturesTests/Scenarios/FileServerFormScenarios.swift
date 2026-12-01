@@ -305,4 +305,42 @@ struct FileServerFormScenarios {
         #expect(!recovered)
         #expect(world.nas.signIns == 0)
     }
+
+    @Test("A WebDAV server that never answers ends the connect after 10 seconds, saying it timed out")
+    func webDAVSilentServerTimesOut() async throws {
+        let dav = FakeWebDAVServer()
+        let world = try await AppWorld.launch()
+        let add = world.app.makeWebDAVAddServer()
+        add.address = dav.address.absoluteString
+        dav.holdResponses()
+        add.primaryAction()
+        try await world.until { dav.heldResponseCount > 0 }
+
+        try await world.clock.waitForSleep(dueIn: .seconds(10))
+        world.clock.advance(by: .seconds(10))
+        try await world.until { !add.isConnecting }
+
+        #expect(add.connectionError == "Timed out. Check the address and try again.")
+        #expect(!add.showFolderSelector)
+        dav.releaseResponses()
+    }
+
+    @Test("A password check the server never answers ends after 10 seconds, saying the server may be off")
+    func passwordRecoverySilentServerTimesOut() async throws {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        await world.nas.connectGate.close()
+        var recovered = false
+        let recovery = world.app.makePasswordRecovery(id: AppWorld.smbRef.id, data: AppWorld.smbRef.data) { recovered = true }
+        recovery.password = "hunter3"
+        recovery.primaryAction()
+        await world.nas.connectGate.awaitArrivals()
+
+        try await world.clock.waitForSleep(dueIn: .seconds(10))
+        world.clock.advance(by: .seconds(10))
+        try await world.until { !recovery.isVerifying }
+
+        #expect(recovery.errorMessage == "Timed out. Check that nas.local is on and try again.")
+        #expect(!recovered)
+        await world.nas.connectGate.open()
+    }
 }
