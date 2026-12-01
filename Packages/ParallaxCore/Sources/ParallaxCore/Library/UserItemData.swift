@@ -38,10 +38,13 @@ public struct UserItemData: Sendable, Hashable, Codable {
     }
 
     /// Same fraction from the model types' `Duration` runtime; nil when playback
-    /// hasn't started or there's no runtime to divide by.
+    /// hasn't started or there's no runtime to divide by. The ticks stay a `Double`: a server's
+    /// runtime near `Int64.max` ticks rounds to 2^63 in it, which an `Int64` can't hold.
     public func playedFraction(runtime: Duration?) -> Double? {
-        guard playbackPositionTicks > 0 else { return nil }
-        return playedFraction(runtimeTicks: runtime.map { Int64($0 / .nanoseconds(100)) })
+        guard playbackPositionTicks > 0, let runtime else { return nil }
+        let ticks = (runtime / .nanoseconds(100)).rounded(.towardZero)
+        guard ticks > 0 else { return nil }
+        return Double(playbackPositionTicks) / ticks
     }
 
     /// Whole minutes left in the item; nil when runtime is unknown or fully watched.

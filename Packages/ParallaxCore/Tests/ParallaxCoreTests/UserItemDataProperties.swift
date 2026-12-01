@@ -56,6 +56,19 @@ struct UserItemDataProperties {
         }
     }
 
+    /// Jellyfin sends a runtime as Int64 ticks; the largest of them is a Duration whose tick count
+    /// rounds past what an Int64 holds.
+    @Test("the longest runtime a server can send gives a fraction for any position, never a crash")
+    func fractionFromTheLongestRuntime() {
+        let longest = Duration.microseconds(Int64.max / 10)
+        var random = SeededGenerator(seed: 0x10F6)
+        for _ in 0..<Self.runs {
+            let position = Int64.random(in: 1...Int64.max, using: &random)
+            let fraction = LibraryFixtures.userData(positionTicks: position).playedFraction(runtime: longest)
+            #expect(fraction.map { $0 > 0 && $0 <= 1 } == true, "\(position) gave \(String(describing: fraction))")
+        }
+    }
+
     /// With 61 seconds left the caption reads "2 min left", never "1 min left" followed by a
     /// minute of silence. Runtime and position count in whole seconds.
     @Test("the minutes left round up, and there are none once the position reaches the runtime")
