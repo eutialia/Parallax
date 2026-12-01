@@ -46,6 +46,11 @@ final class AppWorld {
     /// The servers live as long as the world: their stub hosts route only while they exist.
     private let servers: [FakeJellyfinServer]
     private let storageDirectory: URL
+    /// The device's temporary files, where the diagnostics export is written for a share.
+    var temporaryDirectory: URL { Self.temporaryDirectory(in: storageDirectory) }
+    private static func temporaryDirectory(in storage: URL) -> URL {
+        storage.appending(path: "tmp", directoryHint: .isDirectory)
+    }
     private var thumbnailCacheDirectory: URL {
         storageDirectory.appending(path: "Caches/SMBThumbnails", directoryHint: .isDirectory)
     }
@@ -133,7 +138,7 @@ final class AppWorld {
         try FileManager.default.createDirectory(at: runs, withIntermediateDirectories: true)
         try savedRuns.forEach { try Data($1.utf8).write(to: runs.appending(path: $0)) }
         let diagnosticsLog = DiagnosticsLog(
-            directory: runs, exportDirectory: storageDirectory.appending(path: "tmp", directoryHint: .isDirectory),
+            directory: runs, exportDirectory: Self.temporaryDirectory(in: storageDirectory),
             defaults: defaults, clock: clock, now: now
         )
         diagnosticsLog.start()

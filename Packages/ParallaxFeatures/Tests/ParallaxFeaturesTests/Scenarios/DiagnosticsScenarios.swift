@@ -198,15 +198,16 @@ struct DiagnosticsScenarios {
         #expect(page.log == .loaded(Self.crashedRunLog))
     }
 
-    @Test("Share Logs hands over every run in one file, newest first, marking this one and the crashed one")
+    @Test("Share Logs hands over every run in one file in the device's temporary files, newest first, marking this one and the crashed one")
     func shareLogs() async throws {
         let world = try await AppWorld.launch(savedRuns: [Self.crashedRunName: Self.crashedRunLog])
         await world.app.makeDiagnostics().flushSMBConnections()
 
         let file = try await world.app.makeDiagnostics().export()
 
-        let report = String(decoding: file.payload, as: UTF8.self)
-        #expect(file.fileName == "Parallax-Diagnostics-20270115-080000.txt")
+        let report = try String(contentsOf: file, encoding: .utf8)
+        #expect(file.lastPathComponent == "Parallax-Diagnostics-20270115-080000.txt")
+        #expect(file.deletingLastPathComponent().path() == world.temporaryDirectory.path())
         #expect(report.hasPrefix("Parallax diagnostics export 2027-01-15T08:00:00Z\nsessions: 2\n"))
         let thisRun = try #require(report.range(of: " (current)\n"))
         let crashed = try #require(report.range(of: "session \(Self.crashedRunName) [CRASHED]\n"))

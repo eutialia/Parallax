@@ -100,8 +100,8 @@ struct DiagnosticsContentView: View {
     let loggingValue: String
     let onToggleLogging: () -> Void
     let onDeleteLogs: () -> Void
-    /// The report Share Logs hands over, read when the share is performed.
-    let export: @Sendable () async throws -> DiagnosticsExportFile
+    /// The file Share Logs hands over, written when the share is performed.
+    let export: @Sendable () async throws -> URL
     /// Debug-only probes; both nil in Release, where the section is absent entirely.
     var onFlushSMBConnections: (() -> Void)? = nil
     var onTriggerTestCrash: (() -> Void)? = nil
@@ -234,14 +234,11 @@ struct DiagnosticsContentView: View {
 /// asynchronous content — and it also gives the share sheet a real file, which is what AirDrop, Mail
 /// and Messages need in order to offer themselves at all.
 private struct DiagnosticsExport: Transferable {
-    let export: @Sendable () async throws -> DiagnosticsExportFile
+    let export: @Sendable () async throws -> URL
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .plainText) { item in
-            let file = try await item.export()
-            let url = URL.temporaryDirectory.appending(path: file.fileName)
-            try file.payload.write(to: url, options: .atomic)
-            return SentTransferredFile(url)
+            SentTransferredFile(try await item.export())
         }
     }
 }
@@ -271,7 +268,7 @@ private struct DiagnosticsExport: Transferable {
             loggingValue: "On",
             onToggleLogging: {},
             onDeleteLogs: {},
-            export: { DiagnosticsExportFile(fileName: "diagnostics.txt", payload: Data()) }
+            export: { URL.temporaryDirectory.appending(path: "diagnostics.txt") }
         )
     }
     .background(BackgroundField.style)
@@ -284,7 +281,7 @@ private struct DiagnosticsExport: Transferable {
             loggingValue: "Off",
             onToggleLogging: {},
             onDeleteLogs: {},
-            export: { DiagnosticsExportFile(fileName: "diagnostics.txt", payload: Data()) }
+            export: { URL.temporaryDirectory.appending(path: "diagnostics.txt") }
         )
     }
     .background(BackgroundField.style)

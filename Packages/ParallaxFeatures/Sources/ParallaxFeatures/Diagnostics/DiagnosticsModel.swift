@@ -53,9 +53,10 @@ public final class DiagnosticsModel {
         await reload()
     }
 
-    /// The report Share Logs hands over, read when the share is performed so it ends at the latest line.
-    public func export() async throws -> DiagnosticsExportFile {
-        try await log.exportFile()
+    /// The file Share Logs hands over, written when the share is performed so it ends at the latest
+    /// line.
+    public func export() async throws -> URL {
+        try await log.writeExport()
     }
 
     /// Runs the foreground SMB flush on demand, so the disconnects a post-resume watchdog kill hangs
