@@ -44,17 +44,14 @@ public actor SnapshotStore {
     private var didPruneStaleVersions = false
     private var didExcludeFromBackup = false
 
-    /// - Parameters:
-    ///   - container: the directory holding every schema version's snapshots. Defaults to
-    ///     `Application Support/Snapshots`; tests pass a temporary directory.
-    ///   - schemaVersion: the version directory to read and write. Defaults to the current
-    ///     schema; tests use it to prove an older version's files are invisible.
-    public init(container: URL? = nil, schemaVersion: Int = SnapshotStore.schemaVersion) {
+    /// - Parameter container: the directory holding every schema version's snapshots.
+    ///   Defaults to `Application Support/Snapshots`.
+    public init(container: URL? = nil) {
         let root = container ?? URL.applicationSupportDirectory.appending(
             path: "Snapshots", directoryHint: .isDirectory
         )
         self.container = root
-        self.versionRoot = root.appending(path: "v\(schemaVersion)", directoryHint: .isDirectory)
+        self.versionRoot = root.appending(path: "v\(Self.schemaVersion)", directoryHint: .isDirectory)
     }
 
     // MARK: - Reading

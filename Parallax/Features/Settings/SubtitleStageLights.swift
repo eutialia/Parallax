@@ -1,3 +1,4 @@
+import ParallaxFeatures
 import ParallaxPlayback
 import ParallaxSubtitles
 import SwiftUI
@@ -97,7 +98,7 @@ struct SubtitleStageLights: View {
 #Preview("Subtitle stage lights — over menu", traits: .fixedLayout(width: 393, height: 852)) {
     ZStack {
         BackgroundField.style
-        SubtitleControlsList(style: .standard, onChange: { _ in })
+        SubtitleControlsList(groups: SubtitleOptionGroup.all(for: .standard), onPick: { _ in })
             .frame(maxWidth: 540)
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.top, 60)

@@ -15,19 +15,34 @@ public final class DiagnosticsHandoffModel {
 
     public private(set) var phase = Phase.starting
 
-    private let edge: DiagnosticsEdge
+    /// The address to type into a browser while serving. The `http://` stays: a bare `host:port`
+    /// typed into Safari's unified address bar can be taken for a search term, and a search result
+    /// is a much worse dead end than seven extra characters.
+    public var address: String? {
+        guard case .serving(let endpoint) = phase else { return nil }
+        return "http://\(endpoint.hostAndPort)"
+    }
 
-    init(edge: DiagnosticsEdge) {
-        self.edge = edge
+    public var footer: String {
+        guard case .serving = phase else { return "Both devices must be on the same network." }
+        return "Both devices must be on the same network. This stops as soon as you leave this screen."
+    }
+
+    private let log: DiagnosticsLog
+    private let makeServer: @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing
+
+    init(log: DiagnosticsLog, makeServer: @escaping @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing) {
+        self.log = log
+        self.makeServer = makeServer
     }
 
     /// What the screen's `.task` runs. Cancelling it, the screen going away, stops the server in
     /// whichever step it has reached: the URL lives exactly as long as the screen.
     public func run() async {
         do {
-            let export = try await edge.export()
+            let export = try await log.exportFile()
             try Task.checkCancellation()
-            let server = edge.makeHandoffServer(export)
+            let server = makeServer(export)
             await serve(server)
             await server.stop()
         } catch where Task.isCancelled {

@@ -1,13 +1,12 @@
 import Foundation
+import ParallaxCore
 import ParallaxCoreTestSupport
 import Testing
-@testable import ParallaxCore
 
-/// The fake is what every store-layer suite in this repo (and in ParallaxJellyfin) actually runs
-/// against, and the app target keeps a deliberate second copy of it. Nothing pinned its behaviour
-/// until now, so a drift between the two copies — or between the fake and the real `Keychain` —
-/// would have surfaced as a mystery failure in an unrelated suite.
-@Suite("FakeKeychain contract")
+/// What only the fake does: the scripting a store-layer case uses to stand in for a keychain that
+/// faults or loses an item, and the call records it asserts on. What it shares with the real
+/// keychain is `KeychainContractTests`.
+@Suite("FakeKeychain scripting")
 struct FakeKeychainTests {
     private struct Token: Codable, Equatable, Sendable {
         let access: String
@@ -17,24 +16,7 @@ struct FakeKeychainTests {
     private let key = KeychainKey<Token>(account: "server-1")
     private let token = Token(access: "a", refresh: "b")
 
-    @Test("a stored value reads back through the same JSON path the real keychain uses")
-    func storeAndRead() async throws {
-        let keychain = FakeKeychain()
-        try await keychain.store(token, for: key)
-
-        let read = try await keychain.read(key)
-        #expect(read == token)
-        #expect(keychain.storeCalls == [key.account])
-    }
-
-    /// An unconfigured account behaves like `errSecItemNotFound`: a CONFIRMED nil, not a fault.
-    @Test("an unconfigured account reads as confirmed-absent")
-    func unconfiguredAccountIsAbsent() async throws {
-        let read = try await FakeKeychain().read(key)
-        #expect(read == nil)
-    }
-
-    @Test("an explicitly absent account also reads nil")
+    @Test("an account scripted absent reads nil over a stored value")
     func explicitAbsence() async throws {
         let keychain = FakeKeychain()
         try await keychain.store(token, for: key)
@@ -47,7 +29,7 @@ struct FakeKeychainTests {
     /// The distinction the store layer depends on: a read FAULT (locked device, missing
     /// entitlement) must throw rather than reading as an absence, so callers never prune a
     /// persisted record on the strength of a failed read.
-    @Test("a programmed read fault throws instead of reading as absent")
+    @Test("a scripted read fault throws instead of reading as absent")
     func readFaultThrows() async {
         struct ReadFault: Error {}
         let keychain = FakeKeychain()
@@ -58,54 +40,43 @@ struct FakeKeychainTests {
         }
     }
 
-    @Test("delete removes the value and records the account")
-    func delete() async throws {
+    @Test("a scripted store fault throws and keeps the value stored before it, until it is lifted")
+    func storeFaultThrows() async throws {
+        struct StoreFault: Error {}
         let keychain = FakeKeychain()
         try await keychain.store(token, for: key)
-        try await keychain.delete(key)
+        keychain.setStoreError(StoreFault())
 
-        let read = try await keychain.read(key)
-        #expect(read == nil)
-        #expect(keychain.deleteCalls == [key.account])
+        await #expect(throws: StoreFault.self) {
+            try await keychain.store(Token(access: "c", refresh: "d"), for: key)
+        }
+        #expect(try await keychain.read(key) == token)
+
+        keychain.setStoreError(nil)
+        try await keychain.store(Token(access: "c", refresh: "d"), for: key)
+        #expect(try await keychain.read(key) == Token(access: "c", refresh: "d"))
     }
 
-    @Test("storing twice overwrites, matching the real keychain's update-on-add")
-    func storeOverwrites() async throws {
-        let keychain = FakeKeychain()
-        try await keychain.store(token, for: key)
-        try await keychain.store(Token(access: "new", refresh: "new"), for: key)
-
-        let read = try await keychain.read(key)
-        #expect(read?.access == "new")
-        #expect(keychain.storeCalls.count == 2)
-    }
-
-    /// Behaviour is keyed by ACCOUNT, so two keys of the same shape stay independent — the
-    /// multi-server store relies on exactly that.
-    @Test("accounts are independent of each other")
-    func accountsAreIndependent() async throws {
-        let keychain = FakeKeychain()
-        let other = KeychainKey<Token>(account: "server-2")
-
-        try await keychain.store(token, for: key)
-        try await keychain.store(token, for: other)
-
-        try await keychain.delete(key)
-
-        #expect(try await keychain.read(key) == nil)
-        #expect(try await keychain.read(other) == token, "deleting one account must not touch another")
-        #expect(keychain.deleteCalls == [key.account])
-    }
-
-    /// The programmable seed path encodes through the same JSON as `store`, so a seeded value and
-    /// a stored one are indistinguishable to a reader.
-    @Test("a seeded value reads back like a stored one")
+    @Test("a seeded value reads back like a stored one and is not recorded as a store")
     func seededValueMatchesStored() async throws {
         let keychain = FakeKeychain()
         try keychain.setValue(token, for: key)
 
         let read = try await keychain.read(key)
         #expect(read == token)
-        #expect(keychain.storeCalls.isEmpty, "seeding is not a store call")
+        #expect(keychain.storeCalls.isEmpty)
+    }
+
+    @Test("every store and delete is recorded by account, in order")
+    func callsAreRecorded() async throws {
+        let keychain = FakeKeychain()
+        let other = KeychainKey<Token>(account: "server-2")
+        try await keychain.store(token, for: key)
+        try await keychain.store(token, for: other)
+        try await keychain.store(token, for: key)
+        try await keychain.delete(other)
+
+        #expect(keychain.storeCalls == [key.account, other.account, key.account])
+        #expect(keychain.deleteCalls == [other.account])
     }
 }

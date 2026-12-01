@@ -60,18 +60,19 @@ private struct FileBrowseLevelView: View {
 
     var body: some View {
         Group {
-            switch model.setup {
-            case .open:
-                content
-            case .failed(let message, let isCredentialLoss):
-                StatusStateView(
-                    title: "Can't Open \(path.ref.data.shareNoun.capitalized)",
-                    systemImage: "externaldrive.badge.xmark",
-                    message: message,
-                    action: isCredentialLoss ? passwordRecoveryAction : nil
-                )
-            case .opening:
+            switch model.screen {
+            case .loading:
                 loadingSkeleton
+            case .wall:
+                listedLevel
+            case .cantOpen(let notice), .shareUnavailable(let notice):
+                status(notice, systemImage: "externaldrive.badge.xmark")
+            case .signInRefused(let notice):
+                status(notice, systemImage: "key.slash")
+            case .folderFailed(let notice):
+                status(notice, systemImage: "exclamationmark.triangle")
+            case .empty(let notice):
+                status(notice, systemImage: "folder")
             }
         }
         // tvOS deliberately carries NO in-content title, matching `LibraryGridView` (a tvOS
@@ -81,7 +82,7 @@ private struct FileBrowseLevelView: View {
         // chrome, a known trade against the broken-sidebar-over-push bug it exists to avoid. iOS
         // keeps the inline bar title (the current folder name) for drill-down orientation.
         #if !os(tvOS)
-        .navigationTitle(levelTitle)
+        .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         // Recursion: drilling into a folder pushes a child `FileBrowsePath`, which lands back here a
@@ -100,8 +101,7 @@ private struct FileBrowseLevelView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 FileBrowseSortButton(
-                    field: model.sortField,
-                    direction: model.sortDirection,
+                    menu: model.sortMenu,
                     onSelectField: { model.sortField = $0 },
                     onSelectDirection: { model.sortDirection = $0 }
                 )
@@ -124,18 +124,18 @@ private struct FileBrowseLevelView: View {
         // listing — fast and stale-tolerant. It runs for as long as the level is on screen, so
         // SwiftUI cancelling it on a push or pop withdraws the level's thumbnail work.
         .task { await model.appear() }
-        .onDisappear { model.isOnScreen = false }
+        .onDisappear { model.disappear() }
     }
 
-    /// The recovery affordance both password-shaped failure states offer: re-enter the saved
-    /// password for this server without removing it.
-    private var passwordRecoveryAction: StatusStateView.Action {
-        StatusStateView.Action("Enter Password…") { isEnteringPassword = true }
-    }
-
-    /// Inline title: the current folder's name (last path component), or the share name at the root.
-    private var levelTitle: String {
-        path.path.split(separator: "/").last.map(String.init) ?? path.share
+    private func status(_ notice: FileBrowseNotice, systemImage: String) -> StatusStateView {
+        StatusStateView(
+            title: notice.title,
+            systemImage: systemImage,
+            message: notice.message,
+            action: notice.passwordRecovery.map { label in
+                StatusStateView.Action(label) { isEnteringPassword = true }
+            }
+        )
     }
 
     /// Rows of thumbnails warmed BEYOND the tile that just appeared — a perception buffer, not the
@@ -149,56 +149,6 @@ private struct FileBrowseLevelView: View {
         prefetchLookaheadRows * AppLayout.landscapeGridColumns(idiom: idiom)
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if model.folders.isEmpty, model.media.isEmpty {
-            emptyLevel
-        } else {
-            listedLevel
-        }
-    }
-
-    /// Nothing listed: still loading, failed, or a genuinely empty folder.
-    @ViewBuilder
-    private var emptyLevel: some View {
-        switch model.listing {
-        case .loading:
-            loadingSkeleton
-        case .failed(let failure):
-            if failure.isSignInRefusal {
-                // SIGN-IN refusal (libsmb2 EPERM — stale/lost stored password) at ANY depth: a
-                // password can go stale server-side while the user is folders deep, and walking
-                // back to the share root to find the repair is a maze. The share isn't gone, the
-                // server rejected the session. Same recovery copy as the Settings share list so
-                // both surfaces give one answer.
-                StatusStateView(
-                    title: "Sign-In Refused",
-                    systemImage: "key.slash",
-                    message: "\(path.ref.data.host) rejected the sign-in. Enter the password again to reconnect.",
-                    action: passwordRecoveryAction
-                )
-            } else if path.path.isEmpty, !failure.explainsItself {
-                // Share-root failure: the share itself wouldn't open — gone server-side (the same
-                // orphan the Settings share list now surfaces as removable) or the server's
-                // unreachable. A dedicated warning beats the generic per-folder error and points at
-                // the recovery; deeper folders keep the plain "Couldn't open" with the raw reason.
-                StatusStateView(
-                    title: "\(path.ref.data.shareNoun.capitalized) Unavailable",
-                    systemImage: "externaldrive.badge.xmark",
-                    message: "The \(path.share) \(path.ref.data.shareNoun) isn’t available on \(path.ref.data.host). It may be offline, renamed, or no longer shared. If it’s gone for good, remove it from this server in Settings."
-                )
-            } else {
-                StatusStateView.failure("Couldn't open \(levelTitle)", message: failure.message)
-            }
-        case .idle, .revalidating, .listed:
-            StatusStateView(
-                title: "Nothing Here",
-                systemImage: "folder",
-                message: "This folder has no subfolders or playable media."
-            )
-        }
-    }
-
     private var listedLevel: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -209,15 +159,17 @@ private struct FileBrowseLevelView: View {
                 // trap this scoping avoids; mirrors `LibraryGridView.gridScrollContent`, whose
                 // header controls sit outside its own `MediaGrid`-scoped modifier).
                 #if os(tvOS)
-                FileBrowseSortHeader(field: $model.sortField, direction: $model.sortDirection)
+                FileBrowseSortHeader(
+                    menu: model.sortMenu,
+                    onSelectField: { model.sortField = $0 },
+                    onSelectDirection: { model.sortDirection = $0 }
+                )
                 #endif
                 FileBrowseGrid(
-                    folders: model.folders,
-                    media: model.media,
+                    folders: model.folderGroup,
+                    videos: model.videoGroup,
                     artwork: model.artwork,
-                    ref: path.ref,
-                    share: path.share,
-                    parentPath: path.path,
+                    level: path,
                     artworkProvider: app.services.mediaArtworkProvider,
                     onMediaTileAppeared: { model.prefetchWindow(from: $0, lookahead: prefetchLookahead) },
                     onPlay: { model.play($0) }
@@ -233,7 +185,7 @@ private struct FileBrowseLevelView: View {
         }
         // The share ROOT keeps the tvOS tab chrome, so it takes the root-chrome bypass to rest
         // at the same y as the chrome-less pushed levels — see `mediaWallContentMargins`.
-        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.path.isEmpty)
+        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.isShareRoot)
     }
 
     /// The listing placeholder both loading branches show (building the lister, and the first
@@ -246,7 +198,7 @@ private struct FileBrowseLevelView: View {
             FileBrowseLoadingSkeleton()
         }
         .scrollDisabled(true)
-        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.path.isEmpty)
+        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.isShareRoot)
     }
 }
 
@@ -256,18 +208,15 @@ private struct FileBrowseLevelView: View {
 /// the same `FileThumbnailTile` the library grid uses, wrapped in a play button. Each kind is its own
 /// titled section so the boundary reads as an intentional group break, not a ragged half-empty row.
 struct FileBrowseGrid: View {
-    let folders: [FileEntry]
-    let media: [Item]
+    let folders: RowGroup<FileEntry>?
+    let videos: RowGroup<Item>?
     /// Strict per-item sidecar-image matches (keyed by `ItemID`); threaded into each tile so the
     /// provider prefers a real poster over a frame-grab. Only matched items appear.
     var artwork: [ItemID: FileEntry] = [:]
-    let ref: FileServerRef
-    let share: String
-    /// Share-relative path of the level being shown — a child folder's path is `parentPath/name`
-    /// (or just `name` at the root).
-    let parentPath: String
+    /// The level being shown.
+    let level: FileBrowsePath
     let artworkProvider: MediaArtworkProvider
-    /// Fired when a media tile materialises in the lazy grid (its index in `media`) — drives the
+    /// Fired when a media tile materialises in the lazy grid (its index in `videos`) — drives the
     /// owner's viewport-ahead prefetch window. Optional so previews need no prefetch plumbing.
     var onMediaTileAppeared: ((Int) -> Void)? = nil
     let onPlay: (Item) -> Void
@@ -279,11 +228,11 @@ struct FileBrowseGrid: View {
         // (4-up on iPad). The section header turns the folder→media boundary into a deliberate break
         // (an incomplete folder row otherwise just reads as ragged empty space).
         VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
-            if !folders.isEmpty {
-                FileBrowseSection("Folders") {
+            if let folders {
+                FileBrowseSection(folders.title) {
                     LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
-                        ForEach(folders, id: \.self) { folder in
-                            NavigationLink(value: childPath(folder.name)) {
+                        ForEach(folders.rows, id: \.self) { folder in
+                            NavigationLink(value: level.child(named: folder.name)) {
                                 FolderBrowseCard(name: folder.name)
                             }
                             // `pressableTileButton()`: iOS press-scale to match the same bounded,
@@ -300,17 +249,17 @@ struct FileBrowseGrid: View {
                     .tvFocusSection()
                 }
             }
-            if !media.isEmpty {
-                FileBrowseSection("Videos") {
+            if let videos {
+                FileBrowseSection(videos.title) {
                     LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
                         // Indexed so a cell's materialisation can report its position for the
                         // prefetch window; identity stays the item's own id (not the offset), so
                         // moves under a re-sort animate as moves, not wholesale replacements.
-                        ForEach(Array(media.enumerated()), id: \.element.id) { index, item in
+                        ForEach(videos.rows.enumerated(), id: \.element.id) { index, item in
                             Button { onPlay(item) } label: {
                                 // `.lockup()`: sibling label children on tvOS so the filename
                                 // nudges clear of the focus lift (contained on iOS).
-                                FileThumbnailTile(item: item, ref: ref, provider: artworkProvider, sidecar: artwork[item.id], aspectRatio: MediaImage.landscape)
+                                FileThumbnailTile(item: item, ref: level.ref, provider: artworkProvider, sidecar: artwork[item.id], aspectRatio: MediaImage.landscape)
                                     .lockup()
                             }
                             // Same artwork-tile idiom as the library grid/search results — press-scale
@@ -331,11 +280,6 @@ struct FileBrowseGrid: View {
     }
 
     private var columns: [GridItem] { fileBrowseGridColumns(idiom: idiom) }
-
-    private func childPath(_ name: String) -> FileBrowsePath {
-        let child = parentPath.isEmpty ? name : "\(parentPath)/\(name)"
-        return FileBrowsePath(ref: ref, share: share, path: child)
-    }
 }
 
 /// A titled group in the file-server browse wall (Folders / Videos). Reuses the Settings section-header
@@ -455,11 +399,9 @@ private struct FileBrowseGridPreview: View {
         NavigationStack {
             ScrollView {
                 FileBrowseGrid(
-                    folders: folders,
-                    media: media,
-                    ref: ref,
-                    share: "Media",
-                    parentPath: "Anime",
+                    folders: RowGroup(title: "Folders", rows: folders),
+                    videos: RowGroup(title: "Videos", rows: media),
+                    level: FileBrowsePath(ref: ref, share: "Media", path: "Anime"),
                     artworkProvider: MediaArtworkProvider(
                         thumbnailer: MediaThumbnailer(),
                         serverStore: ServerStore(

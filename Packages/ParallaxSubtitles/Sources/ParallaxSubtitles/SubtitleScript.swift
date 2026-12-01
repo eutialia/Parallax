@@ -51,14 +51,10 @@ enum SubtitleScript {
         /// Fallbacks in preference order (`SubtitleFontBundle.symbolFallbackOrder`).
         let candidates: [String]
 
-        static let none = SymbolRouting(styleFamily: "", candidates: [])
-
         /// The family to draw `scalar` with, or nil when the style face already
         /// covers it (or nothing does).
         func family(for scalar: Unicode.Scalar) -> String? {
-            guard !candidates.isEmpty,
-                  !SubtitleFontBundle.covers(scalar.value, family: styleFamily)
-            else { return nil }
+            guard !SubtitleFontBundle.covers(scalar.value, family: styleFamily) else { return nil }
             return candidates.first { SubtitleFontBundle.covers(scalar.value, family: $0) }
         }
     }
@@ -82,9 +78,7 @@ enum SubtitleScript {
     /// across a space anyway, and bidi is computed over the whole line, not per
     /// font run. Full-width CJK punctuation is not affected — it is inside the
     /// CJK blocks and claimed before this point.
-    static func classify(
-        _ scalar: Unicode.Scalar, routing: SymbolRouting = .none
-    ) -> Class? {
+    static func classify(_ scalar: Unicode.Scalar, routing: SymbolRouting) -> Class? {
         switch scalar.properties.generalCategory {
         case .nonspacingMark, .spacingMark, .enclosingMark, .format: return nil
         default: break
@@ -102,7 +96,7 @@ enum SubtitleScript {
 
     /// The class of a `Character`, decided by its first scalar — the base of a
     /// grapheme cluster, which is what the marks after it inherit from.
-    static func classify(_ character: Character, routing: SymbolRouting = .none) -> Class? {
+    static func classify(_ character: Character, routing: SymbolRouting) -> Class? {
         character.unicodeScalars.first.flatMap { classify($0, routing: routing) }
     }
 

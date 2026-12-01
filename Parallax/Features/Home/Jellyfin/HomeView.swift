@@ -3,18 +3,9 @@ import ParallaxJellyfin
 import ParallaxCore
 import ParallaxFeatures
 
-/// `HomeView.content`'s branch discriminator — see `crossfadeStateSwap`.
-private enum HomeContentPhase: Hashable {
-    case skeleton
-    case loaded
-    case failed
-    case unavailable
-}
-
 /// Home renders `AppModel.home`, which both navigation roots load through
 /// `AppModel.loadSources()`; the view itself fetches nothing.
 struct HomeView: View {
-    @Environment(AppRouter.self) private var router
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
     // Reference-type scroll channel: the per-frame scroll value lives on an @Observable so a
@@ -39,7 +30,7 @@ struct HomeView: View {
             content
                 // iOS-only crossfade of the whole skeleton→loaded/failed/unavailable swap; see
                 // `crossfadeStateSwap`. tvOS hard-cuts as before.
-                .crossfadeStateSwap(contentPhase)
+                .crossfadeStateSwap(app.homeScreen)
         }
         // Feed the hero band its stretch + parallax scroll channel (shared with the detail
         // headers — see `heroScrollChannel` for the geometry math).
@@ -119,12 +110,12 @@ struct HomeView: View {
     /// without a band parks content under the tvOS pill; a band without the bleed reserves a
     /// stray safe-area strip above it).
     private func showsHero(_ vm: HomeViewModel) -> Bool {
-        !vm.heroFeed.isEmpty && !Self.forceHeroless
+        vm.showsHero && !Self.forceHeroless
     }
 
     private var showsHeroBleed: Bool {
-        switch contentPhase {
-        case .skeleton: return true
+        switch app.homeScreen {
+        case .loading: return true
         case .loaded: return viewModel.map(showsHero) ?? false
         case .failed, .unavailable: return false
         }
@@ -134,7 +125,7 @@ struct HomeView: View {
     /// covers the SKELETON: the skeleton draws its own full-bleed placeholder and has no feed for
     /// the backdrop to render.
     private var showsHeroBackdrop: Bool {
-        guard case .loaded = contentPhase, let vm = viewModel else { return false }
+        guard case .loaded = app.homeScreen, let vm = viewModel else { return false }
         return showsHero(vm)
     }
 
@@ -149,33 +140,32 @@ struct HomeView: View {
         )
     }
 
-    /// Discriminates which top-level branch of `content` is showing, for `crossfadeStateSwap`.
-    /// Deliberately NOT `vm.state` itself (payload-carrying, not `Hashable`) — both loading
-    /// branches (the pre-session bootstrap skeleton and `vm.state`'s own `.idle`/`.loading`)
-    /// collapse to the same `.skeleton` case, since they render the identical placeholder.
-    private var contentPhase: HomeContentPhase {
-        if let vm = viewModel {
-            switch vm.state {
-            case .idle, .loading: return .skeleton
-            case .loaded: return .loaded
-            case .failed: return .failed
-            }
-        } else if router.destination == .home, router.activeServerID == nil {
-            return .unavailable
-        } else {
-            return .skeleton
-        }
-    }
-
     @ViewBuilder
     private var content: some View {
         if let vm = viewModel {
             @Bindable var vm = vm
-            Group {
-            switch vm.state {
-            case .idle, .loading:
-                HomeLoadingSkeleton()
-            case .loaded:
+            screen(vm)
+                .alert(
+                    HomeViewModel.favoriteErrorTitle,
+                    isPresented: $vm.isShowingFavoriteError,
+                    presenting: vm.favoriteErrorMessage
+                ) { _ in
+                    Button("Dismiss", role: .cancel) { }
+                } message: { message in
+                    Text(message)
+                }
+        } else {
+            screen(nil)
+        }
+    }
+
+    @ViewBuilder
+    private func screen(_ vm: HomeViewModel?) -> some View {
+        switch app.homeScreen {
+        case .loading:
+            HomeLoadingSkeleton()
+        case .loaded:
+            if let vm {
                 // A plain VStack, NOT LazyVStack: the tvOS hero is a full-viewport band, so the
                 // shelves sit entirely below the fold — a lazy stack never builds them, leaving
                 // nothing focusable to move DOWN to (focus got stuck in the hero) and an unstable
@@ -201,28 +191,13 @@ struct HomeView: View {
                 // below the pill band via the honored safe area; the hero case fills the top.
                 .padding(.top, showsHeroBleed || idiom == .tv ? 0 : Space.s22)
                 .padding(.bottom, Space.s30)
-            case .failed(let message):
-                StatusStateView.failure("Couldn't load Home", message: message)
             }
-            }
-            .alert(
-                "Couldn't update favorite",
-                isPresented: $vm.isShowingFavoriteError,
-                presenting: vm.favoriteErrorMessage
-            ) { _ in
-                Button("Dismiss", role: .cancel) { }
-            } message: { message in
-                Text(message)
-            }
-        } else if router.destination == .home, router.activeServerID == nil {
-            // Reached Home with no Jellyfin session feeding it — an SMB-only /
-            // non-Jellyfin config. Distinct from the skeleton below, which is the
-            // transient bootstrapping state (still resolving the active session).
+        case .failed(let message):
+            StatusStateView.failure(HomeScreen.failureTitle, message: message)
+        case .unavailable:
             // `StatusStateView` fills the viewport and centers itself, so it reads as a
             // deliberate empty state rather than content pinned under the status bar.
             HomeUnavailableView()
-        } else {
-            HomeLoadingSkeleton()
         }
     }
 }
@@ -244,24 +219,14 @@ private struct HomeShelves: View {
         // region (`tvContentInset()`), so focusable shelf cards aren't clipped by
         // overscan. No-op on iOS.
         VStack(alignment: .leading, spacing: Space.s30) {
-            if !vm.continueWatching.isEmpty {
-                MetadataRow(title: "Continue Watching", items: vm.continueWatching, tileWidth: AppLayout.shelfTileWidth(idiom: idiom)) { sourced in
-                    homeShelfTile(sourced, showProgress: true)
+            ForEach(vm.shelves) { section in
+                MetadataRow(title: section.title, items: section.items, tileWidth: AppLayout.shelfTileWidth(idiom: idiom)) { sourced in
+                    homeShelfTile(sourced, on: section.shelf)
                 }
-                .prefetchArtwork(groups: shelfArtworkGroups(vm.continueWatching))
+                .prefetchArtwork(groups: shelfArtworkGroups(section.items))
             }
-            if !vm.nextUp.isEmpty {
-                MetadataRow(title: "Next Up", items: vm.nextUp, tileWidth: AppLayout.shelfTileWidth(idiom: idiom)) { sourced in
-                    homeShelfTile(sourced, showProgress: false)
-                }
-                .prefetchArtwork(groups: shelfArtworkGroups(vm.nextUp))
-            }
-            if vm.heroFeed.isEmpty && vm.continueWatching.isEmpty && vm.nextUp.isEmpty {
-                StatusStateView(
-                    title: "Nothing here yet",
-                    systemImage: "play.slash",
-                    message: "Play something from your library and it will appear here."
-                )
+            if let empty = vm.emptyState {
+                StatusStateView(title: empty.title, systemImage: "play.slash", message: empty.message)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -290,7 +255,7 @@ private struct HomeShelves: View {
     }
 
     @ViewBuilder
-    private func homeShelfTile(_ sourced: SourcedItem, showProgress: Bool) -> some View {
+    private func homeShelfTile(_ sourced: SourcedItem, on shelf: HomeShelfTile.Shelf) -> some View {
         // Every tile resolves ITS OWN server: Home mixes servers now, so a screen-level session
         // would build server B's poster URL against server A's host and bearer token.
         // `jellyfinSession` is non-nil for everything Home can hold today — SMB has no
@@ -299,55 +264,21 @@ private struct HomeShelves: View {
         // carry file-source hits in.
         if let session = sourced.jellyfinSession {
             let item = sourced.item
+            let tile = HomeShelfTile(item: item, on: shelf)
             // Home is play-first: a movie tile plays (and resumes) immediately instead of opening
             // detail. Episodes already play; series still need detail to pick an episode.
             ItemNavigator(item: item, session: session, movieTap: .plays) {
-                // The footer-only tile (metadata nil ⇒ thumbnail alone): a Home poster carries its
-                // caption + progress ON the image, no below-tile text (the one-text-region law).
                 MediaTile(
-                    title: item.displayTitle,
+                    text: tile.text,
                     imageRef: item.homeShelfImageRef,
                     session: session,
                     aspectRatio: MediaImage.poster,
                     maxImageWidth: HomeShelf.imageMaxWidth,
                     // Trim the request to the tile's actual point width × display scale (capped at
                     // the @3x ceiling), so a 2x panel doesn't decode the full @3x thumb.
-                    maxImageRenderWidth: AppLayout.shelfTileWidth(idiom: idiom),
-                    footer: MediaThumbnail.Footer.make(
-                        caption: homeShelfCaption(item, showProgress: showProgress),
-                        progress: showProgress ? tileProgress(item) : nil
-                    ),
-                    metadata: nil
+                    maxImageRenderWidth: AppLayout.shelfTileWidth(idiom: idiom)
                 )
             }
-        }
-    }
-
-    private func homeShelfCaption(_ item: Item, showProgress: Bool) -> String? {
-        switch item {
-        case .episode(let e):
-            if showProgress {
-                // Continue Watching — time remaining only; no total runtime fallback.
-                return e.shelfFooterCaption(showRuntimeLength: false)
-            }
-            // Next Up — episode index + total runtime.
-            return e.shelfFooterCaption(showTimeRemaining: false)
-        case .movie, .series:
-            guard showProgress,
-                  let minutes = item.userData.remainingMinutes(runtime: item.runtime) else { return nil }
-            return "\(minutes) min left"
-        }
-    }
-
-    private func tileProgress(_ item: Item) -> Double? {
-        switch item {
-        case .episode(let e):
-            return e.shelfPlaybackProgress
-        case .movie:
-            let runtimeTicks = item.runtime.map { Int64($0.components.seconds) * 10_000_000 }
-            return item.userData.playedFraction(runtimeTicks: runtimeTicks)
-        case .series:
-            return nil
         }
     }
 }

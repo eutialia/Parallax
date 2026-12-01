@@ -6,8 +6,7 @@ public protocol JellyfinClientFactory: Sendable {
 
 public actor DefaultJellyfinClientFactory: JellyfinClientFactory {
     private let identityProvider: DeviceIdentityProvider
-    /// The transport clients built here run on. Defaulted to `.default` so production is
-    /// unchanged; tests hand in a configuration carrying a stub `URLProtocol`.
+    /// The transport clients built here run on.
     private let sessionConfiguration: URLSessionConfiguration
     private let clock: any Clock<Duration>
 

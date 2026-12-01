@@ -8,8 +8,11 @@ import ParallaxFileBrowse
 import ParallaxPlayback
 
 extension AppEnvironment {
-    static func live() -> AppEnvironment {
-        let startupTuningStore = StartupTuningStore()
+    /// Public because it is the app's end: the adapters ParallaxFeatures calls are reached
+    /// through it, and the app's tests enter here as `AppModel` does. Its retained log is not
+    /// started: the app starts it, once, at launch.
+    public static func live() -> AppEnvironment {
+        let startupTuningStore = StartupTuningStore(defaults: .standard)
         let clock = ContinuousClock()
         return AppEnvironment(
             keychain: Keychain(service: "com.lhdev.parallax"),
@@ -53,6 +56,7 @@ extension AppEnvironment {
             clientName: "Parallax",
             deviceName: UIDevice.current.model,
             appVersion: AppInfo.shortVersion,
+            appBuild: AppInfo.build,
             launchReveal: {
                 #if os(tvOS)
                 .homeAndLibraries
@@ -60,7 +64,19 @@ extension AppEnvironment {
                 .home
                 #endif
             }(),
-            diagnostics: .live
+            diagnosticsLog: liveDiagnosticsLog(),
+            makeDiagnosticsHandoff: { DiagnosticsHandoffServer(payload: $0.payload, fileName: $0.fileName) }
+        )
+    }
+
+    /// The retained log under Caches, on the clock that keeps running while the device sleeps.
+    private static func liveDiagnosticsLog() -> DiagnosticsLog {
+        DiagnosticsLog(
+            directory: .cachesDirectory.appending(path: "Diagnostics", directoryHint: .isDirectory),
+            exportDirectory: FileManager.default.temporaryDirectory,
+            defaults: .standard,
+            clock: ContinuousClock(),
+            now: { Date() }
         )
     }
 }

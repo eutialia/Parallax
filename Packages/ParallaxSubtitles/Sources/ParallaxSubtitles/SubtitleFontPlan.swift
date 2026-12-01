@@ -66,7 +66,7 @@ struct SubtitleFontPlan {
 
     /// The family a run of `runClass` on `line` must be tagged with, or nil when
     /// it already renders from the style font.
-    func family(forRun runClass: SubtitleScript.Class, line: String, scope: Scope = .allRuns) -> String? {
+    func family(forRun runClass: SubtitleScript.Class, line: String, scope: Scope) -> String? {
         let family: String
         switch runClass {
         case .common:

@@ -79,8 +79,8 @@ public nonisolated enum ArtworkAccent {
         return accent(in: image)
     }
 
-    /// `CGImage → accent`. Split from the decode so a test can hand it an image it drew itself.
-    public static func accent(in image: CGImage) -> AccentHSB? {
+    /// `CGImage → accent`, after the decode.
+    static func accent(in image: CGImage) -> AccentHSB? {
         dominant(in: image).flatMap(normalized)
     }
 
@@ -99,7 +99,7 @@ public nonisolated enum ArtworkAccent {
     /// Artwork with no chroma anywhere falls through to the plain mean, whose saturation is ~0
     /// and which `normalized` therefore rejects. That keeps the "this has no colour" verdict in
     /// exactly one place instead of splitting it across both stages.
-    public static func dominant(in image: CGImage) -> AccentHSB? {
+    static func dominant(in image: CGImage) -> AccentHSB? {
         guard let pixels = downsample(image) else { return nil }
 
         var buckets = [HueVote](repeating: .zero, count: hueBuckets)
@@ -154,7 +154,7 @@ public nonisolated enum ArtworkAccent {
     ///   the legible band — a deep muddy maroon comes back as a lighter red of the same hue. The
     ///   band is deliberately loose: this is a legibility repair, not a restyling, and the accent
     ///   has to still look like the poster it came out of.
-    public static func normalized(_ hsb: AccentHSB) -> AccentHSB? {
+    static func normalized(_ hsb: AccentHSB) -> AccentHSB? {
         guard hsb.saturation >= graySaturationFloor else { return nil }
         return AccentHSB(
             hue: hsb.hue,
@@ -168,7 +168,7 @@ public nonisolated enum ArtworkAccent {
     /// RGB → HSB, on 0...1 components. Hand-rolled rather than routed through `UIColor` so it
     /// is a pure function of three doubles: no colour space to resolve, no trait environment,
     /// and testable without a running app.
-    public static func hsb(red: Double, green: Double, blue: Double) -> AccentHSB {
+    static func hsb(red: Double, green: Double, blue: Double) -> AccentHSB {
         let high = max(red, green, blue)
         let low = min(red, green, blue)
         let chroma = high - low

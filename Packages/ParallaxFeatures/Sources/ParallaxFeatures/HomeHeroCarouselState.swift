@@ -67,6 +67,11 @@ public final class HomeHeroCarouselState {
     }
 
     /// One drag or flick moves at most one page: clamp the target to ±1 around where it began.
+    /// The displayed page folded into `0..<count`: the carousel pages forward without end.
+    public func page(of count: Int) -> Int {
+        count > 0 ? ((displayedPage % count) + count) % count : 0
+    }
+
     private func clampedPage(_ raw: Double, around start: Double) -> Double {
         min(start + 1, max(start - 1, raw))
     }

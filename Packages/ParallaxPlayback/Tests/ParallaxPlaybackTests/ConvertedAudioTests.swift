@@ -1,15 +1,14 @@
+// No end reaches: a WMA Pro opening whose frames decode with no time, which ffmpeg cannot encode.
 import Foundation
+import ParallaxCore
 import Testing
 @testable import ParallaxPlayback
 
-/// An opening that decodes to frames with no time, which a WMA Pro file has and no file a test
-/// host can make does: ffmpeg does not encode WMA Pro. A Vorbis opening stands in, its packets'
-/// times taken away.
 @Suite("Converted audio")
 struct ConvertedAudioTests {
     @Test("a stream whose opening decodes to frames with no time starts at its first packet's time")
     func untimedOpeningStartsAtItsFirstPacket() async throws {
-        let demuxer = try await BridgeFixture.demuxer("vorbis")
+        let demuxer = try await MediaDemuxer.open(InMemoryRandomAccessReader(data: BridgeFixture.data("vorbis")))
         let stream = try #require(demuxer.streams.first { $0.kind == .audio })
         let packets = try await demuxer.packets(stream.index, from: 0, to: 1)
         // A Vorbis decoder gives nothing for its first packet, so no frame is timed.

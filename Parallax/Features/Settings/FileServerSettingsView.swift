@@ -32,8 +32,6 @@ struct FileServerSettingsView: View {
     /// the add-server form uses for its share picker).
     @State private var isEnteringPassword = false
 
-    private var loadState: FileServerSettingsModel.LoadState { model.loadState }
-    private var enabledShares: Set<String> { model.enabledShares }
 
     // MARK: - tvOS focus
 
@@ -46,19 +44,13 @@ struct FileServerSettingsView: View {
 
     // MARK: - Derived
 
-    private var host: String { ref.data.host }
-
-    private var account: String { ref.data.username.isEmpty ? "Guest" : ref.data.username }
-
     private var connectionPill: StatusPillData {
-        switch loadState {
-        case .loading:
-            return StatusPillData(lead: .led(Color.tertiaryLabel), text: "Connecting…")
-        case .failed:
-            return StatusPillData(lead: .led(Color.destructive), text: "Can't connect")
-        case .loaded:
-            return StatusPillData(lead: .led(Color.ok), text: "Connected")
+        let led: Color = switch model.connection {
+        case .connecting: Color.tertiaryLabel
+        case .failed: Color.destructive
+        case .connected: Color.ok
         }
+        return StatusPillData(lead: .led(led), text: model.connection.text)
     }
 
     // MARK: - Body
@@ -67,11 +59,11 @@ struct FileServerSettingsView: View {
         SettingsScaffold(showsBrand: false) {
             ServerIdentityHero(
                 systemImage: ref.data.systemImage,
-                name: host,
-                meta: "\(ref.data.kindName) · \(host)",
+                name: model.title,
+                meta: model.heroMeta,
                 pills: [
                     connectionPill,
-                    StatusPillData(lead: .symbol("person"), text: account),
+                    StatusPillData(lead: .symbol("person"), text: model.accountText),
                 ]
             )
 
@@ -79,7 +71,7 @@ struct FileServerSettingsView: View {
                 SettingsRowLabel(
                     systemImage: ref.data.systemImage,
                     title: "Address",
-                    value: ref.data.addressText
+                    value: model.addressText
                 )
             }
 
@@ -91,7 +83,7 @@ struct FileServerSettingsView: View {
                 }
             }
         }
-        .navigationTitle(host)
+        .navigationTitle(model.title)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -106,7 +98,7 @@ struct FileServerSettingsView: View {
             Button("Remove", role: .destructive) { Task { await removeServer() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(host) will be removed from your libraries.")
+            Text(model.removeMessage)
         }
         .navigationDestination(isPresented: $isEnteringPassword) {
             FilePasswordRecoveryView(app: app, id: ref.id, data: ref.data) {
@@ -122,8 +114,8 @@ struct FileServerSettingsView: View {
 
     @ViewBuilder
     private var sharesSection: some View {
-        SettingsGroup(title: ref.data.sharesTitle, footer: sharesFooter) {
-            switch loadState {
+        SettingsGroup(title: model.sharesTitle, footer: model.sharesFooter) {
+            switch model.loadState {
             case .loading:
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 80)
@@ -140,8 +132,8 @@ struct FileServerSettingsView: View {
                     }
                 }
 
-            case .loaded(let shares):
-                loadedShares(shares)
+            case .loaded:
+                loadedShares
             }
         }
         // One traversal unit, so a vertical walk crosses the share rows in order and leaves the group
@@ -159,49 +151,22 @@ struct FileServerSettingsView: View {
         // everywhere else: unlike `focus`'s bindings (already no-ops off tvOS via `tvFocused`), this
         // block is the thing that WRITES it — iPhone/iPad never run the write at all, since there's
         // no reason to fire an inert relocation on every load.
-        .onChange(of: loadState) { _, newValue in
-            relocateFocus(to: FileServerSettingsModel.focusTarget(for: newValue, enabled: enabledShares))
+        .onChange(of: model.loadState) {
+            relocateFocus(to: model.focusTarget)
         }
         #endif
     }
 
-    /// Group footer — gains a recovery hint only while at least one unavailable row is on screen, so
-    /// the "turn it off to remove" affordance is spelled out exactly when it applies (and never when
-    /// every share is live).
-    private var sharesFooter: String {
-        let noun = ref.data.shareNoun
-        let base = "Choose which \(noun)s on this server appear as libraries in Parallax."
-        if case .loaded(let shares) = loadState,
-           !FileServerSettingsModel.unavailableShares(enabled: enabledShares, live: shares).isEmpty {
-            return base + " Turn off an unavailable \(noun) to remove its library."
-        }
-        return base
-    }
-
-    /// The live shares as selectable rows, then any enabled-but-absent share (removed/renamed
-    /// server-side) as an "unavailable" row the user can switch OFF to drop the now-dead library —
-    /// the union closes the trap where such a share is invisible in settings yet still mounted as a
-    /// failing sidebar tab, removable only by deleting the whole server.
+    /// The live shares, then any enabled-but-absent share (removed or renamed server-side) as an
+    /// "unavailable" row the user can switch OFF to drop the now-dead library.
     @ViewBuilder
-    private func loadedShares(_ shares: [OfferedShare]) -> some View {
-        let unavailable = FileServerSettingsModel.unavailableShares(enabled: enabledShares, live: shares)
-        if shares.isEmpty && unavailable.isEmpty {
-            SettingsSectionFooter("No \(ref.data.shareNoun)s found on this server.")
+    private var loadedShares: some View {
+        if let empty = model.emptyText {
+            SettingsSectionFooter(empty)
         } else {
-            ForEach(shares, id: \.name) { share in
-                ShareSelectionRow(
-                    share: share,
-                    isSelected: enabledShares.contains(share.name)
-                ) { model.toggle(share.name) }
-                    .tvFocused($focus, equals: .row(share.name))
-            }
-            ForEach(unavailable, id: \.self) { name in
-                ShareSelectionRow(
-                    share: OfferedShare(name: name, comment: ""),
-                    isSelected: true,
-                    isUnavailable: true
-                ) { model.toggle(name) }
-                    .tvFocused($focus, equals: .row(name))
+            ForEach(model.rows) { row in
+                ShareSelectionRow(row: row) { model.toggle(row.name) }
+                    .tvFocused($focus, equals: .row(row.name))
             }
         }
     }

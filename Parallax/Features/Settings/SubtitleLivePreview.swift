@@ -70,12 +70,17 @@ final class SubtitleLivePreview {
             origin: .zero,
             size: CGSize(width: landscape.width * fit, height: landscape.height * fit)
         )
-        let override = style.convertedRendererOverride(surface: stageSize, canvas: rect)
+        let override = style.convertedRendererOverride(
+            canvas: rect.size, tuning: PlayerMetrics.forSurface(stageSize).subtitleCue
+        )
 
         pointScale = displayScale
-        // The lift the player applies in landscape (ratio × landscape height).
+        // The lift the player gives a converted track on a landscape surface.
+        let placement = SubtitlePlacement(
+            format: .srt, surface: landscape, video: nil, liftRatio: style.verticalOffsetRatio
+        )
         withAnimation(.smooth(duration: 0.28)) {
-            lift = style.verticalOffsetRatio * landscape.height
+            lift = placement.lift
         }
 
         // Last-edit-wins: park the request and let the single worker drain to

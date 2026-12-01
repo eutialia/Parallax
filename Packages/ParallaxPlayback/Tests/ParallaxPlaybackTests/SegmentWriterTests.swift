@@ -1,14 +1,14 @@
+// No end reaches: a stream that shows a picture earlier than one already given its decode time, which no encoder on a test host writes.
 import Foundation
+import ParallaxCore
 import Testing
 @testable import ParallaxPlayback
 
-/// A stream that reorders its pictures further than it declares, which no encoder a test host
-/// has writes.
 @Suite("SegmentWriter", .timeLimit(.minutes(1)))
 struct SegmentWriterTests {
     @Test("a picture shown earlier than one already given its decode time fails the segment")
     func pictureReorderedPastTheLookaheadFails() async throws {
-        let demuxer = try await BridgeFixture.demuxer("h264-mkvmerge")
+        let demuxer = try await MediaDemuxer.open(InMemoryRandomAccessReader(data: BridgeFixture.data("h264-mkvmerge")))
         let plan = try await BridgePlan(reading: demuxer, support: BridgeFixture.everyDecoder, showsHDR: true)
         let segment = plan.video.segments[1]
         let packets = try await demuxer.packets(0, from: segment.entries.lowerBound, to: segment.entries.upperBound)

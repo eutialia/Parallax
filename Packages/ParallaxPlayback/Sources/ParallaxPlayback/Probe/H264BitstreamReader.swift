@@ -3,12 +3,11 @@ import ParallaxCore
 
 /// H.264 (Annex B / avcC-style length-prefixed) bitstream primitives shared by `MediaProbe`'s
 /// structural hazard checks: exp-Golomb bit reading, emulation-prevention removal, and
-/// slice-type / SPS field parsing. `highProfileIdcs` is `package` so `ISOBMFFFixtures` (test
-/// support) can build fixtures against the same profile list rather than duplicating it.
-package enum H264BitstreamReader {
+/// slice-type / SPS field parsing.
+enum H264BitstreamReader {
     /// H.264 profile ids that carry the chroma-format/bit-depth/scaling-matrix extension fields
     /// in their SPS (Annex A "High" family and friends).
-    package static let h264HighProfileIdcs: Set<Int> = [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]
+    static let h264HighProfileIdcs: Set<Int> = [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]
 
     /// Walks length-prefixed NALs in a raw Annex-B-less (avcC-style) sample buffer, checking
     /// slice type on type-1 (non-IDR) and type-5 (IDR) NALs.

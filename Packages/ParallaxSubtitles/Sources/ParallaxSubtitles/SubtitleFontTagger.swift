@@ -116,14 +116,13 @@ enum SubtitleFontTagger {
     /// substituted style cannot draw, but leave CJK alone on lines that agree
     /// with the track default — those already render from the face their style
     /// names, and a tag there would be a change with no effect. Sizes are never
-    /// touched: they belong to the author.
-    /// Sizes are never touched: they belong to the author. Neither is the
+    /// touched: they belong to the author. Neither is the
     /// author's own `\fn` — a tagged run closes by restoring whatever font was
     /// in force where it started (`Closer.authorFont`).
     ///
     /// - Parameter styleIsVertical: the event's style names its font with the `@` marker. A
     ///   tagged run keeps the marker of the font in force where it starts.
-    static func authoredTagged(_ text: String, plan: SubtitleFontPlan, styleIsVertical: Bool = false) -> String {
+    static func authoredTagged(_ text: String, plan: SubtitleFontPlan, styleIsVertical: Bool) -> String {
         rewritten(text, routing: plan.symbolRouting, closesWith: .authorFont(styleIsVertical: styleIsVertical)) { line, runClass in
             plan.family(forRun: runClass, line: line, scope: .divergentLines)
                 .map { Tags(family: $0) }

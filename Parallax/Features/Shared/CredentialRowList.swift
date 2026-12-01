@@ -1,5 +1,6 @@
 #if os(tvOS)
 import SwiftUI
+import ParallaxFeatures
 import UIKit
 
 /// One credential a `CredentialRowList` collects: a label, a binding to its value, and the keyboard
@@ -88,12 +89,8 @@ struct CredentialRowList: View {
         .settingsPillLayout()
     }
 
-    /// The trailing value: the live text, a dot-mask for secure fields, or the placeholder (dimmed)
-    /// while empty.
     private func displayValue(_ row: CredentialRow) -> String {
-        let value = row.text.wrappedValue
-        if value.isEmpty { return row.placeholder }
-        return row.isSecure ? String(repeating: "•", count: min(value.count, 12)) : value
+        FormFields.shown(row.text.wrappedValue, placeholder: row.placeholder, isSecure: row.isSecure)
     }
 }
 

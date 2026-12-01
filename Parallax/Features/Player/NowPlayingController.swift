@@ -70,14 +70,15 @@ final class NowPlayingController: NowPlayingUpdating {
     }
 
     /// Write the full Now Playing info dict. Call on every state change and seek.
-    func update(position: CMTime, duration: CMTime, isPlaying: Bool, title: String) {
+    func update(position: CMTime, duration: CMTime, rate: Double, defaultRate: Double, title: String) {
         let elapsed = CMTimeGetSeconds(position)
         let total = CMTimeGetSeconds(duration)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyPlaybackDuration: total.isNaN ? 0.0 : total,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed.isNaN ? 0.0 : elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: rate,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: defaultRate,
         ]
     }
 

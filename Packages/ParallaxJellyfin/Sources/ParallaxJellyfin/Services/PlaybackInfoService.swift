@@ -22,17 +22,8 @@ public actor PlaybackInfoService {
 
     private let client: JellyfinPlaybackClient
 
-    /// Minimum seconds between throttled progress beats. A pause-flip or seek
-    /// bypasses this and reports immediately.
-    static let progressThrottle: Duration = .seconds(10)
-
     private let elapsed: @Sendable () -> Duration
-
-    // Cadence state. `lastReportedAt` is the `elapsed` reading of the last sent
-    // progress beat, nil after a start so the first progress beat always goes out;
-    // `lastPaused` detects pause flips.
-    private var lastReportedAt: Duration?
-    private var lastPaused: Bool = false
+    private var cadence = ProgressCadence.started(ticks: 0, isPaused: false, at: .zero)
 
     public init(client: JellyfinPlaybackClient, clock: any Clock<Duration>) {
         self.client = client
@@ -335,23 +326,16 @@ public actor PlaybackInfoService {
     // MARK: - Progress reporting
 
     public func reportStart(_ beat: ProgressBeat) async {
-        lastReportedAt = nil
-        lastPaused = beat.isPaused
+        cadence = .started(ticks: beat.positionTicks, isPaused: beat.isPaused, at: elapsed())
         let info = stateInfo(from: beat)
         await send("reportStart") { try await self.client.reportStart(info) }
     }
 
-    /// Throttled to ~10s on the injected clock; a pause flip or seek reports immediately.
+    /// Throttled to one in 10 s on the injected clock; a pause flip or a seek reports at once.
     public func reportProgress(_ beat: ProgressBeat) async {
-        let now = elapsed()
-        let pauseFlipped = beat.isPaused != lastPaused
-        let windowPassed = lastReportedAt.map { now - $0 >= Self.progressThrottle } ?? true
-        guard pauseFlipped || windowPassed else {
-            lastPaused = beat.isPaused
-            return
-        }
-        lastReportedAt = now
-        lastPaused = beat.isPaused
+        let (sends, next) = cadence.admitting(ticks: beat.positionTicks, isPaused: beat.isPaused, at: elapsed())
+        cadence = next
+        guard sends else { return }
         let info = stateInfo(from: beat)
         await send("reportProgress") { try await self.client.reportProgress(info) }
     }
@@ -475,5 +459,46 @@ public actor PlaybackInfoService {
         } catch {
             Log.playback.error("\(label) failed: \(error.localizedDescription)")
         }
+    }
+}
+
+/// Which progress beats reach the server: one in every 10 s, and at once a beat that flips pause
+/// or follows a seek. Nothing tells the service a seek happened, so a seek is a position the time
+/// since the last beat cannot explain: behind it, or further ahead than the fastest speed plays.
+struct ProgressCadence: Equatable {
+    static let window: Duration = .seconds(10)
+    /// The fastest speed the player offers.
+    static let fastestRate = 2
+    /// How far a beat may stray from its time and still not be a seek.
+    static let slack: Duration = .seconds(1)
+
+    struct Beat: Equatable {
+        let ticks: Int
+        let at: Duration
+    }
+
+    /// When the last progress beat went out; nil since a start, so the first one always goes out.
+    let lastSentAt: Duration?
+    let isPaused: Bool
+    let lastSeen: Beat
+
+    static func started(ticks: Int, isPaused: Bool, at now: Duration) -> ProgressCadence {
+        ProgressCadence(lastSentAt: nil, isPaused: isPaused, lastSeen: Beat(ticks: ticks, at: now))
+    }
+
+    func admitting(ticks: Int, isPaused: Bool, at now: Duration) -> (sends: Bool, next: ProgressCadence) {
+        let sends = isPaused != self.isPaused
+            || lastSentAt.map { now - $0 >= Self.window } ?? true
+            || Self.isSeek(from: lastSeen, to: Beat(ticks: ticks, at: now))
+        let next = ProgressCadence(
+            lastSentAt: sends ? now : lastSentAt, isPaused: isPaused, lastSeen: Beat(ticks: ticks, at: now)
+        )
+        return (sends, next)
+    }
+
+    static func isSeek(from last: Beat, to beat: Beat) -> Bool {
+        let moved = Duration.nanoseconds(Int64(beat.ticks - last.ticks) * 100)
+        let furthest = (beat.at - last.at) * fastestRate + slack
+        return moved < .zero - slack || moved > furthest
     }
 }

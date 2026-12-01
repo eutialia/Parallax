@@ -29,10 +29,8 @@ struct FocusRootView: View {
         }
         .environment(\.appIdiom, .tv)
         .id(router.activeServerID)
-        .onChange(of: router.presentingSettings) { _, presenting in
-            guard presenting else { return }
-            selectedTab = .settings
-            router.presentingSettings = false
+        .onChange(of: router.presentingSettings) {
+            if router.takeSettingsRequest() { selectedTab = .settings }
         }
         #if DEBUG
         // Land on the Settings tab from a bare `simctl launch` — Home's hero carousel swallows
@@ -96,9 +94,11 @@ struct FocusRootView: View {
         }
     }
 
+    private var tabs: RootTabs { app.rootTabs(layout: .tv) }
+
     private var tabView: some View {
         TabView(selection: $selectedTab) {
-            Tab("Home", systemImage: "house", value: AppTab.home) {
+            Tab(RootTabs.homeTitle, systemImage: "house", value: AppTab.home) {
                 NavigationStack {
                     HomeView()
                 }
@@ -108,7 +108,7 @@ struct FocusRootView: View {
             // tab; JellyfinSearchView's `.searchable` renders the HIG search screen inside it.
             // (A TabView-level `.searchable` pairing was tried and reverted 2026-08-10 —
             // owner-rejected; see JellyfinSearchView.)
-            if router.hasSearchableSource {
+            if tabs.showsSearch {
                 Tab(value: AppTab.search, role: .search) {
                     NavigationStack {
                         JellyfinSearchView(app: app)
@@ -123,8 +123,8 @@ struct FocusRootView: View {
             // Favorites is a cross-SERVER virtual library, so it sits at top level rather than
             // inside a server's section (which would claim it belongs to that server). Jellyfin
             // concept — omitted SMB-only. Mirrors RootTabView's placement.
-            if app.libraries.hasJellyfinSource {
-                Tab("Favorites", systemImage: "heart", value: AppTab.favorites) {
+            if tabs.showsFavorites {
+                Tab(RootTabs.favoritesTitle, systemImage: "heart", value: AppTab.favorites) {
                     NavigationStack {
                         FavoritesView()
                     }
@@ -140,7 +140,7 @@ struct FocusRootView: View {
                 }
             }
 
-            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+            Tab(RootTabs.settingsTitle, systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {
                     SettingsView()
                 }

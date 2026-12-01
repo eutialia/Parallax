@@ -26,10 +26,7 @@ struct DetailMetadataSection: View {
         }
     }
 
-    // Column-emptiness is decided from these two alone — every consumer below (visibility, the
-    // placeholder, the tvOS focus fallback) reads the same pair, so the rules can't drift apart.
-    private var hasProse: Bool { info.overview?.isEmpty == false }
-    private var hasTagline: Bool { info.tagline?.isEmpty == false }
+    private var column: DetailInfo.OverviewColumn? { info.overviewColumn(compact: idiom == .compact) }
 
     /// The overview column as `layout` consumes it. On tvOS a no-prose title still needs a focus
     /// stop here — without one the engine could never scroll the inert ledger (genres/cast) into
@@ -39,12 +36,12 @@ struct DetailMetadataSection: View {
     /// Button: Select does nothing, and VoiceOver reads the column's text instead of an unlabeled
     /// button.
     @ViewBuilder
-    private var overviewColumnSlot: some View {
+    private func overviewColumnSlot(_ column: DetailInfo.OverviewColumn) -> some View {
         #if os(tvOS)
-        if hasProse {
-            overviewColumn
+        if column.overview != nil {
+            overviewColumn(column)
         } else {
-            overviewColumn
+            overviewColumn(column)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(TVQuietReadingPlatter(focused: fallbackFocused))
                 .focusable()
@@ -52,7 +49,7 @@ struct DetailMetadataSection: View {
                 .accessibilityElement(children: .combine)
         }
         #else
-        overviewColumn
+        overviewColumn(column)
         #endif
     }
 
@@ -61,13 +58,13 @@ struct DetailMetadataSection: View {
         switch idiom {
         case .compact:
             VStack(alignment: .leading, spacing: Space.s22) {
-                if showsOverviewColumn { overviewColumnSlot }
+                if let column { overviewColumnSlot(column) }
                 if !info.fields.isEmpty { ledger }
             }
         case .regular, .tv:
             HStack(alignment: .top, spacing: Space.s40) {
-                if showsOverviewColumn {
-                    overviewColumnSlot
+                if let column {
+                    overviewColumnSlot(column)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 // The old modal's `metadataColumnWidth`, promoted to the page — the overview takes
@@ -80,30 +77,20 @@ struct DetailMetadataSection: View {
         }
     }
 
-    /// Wide layouts always keep the column — a no-overview title renders the placeholder there so
-    /// the fixed ledger column doesn't hug the left content edge. Compact stacks, so an empty
-    /// column would only add a dead spacing slot above a chips-only ledger; it drops instead.
-    private var showsOverviewColumn: Bool {
-        idiom != .compact || hasTagline || hasProse
-    }
-
     @ViewBuilder
-    private var overviewColumn: some View {
+    private func overviewColumn(_ column: DetailInfo.OverviewColumn) -> some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            if let tagline = info.tagline, hasTagline {
+            if let tagline = column.tagline {
                 Text(tagline)
                     .font(.detailProse).italic()
                     .foregroundStyle(Color.secondaryLabel)
             }
-            if let overview = info.overview, hasProse {
+            if let overview = column.overview {
                 DetailOverview(title: info.title, text: overview)
-            } else if idiom != .compact, !hasTagline {
-                // Stand-in that holds the two-column geometry when a title ships no prose AT ALL —
-                // without it the fixed ledger column hugs the left content edge and the row reads
-                // broken. A tagline already holds the column, so the stand-in never contradicts one.
-                // Tertiary ink: an absence, not content. (Compact stacks, so it needs no stand-in;
-                // on tvOS this also gives the fallback focus region real text to announce.)
-                Text("No overview available")
+            } else if let placeholder = column.placeholder {
+                // Tertiary ink: an absence, not content. On tvOS it also gives the fallback focus
+                // region real text to announce.
+                Text(placeholder)
                     .font(.detailProse).italic()
                     .foregroundStyle(Color.tertiaryLabel)
             }

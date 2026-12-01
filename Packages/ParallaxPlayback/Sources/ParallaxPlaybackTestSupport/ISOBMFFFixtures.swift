@@ -204,7 +204,7 @@ public enum ISOBMFFFixtures {
         appendFixed(0x1F, bitCount: 8)                  // level_idc
         appendUE(0)                                      // seq_parameter_set_id
 
-        let isHighProfile = H264BitstreamReader.h264HighProfileIdcs.contains(profileIdc)
+        let isHighProfile = [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].contains(profileIdc)
         if isHighProfile {
             appendUE(1)                                   // chroma_format_idc (4:2:0, skips separate_colour_plane_flag)
             appendUE(0)                                   // bit_depth_luma_minus8

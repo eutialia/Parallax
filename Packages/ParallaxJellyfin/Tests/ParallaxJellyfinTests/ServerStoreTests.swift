@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 @Suite("ServerStore")
 struct ServerStoreTests {
@@ -96,7 +96,7 @@ struct ServerStoreTests {
         // Signing in again yields the same deterministic server id → add() replaces in place.
         try await harness.store.add(JellyfinFixtures.session(id: "ghost", token: "tok-new"))
 
-        #expect(await harness.store.signedOutJellyfinServers.isEmpty)
+        #expect(await harness.store.sourceReading.signedOutJellyfinServers.isEmpty)
         #expect(await harness.store.sessions.count == 1)
         #expect(await harness.store.servers.count == 1)
         #expect(await harness.store.sessions.first?.accessToken == "tok-new")
@@ -193,7 +193,7 @@ struct ServerStoreTests {
         let harness = JellyfinFixtures.serverStore()
         let id = try await harness.store.addFileServer(.smb(JellyfinFixtures.smbData(host: "nas")), password: "secret")
         harness.keychain.setReadError(
-            account: ServerStore.tokenAccount(for: id),
+            account: JellyfinFixtures.tokenKey(for: id).account,
             error: Keychain.KeychainError.unexpectedStatus(-25308)
         )
 

@@ -22,7 +22,7 @@ import Foundation
 /// that `ASS_FONTPROVIDER_NONE` would lose outright.
 public enum SubtitleFontBundle {
 
-    public enum Design: String, Sendable, CaseIterable {
+    enum Design: String, Sendable, CaseIterable {
         case sans
         case serif
     }
@@ -32,7 +32,7 @@ public enum SubtitleFontBundle {
     /// `.common` is the Latin/Greek/Cyrillic bucket the style font itself
     /// serves — runs classified into it are never tagged, because they already
     /// render from the family the style names.
-    public enum Script: Hashable, Sendable {
+    enum Script: Hashable, Sendable {
         case common
         case cjk(CJKFontPlan.Language)
         case thai
@@ -55,7 +55,7 @@ public enum SubtitleFontBundle {
         case oriya
 
         /// Every script in the table, CJK expanded per language.
-        public static let allCases: [Script] =
+        static let allCases: [Script] =
             [.common]
             + CJKFontPlan.Language.allCases.map(Script.cjk)
             + [
@@ -71,12 +71,12 @@ public enum SubtitleFontBundle {
     /// `sans` and `serif` are the same string wherever Noto draws only one
     /// design for the script — the face then serves both roles rather than
     /// leaving a serif caption without glyphs.
-    public struct Entry: Hashable, Sendable {
-        public let sans: String
-        public let serif: String
-        public let fileNames: [String]
+    struct Entry: Hashable, Sendable {
+        let sans: String
+        let serif: String
+        let fileNames: [String]
 
-        public var fileURLs: [URL] { fileNames.compactMap(SubtitleFontBundle.fileURL(named:)) }
+        var fileURLs: [URL] { fileNames.compactMap(SubtitleFontBundle.fileURL(named:)) }
 
         init(sans: String, serif: String, files: [String]) {
             self.sans = sans
@@ -96,7 +96,7 @@ public enum SubtitleFontBundle {
     /// Script → families + files. Every family string here is nameID 1 of a
     /// shipped face, read out of the files, never assumed. A drifted name draws the
     /// missing-glyph box, which `ScriptAndRegionFontTests` catches.
-    public static let table: [Script: Entry] = {
+    static let table: [Script: Entry] = {
         var table: [Script: Entry] = [
             .common: Entry(
                 sans: "Noto Sans", serif: "Noto Serif",
@@ -137,7 +137,7 @@ public enum SubtitleFontBundle {
     /// The Latin faces — what a converted script's synthesized style names and
     /// what every untagged run renders from.
     public static let sansFamily = "Noto Sans"
-    public static let serifFamily = "Noto Serif"
+    static let serifFamily = "Noto Serif"
 
     /// The weight plain-text cues are set in under the serif design. Noto Serif
     /// Regular is a book weight for paper; over video its hairlines vanish into
@@ -146,10 +146,10 @@ public enum SubtitleFontBundle {
     /// Registered on demand like every non-Latin face, so a sans user never pays
     /// for it.
     public static let serifCueFamily = "Noto Serif SemiBold"
-    public static let serifCueFileName = "NotoSerif-SemiBold.ttf"
+    static let serifCueFileName = "NotoSerif-SemiBold.ttf"
 
     /// The on-disk directory holding the fonts.
-    public static var directoryURL: URL {
+    static var directoryURL: URL {
         Bundle.module.url(forResource: fontsDirectoryName, withExtension: nil)
             ?? Bundle.module.bundleURL.appending(path: fontsDirectoryName)
     }
@@ -157,7 +157,7 @@ public enum SubtitleFontBundle {
     /// The family serving `script` in `design`. Falls back to the Latin face for
     /// a script the bundle has no row for — the honest answer, since that face
     /// is what libass would reach through `default_family` anyway.
-    public static func family(design: Design, script: Script) -> String {
+    static func family(design: Design, script: Script) -> String {
         table[script]?.family(design) ?? (design == .serif ? serifFamily : sansFamily)
     }
 
@@ -167,7 +167,7 @@ public enum SubtitleFontBundle {
     /// A nil language is not "Japanese": Noto's Latin and CJK faces are
     /// separate files, so a Thai or Greek track must name the Latin one and let
     /// per-run routing add the rest.
-    public static func family(design: Design, language: CJKFontPlan.Language?) -> String {
+    static func family(design: Design, language: CJKFontPlan.Language?) -> String {
         guard let language else { return family(design: design, script: .common) }
         return family(design: design, script: .cjk(language))
     }
@@ -195,7 +195,7 @@ public enum SubtitleFontBundle {
     /// Which design a family name belongs to. Anything that is not a Noto Serif
     /// face is served by Sans — including names nothing in the bundle matches,
     /// which libass resolves through `default_family` anyway.
-    public static func design(forFamily family: String) -> Design {
+    static func design(forFamily family: String) -> Design {
         family.hasPrefix(serifFamily) ? .serif : .sans
     }
 
@@ -215,7 +215,7 @@ public enum SubtitleFontBundle {
     /// libass must index is "everything we ship", and deriving that from the
     /// routing table would let a file added to `Fonts/` be silently unreachable.
     /// The two are cross-checked by a test instead.
-    public static var fileURLs: [URL] {
+    static var fileURLs: [URL] {
         let contents = try? FileManager.default.contentsOfDirectory(
             at: directoryURL, includingPropertiesForKeys: nil
         )

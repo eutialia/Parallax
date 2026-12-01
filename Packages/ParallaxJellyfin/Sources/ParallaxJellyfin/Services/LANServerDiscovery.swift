@@ -12,10 +12,8 @@ import ParallaxCore
 /// moment we call `start()` — typically app launch. Without that, the prompt
 /// would otherwise be deferred until the first sign-in attempt.
 ///
-/// On iOS 14+ broadcast requires the `com.apple.developer.networking.multicast`
-/// entitlement on physical devices. The simulator does not enforce it, so this
-/// works in development without the entitlement application; ship-to-device
-/// requires the request to Apple to clear first.
+/// It needs no `com.apple.developer.networking.multicast` entitlement: on an
+/// iOS device the Local Network permission alone lets the broadcast out.
 @Observable
 @MainActor
 public final class LANServerDiscovery {
@@ -25,16 +23,20 @@ public final class LANServerDiscovery {
     private var seenIDs: Set<String> = []
     private var run: Task<Void, Never>?
 
-    /// Source of one UDP broadcast pass. Injected so tests can drive discovery
-    /// deterministically without touching real sockets; defaults to the live
-    /// BSD-socket broadcast.
+    /// One UDP broadcast pass and the replies it heard: the network edge, `broadcast(timeout:)`
+    /// on a device.
     private let broadcaster: @Sendable (TimeInterval) -> [Data]
     private let clock: any Clock<Duration>
 
-    public init(clock: any Clock<Duration>, broadcaster: (@Sendable (TimeInterval) -> [Data])? = nil) {
+    public init(clock: any Clock<Duration>, broadcaster: @escaping @Sendable (TimeInterval) -> [Data]) {
         self.clock = clock
-        self.broadcaster = broadcaster ?? LANServerDiscovery.broadcast
+        self.broadcaster = broadcaster
     }
+
+    /// How long one pass listens for answers.
+    private static let passWindow: TimeInterval = 1.5
+    /// The wait between passes.
+    private static let retryInterval = Duration.seconds(2)
 
     /// Starts discovery. Up to `retries` additional passes run (spaced by
     /// `retryInterval`) until at least one server is found — this catches a late
@@ -43,10 +45,11 @@ public final class LANServerDiscovery {
     /// status to observe the grant. Idempotent: calling while a run is in flight
     /// is a no-op; calling after one finishes starts a fresh, additive run
     /// (results dedupe by server id).
-    public func start(timeout: TimeInterval = 1.5, retries: Int = 0, retryInterval: Duration = .seconds(2)) {
+    public func start(retries: Int = 0) {
         guard run == nil else { return }
-        Log.network.info("LAN discovery started (timeout=\(timeout)s, retries=\(retries))")
+        Log.network.info("LAN discovery started (retries=\(retries))")
         let (broadcaster, clock) = (self.broadcaster, self.clock)
+        let (timeout, retryInterval) = (Self.passWindow, Self.retryInterval)
         run = Task { [weak self] in
             var attempt = 0
             while !Task.isCancelled {
@@ -76,10 +79,6 @@ public final class LANServerDiscovery {
         run = nil
     }
 
-    /// The in-flight discovery run. Internal purely as a test seam: suites await this instead of
-    /// busy-polling `isDiscovering`, which made the retry coverage timing-dependent.
-    var runningTask: Task<Void, Never>? { run }
-
     private func ingest(_ responses: [Data]) {
         let before = discovered.count
         for data in responses {
@@ -92,8 +91,8 @@ public final class LANServerDiscovery {
     }
 
     /// Parses one UDP response payload. Returns nil for malformed JSON or an
-    /// unusable address. Internal for test coverage of the wire format.
-    nonisolated internal static func parseResponse(_ data: Data) -> DiscoveredServer? {
+    /// unusable address.
+    nonisolated private static func parseResponse(_ data: Data) -> DiscoveredServer? {
         let decoder = JSONDecoder()
         guard let envelope = try? decoder.decode(JellyfinDiscoveryEnvelope.self, from: data),
               let url = URL(string: envelope.address),
@@ -104,8 +103,8 @@ public final class LANServerDiscovery {
     // MARK: - BSD socket broadcast (off-main)
     //
     // Apple's Network.framework `NWConnection` does not reliably support UDP
-    // broadcast on iPadOS 26 (sendmsg returns EACCES even with the multicast
-    // entitlement; DTS recommends BSD sockets). The protocol payload itself is
+    // broadcast on iPadOS 26 (sendmsg returns EACCES; DTS recommends BSD
+    // sockets). The protocol payload itself is
     // trivial, so we use Darwin's socket APIs directly.
 
     /// The live broadcast pass, handed to `init(broadcaster:)` by the app's environment.
@@ -143,7 +142,7 @@ public final class LANServerDiscovery {
             // can't carry the limited broadcast it returns EHOSTUNREACH (errno 65) — the
             // same errno iOS raises when Local Network access is denied. Binding to the LAN
             // interface and using its subnet-directed broadcast removes the ambiguity
-            // (Apple DTS guidance). Physical devices still need the multicast entitlement.
+            // (Apple DTS guidance).
             var ifIndex = target.index
             setsockopt(sock, IPPROTO_IP, IP_BOUND_IF, &ifIndex, socklen_t(MemoryLayout<UInt32>.size))
 

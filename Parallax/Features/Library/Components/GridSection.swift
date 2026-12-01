@@ -1,4 +1,5 @@
 import SwiftUI
+import ParallaxFeatures
 
 /// A titled group of content within a scrolling wall — a heading, an optional count, then whatever
 /// the caller draws beneath it.
@@ -13,12 +14,8 @@ import SwiftUI
 /// section (search mixes poster and landscape rows), and Favorites needs to swap the grid for a
 /// failure row.
 struct GridSection<Content: View>: View {
-    let title: String
-    /// Shown beside the title when non-nil. Passing nil suppresses it for sections whose count
-    /// isn't meaningful yet — a section that failed to load has no number to report.
-    var count: Int? = nil
-    /// Overrides the VoiceOver noun ("5 results" in search, "5 items" on the Favorites wall).
-    var countNoun: String = "item"
+    /// The title, the count beside it, and what VoiceOver reads for the two.
+    let heading: SectionHeading
     @ViewBuilder let content: Content
 
     @Environment(\.appIdiom) private var idiom
@@ -28,23 +25,18 @@ struct GridSection<Content: View>: View {
         // same idiom as `MetadataRow`'s shelf header, tuned separately for this grid's taller tiles).
         VStack(alignment: .leading, spacing: AppLayout.focusSafeHeaderGap(idiom: idiom)) {
             HStack(spacing: 6) {
-                Text(title).font(.cardHeaderTitle)
-                if let count {
+                Text(heading.title).font(.cardHeaderTitle)
+                if let count = heading.count {
                     Text("\(count)").font(.subheadline).foregroundStyle(Color.secondaryLabel)
                 }
             }
             // One header stop: VoiceOver reads "Shows, 5 results" instead of "Shows" then a stray
             // "5" as a separate element.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel)
+            .accessibilityLabel(heading.accessibilityLabel)
             .accessibilityAddTraits(.isHeader)
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var accessibilityLabel: String {
-        guard let count else { return title }
-        return "\(title), \(count) \(countNoun)\(count == 1 ? "" : "s")"
     }
 }

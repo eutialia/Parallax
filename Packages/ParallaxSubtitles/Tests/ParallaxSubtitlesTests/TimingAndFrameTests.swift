@@ -4,7 +4,7 @@ import ParallaxSubtitles
 import Testing
 
 /// When a subtitle draws, when it clears, and what the overlay gets back.
-@Suite("Timing and frames")
+@Suite("Timing and frames", .timeLimit(.minutes(1)))
 struct TimingAndFrameTests {
     private static let probeCanvas = CGSize(width: 640, height: 360)
 

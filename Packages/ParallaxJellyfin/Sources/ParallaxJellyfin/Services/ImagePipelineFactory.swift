@@ -4,8 +4,7 @@ import ParallaxCore
 
 public actor ImagePipelineFactory {
     private let identityProvider: DeviceIdentityProvider
-    /// The transport every pipeline's loader starts from. Defaulted to `.default` like the API
-    /// clients; tests hand in a configuration carrying a stub `URLProtocol`.
+    /// The transport every pipeline's loader starts from.
     private let sessionConfiguration: URLSessionConfiguration
     /// Where each server's disk cache lives, one directory per server under it.
     private let cacheDirectory: URL
@@ -70,7 +69,7 @@ public actor ImagePipelineFactory {
         return identity
     }
 
-    nonisolated static func authorizationHeader(identity: DeviceIdentity, token: String) -> String {
+    nonisolated private static func authorizationHeader(identity: DeviceIdentity, token: String) -> String {
         // Jellyfin's MediaBrowser auth header — token is included on every
         // request, not just login. Image endpoints reject anonymous reads
         // when the server is configured to require auth.

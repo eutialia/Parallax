@@ -23,10 +23,6 @@ struct FilePasswordRecoveryView: View {
     private enum Field: CaseIterable { case password }
     #endif
 
-    private var host: String { model.data.host }
-
-    private var account: String { model.data.username.isEmpty ? "Guest" : model.data.username }
-
     /// `onRecovered` runs after the new password verified and was stored — the host reloads
     /// whatever it was doing (the share list, the browse level) and pops this screen.
     init(app: AppModel, id: ServerID, data: FileServerData, onRecovered: @escaping () -> Void) {
@@ -51,9 +47,9 @@ struct FilePasswordRecoveryView: View {
                     SettingsRowLabel(
                         systemImage: model.data.systemImage,
                         title: "Address",
-                        value: model.data.addressText
+                        value: model.addressText
                     )
-                    SettingsRowLabel(systemImage: "person", title: "Account", value: account)
+                    SettingsRowLabel(systemImage: "person", title: "Account", value: model.accountText)
                 }
 
                 passwordSection
@@ -98,7 +94,7 @@ struct FilePasswordRecoveryView: View {
             ]
         )
         #else
-        SettingsGroup(title: "Password", footer: "Leave blank to connect as a guest.") {
+        SettingsGroup(title: "Password", footer: model.passwordFooter) {
             CredentialFieldRow(icon: "lock") {
                 HStack {
                     Group {
@@ -120,10 +116,8 @@ struct FilePasswordRecoveryView: View {
     /// ONE button that morphs Save ⇄ Cancel, never a disabled button plus an inserted one: on tvOS
     /// disabling the focused control strands the focus engine (see `SMBLoginView.connectButton`).
     private var submitButton: some View {
-        Button {
-            if model.isVerifying { model.cancel() } else { model.submit() }
-        } label: {
-            Text(model.isVerifying ? "Cancel" : "Save Password")
+        Button(action: model.primaryAction) {
+            Text(model.primaryTitle)
                 .formActionLabel(isWorking: model.isVerifying)
         }
         .formActionButton(.solid)

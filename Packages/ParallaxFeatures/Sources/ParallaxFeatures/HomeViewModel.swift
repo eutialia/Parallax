@@ -44,8 +44,36 @@ public final class HomeViewModel {
 
     public private(set) var state: LoadState = .idle
     public private(set) var heroFeed: [SourcedHeroEntry] = []
+    /// One width reserve for every hero page's play pill, so paging never resizes it.
+    public var heroPlayReserveTitle: String {
+        let episodes = heroFeed.compactMap { sourced -> Episode? in
+            if case .episode(let episode) = sourced.entry.playTarget { episode } else { nil }
+        }
+        return ItemPlayButtonLabel.episodeReserveTitle(
+            seasons: episodes.compactMap(\.parentIndexNumber),
+            episodes: episodes.compactMap(\.indexNumber)
+        )
+    }
+    public var showsHero: Bool { !heroFeed.isEmpty }
+    /// Whether the hero pages: its dots, its swipe, and the Apple TV chevron to the next page.
+    public var heroPages: Bool { heroFeed.count > 1 }
+    public static let heroNextPageLabel = "Next featured item"
+
+    /// What Home says when it has nothing to show: no hero, nothing in progress, nothing up next.
+    public var emptyState: (title: String, message: String)? {
+        hasContent ? nil : ("Nothing here yet", "Play something from your library and it will appear here.")
+    }
+
     public private(set) var continueWatching: [SourcedItem] = []
     public private(set) var nextUp: [SourcedItem] = []
+
+    /// Continue Watching, then Next Up, each listed only with something on it.
+    public var shelves: [HomeShelfSection] {
+        [
+            HomeShelfSection(shelf: .continueWatching, title: "Continue Watching", items: continueWatching),
+            HomeShelfSection(shelf: .nextUp, title: "Next Up", items: nextUp),
+        ].filter { !$0.items.isEmpty }
+    }
     /// The network pass that owns the shelves right now. One pass at a time: a `load()` supersedes
     /// whatever is running, and a pass that has been superseded commits nothing when it lands.
     private enum Activity: Equatable {
@@ -76,6 +104,7 @@ public final class HomeViewModel {
     /// instead of dropping back to a skeleton.
     public var isRefreshing: Bool { if case .refreshing = activity { true } else { false } }
     public private(set) var favoriteErrorMessage: String?
+    public static let favoriteErrorTitle = "Couldn't update favorite"
 
     /// Drives the favorite-failure alert. The view binds `$vm.isShowingFavoriteError`;
     /// dismissing it (set to false) clears the message — no inline `Binding(get:set:)` in the view.
@@ -101,7 +130,7 @@ public final class HomeViewModel {
 
     /// The offline→online repair. A fully failed screen re-`load()`s; a PARTIAL failure repairs only
     /// the dead servers, so the shelves that never stopped working don't flash back to a skeleton.
-    public func recoverFromOffline() async {
+    func recoverFromOffline() async {
         if isStalled {
             await load()
         } else {
@@ -121,8 +150,8 @@ public final class HomeViewModel {
     private let feeds: [Feed]
     private let userDataActions: UserDataActions
     /// The stale-while-revalidate cache: hydrated from at launch, written back after every
-    /// successful pull. Optional so a preview or a test can run the model without touching disk.
-    private let snapshots: SnapshotStore?
+    /// successful pull.
+    private let snapshots: SnapshotStore
     private var changesTask: Task<Void, Never>?
 
     /// The sessions this model aggregates, in order. `feeds` is fixed at init, so a change here
@@ -131,7 +160,7 @@ public final class HomeViewModel {
     /// second server left the first model in place, so Home stayed single-server until relaunch).
     var sources: [LibrarySource] { feeds.map(\.source) }
 
-    init(feeds: [Feed], userDataActions: UserDataActions, snapshots: SnapshotStore? = nil) {
+    init(feeds: [Feed], userDataActions: UserDataActions, snapshots: SnapshotStore) {
         self.feeds = feeds
         self.userDataActions = userDataActions
         self.snapshots = snapshots
@@ -175,7 +204,7 @@ public final class HomeViewModel {
     /// - Returns: whether hydrated content is now on screen. The callers gate the launch reveal on
     ///   it, releasing the launch hold on a cache hit instead of waiting for the network.
     func hydrateFromCache() async -> Bool {
-        guard let snapshots, state == .idle else { return false }
+        guard state == .idle else { return false }
         var slices: [FeedSlice] = []
         for feed in feeds {
             guard let snapshot = await snapshots.homeFeed(forServerID: feed.source.sourceID.serverID.rawValue),
@@ -329,7 +358,6 @@ public final class HomeViewModel {
     /// which rejects empty snapshots — has nothing to put up, leaving the boot uncovered by
     /// story *and* content.
     private func persistSnapshots() async {
-        guard let snapshots else { return }
         for feed in feeds where !failedSourceIDs.contains(feed.source.sourceID) {
             let slice = onScreenSlice(for: feed.source.sourceID)
             guard !slice.isEmpty else { continue }

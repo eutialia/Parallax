@@ -94,7 +94,7 @@ struct PlayerScenarios {
         #expect(player.title == "Heat")
         #expect(den.playbackRequests == [FakeJellyfinServer.PlaybackRequest(item: "Heat", startSeconds: 2520)])
         let asset = try #require(world.engine.loadedAssets.last)
-        #expect(asset.url.path == "/Videos/\(heat.rawValue)/stream.mp4")
+        #expect(asset.url.path == "/Videos/\(heat.rawValue)/stream.mov,mp4,m4a,3gp,3g2,mj2")
         #expect(asset.startTime == .seconds(2520))
 
         try await world.streamIsReady(duration: .seconds(170 * 60))
@@ -198,6 +198,64 @@ struct PlayerScenarios {
         try await world.until { world.engine.calls.contains("teardown") }
         try await world.until { den.playbackReports.last?.kind == .stopped }
         #expect(den.playbackReports.last == FakeJellyfinServer.PlaybackReport(.stopped, "Severance S1E2", at: 49 * 60))
+    }
+
+    @Test("an episode that ends while the closed player slides out leaves on its last frame, without rolling into the next")
+    func episodeEndingDuringTheSlideOutStaysClosed() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Severance S1E1")), in: try await world.session(on: den))
+        let request = try #require(world.app.playback.request)
+        let shown = ShownPlayer()
+        let app = world.app
+        // The root host, which keeps the player mounted until its slide-out has finished.
+        let host = Task { await app.runPlayer(for: request) { shown.player = $0 } }
+        try await world.until { world.engines.count == 1 && world.engine.calls.contains("play") }
+        let player = try #require(shown.player)
+        try await world.until { player.nextEpisode?.name == "Severance S1E2" }
+        try await world.streamPlays(at: .seconds(49 * 60), of: .seconds(50 * 60))
+
+        world.app.playback.dismiss()
+        world.streamEnds()
+        try await world.engine.settle()
+
+        #expect(!player.showsLoadingScrim)
+        host.cancel()
+        await host.value
+        #expect(world.engines.count == 1)
+        #expect(den.playbackRequests.map(\.item) == ["Severance S1E1"])
+    }
+
+    @Test("Next Episode pressed while the ended episode's stop report is still on its way opens the next episode once")
+    func nextPressedAsTheEpisodeEndsAdvancesOnce() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2])
+            .library("Films").movie("Heat", in: "Films")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Severance S1E1")), in: try await world.session(on: den))
+        let player = try await world.openPlayer()
+        try await world.until { player.nextEpisode?.name == "Severance S1E2" }
+        try await world.streamPlays(at: .seconds(49 * 60), of: .seconds(50 * 60))
+        den.holdResponses(to: .playbackStops)
+        world.streamEnds()
+        try await world.until { den.heldResponseCount == 1 }
+
+        await player.playNextEpisode()
+        try await world.until { world.engines.count == 2 && world.engine.calls.contains("play") }
+        try await world.streamPlays(at: .seconds(60), of: .seconds(50 * 60))
+        let cleared = world.nowPlaying.clearCount
+        den.releaseResponses()
+        try await world.until { den.playbackReports.contains(FakeJellyfinServer.PlaybackReport(.stopped, "Severance S1E1", at: 49 * 60)) }
+        // A request sent after the stop report was answered comes back after the player has heard that answer.
+        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: try await world.session(on: den)).load()
+
+        #expect(world.nowPlaying.clearCount == cleared)
+        #expect(player.title == "2. Severance S1E2")
+        #expect(!player.showsLoadingScrim)
+        await world.closePlayer()
+        #expect(world.engines.count == 2)
+        #expect(den.playbackRequests.map(\.item) == ["Severance S1E1", "Severance S1E2"])
     }
 
     @Test("closing the player while it hands off to the next episode closes it for good")

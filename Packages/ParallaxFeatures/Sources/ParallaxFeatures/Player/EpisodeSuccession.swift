@@ -29,12 +29,11 @@ final class EpisodeSuccession {
     /// the Close/▼ chevron — instead of stranding a paused glyph on the final frame.
     private(set) var playbackDidComplete = false
 
-    /// Best-effort fetch of intro/outro segments for an item (empty on error or
-    /// when the server has no provider). Defaulted to empty so tests/previews need
-    /// no wiring.
+    /// Best-effort fetch of intro/outro segments for an item (empty on error, for a file, or
+    /// when the server has no provider).
     @ObservationIgnored private let fetchSegments: @Sendable (ItemID) async -> [MediaSegment]
     /// Best-effort fetch of an episode's previous/next neighbors — args are
-    /// (seriesID, episodeID), `.none` on error or for non-episodes. Defaulted.
+    /// (seriesID, episodeID), `.none` on error or for non-episodes.
     @ObservationIgnored private let fetchAdjacent: @Sendable (ItemID, ItemID) async -> AdjacentEpisodes
 
     init(
@@ -107,12 +106,3 @@ final class EpisodeSuccession {
         adjacentEpisodes = .none
     }
 }
-
-#if DEBUG
-extension EpisodeSuccession {
-    /// Awaits the detached segments + neighbors fetch, so a test can read them without racing it.
-    func awaitLoad() async {
-        await segmentsTask?.value
-    }
-}
-#endif

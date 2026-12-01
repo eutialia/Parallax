@@ -142,6 +142,21 @@ struct SubtitleTranscodeScenarios {
         #expect(world.engine.loadedAssets.count == 1)
     }
 
+    @Test("a burn-in reload the server fails with subtitles off says the subtitles stayed off, and names the subtitle that failed")
+    func failedBurnInFromOffSaysSubtitlesStayedOff() async throws {
+        let (den, world, player) = try await openRan()
+        let picture = try row("English", of: player)
+        #expect(player.selectedSubtitleTrack == nil)
+        den.failNextPlaybackInfo()
+
+        await player.selectSubtitleTrack(picture)
+
+        try await world.until { player.trackSwitchFailure != nil }
+        let failure = try #require(player.trackSwitchFailure)
+        #expect(failure.title == "Couldn't switch subtitles")
+        #expect(failure.message == "The English source didn't respond. Subtitles stayed off — nothing was lost.")
+    }
+
     @Test("turning a burned-in subtitle off reloads the stream asking for no subtitle, not for the server's default")
     func leavingABurnInForOffReloads() async throws {
         let (den, world, player) = try await openRan()

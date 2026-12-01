@@ -1,0 +1,287 @@
+import AVFoundation
+import Foundation
+import ImageIO
+import Synchronization
+
+/// A real Jellyfin, in a container started once per test process, that the contract cases hold
+/// the fake to.
+///
+/// Set up as a new install is: the startup wizard with a throwaway administrator, a `viewer`
+/// account, and one film library over a clip written at launch. The server reaches no metadata
+/// provider, so the film keeps the title its file gives it.
+final class JellyfinServer: Sendable {
+    static let image = "jellyfin/jellyfin:12.4.20261026-211555"
+    static let viewer = Account(username: "viewer", password: "viewer-pass")
+    private static let administrator = Account(username: "contract-admin", password: "contract-admin-pass")
+
+    struct Account: Sendable {
+        let username: String
+        let password: String
+    }
+
+    struct Unavailable: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    let url: URL
+    private let administratorToken: String
+
+    static var shared: JellyfinServer {
+        get async throws { try await start.value }
+    }
+
+    private static let start = Task { try await JellyfinServer.launch() }
+
+    private init(url: URL, administratorToken: String) {
+        self.url = url
+        self.administratorToken = administratorToken
+    }
+
+    /// Approves a pending Quick Connect code as the viewer, from another device of theirs.
+    func approveQuickConnect(code: String) async throws {
+        let token = try await Self.signIn(Self.viewer, at: url, device: "contract-approver")
+        try await Self.send("POST", "/QuickConnect/Authorize?code=\(code)", at: url, token: token)
+    }
+
+    /// Ends every token the device holds, as an administrator removing it from Devices does.
+    func revokeTokens(ofDevice deviceID: String) async throws {
+        let id = deviceID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? deviceID
+        try await Self.send("DELETE", "/Devices?id=\(id)", at: url, token: administratorToken)
+    }
+
+    /// Gives the item a primary picture, as an administrator uploading one does.
+    func setArtwork(ofItem itemID: String) async throws {
+        try await Self.send("POST", "/Items/\(itemID)/Images/Primary", at: url, token: administratorToken,
+                            body: ContractFilm.poster().base64EncodedData(), contentType: "image/jpeg")
+    }
+
+    // MARK: - Launch
+
+    private static func launch() async throws -> JellyfinServer {
+        do {
+            try await run("docker", "image", "inspect", image)
+        } catch {
+            do {
+                try await run("docker", "pull", "-q", image)
+            } catch {
+                throw Unavailable(description: """
+                    The Jellyfin contract cases need Docker and \(image). Start OrbStack and run again. (\(error))
+                    """)
+            }
+        }
+        let media = FileManager.default.temporaryDirectory.appending(path: "parallax-jellyfin-\(UUID().uuidString)")
+        let films = media.appending(path: "movies")
+        try FileManager.default.createDirectory(at: films, withIntermediateDirectories: true)
+        try await ContractFilm.write(to: films.appending(path: "\(ContractFilm.title) (\(ContractFilm.year)).mp4"))
+
+        let container = "parallax-jellyfin-contract-\(ProcessInfo.processInfo.processIdentifier)"
+        // The container ends itself after half an hour, so a test process that dies leaves none.
+        try await run("docker", "run", "-d", "--rm", "--name", container, "-p", "127.0.0.1:0:8096",
+                      "-v", "\(media.path(percentEncoded: false)):/media:ro",
+                      "--entrypoint", "timeout", image, "1800", "/jellyfin/jellyfin")
+        containerToRemove.withLock { $0 = container }
+        atexit {
+            guard let name = JellyfinServer.containerToRemove.withLock({ $0 }) else { return }
+            let remove = Process()
+            remove.executableURL = URL(filePath: "/usr/bin/env")
+            remove.arguments = ["docker", "rm", "-f", name]
+            remove.standardOutput = FileHandle.nullDevice
+            remove.standardError = FileHandle.nullDevice
+            try? remove.run()
+            remove.waitUntilExit()
+        }
+        let mapping = try await run("docker", "port", container, "8096/tcp")
+        guard let port = mapping.split(separator: "\n").first?.split(separator: ":").last.flatMap({ Int($0) }) else {
+            throw Unavailable(description: "docker reported no port for Jellyfin: \(mapping)")
+        }
+        let url = URL(string: "http://127.0.0.1:\(port)")!
+        try await waitUntilAnswering(url)
+        let token = try await setUp(url)
+        try await waitUntilScanned(url, token: token)
+        return JellyfinServer(url: url, administratorToken: token)
+    }
+
+    private static let containerToRemove = Mutex<String?>(nil)
+
+    /// The public info answers while the server is still starting, and the wizard answers 503 until
+    /// it is done, so the wizard's own first question is the one to wait on.
+    private static func waitUntilAnswering(_ url: URL) async throws {
+        for _ in 0 ..< 240 {
+            if (try? await send("GET", "/Startup/Configuration", at: url)) != nil { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw Unavailable(description: "Jellyfin at \(url) did not start answering")
+    }
+
+    /// The startup wizard, then the viewer and the film library. Answers the administrator's token.
+    private static func setUp(_ url: URL) async throws -> String {
+        try await send("POST", "/Startup/Configuration", at: url, json: [
+            "UICulture": "en-US", "MetadataCountryCode": "US", "PreferredMetadataLanguage": "en",
+        ])
+        try await send("GET", "/Startup/User", at: url)
+        try await send("POST", "/Startup/User", at: url, json: [
+            "Name": administrator.username, "Password": administrator.password,
+        ])
+        try await send("POST", "/Startup/RemoteAccess", at: url, json: [
+            "EnableRemoteAccess": false, "EnableAutomaticPortMapping": false,
+        ])
+        try await send("POST", "/Startup/Complete", at: url)
+        let token = try await signIn(administrator, at: url, device: "contract-admin")
+        try await send("POST", "/Users/New", at: url, token: token, json: [
+            "Name": viewer.username, "Password": viewer.password,
+        ])
+        let noProviders: [String: Any] = ["Type": "Movie", "MetadataFetchers": [String](), "ImageFetchers": [String]()]
+        try await send("POST", "/Library/VirtualFolders?name=Films&collectionType=movies&paths=%2Fmedia%2Fmovies&refreshLibrary=true",
+                       at: url, token: token, json: [
+                           "LibraryOptions": [
+                               "EnableInternetProviders": false, "MetadataSavers": [String](), "TypeOptions": [noProviders],
+                           ] as [String: Any],
+                       ])
+        return token
+    }
+
+    /// The scan is done once the film is listed with the runtime its file gives it.
+    private static func waitUntilScanned(_ url: URL, token: String) async throws {
+        for _ in 0 ..< 240 {
+            let (body, status) = try await send("GET", "/Items?recursive=true&includeItemTypes=Movie", at: url, token: token)
+            let items = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["Items"] as? [[String: Any]]
+            if status == 200, let film = items?.first, film["RunTimeTicks"] != nil, film["Name"] as? String == ContractFilm.title {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw Unavailable(description: "Jellyfin at \(url) never listed \(ContractFilm.title)")
+    }
+
+    // MARK: - HTTP
+
+    private static func signIn(_ account: Account, at url: URL, device: String) async throws -> String {
+        let (body, _) = try await send("POST", "/Users/AuthenticateByName", at: url, device: device, json: [
+            "Username": account.username, "Pw": account.password,
+        ])
+        guard let token = (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["AccessToken"] as? String else {
+            throw Unavailable(description: "Jellyfin issued \(account.username) no token")
+        }
+        return token
+    }
+
+    @discardableResult
+    private static func send(
+        _ method: String, _ path: String, at url: URL, token: String? = nil, device: String = "contract-harness",
+        json: [String: Any]? = nil, body: Data? = nil, contentType: String? = nil
+    ) async throws -> (Data, Int) {
+        var request = URLRequest(url: URL(string: url.absoluteString + path)!)
+        request.httpMethod = method
+        let credential = token.map { #", Token="\#($0)""# } ?? ""
+        request.setValue(
+            #"MediaBrowser Client="Parallax Contract", Device="\#(device)", DeviceId="\#(device)", Version="1"\#(credential)"#,
+            forHTTPHeaderField: "Authorization"
+        )
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        if let body, let contentType {
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let (body, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200 ..< 300).contains(status) else {
+            throw Unavailable(description: "\(method) \(path) answered \(status): \(String(decoding: body, as: UTF8.self))")
+        }
+        return (body, status)
+    }
+
+    @discardableResult
+    private static func run(_ arguments: String...) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/env")
+            process.arguments = arguments
+            var environment = ProcessInfo.processInfo.environment
+            environment["PATH"] = "/usr/local/bin:/opt/homebrew/bin:" + (environment["PATH"] ?? "/usr/bin:/bin")
+            process.environment = environment
+            let output = Pipe()
+            let errors = Pipe()
+            process.standardOutput = output
+            process.standardError = errors
+            process.terminationHandler = { finished in
+                let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                if finished.terminationStatus == 0 {
+                    continuation.resume(returning: text)
+                } else {
+                    let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                    continuation.resume(throwing: Unavailable(
+                        description: "\(arguments.prefix(3).joined(separator: " ")) failed: \(message)"))
+                }
+            }
+            do { try process.run() } catch { continuation.resume(throwing: error) }
+        }
+    }
+}
+
+/// The one film of the contract library: ten minutes of gray H.264, long enough that a position
+/// two minutes in is one Jellyfin keeps as a resume point (between 5% and 90%).
+enum ContractFilm {
+    static let title = "Parallax Contract Reel"
+    static let year = 2001
+    static let minutes = 10
+
+    private static let width = 320
+    private static let height = 180
+
+    struct WriteFailed: Error {}
+
+    static func write(to url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        guard writer.canAdd(input) else { throw WriteFailed() }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? WriteFailed() }
+        writer.startSession(atSourceTime: .zero)
+        let frame = try gray()
+        for second in 0 ... minutes * 60 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+            guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(second), timescale: 1)) else {
+                throw writer.error ?? WriteFailed()
+            }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? WriteFailed() }
+    }
+
+    /// A small gray JPEG, for the film's primary picture.
+    static func poster() throws -> Data {
+        guard let context = CGContext(data: nil, width: 40, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw WriteFailed() }
+        context.setFillColor(gray: 0.5, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 60))
+        let jpeg = NSMutableData()
+        guard let image = context.makeImage(),
+              let destination = CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil)
+        else { throw WriteFailed() }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw WriteFailed() }
+        return jpeg as Data
+    }
+
+    private static func gray() throws -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes, &buffer)
+            == kCVReturnSuccess, let buffer else { throw WriteFailed() }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw WriteFailed() }
+        memset(base, 0x80, CVPixelBufferGetBytesPerRow(buffer) * height)
+        return buffer
+    }
+}

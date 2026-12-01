@@ -11,13 +11,8 @@ public actor AsyncDebouncer<Value: Sendable> {
     private let sleep: @Sendable (Duration) async throws -> Void
     private var currentTask: Task<Void, Never>?
 
-    /// - Parameter sleep: how the pending emission waits out the delay. Defaults to
-    ///   `Task.sleep(for:)`; tests inject a manually released sleeper so debounce ordering is
-    ///   driven by the test rather than by the scheduler.
-    public init(
-        delay: Duration,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    ) {
+    /// - Parameter sleep: how the pending emission waits out the delay, on the owner's clock.
+    public init(delay: Duration, sleep: @escaping @Sendable (Duration) async throws -> Void) {
         self.delay = delay
         self.sleep = sleep
         (self.stream, self.continuation) = AsyncStream<Value>.makeStream()
@@ -29,28 +24,18 @@ public actor AsyncDebouncer<Value: Sendable> {
         let delay = self.delay
         let sleep = self.sleep
         currentTask = Task {
-            do {
-                try await sleep(delay)
-            } catch is CancellationError {
-                return
-            } catch {
-                Log.persistence.error("AsyncDebouncer: unexpected sleep error \(error.localizedDescription)")
-                return
-            }
+            // Checked after the sleep rather than by its throw: a sleep that finished can still be
+            // waiting for the actor when the next update cancels it.
+            try? await sleep(delay)
             guard !Task.isCancelled else { return }
             continuation.yield(value)
         }
     }
 
-    public func finish() {
-        currentTask?.cancel()
-        continuation.finish()
-    }
-
     deinit {
         // Stream consumers iterating `.stream` exit cleanly on owner release.
         // The unstructured Task captures `continuation` by value, not `self`,
-        // so its pending yield (if any) becomes a no-op after `finish()`.
+        // so its pending yield (if any) becomes a no-op once the stream finishes.
         continuation.finish()
     }
 }

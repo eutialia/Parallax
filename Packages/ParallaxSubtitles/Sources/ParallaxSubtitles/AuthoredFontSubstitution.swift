@@ -101,12 +101,10 @@ enum AuthoredFontSubstitution {
     ///     CJK-bearing style lands on — the Latin face when the track has none.
     ///   - scan: the read-only pass over the same script — its
     ///     `cjkBearingStyles` is what keeps a Latin-only style Latin. Passed in
-    ///     by the renderer, which already made it for the plan; made here when
-    ///     the caller has none.
+    ///     by the renderer, which already made it for the plan.
     static func applied(
-        to script: String, plan: SubtitleFontPlan, scan: ASSScriptScan.Result? = nil
+        to script: String, plan: SubtitleFontPlan, scan: ASSScriptScan.Result
     ) -> String {
-        let scan = scan ?? ASSScriptScan.scan(script: script)
         var columns = ASSScriptScan.Columns()
         var familyByStyle: [String: String] = [:]
         var verticalStyles: Set<String> = []
@@ -222,18 +220,37 @@ enum AuthoredFontSubstitution {
 
     /// Rewrites the `\fn<name>` arguments of the override blocks. A `\fn` outside a block is
     /// text the author wants read, and stays as written.
-    private static func substitutedInlineNames(in text: String, plan: SubtitleFontPlan) -> String {
-        SubtitleFontTagger.tokenize(text).reduce(into: "") { out, token in
-            switch token {
-            case .override(let block): out += substitutedNames(inBlock: block, plan: plan)
+    static func substitutedInlineNames(in text: String, plan: SubtitleFontPlan) -> String {
+        let tokens = SubtitleFontTagger.tokenize(text)
+        return tokens.indices.reduce(into: "") { out, index in
+            switch tokens[index] {
+            case .override(let block):
+                out += substitutedNames(inBlock: block, plan: plan, governing: governedText(after: index, in: tokens))
             case .escaped(let literal), .lineBreak(let literal): out += literal
             case .character(let character): out.append(character)
             }
         }
     }
 
-    /// A bare `\fn` (the reset back to the style's font) carries no name and is left bare.
-    private static func substitutedNames(inBlock block: String, plan: SubtitleFontPlan) -> String {
+    /// The text a font change in the block at `index` holds for: up to the next block that
+    /// changes the font again, or to the end of the event.
+    private static func governedText(after index: Int, in tokens: [SubtitleFontTagger.Token]) -> String {
+        var text = ""
+        for token in tokens[(index + 1)...] {
+            switch token {
+            case .override(let block) where block.contains("\\fn") || block.contains("\\r"): return text
+            case .character(let character): text.append(character)
+            case .override, .escaped, .lineBreak: continue
+            }
+        }
+        return text
+    }
+
+    /// A bare `\fn` (the reset back to the style's font) carries no name and is left bare. A
+    /// name maps as a style's does: to the track's CJK face when the text it holds for has CJK
+    /// in it, and to the Latin face of its design when it has none.
+    private static func substitutedNames(inBlock block: String, plan: SubtitleFontPlan, governing text: String) -> String {
+        let language = text.unicodeScalars.contains { CJKFontPlan.isCJKScalar($0.value) } ? plan.trackDefaultLanguage : nil
         var out = ""
         var rest = block[...]
         while let marker = rest.range(of: "\\fn") {
@@ -243,7 +260,7 @@ enum AuthoredFontSubstitution {
             let authored = ASSScriptScan.normalizedFontName(String(argument))
             guard !authored.isEmpty else { continue }
             out += ASSScriptScan.verticalMarker(of: String(argument)) + SubtitleFontBundle.family(
-                design: design(forAuthoredName: authored), language: plan.trackDefaultLanguage
+                design: design(forAuthoredName: authored), language: language
             )
         }
         return out + rest

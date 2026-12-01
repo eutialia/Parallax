@@ -47,8 +47,8 @@ struct SubtitleOverlayView: View {
                 SubtitleFrameView(
                     frame: driver.shownFrame,
                     pointScale: displayScale,
-                    canvasOrigin: canvasRect.origin,
-                    lift: lift
+                    canvasOrigin: placement.canvas.rect.origin,
+                    lift: placement.lift
                 )
             }
             // Opt into full-bleed like the video host: PlayerView no longer applies a
@@ -64,70 +64,21 @@ struct SubtitleOverlayView: View {
         .onChange(of: subtitlePrefs.style) { pushAppearance() }
     }
 
-    /// Whether the loaded track is one WE author (converted SRT/VTT) as opposed
-    /// to creator-authored ASS/SSA.
-    private var isConvertedFormat: Bool {
-        vm.sidecarSubtitleInfo?.format.needsConversion == true
-    }
-
-    /// The libass canvas, chosen by who authored the track:
-    /// - Converted tracks map their 9-cell grid to the DEVICE — full surface,
-    ///   storage unset (storage == frame keeps libass' pixel-aspect at 1, no
-    ///   glyph stretch). Cell 2 is the screen bottom, `{\an8}` the screen top,
-    ///   so letterboxed portrait drops cues into the black band and playback
-    ///   matches the settings preview in every orientation. There is no author
-    ///   to betray: the cells are ours.
-    /// - Authored tracks stay on the video PICTURE rect with the native storage
-    ///   size, so `\pos` and the creator's cells land on the picture features
-    ///   they were typeset against.
-    private var canvasRect: CGRect {
-        isConvertedFormat ? CGRect(origin: .zero, size: surfaceSize) : videoRect
-    }
-
-    private var canvasStorage: CGSize? {
-        isConvertedFormat ? nil : vm.videoStorageSize
-    }
-
-    /// The rect the video PICTURE actually occupies (aspect-fit of the native video
-    /// dimensions into the surface, which renders `.resizeAspect`). The canvas
-    /// for AUTHORED tracks: frame aspect == storage aspect keeps libass' derived
-    /// pixel-aspect at 1 (no glyph stretch on letterboxed layouts), and authored
-    /// `\pos` coordinates land on the picture features they were typeset against.
-    /// Unknown video dimensions (SMB) fall back to the full surface.
-    private var videoRect: CGRect {
-        guard let video = vm.videoStorageSize, video.width > 0, video.height > 0,
-              surfaceSize != .zero
-        else { return CGRect(origin: .zero, size: surfaceSize) }
-        let fit = min(surfaceSize.width / video.width, surfaceSize.height / video.height)
-        let size = CGSize(width: video.width * fit, height: video.height * fit)
-        return CGRect(
-            x: (surfaceSize.width - size.width) / 2,
-            y: (surfaceSize.height - size.height) / 2,
-            width: size.width,
-            height: size.height
-        )
-    }
-
-    /// The user's bottom lift, honored only for converted SRT/VTT — their cues are
-    /// synthesized bottom-center so raising the whole frame is safe. Authored ASS
-    /// placements are exactly what the creator intended; never shift those.
-    private var lift: CGFloat {
-        guard isConvertedFormat else { return 0 }
-        return subtitlePrefs.style.verticalOffsetRatio * surfaceSize.height
+    private var placement: SubtitlePlacement {
+        vm.subtitlePlacement(on: surfaceSize, style: subtitlePrefs.style)
     }
 
     private func pushAppearance() {
         vm.applySubtitleAppearance(
-            converted: subtitlePrefs.style.convertedRendererOverride(
-                surface: surfaceSize, canvas: canvasRect
-            )
+            subtitlePrefs.style, on: surfaceSize,
+            tuning: PlayerMetrics.forSurface(surfaceSize).subtitleCue
         )
     }
 
     private func drive() async {
         pushAppearance()
         await driver.run(vm.subtitleFeed, scale: displayScale) {
-            SubtitleDriver.Canvas(rect: canvasRect, storage: canvasStorage)
+            placement.canvas
         } onCanvasPushed: {
             // The converted-track font mapping depends on the canvas height.
             pushAppearance()

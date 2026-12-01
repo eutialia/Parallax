@@ -37,7 +37,7 @@ struct FavoritesView: View {
         content
             .crossfadeStateSwap(contentPhase)
             #if !os(tvOS)
-            .navigationTitle("Favorites")
+            .navigationTitle(RootTabs.favoritesTitle)
             .navigationBarTitleDisplayMode(.inline)
             // One combined Sort menu in the nav bar, exactly as a library grid has. Unconditional
             // (not gated on loaded state): a toolbar item inserted mid-push doesn't render until
@@ -50,29 +50,29 @@ struct FavoritesView: View {
     }
 
     private var contentPhase: FavoritesContentPhase {
-        if viewModel.isInitialLoad { return .skeleton }
-        if viewModel.hasFailedEntirely { return .failed }
-        if viewModel.isEmpty { return .empty }
-        return .loaded
+        switch viewModel.screen {
+        case .placeholder: .skeleton
+        case .failed: .failed
+        case .empty: .empty
+        case .wall: .loaded
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch contentPhase {
-        case .skeleton:
+        switch viewModel.screen {
+        case .placeholder:
             FavoritesLoadingPlaceholder(columns: columns)
-        case .failed:
-            StatusStateView.failure(
-                "Couldn't load Favorites",
-                message: "Parallax couldn't reach your servers."
-            )
-        case .empty:
-            StatusStateView(
-                title: "No Favorites",
-                systemImage: "heart",
-                message: "Movies and shows you favorite will show up here."
-            )
-        case .loaded:
+        case .failed(let title, let message):
+            StatusStateView.failure(title, message: message)
+        case .empty(let title, let message):
+            VStack(spacing: 0) {
+                if idiom == .tv, viewModel.showsControls {
+                    headerControls
+                }
+                StatusStateView(title: title, systemImage: "heart", message: message)
+            }
+        case .wall:
             wall
         }
     }
@@ -84,17 +84,8 @@ struct FavoritesView: View {
             VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: idiom)) {
                 // tvOS: Genre + Sort scroll WITH the wall (in-content) so the focus engine can climb
                 // back up to them. iPhone/iPad carry the controls in the nav bar instead.
-                if idiom == .tv {
-                    LibraryHeaderControls(
-                        sortField: viewModel.sortField,
-                        sortDirection: viewModel.sortDirection,
-                        selectedGenre: viewModel.selectedGenre,
-                        availableGenres: viewModel.availableGenres,
-                        isLoadingGenres: viewModel.isLoadingGenres,
-                        onSelectField: { viewModel.sortField = $0 },
-                        onSelectDirection: { viewModel.sortDirection = $0 },
-                        onSelectGenre: { viewModel.selectedGenre = $0 }
-                    )
+                if idiom == .tv, viewModel.showsControls {
+                    headerControls
                 }
                 ForEach(viewModel.visibleSections) { section in
                     self.section(section)
@@ -108,15 +99,25 @@ struct FavoritesView: View {
         .mediaWallContentMargins(tvRootChromeBypass: true)
     }
 
+    private var headerControls: some View {
+        LibraryHeaderControls(
+            sortMenu: viewModel.sortMenu,
+            genreMenu: viewModel.genreMenu,
+            onSelectField: { viewModel.sortField = $0 },
+            onSelectDirection: { viewModel.sortDirection = $0 },
+            onSelectGenre: { viewModel.selectedGenre = $0 }
+        )
+    }
+
     @ViewBuilder
     private func section(_ section: FavoritesViewModel.Section) -> some View {
         let grid = section.grid
-        GridSection(title: section.title, count: grid.isStalled ? nil : grid.items.count) {
-            if grid.isStalled {
+        GridSection(heading: section.heading) {
+            if let failureMessage = section.failureMessage {
                 // Named, not swallowed: with two servers configured, silently dropping the
                 // unreachable one's section would look like the user simply has fewer favorites
                 // than they remember. The rest of the wall stays usable.
-                SectionFailureRow(message: "Couldn't reach \(section.title).") {
+                SectionFailureRow(message: failureMessage) {
                     Task { await grid.load() }
                 }
             } else {
@@ -125,7 +126,7 @@ struct FavoritesView: View {
                     fixedColumns: columns,
                     // Each section pages itself. Sections below the fold haven't materialized their
                     // last tile yet, so they don't fetch until you scroll into them.
-                    onAppearLast: { Task { await grid.loadMore() } }
+                    onTileAppear: { item in Task { await grid.tileAppeared(item) } }
                 ) { item in
                     // Each section carries its OWN session: the wall mixes servers, so a
                     // screen-level session would build one server's poster URL against another's
@@ -133,8 +134,8 @@ struct FavoritesView: View {
                     // in a section belongs to that section's server, by construction.
                     ItemNavigator(item: item, session: section.session) {
                         MediaTile(
-                            title: item.displayTitle,
-                            imageRef: image(for: item),
+                            text: item.gridText,
+                            imageRef: item.gridImageRef,
                             session: section.session,
                             watched: .init(item),
                             aspectRatio: MediaImage.poster,
@@ -153,24 +154,13 @@ struct FavoritesView: View {
         }
     }
 
-    private func image(for item: Item) -> ImageRef? {
-        switch item {
-        case .movie(let m): return m.imageRef(.primary)
-        case .series(let s): return s.imageRef(.primary)
-        case .episode(let e): return e.imageRef(.primary)
-        }
-    }
-
     #if !os(tvOS)
     @ToolbarContentBuilder
     private var favoritesControlsToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             LibrarySortMenuButton(
-                sortField: viewModel.sortField,
-                sortDirection: viewModel.sortDirection,
-                selectedGenre: viewModel.selectedGenre,
-                availableGenres: viewModel.availableGenres,
-                isEnabled: !viewModel.sections.isEmpty,
+                sortMenu: viewModel.sortMenu,
+                genreMenu: viewModel.genreMenu,
                 onSelectField: { viewModel.sortField = $0 },
                 onSelectDirection: { viewModel.sortDirection = $0 },
                 onSelectGenre: { viewModel.selectedGenre = $0 }
@@ -213,10 +203,10 @@ private struct SectionFailureRow: View {
 #Preview("Favorites · two servers", traits: .fixedLayout(width: 540, height: 980)) {
     ScrollView {
         VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: .compact)) {
-            GridSection(title: "Living Room", count: 6) {
+            GridSection(heading: SectionHeading(title: "Living Room", count: 6, noun: "item")) {
                 AdaptivePosterGridLoadingSkeleton(tileCount: 6, fixedColumns: 3)
             }
-            GridSection(title: "Basement NAS", count: 3) {
+            GridSection(heading: SectionHeading(title: "Basement NAS", count: 3, noun: "item")) {
                 AdaptivePosterGridLoadingSkeleton(tileCount: 3, fixedColumns: 3)
             }
         }
@@ -239,10 +229,10 @@ private struct SectionFailureRow: View {
             .environment(\.appIdiom, .compact)
         ScrollView {
             VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: .compact)) {
-                GridSection(title: "Living Room", count: 6) {
+                GridSection(heading: SectionHeading(title: "Living Room", count: 6, noun: "item")) {
                     AdaptivePosterGridLoadingSkeleton(tileCount: 6, fixedColumns: 3)
                 }
-                GridSection(title: "Basement NAS", count: 3) {
+                GridSection(heading: SectionHeading(title: "Basement NAS", count: 3, noun: "item")) {
                     AdaptivePosterGridLoadingSkeleton(tileCount: 3, fixedColumns: 3)
                 }
             }
@@ -280,7 +270,7 @@ private struct FavoritesLoadingPlaceholder: View {
                 }
                 // A stand-in server name: redaction masks the glyphs but keeps the line box, so
                 // this only sets the bar's WIDTH — real names land anywhere near it.
-                GridSection(title: "Media Server", count: nil) {
+                GridSection(heading: SectionHeading(title: "Media Server", count: nil, noun: "item")) {
                     AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
                 }
                 .redacted(reason: .placeholder)

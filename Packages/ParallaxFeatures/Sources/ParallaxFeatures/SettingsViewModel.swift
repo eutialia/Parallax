@@ -13,26 +13,46 @@ public final class SettingsViewModel {
     /// access-group change, device migration) — rendered as signed-out rows so they never ghost
     /// invisibly; re-signing-in heals them in place, removal discards them.
     public private(set) var signedOutServers: [PersistedServer] = []
-    /// Surfaces the most recent sign-out failure so the UI can show the user that their
-    /// action did not fully take effect. Set at the start of `signOut` (cleared) and only
-    /// on failure — `refresh()` deliberately leaves it alone so the message survives the
-    /// post-action reload (a fresh panel open builds a new view model, so it never leaks).
-    public private(set) var signOutErrorMessage: String?
-
     private let app: AppModel
 
+    /// Starts from the servers the app last routed on, so the list and the Connect screen open
+    /// showing what is saved rather than changing under the user once `refresh()` lands.
     public init(app: AppModel) {
         self.app = app
+        if let sources = app.sources { show(sources) }
     }
 
     public func refresh() async {
-        let serverStore = app.services.serverStore
-        sessions = await serverStore.sessions
-        fileServers = await serverStore.servers.filter {
-            if $0.kind.fileServer != nil { return true }
-            return false
+        show(await app.services.serverStore.sourceReading)
+    }
+
+    private func show(_ sources: SourceReading) {
+        sessions = sources.sessions
+        fileServers = sources.servers.filter { $0.kind.fileServer != nil }
+        signedOutServers = sources.signedOutJellyfinServers
+    }
+
+    public var jellyfinRows: [JellyfinServerRow] { sessions.map { JellyfinServerRow(session: $0) } }
+    public var signedOutRows: [SignedOutServerRow] { signedOutServers.compactMap { SignedOutServerRow($0) } }
+
+    /// The Connect screen's group of servers to sign back in to, above the ways to add one.
+    public var signedOutGroup: RowGroup<SignedOutServerRow>? {
+        RowGroup(
+            title: "Signed Out",
+            footer: "Parallax still has these servers, but not a valid sign-in for them.",
+            rows: signedOutRows
+        )
+    }
+    public var fileServerRows: [FileServerRow] {
+        fileServers.compactMap { server in
+            server.kind.fileServer.map { FileServerRow(ref: FileServerRef(id: server.id, data: $0)) }
         }
-        signedOutServers = await serverStore.signedOutJellyfinServers
+    }
+
+    /// The Connect screen's line under the brand: a greeting on first run, and the way back when a
+    /// saved server lost its sign-in.
+    public var connectSubtitle: String {
+        signedOutServers.isEmpty ? "Choose how to connect" : "Sign back in, or add another source"
     }
 
     /// Discards a signed-out Jellyfin row. The active session and the login/home boundary can't
@@ -44,18 +64,23 @@ public final class SettingsViewModel {
         await refresh()
     }
 
-    public func signOut(_ session: Session) async {
-        signOutErrorMessage = nil
+    /// Signs out of the server and drops it from the list. Returns why it did not fully take
+    /// effect, or nil when it did; the page that asked shows it, and nothing else does.
+    @discardableResult
+    public func signOut(_ session: Session) async -> String? {
+        let failure: String?
         do {
             try await app.services.sessionManager.signOut(session)
+            failure = nil
         } catch let error as AppError {
             Log.auth.error("Settings signOut failed for \(session.serverName): \(error.userMessage)")
-            signOutErrorMessage = "Couldn't fully sign out of \(session.serverName): \(error.userMessage)"
+            failure = "Couldn't fully sign out of \(session.serverName): \(error.userMessage)"
         } catch {
             Log.auth.error("Settings signOut unexpected for \(session.serverName): \(String(describing: type(of: error)))")
-            signOutErrorMessage = "Couldn't fully sign out of \(session.serverName). Try again."
+            failure = "Couldn't fully sign out of \(session.serverName). Try again."
         }
         await syncRouterToSources()
+        return failure
     }
 
     /// Called after the add-server flow signs in. The new server may have become active (first

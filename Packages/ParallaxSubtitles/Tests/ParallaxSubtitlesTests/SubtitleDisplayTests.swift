@@ -11,22 +11,31 @@ struct SubtitleDisplayTests {
     private static let authored = SubtitleDocument(
         url: URL(string: "https://media.example/Videos/1/ms/Subtitles/3/Stream.ass?api_key=k")!, languageCode: "jpn")
 
-    @Test("a subtitle shown again in the same session is not fetched again, and after the session ends it is")
+    @Test("a subtitle shown again in the same session is not fetched again and shows no loading, and after the session ends it is and does")
     func fetchedOncePerSession() async throws {
         let srt = try SubtitleFixtureFile.twoLinesSRT.data
         let fetch = ScriptedSubtitleFetch { _ in .data(srt) }
         let display = SubtitleDisplay(fetch: fetch.fetch)
         let events = DisplayEvents(of: display)
 
+        display.armFetchIndicator(for: Self.english)
+        #expect(display.loading == Self.english)
         display.show(Self.english)
+        display.disarmFetchIndicator(for: Self.english)
         await events.reach(1)
         display.clear()
+        display.armFetchIndicator(for: Self.english)
+        #expect(display.loading == nil, "a pick already fetched this session is instant")
         display.show(Self.english)
+        display.disarmFetchIndicator(for: Self.english)
         await events.reach(2)
         #expect(await fetch.requested == [Self.english.url])
 
         display.endSession()
+        display.armFetchIndicator(for: Self.english)
+        #expect(display.loading == Self.english)
         display.show(Self.english)
+        display.disarmFetchIndicator(for: Self.english)
         await events.reach(3)
         #expect(await fetch.requested == [Self.english.url, Self.english.url])
         #expect(events.all == Array(repeating: .landed(Self.english.url), count: 3))

@@ -30,37 +30,33 @@ public enum StartupProfile: String, CaseIterable, Sendable {
     }
 }
 
+extension StartupProfile {
+    /// The profile a stored value names, or `.fastStart`, the shipping default, when nothing was
+    /// ever picked or the value names no profile any more (a device that had the deleted Eager
+    /// selected).
+    nonisolated static func stored(_ value: String?) -> StartupProfile {
+        value.flatMap(StartupProfile.init(rawValue:)) ?? .fastStart
+    }
+}
+
 /// Synchronous `UserDefaults`-backed persistence for the selected `StartupProfile`
-/// (`debug.startupTuning.v1`). Synchronous by design (mirrors `FileResumeStore`'s
-/// `defaults:` seam, minus the actor): the engine factory in the app's `AppEnvironment.live()` reads
-/// it inline from a non-async `@Sendable` closure, and `UserDefaults` is already
-/// thread-safe, so no actor hop is needed for a handful of infrequent writes.
+/// (`debug.startupTuning.v1`). Synchronous by design: the engine factory in the app's
+/// `AppEnvironment.live()` reads it inline from a non-async `@Sendable` closure, and
+/// `UserDefaults` is already thread-safe.
 ///
 /// The type + read path are release-clean (a chosen profile could ship later as a
 /// real setting) — only the picker UI that writes it is `#if DEBUG`.
 public struct StartupTuningStore: Sendable {
-    /// Internal rather than private so the migration tests can seed a legacy value under the SAME
-    /// key the store reads, instead of re-typing the string (a drift there would leave them
-    /// silently green against a key nothing writes).
-    static let key = "debug.startupTuning.v1"
+    private static let key = "debug.startupTuning.v1"
 
     private let defaults: UserDefaults
 
-    /// `defaults` is the test seam — `UserDefaults(suiteName:)` keeps test writes out
-    /// of the real standard domain.
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults) {
         self.defaults = defaults
     }
 
-    /// The persisted profile, or `.fastStart` — the promoted shipping default — when
-    /// nothing was ever picked (fresh install / release users) or the stored value no
-    /// longer maps to a known case (e.g. a device that had the deleted Eager selected).
     public var selected: StartupProfile {
-        get {
-            defaults.string(forKey: Self.key).flatMap(StartupProfile.init(rawValue:)) ?? .fastStart
-        }
-        nonmutating set {
-            defaults.set(newValue.rawValue, forKey: Self.key)
-        }
+        get { .stored(defaults.string(forKey: Self.key)) }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.key) }
     }
 }

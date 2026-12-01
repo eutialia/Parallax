@@ -25,11 +25,71 @@ public final class FileServerSettingsModel {
         case retry
     }
 
+    /// What the connection pill says, from the share load.
+    public enum Connection: Equatable {
+        case connecting
+        case failed
+        case connected
+
+        public var text: String {
+            switch self {
+            case .connecting: "Connecting…"
+            case .failed: "Can't connect"
+            case .connected: "Connected"
+            }
+        }
+    }
+
     public let id: ServerID
     public let data: FileServerData
     public private(set) var loadState = LoadState.loading
     /// The set of share names currently toggled on (synced from persisted data on load).
     public private(set) var enabledShares: Set<String> = []
+
+    /// The page's title and hero name.
+    public var title: String { data.displayName }
+    public var heroMeta: String { "\(data.kindName) · \(title)" }
+    public var accountText: String { data.accountText }
+    public var addressText: String { data.addressText }
+    public var sharesTitle: String { data.sharesTitle }
+    public var removeMessage: String { "\(title) will be removed from your libraries." }
+
+    public var connection: Connection {
+        switch loadState {
+        case .loading: .connecting
+        case .failed: .failed
+        case .loaded: .connected
+        }
+    }
+
+    /// The live shares, then the picked ones the server no longer offers. Empty until they load.
+    public var rows: [ShareRow] {
+        guard case .loaded(let shares) = loadState else { return [] }
+        return ShareRow.rows(live: shares, picked: enabledShares)
+    }
+
+    /// Says how to drop an unavailable share exactly while one is listed.
+    public var sharesFooter: String {
+        let noun = data.shareNoun
+        let base = "Choose which \(noun)s on this server appear as libraries in Parallax."
+        return rows.contains(where: \.isUnavailable) ? base + " Turn off an unavailable \(noun) to remove its library." : base
+    }
+
+    /// What the group says once loaded with nothing to list.
+    public var emptyText: String? {
+        guard case .loaded = loadState, rows.isEmpty else { return nil }
+        return "No \(data.shareNoun)s found on this server."
+    }
+
+    /// Where focus lands once the shares settle: the first row, or Retry after a failure. Nil while
+    /// loading and when there is nothing to focus, so focus stays where the engine left it.
+    public var focusTarget: ShareFocusTarget? {
+        switch loadState {
+        case .loading: nil
+        case .loaded: rows.first.map { .row($0.name) }
+        case .failed: .retry
+        }
+    }
 
     private let listShares: (FileServerRef) async throws -> [OfferedShare]
     private let serverStore: ServerStore
@@ -70,7 +130,7 @@ public final class FileServerSettingsModel {
         let host = data.host
         do {
             let fetched = try await listShares(FileServerRef(id: id, data: data))
-            let sorted = fetched.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+            let sorted = ShareRow.byName(fetched)
             // Seed the toggles from the LIVE store, not the navigation snapshot: the server is
             // captured when the row is tapped and the parent's list isn't refreshed on a toggle, so
             // re-entering this screen after toggling would otherwise revert the circles to the
@@ -149,33 +209,5 @@ public final class FileServerSettingsModel {
         let current = await serverStore.servers.first { $0.id == id }
         if let current = current?.kind.fileServer { return Set(current.shares) }
         return Set(data.shares)
-    }
-
-    /// Where focus should land for a given `loadState` — the single place that maps state to a
-    /// focus target. Static and fully parameterised so the whole mapping is a pure function.
-    public static func focusTarget(for state: LoadState, enabled: Set<String>) -> ShareFocusTarget? {
-        switch state {
-        case .loading: return nil
-        case .loaded(let shares): return firstShareRow(live: shares, enabled: enabled)
-        case .failed: return .retry
-        }
-    }
-
-    /// The group's first focusable row after a successful load: a live share, else the leading
-    /// unavailable row. Nil when the group renders only the "No shares found" footer — nothing to
-    /// focus, so focus stays where the engine left it rather than being yanked somewhere arbitrary.
-    static func firstShareRow(live shares: [OfferedShare], enabled: Set<String>) -> ShareFocusTarget? {
-        let name = shares.first?.name ?? unavailableShares(enabled: enabled, live: shares).first
-        return name.map(ShareFocusTarget.row)
-    }
-
-    /// The enabled-but-absent share names: persisted/enabled shares the live `listShares()` no longer
-    /// returns (removed or renamed server-side). Sorted for a stable row order. Rendered as
-    /// "unavailable" rows so the user can switch them off and drop the dead library — without this they
-    /// stay invisible in settings yet mounted as a failing sidebar tab. NOT auto-pruned: this is only
-    /// computed in the `.loaded` state, so a transient connect blip (which surfaces `.failed`) never
-    /// silently drops a momentarily-missing share.
-    public static func unavailableShares(enabled: Set<String>, live: [OfferedShare]) -> [String] {
-        enabled.subtracting(live.map(\.name)).sorted()
     }
 }

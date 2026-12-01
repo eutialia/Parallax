@@ -3,7 +3,7 @@ import ParallaxCoreTestSupport
 import Testing
 @testable import ParallaxSubtitles
 
-@Suite("Cue markup")
+@Suite("Cue markup", .timeLimit(.minutes(1)))
 struct CueMarkupProperties {
 
     private static let cases = 1000
@@ -236,6 +236,48 @@ struct CueMarkupProperties {
                 }.map { "\($0.color ?? "style") \($0.text)" }
             }
             #expect(merged(drawn) == merged(piece.texts.map { ($0.text, $0.color?.assOverride) }), "run \(run): \(piece.source)")
+        }
+    }
+
+    /// Times on both sides of the hundred hours a timestamp may name, and anywhere below.
+    private static func milliseconds(_ random: inout SeededGenerator) -> Int {
+        switch Int.random(in: 0..<4, using: &random) {
+        case 0: Int.random(in: 359_999_980...360_000_020, using: &random)
+        case 1: Int.random(in: 360_000_000...3_600_000_000, using: &random)
+        default: Int.random(in: 0..<360_000_000, using: &random)
+        }
+    }
+
+    private static func padded(_ value: Int, _ width: Int) -> String {
+        let digits = String(value)
+        return String(repeating: "0", count: max(0, width - digits.count)) + digits
+    }
+
+    @Test("a timestamp reads as its time with a comma or a period and with or without a zero hour, and one past 99:59:59.99 reads as no time")
+    func timestampsReadAsTheirTime() {
+        var random = SeededGenerator(seed: 0x73_6563)
+        for run in 0..<Self.cases {
+            let total = Self.milliseconds(&random)
+            let digits = Int.random(in: 1...3, using: &random)
+            let fraction = String(Self.padded(total % 1000, 3).prefix(digits))
+            let seconds = total / 1000
+            let clock = Self.padded((seconds / 60) % 60, 2) + ":" + Self.padded(seconds % 60, 2)
+            let time = Double(seconds) + Double(Int(fraction)!) / pow(10, Double(digits))
+
+            let hours = Self.padded(seconds / 3600, 2)
+            let spellings: [String] = [",", "."].flatMap { (mark: String) -> [String] in
+                let short = clock + mark + fraction
+                return seconds < 3600 ? [hours + ":" + short, short] : [hours + ":" + short]
+            }
+
+            for spelling in spellings {
+                let read = CueMarkup.seconds(fromTimestamp: spelling)
+                if time <= 359_999.99 {
+                    #expect(read.map { abs($0 - time) < 0.000_001 } == true, "run \(run): \(spelling) read \(String(describing: read))")
+                } else {
+                    #expect(read == nil, "run \(run): \(spelling)")
+                }
+            }
         }
     }
 }

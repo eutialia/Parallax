@@ -37,17 +37,6 @@ public struct SubtitleStyle: Sendable, Hashable, Codable {
     /// Glyph fill.
     public let foreground: RGBA
 
-    // MARK: Canonical outline (code, not a setting)
-    // A fraction of the font size, so the look survives the phone/iPad/tvOS
-    // base-size differences unchanged. Static on purpose: an earlier build
-    // persisted the backing geometry with the style, which froze it into the
-    // settings of everyone who had ever touched a subtitle control, and no retune
-    // could reach them. Those blobs' keys are unknown to the decoder and ignored.
-
-    /// The ring's radius as a fraction of the em, drawn opaque black. Under half a
-    /// Noto Sans Regular stem (~9% of the em), so the counters stay open.
-    public static let outlineWidthRatio = 0.04
-
     // MARK: User-configurable (v1 subtitle settings).
     // These style the PLAIN-TEXT subtitles we draw ourselves. The client sidecar
     // renderer honors all four, live. An AUTHORED ASS/SSA track is never restyled

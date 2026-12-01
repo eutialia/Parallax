@@ -19,30 +19,8 @@ struct VisibleLibrariesView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            if !model.isLoading {
-                if let loadError = model.loadError {
-                    SettingsRetryError(message: loadError) { Task { await model.load() } }
-                } else if model.collections.isEmpty {
-                    SettingsSectionFooter("This server has no libraries.")
-                        .tvFocusableSurface()
-                } else {
-                    SettingsGroup(footer: "Hidden libraries won’t appear in your library list.") {
-                        ForEach(model.collections) { collection in
-                            let visible = !model.hidden.contains(collection.id.rawValue)
-                            Button { Task { await model.toggle(collection) } } label: {
-                                SettingsRowLabel(
-                                    systemImage: collection.collectionType.symbolName,
-                                    iconSize: 20,
-                                    title: collection.name,
-                                    accessory: visible ? .checkmark : .none
-                                )
-                            }
-                            .tvListRowButton()
-                            .accessibilityValue(visible ? "Visible" : "Hidden")
-                        }
-                    }
-                }
-            } else {
+            switch model.phase {
+            case .loading:
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 140)
                     // A pushed tvOS screen with no focusable content traps the remote (Menu
@@ -50,9 +28,29 @@ struct VisibleLibrariesView: View {
                     // are exactly that, so each keeps a focus target. The error branch has its
                     // Retry button; the loaded branch has the library rows.
                     .tvFocusableSurface()
+            case .failed(let message):
+                SettingsRetryError(message: message) { Task { await model.load() } }
+            case .empty:
+                SettingsSectionFooter(VisibleLibrariesModel.emptyMessage)
+                    .tvFocusableSurface()
+            case .rows(let rows):
+                SettingsGroup(footer: VisibleLibrariesModel.footer) {
+                    ForEach(rows) { row in
+                        Button { Task { await model.toggle(row.collection) } } label: {
+                            SettingsRowLabel(
+                                systemImage: row.symbolName,
+                                iconSize: 20,
+                                title: row.title,
+                                accessory: row.isVisible ? .checkmark : .none
+                            )
+                        }
+                        .tvListRowButton()
+                        .accessibilityValue(row.accessibilityValue)
+                    }
+                }
             }
         }
-        .navigationTitle("Visible Libraries")
+        .navigationTitle(VisibleLibrariesModel.title)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

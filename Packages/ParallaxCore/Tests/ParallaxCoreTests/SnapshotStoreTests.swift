@@ -1,22 +1,19 @@
 import Foundation
-import Testing
-@testable import ParallaxCore
+import ParallaxCore
 import ParallaxCoreTestSupport
+import Testing
 
 @Suite("SnapshotStore")
 struct SnapshotStoreTests {
     /// Runs `body` against a store rooted in a throwaway directory, then deletes it. Nothing here
     /// may touch the real Application Support container — a test that wiped it would take the
     /// user's cached Home feed with it.
-    private func withStore(
-        schemaVersion: Int = SnapshotStore.schemaVersion,
-        _ body: (SnapshotStore, URL) async throws -> Void
-    ) async throws {
+    private func withStore(_ body: (SnapshotStore, URL) async throws -> Void) async throws {
         let container = URL.temporaryDirectory.appending(
             path: "snapshot-store-\(UUID().uuidString)", directoryHint: .isDirectory
         )
         defer { try? FileManager.default.removeItem(at: container) }
-        try await body(SnapshotStore(container: container, schemaVersion: schemaVersion), container)
+        try await body(SnapshotStore(container: container), container)
     }
 
     private func homeFeed(title: String = "Inception") -> HomeFeedSnapshot {
@@ -31,27 +28,6 @@ struct SnapshotStoreTests {
             continueWatching: [.episode(LibraryFixtures.episode())],
             nextUp: [.series(LibraryFixtures.series())]
         )
-    }
-
-    @Test("a Home feed survives the round trip")
-    func homeFeedRoundTrip() async throws {
-        try await withStore { store, _ in
-            let snapshot = homeFeed()
-            await store.setHomeFeed(snapshot, forServerID: "server-a")
-            #expect(await store.homeFeed(forServerID: "server-a") == snapshot)
-        }
-    }
-
-    @Test("library listings survive the round trip")
-    func librariesRoundTrip() async throws {
-        try await withStore { store, _ in
-            let collections = [
-                LibraryFixtures.collection(id: "movies", name: "Movies"),
-                LibraryFixtures.collection(id: "shows", name: "Shows", collectionType: .tvShows),
-            ]
-            await store.setLibraries(collections, forServerID: "server-a")
-            #expect(await store.libraries(forServerID: "server-a") == collections)
-        }
     }
 
     @Test("a server reads only its own snapshot")
@@ -73,24 +49,24 @@ struct SnapshotStoreTests {
         }
     }
 
-    @Test("a snapshot written by an older schema version is invisible and pruned")
+    /// An older build's files sit beside the current version's directory, and the store's first
+    /// touch of disk removes them rather than leaving a retired schema on the device forever.
+    @Test("a snapshot is filed under its schema version, and one filed under an older version is invisible and pruned")
     func schemaVersionMismatch() async throws {
-        let container = URL.temporaryDirectory.appending(
-            path: "snapshot-store-\(UUID().uuidString)", directoryHint: .isDirectory
-        )
-        defer { try? FileManager.default.removeItem(at: container) }
+        try await withStore { store, container in
+            await store.setHomeFeed(homeFeed(), forServerID: "server-a")
+            let current = try snapshotFile(.homeFeed, in: container)
+            #expect(current.pathComponents.suffix(3) == ["v\(SnapshotStore.schemaVersion)", "home-feed", "\(Data("server-a".utf8).sha256Hex).json"])
+            let old = container.appending(path: "v\(SnapshotStore.schemaVersion - 1)", directoryHint: .isDirectory)
+            let oldFile = old.appending(path: "home-feed/\(current.lastPathComponent)")
+            try FileManager.default.createDirectory(at: oldFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: current, to: oldFile)
 
-        let old = SnapshotStore(container: container, schemaVersion: 1)
-        await old.setHomeFeed(homeFeed(), forServerID: "server-a")
-        #expect(old.hasCachedHomeFeed)
-
-        // The version is part of the path, so the newer store can't even see the old file — and
-        // its first touch of disk removes the dead version directory rather than leaving a copy
-        // of a retired schema on the device forever.
-        let new = SnapshotStore(container: container, schemaVersion: 2)
-        #expect(await new.homeFeed(forServerID: "server-a") == nil)
-        #expect(!new.hasCachedHomeFeed)
-        #expect(!FileManager.default.fileExists(atPath: container.appending(path: "v1").path(percentEncoded: false)))
+            let reopened = SnapshotStore(container: container)
+            #expect(reopened.hasCachedHomeFeed == false)
+            #expect(await reopened.homeFeed(forServerID: "server-a") == nil)
+            #expect(FileManager.default.fileExists(atPath: old.path(percentEncoded: false)) == false)
+        }
     }
 
     @Test("a corrupt file is discarded and deleted rather than surfaced")

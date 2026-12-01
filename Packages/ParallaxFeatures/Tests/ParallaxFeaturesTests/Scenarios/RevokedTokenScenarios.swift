@@ -1,4 +1,5 @@
 import ParallaxFeatures
+import ParallaxJellyfin
 import ParallaxJellyfinTestSupport
 import Testing
 
@@ -44,8 +45,15 @@ struct RevokedTokenScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
         let films = try await world.openLibrary("Films", on: den)
         let movies = try await world.openLibrary("Movies", on: attic)
+        den.goOffline()
+        let atticLibraries = VisibleLibrariesModel(session: try await world.session(on: attic), app: world.app)
+        await atticLibraries.load()
+        await atticLibraries.toggle(try #require(atticLibraries.rows.first).collection)
+        try await world.until { world.app.libraries.failedSourceIDs == [.jellyfin(ServerID(rawValue: den.id))] }
+        den.comeBackOnline()
         den.holdResponses(to: .libraryList)
-        let staleLoad = Task { await world.app.loadLibraries() }
+        world.background()
+        world.foreground()
         try await world.until { den.heldResponseCount == 1 }
 
         den.revokeAllTokens()
@@ -60,7 +68,6 @@ struct RevokedTokenScenarios {
         login.username = "ana"
         await login.submit()
         den.releaseResponses()
-        await staleLoad.value
         await signingOut.value
 
         // Rejections are handled in arrival order, so once Attic's has been, Den's late one has too.

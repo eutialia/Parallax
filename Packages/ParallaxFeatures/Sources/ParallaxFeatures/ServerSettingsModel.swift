@@ -15,6 +15,21 @@ public final class ServerSettingsModel {
     public private(set) var version: String?
     /// "4 of 6" / "All" summary for the Visible Libraries row.
     public private(set) var visibleSummary = "All"
+    /// Why this server's removal did not fully take effect. Only this page shows it.
+    public private(set) var removeError: String?
+
+    public var title: String { session.serverName }
+    public var heroMeta: String { "Jellyfin · \(session.user.name)" }
+    public var host: String { session.displayHost }
+    public var statusText: String {
+        switch status {
+        case .checking: "Checking…"
+        case .connected: "Connected"
+        case .offline: "Offline"
+        }
+    }
+    public var versionText: String { version.map { "Jellyfin \($0)" } ?? "—" }
+    public var removeMessage: String { "\(session.serverName) will be removed from your servers." }
 
     private let session: Session
     private let app: AppModel
@@ -34,6 +49,13 @@ public final class ServerSettingsModel {
         } catch {
             status = .offline
         }
+    }
+
+    /// Signs out of this server through the settings list. Returns whether it is gone, so the page
+    /// can close; on failure the page stays and says why.
+    public func remove(from settings: SettingsViewModel) async -> Bool {
+        removeError = await settings.signOut(session)
+        return removeError == nil
     }
 
     /// Keeps the Visible Libraries summary current for as long as the page is up: a visibility

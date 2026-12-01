@@ -63,13 +63,6 @@ public enum AudioCodec: String, Sendable, Hashable, Codable, CaseIterable {
     }
 }
 
-public enum ColorSpace: String, Sendable, Hashable, Codable, CaseIterable {
-    case sdr
-    case hdr10
-    case hdr10Plus
-    case dolbyVision
-}
-
 // OptionSet because a device can support several HDR formats simultaneously
 // (e.g., an iPhone 15 Pro supports HDR10 and Dolby Vision).
 public struct HDRSupport: OptionSet, Sendable, Hashable {
@@ -103,6 +96,4 @@ public struct Resolution: Sendable, Hashable {
     }
 
     public static let uhd4K = Resolution(width: 3840, height: 2160)
-    public static let hd1080p = Resolution(width: 1920, height: 1080)
-    public static let hd720p = Resolution(width: 1280, height: 720)
 }

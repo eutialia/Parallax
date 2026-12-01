@@ -40,12 +40,13 @@ extension View {
     /// say where sleep and wake fell relative to everything else. The flows that act on a
     /// foreground return are conditional — a covered level skips its turn — so none of them is a
     /// reliable record of what the SCENE did. This one is unconditional and mounted once.
-    func recordsScenePhaseForDiagnostics() -> some View {
-        modifier(ScenePhaseDiagnostics())
+    func recordsScenePhaseForDiagnostics(into log: DiagnosticsLog) -> some View {
+        modifier(ScenePhaseDiagnostics(log: log))
     }
 }
 
 private struct ScenePhaseDiagnostics: ViewModifier {
+    let log: DiagnosticsLog
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
@@ -90,7 +91,7 @@ private struct ScenePhaseDiagnostics: ViewModifier {
                 // initialised: if it replaced our signal dispositions, the absence of a
                 // crash record in this file means nothing, and that has to be stated rather than
                 // assumed. See `CrashSentinel.displacedSignals`.
-                DiagnosticsLog.recordCrashHandlerState()
+                log.recordCrashHandlerState()
             }
     }
 

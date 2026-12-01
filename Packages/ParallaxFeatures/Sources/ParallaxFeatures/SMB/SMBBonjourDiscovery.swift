@@ -23,7 +23,6 @@ import ParallaxCore
 @MainActor
 public final class SMBBonjourDiscovery {
     public private(set) var discovered: [SMBDiscoveredServer] = []
-    public var isDiscovering: Bool { browsing != nil }
 
     /// Starts one live browse: a stream of the COMPLETE set of service names currently on the
     /// network, re-sent on every change, that stops browsing when its consumer goes away.
@@ -40,13 +39,27 @@ public final class SMBBonjourDiscovery {
         // snapshot, so a host that later leaves the network drops out on its own.
         discovered = []
         Log.network.info("SMB Bonjour discovery starting")
+        browseAgain()
+    }
+
+    /// Replaces the browse with a fresh one, keeping the rows until its first snapshot
+    /// reconciles them: on a return to the app, the browse running before it left may have
+    /// failed while it was away, or be failing now.
+    public func restart() {
+        browsing?.cancel()
+        Log.network.info("SMB Bonjour discovery restarting")
+        browseAgain()
+    }
+
+    private func browseAgain() {
         let names = browse()
         browsing = Task { [weak self] in
             for await snapshot in names {
                 self?.ingest(snapshot)
             }
-            // The browser failed, so a later `start()` opens a fresh one. Only `stop()` cancels
-            // a browse, and it has already cleared the slot, which a newer browse may hold by now.
+            // The browser failed, so a later `start()` opens a fresh one. Only `stop()` and
+            // `restart()` cancel a browse, and each has already emptied or refilled the slot, which a newer
+            // browse may hold by now.
             if !Task.isCancelled { self?.browsing = nil }
         }
     }

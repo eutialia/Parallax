@@ -478,7 +478,7 @@ public actor MediaArtworkProvider {
             // pooled connection checks back in first.
             await reader.close()
             let elapsed = elapsed() - start
-            failures[key] = nil  // a decodable file: clear the in-memory stamp (store clears the disk marker)
+            failures[key] = nil
             Self.log.info("thumbnail generated: \(fileName, privacy: .public) [tier=thumbnailer \(Self.context(link), privacy: .public)] in \(elapsed.formattedSeconds, privacy: .public)")
             // A nil from store() is a WRITE failure, not a decode failure — return .none but do NOT
             // poison the key, so the next scroll retries instead of hiding a decodable file.
@@ -569,11 +569,12 @@ public actor MediaArtworkProvider {
         waiting.forEach { $0.resume() }
     }
 
-    /// Whether generation is paused for a player on screen.
-    public var isPausedForPlayback: Bool { playbackActive }
+    /// Whether generation is paused for a player on screen. Read by the artwork scenarios: a paused
+    /// generation leaves no other trace.
+    var isPausedForPlayback: Bool { playbackActive }
 
     /// Generations parked by the playback hold, holding their permits.
-    public var generationsPausedForPlayback: Int { playbackWaiters.count }
+    var generationsPausedForPlayback: Int { playbackWaiters.count }
 
     /// Suspends while playback is active. Not cancellable: everything queued behind the held permit
     /// is paused anyway, so the resume only ever comes from `setPlaybackActive(false)`, and a

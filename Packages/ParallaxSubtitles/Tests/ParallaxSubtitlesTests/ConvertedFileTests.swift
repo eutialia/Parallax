@@ -5,7 +5,7 @@ import Testing
 
 /// SRT and WebVTT files, which carry no look of their own: the line, its markup and its
 /// placement come through, drawn in the app's default style.
-@Suite("Converted SRT and WebVTT")
+@Suite("Converted SRT and WebVTT", .timeLimit(.minutes(1)))
 struct ConvertedFileTests {
 
     @Test("an SRT or WebVTT file draws its line at the bottom center", arguments: ["sidecar.srt", "sidecar.vtt"])

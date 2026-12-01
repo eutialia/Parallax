@@ -18,8 +18,6 @@ let package = Package(
         .package(path: "../ParallaxFileBrowse"),
         .package(path: "../ParallaxPlayback"),
         .package(path: "../ParallaxSubtitles"),
-        // Test-only: one suite drives a real `LibraryRepository` over a hand-built SDK transport.
-        .package(url: "https://github.com/jellyfin/jellyfin-sdk-swift.git", exact: "3.3.0"),
     ],
     targets: [
         .target(
@@ -49,7 +47,6 @@ let package = Package(
                 .product(name: "ParallaxJellyfinTestSupport", package: "ParallaxJellyfin"),
                 .product(name: "ParallaxPlaybackTestSupport", package: "ParallaxPlayback"),
                 .product(name: "ParallaxTestPolling", package: "ParallaxCore"),
-                .product(name: "JellyfinAPI", package: "jellyfin-sdk-swift"),
             ],
             resources: [.copy("Fixtures")],
             swiftSettings: [

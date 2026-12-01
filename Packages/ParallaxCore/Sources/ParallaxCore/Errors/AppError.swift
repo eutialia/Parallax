@@ -79,6 +79,8 @@ public enum AppError: Error, Sendable {
 public enum AuthFailure: Sendable {
     case invalidCredentials
     case quickConnectExpired
+    /// The server's admin turned Quick Connect off, so no code can be asked for.
+    case quickConnectDisabled
     case tokenInvalidated
     /// A credential that WAS saved can no longer be read from the Keychain (access-group
     /// change after a bundle-id rename, device migration with ThisDeviceOnly items). The
@@ -92,6 +94,8 @@ public enum AuthFailure: Sendable {
             return "Incorrect username or password."
         case .quickConnectExpired:
             return "The pairing code expired before this device was approved."
+        case .quickConnectDisabled:
+            return "Quick Connect is turned off on this server. Sign in with your username and password instead."
         case .tokenInvalidated:
             return "Your session expired. Sign in again."
         case .credentialUnavailable:

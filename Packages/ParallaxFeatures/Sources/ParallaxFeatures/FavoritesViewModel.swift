@@ -34,7 +34,50 @@ public final class FavoritesViewModel {
         public let grid: LibraryGridViewModel
         public var id: ServerID { session.id }
         public var title: String { session.serverName }
+        /// How many favorites the header counts. None for a server that couldn't be reached: its
+        /// zero would read as "no favorites there".
+        public var count: Int? { grid.isStalled ? nil : grid.items.count }
+        /// The section's header: the server's name and how many favorites it holds.
+        public var heading: SectionHeading { SectionHeading(title: title, count: count, noun: "item") }
+        /// Shown in place of the section's grid when its server couldn't be reached.
+        public var failureMessage: String? { grid.isStalled ? "Couldn't reach \(title)." : nil }
     }
+
+    /// What the Favorites screen shows.
+    public enum Screen: Equatable {
+        case placeholder
+        case failed(title: String, message: String)
+        case empty(title: String, message: String)
+        /// The sections in `visibleSections`.
+        case wall
+    }
+
+    /// The placeholder stays up until a section has something to draw or every one has settled:
+    /// a server that answered with nothing must not leave a blank wall while another still answers.
+    public var screen: Screen {
+        if !sections.isEmpty, sections.allSatisfy(\.grid.isStalled) {
+            return .failed(title: "Couldn't load Favorites", message: "Parallax couldn't reach your servers.")
+        }
+        if !visibleSections.isEmpty { return .wall }
+        guard !sections.isEmpty, sections.allSatisfy({ $0.grid.state == .loaded }) else { return .placeholder }
+        let message = selectedGenre == nil
+            ? "Movies and shows you favorite will show up here."
+            : "None of your favorites match the current genre."
+        return .empty(title: "No Favorites", message: message)
+    }
+
+    /// Whether the sort and genre controls show in the content, where Apple TV keeps them. An empty
+    /// wall a genre emptied keeps them, or nothing on screen could clear the genre.
+    public var showsControls: Bool {
+        switch screen {
+        case .wall: true
+        case .empty: selectedGenre != nil
+        case .placeholder, .failed: false
+        }
+    }
+
+    /// Whether the sort menu can be used: there is a server to sort.
+    public var sortMenu: LibrarySortMenu { LibrarySortMenu(library: sort, isEnabled: !sections.isEmpty) }
 
     public private(set) var sections: [Section] = []
 
@@ -53,6 +96,8 @@ public final class FavoritesViewModel {
             for section in sections { section.grid.setFilter(filter) }
         }
     }
+
+    public var genreMenu: GenreMenu { GenreMenu(genres: availableGenres, selected: selectedGenre, isLoading: isLoadingGenres) }
 
     // Picker lenses matching `LibraryGridViewModel`'s, so the shared controls drive this coordinator
     // exactly as they drive a single grid.
@@ -102,26 +147,9 @@ public final class FavoritesViewModel {
         sections.filter(\.grid.isStalled)
     }
 
-    /// Every section has settled and none has anything — the real "No Favorites" state, as opposed
-    /// to the transient one during loading.
-    public var isEmpty: Bool {
-        !sections.isEmpty && sections.allSatisfy { $0.grid.items.isEmpty && $0.grid.state == .loaded }
-    }
-
-    /// Nothing has landed anywhere yet.
-    public var isInitialLoad: Bool {
-        sections.isEmpty || sections.allSatisfy { $0.grid.items.isEmpty && $0.grid.state != .loaded && !$0.grid.isStalled }
-    }
-
-    /// Every server failed. Only then does the whole screen become an error — one unreachable
-    /// server out of two must not hide the other's favorites.
-    public var hasFailedEntirely: Bool {
-        !sections.isEmpty && sections.allSatisfy(\.grid.isStalled)
-    }
-
     /// The servers this wall currently answers for, in order — the rebuild test, mirroring
     /// `HomeViewModel.sourceIDs` / `JellyfinSearchViewModel.matches`.
-    var sourceIDs: [ServerID] { sections.map(\.session.id) }
+    private var sourceIDs: [ServerID] { sections.map(\.session.id) }
 
     public init() {}
 
@@ -131,28 +159,17 @@ public final class FavoritesViewModel {
         await app.forEachSourceChange { await self.load(from: app) }
     }
 
-    private func load(from app: AppModel) async {
-        app.recoverableScreens.track(self, isStalled: { !$0.failedSections.isEmpty }, recover: { await $0.reloadFailedSections() })
-        await load(
-            sessions: await app.services.serverStore.sessions,
-            repoFactory: app.services.mediaRepoFactory,
-            userDataActions: app.userDataActions
-        )
-    }
-
-    /// Build one section per signed-in server, in the store's order (Jellyfin add order), and load
-    /// them concurrently. Sections are created before loading so the wall can render its headers and
-    /// per-section skeletons while the fetches are in flight.
+    /// Builds one section per signed-in server, in the store's order (Jellyfin add order), and
+    /// loads them concurrently. Sections are created before loading so the wall can render its
+    /// headers and per-section skeletons while the fetches are in flight.
     ///
     /// A no-op when the SET of servers is unchanged: `run(in:)` re-runs this on every source
     /// change, including ones that have nothing to do with the server set (a "Visible Libraries"
     /// edit, a share re-selection). Rebuilding then would throw away every section's
     /// loaded items, pagination, and the user's scroll position to refetch identical content.
-    func load(
-        sessions: [Session],
-        repoFactory: @Sendable (Session) async -> any MediaRepository,
-        userDataActions: UserDataActions
-    ) async {
+    private func load(from app: AppModel) async {
+        app.recoverableScreens.track(self, isStalled: { !$0.failedSections.isEmpty }, recover: { await $0.reloadFailedSections() })
+        let sessions = await app.services.serverStore.sessions
         guard sourceIDs != sessions.map(\.id) else {
             // Same servers — but a section may never have settled, because the pass that was
             // loading it got cancelled by this very re-run. Nothing else re-loads an existing
@@ -167,16 +184,17 @@ public final class FavoritesViewModel {
             // `load()` below, already carrying the choice. Pushing instead would arm a second one
             // that races it.
             let grid = LibraryGridViewModel(
-                repo: await repoFactory(session),
+                repo: await app.services.jellyfinLibraryRepoFactory(session),
+                title: session.serverName,
                 source: .jellyfin(session.id),
                 scope: .favorites,
-                userDataActions: userDataActions,
+                userDataActions: app.userDataActions,
                 sort: sort,
                 filter: filter
             )
             built.append(Section(session: session, grid: grid))
         }
-        // Each `repoFactory` call above is an actor hop, so a superseded pass can still be sitting
+        // Each repository lookup above is an actor hop, so a superseded pass can still be sitting
         // here when a newer one has already committed. Commit only if we're still the live pass —
         // otherwise the stale server list clobbers the fresh one (the roots guard their resolves
         // the same way).

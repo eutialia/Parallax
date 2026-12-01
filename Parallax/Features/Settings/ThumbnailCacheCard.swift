@@ -1,7 +1,7 @@
 import SwiftUI
 import ParallaxFeatures
 
-/// The Settings "Storage" section: the generated SMB thumbnail cache's on-disk size plus a Clear
+/// The Settings "Storage" section: the generated file-server thumbnail cache's on-disk size plus a Clear
 /// action, with the handoff's explanatory footer. iOS/iPadOS render one row — title + size value + a
 /// destructive "Clear" text button — matching `iph-root`. tvOS makes the WHOLE row the action ("Clear
 /// Thumbnail Cache", size trailing), since the remote focuses the row, not a tiny inline button.
@@ -33,7 +33,7 @@ struct ThumbnailCacheCard: View {
             Button("Clear Cache", role: .destructive) { Task { await model.clear() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes generated SMB thumbnails and their durations. They regenerate as you browse.")
+            Text(model.clearMessage)
         }
     }
 

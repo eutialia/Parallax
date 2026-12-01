@@ -296,7 +296,7 @@ public final class SubtitleDisplay {
 
     /// Same URL with the last path component's extension swapped to `vtt` — the
     /// Jellyfin sidecar endpoint's conversion fallback. The query (auth) is preserved.
-    private static func vttFallbackURL(for url: URL) -> URL? {
+    nonisolated static func vttFallbackURL(for url: URL) -> URL? {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let path = components.path as NSString
         guard !path.pathExtension.isEmpty else { return nil }

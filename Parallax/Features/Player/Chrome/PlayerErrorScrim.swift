@@ -20,6 +20,8 @@ struct PlayerErrorScrim<Buttons: View>: View {
     var message: String
     /// Raw diagnostics for the monospace support block (fatal flavor only).
     var details: String? = nil
+    /// What VoiceOver announces as the scrim appears.
+    var announcement: String
     var metrics: PlayerMetrics
     @ViewBuilder var buttons: Buttons
 
@@ -38,9 +40,7 @@ struct PlayerErrorScrim<Buttons: View>: View {
             withAnimation(reduceMotion ? nil : PlayerScrimStyle.rise) { entered = true }
             // VoiceOver focus may be on the video surface (mid-scrub or HUD hidden),
             // so the scrim's appearance is otherwise silent — announce the failure.
-            AccessibilityNotification.Announcement(
-                AttributedString(message.isEmpty ? title : "\(title). \(message)")
-            ).post()
+            AccessibilityNotification.Announcement(AttributedString(announcement)).post()
         }
     }
 
@@ -108,6 +108,7 @@ struct PlayerErrorScrim<Buttons: View>: View {
             title: "Playback stopped",
             message: "Couldn't decode that file.",
             details: "playback: assetNotPlayable\nffmpeg: hevc — concealing errors in frame 18342",
+            announcement: "Playback stopped. Couldn't decode that file.",
             metrics: PlayerMetrics(width: 1280)
         ) {
             Button("Try again", systemImage: "arrow.clockwise") {}
@@ -130,6 +131,7 @@ struct PlayerErrorScrim<Buttons: View>: View {
         PlayerErrorScrim(
             title: "Couldn't switch audio",
             message: "The English · 5.1 source didn't respond. Playback stayed on English · Stereo — nothing was lost.",
+            announcement: "Couldn't switch audio. The English · 5.1 source didn't respond.",
             metrics: PlayerMetrics(width: 1280)
         ) {
             Button("Try again", systemImage: "arrow.clockwise") {}

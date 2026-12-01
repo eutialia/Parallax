@@ -6,7 +6,7 @@ import Testing
 /// WebVTT files with everything a cue can sit among: a titled signature, an X-TIMESTAMP-MAP
 /// header, cue identifiers, NOTE, STYLE and REGION blocks, cue settings, and cues timed past
 /// the hundred hours a timestamp may name.
-@Suite("WebVTT conversion")
+@Suite("WebVTT conversion", .timeLimit(.minutes(1)))
 struct WebVTTConversionProperties {
 
     private static let cases = 500
@@ -92,6 +92,58 @@ struct WebVTTConversionProperties {
             for (event, block) in zip(events, kept) where block.settings.isEmpty {
                 #expect(event.text == block.cue!.event.text, "\(context)")
             }
+        }
+    }
+
+    /// Percentages on and either side of the band cuts at a third and two thirds, and the ends.
+    private static func percent(_ random: inout SeededGenerator) -> Double {
+        Bool.random(using: &random)
+            ? [0, 32.99, 33, 66.99, 67, 100].randomElement(using: &random)!
+            : Double.random(in: 0...100, using: &random)
+    }
+
+    /// A line at under a third of the picture sits in the top row, under two thirds in the
+    /// middle, and further down or unset at the bottom; the alignment picks the column.
+    @Test("a cue placed by percentages from 0 to 100 is anchored in the cell its line and alignment name and lands inside the picture")
+    func percentagesLandOnThePicture() throws {
+        var random = SeededGenerator(seed: 0x70_6F73)
+        let block = try Regex(#"\{\\an([1-9])(?:\\pos\((-?\d+),(-?\d+)\))?\}"#)
+        let columns = ["start": 1, "left": 1, "center": 2, "end": 3, "right": 3]
+        for run in 0..<Self.cases {
+            let line = Self.percent(&random), position = Self.percent(&random)
+            let align = ["start", "center", "end", "left", "right"].randomElement(using: &random)!
+            let (hasLine, hasPosition, hasAlign) = (Bool.random(using: &random), Bool.random(using: &random), Bool.random(using: &random))
+            let tokens = (hasLine ? ["line:\(line)%"] : []) + (hasPosition ? ["position:\(position)%"] : []) + (hasAlign ? ["align:" + align] : [])
+            guard tokens.isEmpty == false else { continue }
+
+            let placed = WebVTTToASSConverter.override(for: WebVTTToASSConverter.settings(from: tokens.joined(separator: " ")))
+
+            let context = "run \(run): \(tokens) placed \(String(describing: placed))"
+            let match = try #require(try placed.flatMap { try block.wholeMatch(in: $0) }, "\(context)")
+            let cell = try #require(match.output[1].substring.flatMap { Int($0) }, "\(context)")
+            let row = hasLine ? (line < 33 ? 2 : line < 67 ? 1 : 0) : 0
+            #expect((cell - 1) / 3 == row, "\(context)")
+            #expect((cell - 1) % 3 + 1 == (hasAlign ? columns[align]! : 2), "\(context)")
+            if let x = match.output[2].substring.flatMap({ Int($0) }), let y = match.output[3].substring.flatMap({ Int($0) }) {
+                #expect((0...ASSScriptBuilder.playResX).contains(x), "\(context)")
+                #expect((0...ASSScriptBuilder.playResY).contains(y), "\(context)")
+            }
+        }
+    }
+
+    @Test("a line or position setting that is not a number, or a position without its percent sign, places nothing")
+    func unreadableSettingsPlaceNothing() {
+        var random = SeededGenerator(seed: 0x62_6164)
+        let unreadable = ["", "%", "abc%", "nan%", "inf%", "-inf%", "1e999%", "50%%", "%50", "fifty"]
+        for run in 0..<Self.cases {
+            let position = "position:" + (unreadable + ["50"]).randomElement(using: &random)!
+            let line = "line:" + unreadable.randomElement(using: &random)!
+            let raw = [position, line].shuffled(using: &random).joined(separator: " ")
+
+            let settings = WebVTTToASSConverter.settings(from: raw)
+
+            #expect(settings.isEmpty, "run \(run): \(raw)")
+            #expect(WebVTTToASSConverter.override(for: settings) == nil, "run \(run): \(raw)")
         }
     }
 }

@@ -229,6 +229,16 @@ struct MediaDeliveryProbeTests {
         #expect(try await Self.route(of: Self.fixture(file), support: support) == route)
     }
 
+    /// An `av1C` record's second byte opens with the stream's profile: 0 Main, 1 High, 2 Professional.
+    @Test("an AV1 MP4 above Main is bridged on a device that decodes AV1 Main", arguments: [1, 2] as [UInt8])
+    func av1AboveMainIsBridged(profile: UInt8) async throws {
+        let main = try Self.fixture("numbered-av1.mp4")
+        let record = try #require(main.firstRange(of: Data("av1C".utf8)))
+        let file = Self.patched(main, at: record.upperBound - main.startIndex + 1, to: profile << 5)
+
+        #expect(try await Self.route(of: file, support: Self.decoding(video: [.h264, .hevc, .av1])) == .bridged)
+    }
+
     // MARK: - Completeness
 
     /// Files an encoder or a copy is still writing.

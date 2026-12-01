@@ -1,60 +1,22 @@
 import SwiftUI
 import ParallaxFileBrowse
-
-/// One vocabulary for the file-server browse sort UI on every platform — the iOS nav-bar button and the
-/// tvOS in-content chip read the same field names and the same human direction pairs, so "Newest"
-/// means the same thing everywhere or nowhere. The file-server sibling of `LibrarySortVocabulary`; the two
-/// stay separate because their fields are different domains (a file server has only what the filesystem
-/// records: a name and two timestamps).
-enum FileBrowseSortVocabulary {
-    /// Human-language direction pair for a field — what ascending/descending MEAN for it, natural
-    /// order first. Shares the generic `SortDirectionOption` shape with `LibrarySortVocabulary`.
-    typealias DirectionOption = SortDirectionOption<BrowseSort.Direction>
-
-    static func label(for field: BrowseSort.Field) -> String {
-        switch field {
-        case .name: "Name"
-        case .dateModified: "Date Modified"
-        case .dateCreated: "Date Created"
-        }
-    }
-
-    static func directionOptions(for field: BrowseSort.Field) -> [DirectionOption] {
-        switch field {
-        case .name:
-            [
-                DirectionOption(title: "A to Z", icon: "a.square", direction: .ascending),
-                DirectionOption(title: "Z to A", icon: "z.square", direction: .descending),
-            ]
-        case .dateModified, .dateCreated:
-            [
-                DirectionOption(title: "Newest", icon: "clock", direction: .descending),
-                DirectionOption(title: "Oldest", icon: "clock.arrow.circlepath", direction: .ascending),
-            ]
-        }
-    }
-}
+import ParallaxFeatures
 
 #if !os(tvOS)
 /// iPhone/iPad nav-bar file-server sort menu: the direction tiles and the file-server field set (sort-only — no
 /// genre submenu, unlike the Jellyfin `LibrarySortMenuButton`).
 struct FileBrowseSortButton: View {
-    let field: BrowseSort.Field
-    let direction: BrowseSort.Direction
+    let menu: BrowseSortMenu
     let onSelectField: (BrowseSort.Field) -> Void
     let onSelectDirection: (BrowseSort.Direction) -> Void
 
     var body: some View {
         Menu {
-            SortMenuSections(fields: BrowseSort.Field.allCases, field: field,
-                             fieldLabel: FileBrowseSortVocabulary.label(for:),
-                             directionOptions: FileBrowseSortVocabulary.directionOptions(for: field),
-                             direction: direction,
-                             onSelectField: onSelectField, onSelectDirection: onSelectDirection)
+            SortMenuSections(menu: menu, onSelectField: onSelectField, onSelectDirection: onSelectDirection)
         } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
+            Label(BrowseSortMenu.title, systemImage: "arrow.up.arrow.down")
         }
-        .accessibilityValue(FileBrowseSortVocabulary.label(for: field))
+        .accessibilityValue(menu.fieldTitle)
     }
 }
 #endif
@@ -70,12 +32,13 @@ struct FileBrowseSortButton: View {
 /// tiles started ~104pt above the skeleton's and the render certified a screen the app never draws.
 /// `FileBrowseSortChipSkeleton` stands in for exactly this row.
 struct FileBrowseSortHeader: View {
-    @Binding var field: BrowseSort.Field
-    @Binding var direction: BrowseSort.Direction
+    let menu: BrowseSortMenu
+    let onSelectField: (BrowseSort.Field) -> Void
+    let onSelectDirection: (BrowseSort.Direction) -> Void
 
     var body: some View {
         #if os(tvOS)
-        FileBrowseSortChip(field: $field, direction: $direction)
+        FileBrowseSortChip(menu: menu, onSelectField: onSelectField, onSelectDirection: onSelectDirection)
             .frame(maxWidth: .infinity, alignment: .center)
             // The shared chip-row tokens (not raw Space values): `FileBrowseSortChipSkeleton` reads
             // the same pair, so the skeleton→chip swap stays coupled by compiler.
@@ -110,11 +73,8 @@ struct FileBrowseSortHeader: View {
 struct FileBrowseSortChipSkeleton: View {
     var body: some View {
         #if os(tvOS)
-        // Constant bindings, not `@State`: nothing can move them — the chip is hidden and disabled.
-        FileBrowseSortChip(
-            field: .constant(BrowseSort.default.field),
-            direction: .constant(BrowseSort.default.direction)
-        )
+        // Nothing can move it: the chip is hidden and disabled.
+        FileBrowseSortChip(menu: BrowseSortMenu(browse: .default), onSelectField: { _ in }, onSelectDirection: { _ in })
         .skeletonStandIn(in: Capsule())
         .disabled(true)
         .frame(maxWidth: .infinity, alignment: .center)
@@ -132,30 +92,31 @@ struct FileBrowseSortChipSkeleton: View {
 /// grid). Mirrors the `LibraryGridView` header chip: an untinted native `.glass` Menu with inline
 /// pickers (a tint recolors the tvOS focus platter, see `libraryHeaderMenu`).
 struct FileBrowseSortChip: View {
-    @Binding var field: BrowseSort.Field
-    @Binding var direction: BrowseSort.Direction
+    let menu: BrowseSortMenu
+    let onSelectField: (BrowseSort.Field) -> Void
+    let onSelectDirection: (BrowseSort.Direction) -> Void
 
     var body: some View {
         Menu {
-            Picker("Order", selection: $direction) {
-                ForEach(FileBrowseSortVocabulary.directionOptions(for: field), id: \.direction) { option in
-                    Label(option.title, systemImage: option.icon).tag(option.direction)
+            Picker(BrowseSortMenu.directionPickerTitle, selection: Binding(get: { menu.direction }, set: onSelectDirection)) {
+                ForEach(menu.directions) { option in
+                    Label(option.title, systemImage: option.systemImage).tag(option.value)
                 }
             }
             .pickerStyle(.inline)
-            Picker("Sort By", selection: $field) {
-                ForEach(BrowseSort.Field.allCases, id: \.self) { f in
-                    Text(FileBrowseSortVocabulary.label(for: f)).tag(f)
+            Picker(BrowseSortMenu.fieldPickerTitle, selection: Binding(get: { menu.field }, set: onSelectField)) {
+                ForEach(menu.fields) { option in
+                    Text(option.title).tag(option.value)
                 }
             }
             .pickerStyle(.inline)
         } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
+            Label(BrowseSortMenu.title, systemImage: "arrow.up.arrow.down")
                 .labelStyle(.titleAndIcon)
                 .font(.subheadline.weight(.medium))
         }
         .buttonStyle(.glass)
-        .accessibilityLabel("Sort")
+        .accessibilityLabel(BrowseSortMenu.title)
     }
 }
 #endif

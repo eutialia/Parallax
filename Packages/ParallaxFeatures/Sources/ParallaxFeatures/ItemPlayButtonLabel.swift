@@ -18,15 +18,25 @@ public nonisolated enum ItemPlayButtonLabel {
         case episodeNumbered
     }
 
-    /// Widest play CTA copy for a surface — sizes the play pill so Play ↔ Resume can't reflow
-    /// the row. Synthetic, not a title anything renders: it's the upper bound on the shape, so
-    /// double-digit seasons and episodes ("Resume S12 E34") fit inside the reserve instead of
-    /// growing the pill and sliding the Favorite disc — the exact reflow the reserve prevents.
+    /// Widest play CTA copy for a surface before its episodes are known — sizes the play pill so
+    /// Play ↔ Resume can't reflow the row. Synthetic, not a title anything renders. A surface that
+    /// knows its numbers widens it with `episodeReserveTitle(seasons:episodes:)`.
     public static func layoutReserveTitle(for kind: ReserveKind) -> String {
         switch kind {
         case .verbOnly: "Resume"
-        case .episodeNumbered: "Resume S99 E99"
+        case .episodeNumbered: episodeReserveTitle(seasons: [], episodes: [])
         }
+    }
+
+    /// "Resume S99 E99", with as many nines as the longest season and episode number given, so the
+    /// pill holds every "Resume S# E#" those numbers make: a year-numbered season or a hundredth
+    /// episode would otherwise grow the pill and slide the Favorite disc.
+    static func episodeReserveTitle(seasons: [Int], episodes: [Int]) -> String {
+        "Resume S\(nines(seasons)) E\(nines(episodes))"
+    }
+
+    private static func nines(_ numbers: [Int]) -> String {
+        String(repeating: "9", count: max(2, numbers.map { String($0).count }.max() ?? 0))
     }
 
     /// Detail-page play CTA copy from the resume/next-up episode.

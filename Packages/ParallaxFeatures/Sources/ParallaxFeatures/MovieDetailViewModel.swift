@@ -13,6 +13,7 @@ public final class MovieDetailViewModel {
 
     public private(set) var state: LoadState = .idle
     public private(set) var isFavorite = false
+    public var favoriteToggle: FavoriteToggle { FavoriteToggle(isFavorite: isFavorite) }
     public private(set) var isPlayed = false
 
     /// Showing the blocking full-screen failure — the state an offline→online recovery should
@@ -82,6 +83,35 @@ public final class MovieDetailViewModel {
         state = .loaded(detail.withMovie(detail.movie.withUserData(merged)))
         if !favoriteInFlight { isFavorite = merged.isFavorite }
         if !playedInFlight { isPlayed = merged.played }
+    }
+
+    /// The watched control's glyph, the action VoiceOver names, and whether it reads as selected.
+    public nonisolated struct PlayedToggle: Equatable, Sendable {
+        public let systemImage: String
+        public let accessibilityLabel: String
+        public let isSelected: Bool
+    }
+
+    public var playedToggle: PlayedToggle {
+        isPlayed
+            ? PlayedToggle(systemImage: "checkmark.circle.fill", accessibilityLabel: "Mark Unwatched", isSelected: true)
+            : PlayedToggle(systemImage: "checkmark", accessibilityLabel: "Mark Watched", isSelected: false)
+    }
+
+    public let failureTitle = "Couldn't load this title"
+
+    /// The hero's fact line and badges, or nil when the movie has none to show.
+    public var heroMetadata: DetailMetadata? {
+        guard case .loaded(let md) = state else { return nil }
+        let metadata = DetailMetadata(movie: md.movie)
+        return metadata.isEmpty ? nil : metadata
+    }
+
+    /// The overview and ledger below the hero, or nil when the movie has nothing to put there.
+    public var info: DetailInfo? {
+        guard case .loaded(let md) = state else { return nil }
+        let info = DetailInfo(movie: md)
+        return info.hasContent ? info : nil
     }
 
     /// "Resume" when the movie is mid-watch — the player already resumes from the saved position.

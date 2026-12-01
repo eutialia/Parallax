@@ -92,9 +92,15 @@ public enum DiagnosticsVitals {
 /// and not a single line of the byte-capped file.
 public actor StallMonitor {
 
-    private let channel: DiagnosticsChannel
-    private let interval: Duration
-    private let threshold: Duration
+    private let channel = Log.retained(category: "Stall")
+    /// One second is frequent enough to catch the seconds-long stall that precedes a ten-second
+    /// watchdog allowance running out, and rare enough to be free.
+    private let interval = Duration.milliseconds(1000)
+    /// Well below the ten-second watchdog allowance, so the mechanism shows on runs that survive
+    /// rather than only on a kill that needs the right load and thermal state. A third of a second
+    /// is far past ordinary scheduling noise and far short of fatal; at one sample per second it
+    /// costs at most ~85 bytes/s of the capped file.
+    private let threshold = Duration.milliseconds(300)
     private var task: Task<Void, Never>?
 
     /// Bumped on every scene-phase change. A sample that spans a bump is DISCARDED.
@@ -129,23 +135,7 @@ public actor StallMonitor {
     /// rather than always on, so it costs nothing during ordinary use of a byte-capped file.
     private var pulseUntil: ContinuousClock.Instant?
 
-    /// - Parameters:
-    ///   - interval: how often to sample. One second is frequent enough to catch the seconds-long
-    ///     stall that precedes a ten-second watchdog allowance running out, and rare enough to be free.
-    ///   - threshold: the delay worth recording. Deliberately well BELOW the ten-second watchdog
-    ///     allowance: the mechanism has to be observable on runs that survive, or confirming it
-    ///     depends on reproducing a kill that only happens under the right load and thermal state.
-    ///     A third of a second is far past ordinary scheduling noise and far short of fatal.
-    ///     At one sample per second this can cost at most ~85 bytes/s of the capped file.
-    public init(
-        channel: DiagnosticsChannel = Log.retained(category: "Stall"),
-        interval: Duration = .milliseconds(1000),
-        threshold: Duration = .milliseconds(300)
-    ) {
-        self.channel = channel
-        self.interval = interval
-        self.threshold = threshold
-    }
+    public init() {}
 
     /// Tell the monitor the scene moved into or out of the foreground. Called from the app's
     /// lifecycle observers — the package cannot see `ScenePhase` or `UIApplication` itself.

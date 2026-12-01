@@ -322,7 +322,7 @@ struct PosterGridLoadingSkeleton: View {
         // The real section container, redacted — same header type, same `focusSafeHeaderGap`, no
         // second copy of either to drift. `count: nil` because a placeholder has no number to
         // report (the count rides a smaller type tier and doesn't set the header's height).
-        GridSection(title: "Results", count: nil) {
+        GridSection(heading: SectionHeading(title: "Results", count: nil, noun: "item")) {
             // Same idiom-aware gaps as the loaded search grid (JellyfinSearchResultsView) —
             // hardcoded 12/18 here would visibly re-space the whole grid on the skeleton→results
             // swap now that the loaded side uses the 40pt tvOS focus-clearance tokens.
@@ -801,7 +801,7 @@ private struct LoadedHomeShelves: View {
 
     private func shelf(_ title: String, tiles: [SkeletonItem]) -> some View {
         MetadataRow(title: title, items: tiles, tileWidth: AppLayout.shelfTileWidth(idiom: idiom)) { _ in
-            MediaTile(title: "Title", imageRef: nil, session: .preview, aspectRatio: MediaImage.poster)
+            MediaTile(text: .poster("Title"), imageRef: nil, session: .preview, aspectRatio: MediaImage.poster)
         }
     }
 }
@@ -969,10 +969,9 @@ private struct LoadedEpisodeShelves: View {
                 ) { _ in
                     Button {} label: {
                         MediaTile(
-                            title: "E3 · The One With the Embryos",
+                            text: .underArt("E3 · The One With the Embryos", leading: "22 min left", trailing: nil),
                             artwork: .none,
-                            aspectRatio: MediaImage.landscape,
-                            metadata: .init(leading: "22 min left", trailing: nil)
+                            aspectRatio: MediaImage.landscape
                         )
                         .lockup()
                     }
@@ -1036,11 +1035,7 @@ private struct LoadedSMBWall: View {
         // `FileBrowseView.content`'s own shape: a spacing-0 wrapper so the chip row's bottom
         // clearance is the only gap under it — the same wrapper `FileBrowseLoadingSkeleton` uses.
         VStack(alignment: .leading, spacing: 0) {
-            // Constant bindings — nothing in a preview moves the sort.
-            FileBrowseSortHeader(
-                field: .constant(BrowseSort.default.field),
-                direction: .constant(BrowseSort.default.direction)
-            )
+            FileBrowseSortHeader(menu: BrowseSortMenu(browse: .default), onSelectField: { _ in }, onSelectDirection: { _ in })
             VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
                 FileBrowseSection("Folders") {
                     fileParityGrid(idiom: idiom, count: count) { _ in
@@ -1056,10 +1051,9 @@ private struct LoadedSMBWall: View {
                     fileParityGrid(idiom: idiom, count: count * 2) { _ in
                         Button {} label: {
                             MediaTile(
-                                title: "Big Buck Bunny.mkv",
+                                text: .underArt("Big Buck Bunny.mkv", leading: "1.4 GB", trailing: "9 min"),
                                 artwork: .none,
-                                aspectRatio: MediaImage.landscape,
-                                metadata: .init(leading: "1.4 GB", trailing: "9 min")
+                                aspectRatio: MediaImage.landscape
                             )
                             .lockup()
                         }
@@ -1145,9 +1139,8 @@ private func fileParityGrid<Cell: View>(
         // A — the loaded tile: the number the rest have to match.
         Button {} label: {
             MediaTile(
-                title: "Big Buck Bunny.mkv", artwork: .none,
-                aspectRatio: MediaImage.landscape,
-                metadata: .init(leading: "1.4 GB", trailing: "9 min")
+                text: .underArt("Big Buck Bunny.mkv", leading: "1.4 GB", trailing: "9 min"), artwork: .none,
+                aspectRatio: MediaImage.landscape
             )
             .lockup()
         }

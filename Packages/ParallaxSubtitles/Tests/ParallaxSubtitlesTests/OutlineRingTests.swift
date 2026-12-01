@@ -6,16 +6,16 @@ import Testing
 /// The ring around a converted line, read off the pixels: one opaque black band of the same
 /// width on every side, ending abruptly, around a crisp fill. This is what catches the ring
 /// turning back into a shadow or a blur.
-@Suite("Outline ring")
+@Suite("Outline ring", .timeLimit(.minutes(1)))
 struct OutlineRingTests {
 
-    /// One tall stem at four times the size, so the bands are wide enough in whole pixels to
-    /// measure.
-    private func stem() async throws -> RenderedPixels {
+    /// One tall stem, at four times the size unless asked otherwise, so the bands are wide
+    /// enough in whole pixels to measure.
+    private func stem(canvas: CGSize = hdCanvas, scale: Double = 4) async throws -> RenderedPixels {
         let style = SubtitleStyleOverride(
-            fontScale: 4, primaryColor: SubtitleColor(red: 0.92, green: 0.92, blue: 0.92), opaqueBox: false
+            fontScale: scale, primaryColor: SubtitleColor(red: 0.92, green: 0.92, blue: 0.92), opaqueBox: false
         )
-        return try #require(try await drawing(of: "stem.srt", at: 2, style: style).pixels)
+        return try #require(try await drawing(of: "stem.srt", at: 2, style: style, canvas: canvas).pixels)
     }
 
     private func bands(_ pixels: RenderedPixels) throws -> [(String, [UInt8])] {
@@ -69,41 +69,20 @@ struct OutlineRingTests {
         #expect(pixels.partialFillPixels(from: stem.bottom, dx: 0, dy: 1) <= 2)
     }
 
-    /// Measured off the pixels: `imageRect` is padded for libass' SIMD blitters and
-    /// quantizes by up to 16 px, too coarse for a border of a few.
-    private func ink(outlineUnits: Double, videoHeight: CGFloat = 720, fontScale: Double = 1) async throws -> CGRect {
-        let em = SubtitleRenderer.convertedScriptFontFraction * SubtitleRenderer.convertedScriptPlayRes.height
-        let renderer = try await loaded(
-            "border.srt",
-            style: SubtitleStyleOverride(
-                fontScale: fontScale, primaryColor: SubtitleColor(red: 1, green: 1, blue: 1), opaqueBox: false,
-                outlineEmRatio: outlineUnits / em
-            ),
-            storage: CGSize(width: videoHeight * 16 / 9, height: videoHeight)
-        )
-        return try #require(try await renderer.drawing(at: 2).ink, "nothing was inked")
-    }
+    /// The ring is 4% of the em (DESIGN.md); its width on screen is that fraction of the text's
+    /// size there, on a phone's canvas as on a television's, and at every size setting: libass
+    /// scales the ring by the factor it scales the glyphs by.
+    @Test("the ring is 4% of the text size, on every screen size and at every size setting", arguments: [
+        (1080.0, 4.0), (1440.0, 4.0), (1080.0, 6.0),
+    ])
+    func ringIsFourPercentOfTheText(canvasHeight: Double, scale: Double) async throws {
+        let canvas = CGSize(width: canvasHeight * 16 / 9, height: canvasHeight)
+        let textSize = canvasHeight * SubtitleRenderer.convertedScriptFontFraction * scale
 
-    /// libass scales the outline by the factor it scales the glyphs by, so a ring set as a
-    /// fraction of the em stays that fraction at every size.
-    @Test("the ring stays the same fraction of the text at every size setting")
-    func ringFollowsTheSize() async throws {
-        let width = try await ink(outlineUnits: 10).maxX - (try await ink(outlineUnits: 0).maxX)
-        let widthBig = try await ink(outlineUnits: 10, fontScale: 2).maxX - (try await ink(outlineUnits: 0, fontScale: 2).maxX)
+        let widths = try bands(try await stem(canvas: canvas, scale: scale)).map(\.1.count)
 
-        #expect(width > 6, "the ring has to be measurable first: \(width)")
-        #expect(widthBig > width * 1.5 && widthBig < width * 2.5, "2x text drew a \(widthBig)px ring against \(width)px")
-    }
-
-    @Test("the ring is the same over a 360-line video and a 4K one", arguments: [360.0, 2160.0])
-    func ringIgnoresTheVideoSize(videoHeight: CGFloat) async throws {
-        let bare = try await ink(outlineUnits: 0)
-        let reference = try await ink(outlineUnits: 10)
-        let other = try await ink(outlineUnits: 10, videoHeight: videoHeight)
-
-        #expect(reference.width - bare.width > 12, "there has to be a ring to hold still")
-        #expect(abs(other.width - reference.width) <= 2)
-        #expect(abs(other.height - reference.height) <= 2)
+        let expected = 0.04 * textSize
+        #expect(widths.allSatisfy { abs(Double($0) - expected) <= 1.5 }, "expected \(expected) px, drew \(widths)")
     }
 }
 

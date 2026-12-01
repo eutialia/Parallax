@@ -19,6 +19,18 @@ public final class FilePasswordRecoveryModel {
     public private(set) var errorMessage: String?
     public private(set) var isVerifying = false
 
+    public var addressText: String { data.addressText }
+    public var accountText: String { data.accountText }
+    /// A blank password signs in as a guest only on a server saved without an account; with one, a
+    /// blank password is sent as that account's.
+    public var passwordFooter: String? { data.username.isEmpty ? "Leave blank to connect as a guest." : nil }
+    /// The form's one button: Save Password, or Cancel while the password is checked.
+    public var primaryTitle: String { isVerifying ? "Cancel" : "Save Password" }
+
+    public func primaryAction() {
+        if isVerifying { cancel() } else { submit() }
+    }
+
     private let id: ServerID
     private let offered: @Sendable (FileServerData, String) async throws -> [OfferedShare]
     private let serverStore: ServerStore

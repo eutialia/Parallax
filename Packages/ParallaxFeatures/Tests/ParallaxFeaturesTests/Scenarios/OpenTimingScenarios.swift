@@ -20,19 +20,13 @@ struct OpenTimingScenarios {
         await world.nas.operationGate.awaitArrivals(seen + 1)
         world.clock.advance(by: .milliseconds(611))
         await world.nas.operationGate.open()
-        let player = try await opening.value
+        _ = try await opening.value
         world.clock.advance(by: .milliseconds(400))
         try await world.streamPlays(at: .seconds(1), of: .seconds(600))
         world.clock.advance(by: .seconds(5))
         try await world.streamPlays(at: .seconds(6), of: .seconds(600))
 
-        let record = try #require(player.lastOpen)
-        #expect(record.total == .milliseconds(1011))
-        #expect(record.resolve == .milliseconds(611))
-        #expect(record.load == .milliseconds(400))
-        #expect(record.route == .smb)
-        #expect(record.origin == .tap)
-        #expect(record.logLine == "open → playing in 1011ms (resolve 611ms, load 400ms) source=smb origin=tap")
+        #expect(try await world.thisRunsRecords("PlayerOpen") == ["open → playing in 1011ms (resolve 611ms, load 400ms) source=smb origin=tap"])
     }
 
     @Test("a Jellyfin film's open is recorded once, when its first frame plays, with its delivery method")
@@ -41,13 +35,13 @@ struct OpenTimingScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         world.app.playback.play(ItemID(rawValue: den.itemID(of: "Heat")), in: try await world.session(on: den))
 
-        let player = try await world.openPlayer()
+        _ = try await world.openPlayer()
         world.clock.advance(by: .milliseconds(1234))
         try await world.streamPlays(at: .seconds(1), of: .seconds(600))
         world.clock.advance(by: .seconds(5))
         try await world.streamPlays(at: .seconds(6), of: .seconds(600))
 
-        #expect(player.lastOpen?.logLine == "open → playing in 1234ms (resolve 0ms, load 1234ms) source=jellyfin transport=directPlay origin=tap")
+        #expect(try await world.thisRunsRecords("PlayerOpen") == ["open → playing in 1234ms (resolve 0ms, load 1234ms) source=jellyfin transport=directPlay origin=tap"])
     }
 
     @Test("a failed open leaves no record, and the retry's record is timed from the retry")
@@ -58,16 +52,17 @@ struct OpenTimingScenarios {
         world.clock.advance(by: .seconds(30))
         world.streamFailsToDecode()
         try await world.until { player.hasFailed }
-        #expect(player.lastOpen == nil)
+        #expect(try await world.thisRunsRecords("PlayerOpen").isEmpty)
 
         await player.retry()
         try await world.until { world.engines.count == 2 && world.engine.calls.contains("play") }
         world.clock.advance(by: .milliseconds(250))
         try await world.streamPlays(at: .seconds(1), of: .seconds(600))
 
-        let record = try #require(player.lastOpen)
-        #expect(record.origin == .retry)
-        #expect(record.total == .milliseconds(250))
+        let records = try await world.thisRunsRecords("PlayerOpen")
+        #expect(records.count == 1)
+        #expect(records.first?.hasPrefix("open → playing in 250ms ") == true)
+        #expect(records.first?.hasSuffix(" origin=retry") == true)
     }
 
     @Test("an open that fails and is never retried leaves no record")
@@ -80,7 +75,7 @@ struct OpenTimingScenarios {
         try await world.until { player.hasFailed }
         try await world.streamPlays(at: .seconds(1), of: .seconds(600))
 
-        #expect(player.lastOpen == nil)
+        #expect(try await world.thisRunsRecords("PlayerOpen").isEmpty)
     }
 
 }

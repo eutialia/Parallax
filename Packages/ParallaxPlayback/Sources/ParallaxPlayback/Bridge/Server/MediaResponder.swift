@@ -3,7 +3,7 @@ import ParallaxCore
 
 /// What a `LocalMediaServer` serves. The server owns HTTP: the token, methods, ranges, and
 /// streaming. A responder only says which bytes a path names.
-public protocol MediaResponder: Sendable {
+protocol MediaResponder: Sendable {
     /// The path, below the server's token, of what a player opens first.
     var entryPath: String { get }
 
@@ -15,8 +15,8 @@ public protocol MediaResponder: Sendable {
     func role(of path: String) -> String?
 }
 
-public struct ServedResource: Sendable {
-    public enum Body: Sendable {
+struct ServedResource: Sendable {
+    enum Body: Sendable {
         /// Bytes that exist before the request, served by range.
         case ranged(any RandomAccessReading)
         /// Bytes made while they are sent, of a length known only at the end. The server calls
@@ -24,26 +24,26 @@ public struct ServedResource: Sendable {
         case streamed(@Sendable () -> any BodyProducer)
     }
 
-    public let body: Body
-    public let contentType: String
+    let body: Body
+    let contentType: String
 
-    public init(reader: any RandomAccessReading, contentType: String) {
+    init(reader: any RandomAccessReading, contentType: String) {
         body = .ranged(reader)
         self.contentType = contentType
     }
 
-    public init(_ bytes: Data, contentType: String) {
+    init(_ bytes: Data, contentType: String) {
         self.init(reader: InMemoryRandomAccessReader(data: bytes), contentType: contentType)
     }
 
-    public init(contentType: String, streaming produce: @escaping @Sendable () -> any BodyProducer) {
+    init(contentType: String, streaming produce: @escaping @Sendable () -> any BodyProducer) {
         body = .streamed(produce)
         self.contentType = contentType
     }
 }
 
 /// One response's body, made piece by piece as the server sends it.
-public protocol BodyProducer: Sendable {
+protocol BodyProducer: Sendable {
     /// The next piece, or nil after the last. Throws when making it failed.
     func next() async throws -> Data?
     /// Stops the making: the client is gone. A `next` waiting then throws `CancellationError`.
@@ -54,20 +54,20 @@ public protocol BodyProducer: Sendable {
 }
 
 /// One file, served by byte range under its own name.
-public struct FileRangeResponder: MediaResponder {
-    public let entryPath: String
+struct FileRangeResponder: MediaResponder {
+    let entryPath: String
     private let resource: ServedResource
 
-    public init(reader: any RandomAccessReading, fileName: String, contentType: String) {
+    init(reader: any RandomAccessReading, fileName: String, contentType: String) {
         entryPath = fileName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileName
         resource = ServedResource(reader: reader, contentType: contentType)
     }
 
-    public func resource(at path: String) async -> ServedResource? {
+    func resource(at path: String) async -> ServedResource? {
         path == entryPath ? resource : nil
     }
 
-    public func role(of path: String) -> String? {
+    func role(of path: String) -> String? {
         path == entryPath ? "file" : nil
     }
 }

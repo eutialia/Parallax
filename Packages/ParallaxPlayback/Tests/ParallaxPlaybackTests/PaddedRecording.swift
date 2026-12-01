@@ -38,7 +38,9 @@ final class PaddedRecording: RandomAccessReading, Sendable {
         var failingPast: Int?
         var bytesSinceArmed = 0
         var reads = 0
-        var lengths: [Int] = []
+        var requests: [Request] = []
+        /// The bytes each read on its way asked for, by the order it arrived in.
+        var out: [Int: Range<Int>] = [:]
         var readWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
     }
 
@@ -104,8 +106,18 @@ final class PaddedRecording: RandomAccessReading, Sendable {
 
     var readsStarted: Int { state.withLock { $0.reads } }
 
+    /// One read, as it arrived.
+    struct Request: Equatable, Sendable {
+        let asked: Range<Int>
+        /// What the reads still on their way when it arrived asked for.
+        let besideOthers: [Range<Int>]
+    }
+
+    /// Every read so far, in the order they arrived.
+    var requests: [Request] { state.withLock { $0.requests } }
+
     /// How many bytes each read so far asked for, in the order they arrived.
-    var readLengths: [Int] { state.withLock { $0.lengths } }
+    var readLengths: [Int] { requests.map(\.asked.count) }
 
     func takeFurthest() -> Int { state.withLock { defer { $0.furthest = 0 }; return $0.furthest } }
 
@@ -155,15 +167,19 @@ final class PaddedRecording: RandomAccessReading, Sendable {
     var fileSize: UInt64 { get async throws { UInt64(size) } }
 
     func read(offset: UInt64, length: Int) async throws -> Data {
-        let (wedged, reached) = state.withLock { state in
+        let asked = Int(offset)..<Int(offset) + length
+        let (wedged, reached, reads) = state.withLock { state in
             state.reads += 1
-            state.lengths.append(length)
+            state.requests.append(Request(
+                asked: asked, besideOthers: state.out.sorted { $0.key < $1.key }.map(\.value)))
             let reads = state.reads
+            state.out[reads] = asked
             defer { state.readWaiters.removeAll { $0.count <= reads } }
             let wedged = state.wedgedPast.map { Int(offset) + length > $0 } ?? false
                 || state.wedgedIn?.contains(Int(offset)) ?? false
-            return (wedged, state.readWaiters.filter { $0.count <= reads }.map(\.continuation))
+            return (wedged, state.readWaiters.filter { $0.count <= reads }.map(\.continuation), reads)
         }
+        defer { state.withLock { _ = $0.out.removeValue(forKey: reads) } }
         reached.forEach { $0.resume() }
         if wedged {
             await withCheckedContinuation { continuation in

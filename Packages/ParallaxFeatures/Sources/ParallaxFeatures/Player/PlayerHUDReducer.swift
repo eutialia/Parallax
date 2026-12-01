@@ -4,7 +4,7 @@ import Foundation
 /// input is a `RemoteEvent`, every side effect a `PlayerEffect`. It carries NO progress of its
 /// own — the target of a scrub is the view model's flight, read back through
 /// `ReduceContext.shownProgress` — so the state is only *which surface owns the remote*.
-/// Unit-tested in `PlayerHUDReducerTests`.
+/// `PlayerTVHUD.send` is its one caller.
 nonisolated public enum PlayerHUDState: Equatable, Sendable {
     /// Clean screen — nothing drawn over the video.
     case floor
@@ -35,7 +35,7 @@ nonisolated public enum RemoteEvent: Equatable, Sendable {
     case idle
 }
 
-nonisolated public enum PlayerEffect: Equatable, Sendable {
+nonisolated enum PlayerEffect: Equatable, Sendable {
     /// Freeze the picture under the scrub preview. Not a pause: the user's transport intent is
     /// untouched, which is why the glyph keeps drawing the truth through a scrub.
     case holdStillFrame
@@ -53,24 +53,24 @@ nonisolated public enum PlayerEffect: Equatable, Sendable {
     case exit
 }
 
-nonisolated public struct ReduceContext: Equatable, Sendable {
+nonisolated struct ReduceContext: Equatable, Sendable {
     /// The fraction the bar is showing — the model's virtual position: a live preview's target
     /// while one is up, otherwise the published clock. Every step and swipe accumulates on it.
-    public let shownProgress: Double
-    public let durationSeconds: Double
+    let shownProgress: Double
+    let durationSeconds: Double
 
-    public init(shownProgress: Double, durationSeconds: Double) {
+    init(shownProgress: Double, durationSeconds: Double) {
         self.shownProgress = shownProgress
         self.durationSeconds = durationSeconds
     }
 }
 
-nonisolated public enum PlayerHUDTuning {
+nonisolated enum PlayerHUDTuning {
     /// How far one left/right remote click steps the playhead. Matches the iOS double-tap step.
-    public static let clickStepSeconds: Double = 10
+    static let clickStepSeconds: Double = 10
 }
 
-nonisolated public func reduce(_ state: PlayerHUDState, _ event: RemoteEvent, _ ctx: ReduceContext)
+nonisolated func reduce(_ state: PlayerHUDState, _ event: RemoteEvent, _ ctx: ReduceContext)
     -> (PlayerHUDState, [PlayerEffect]) {
     let clickStep = ctx.durationSeconds > 0 ? PlayerHUDTuning.clickStepSeconds / ctx.durationSeconds : 0
     let shown = ctx.shownProgress
@@ -160,11 +160,11 @@ nonisolated public func reduce(_ state: PlayerHUDState, _ event: RemoteEvent, _ 
 }
 
 /// What `send` does with a pending click-step commit when the reducer moves on.
-nonisolated public enum PendingClickStep: Equatable, Sendable { case keep, flush, drop }
+nonisolated enum PendingClickStep: Equatable, Sendable { case keep, flush, drop }
 
 /// The view-side reads of the HUD state: which surfaces are mounted, how the head moves, and what
 /// becomes of a debounced click step. Pure functions of the state plus the model facts each one
-/// names, so the tvOS view stays a thin caller and every rule is table-tested.
+/// names, so the tvOS view stays a thin caller.
 extension PlayerHUDState {
     /// The full chrome is mounted: `.fullHUD`, or an analog scrub that began on its focused
     /// scrubber and previews on the HUD's own bar.
@@ -175,7 +175,7 @@ extension PlayerHUDState {
     /// Any analog swipe scrub, floor or chrome — the head tracks the finger 1:1 (no position
     /// spring) for an accurate, framerate-proof seek. The bubble's timestamp still rolls (see
     /// `scrubDigitRoll`), so 1:1 keeps its life.
-    nonisolated public var isAnalogScrub: Bool {
+    nonisolated var isAnalogScrub: Bool {
         switch self { case .swipeScrub: true; default: false }
     }
 
@@ -201,7 +201,7 @@ extension PlayerHUDState {
     /// `loading` is the one exception: a reload raises the frosted cover over the whole screen,
     /// and the bar has no business painting on top of it for the several seconds that takes. The
     /// flight outlives the cover, so the bar comes back for the landing.
-    nonisolated public func showsFloorScrubBar(landing: Bool, loading: Bool) -> Bool {
+    nonisolated func showsFloorScrubBar(landing: Bool, loading: Bool) -> Bool {
         if dimsVideo { return true }
         if case .floor = self { return landing && !loading }
         return false
@@ -210,7 +210,7 @@ extension PlayerHUDState {
     /// Whether the head springs to its next position: a discrete step and the landing glide do, an
     /// analog swipe is pinned 1:1 to the finger, and nothing moves at rest so the live dot keeps
     /// its plain tick.
-    nonisolated public func animatesDiscreteStep(flightAlive: Bool) -> Bool {
+    nonisolated func animatesDiscreteStep(flightAlive: Bool) -> Bool {
         !isAnalogScrub && flightAlive
     }
 
@@ -218,8 +218,7 @@ extension PlayerHUDState {
     /// `event`: an analog swipe taking over drops it (the swipe's own commit carries the target),
     /// leaving for the floor or Select on the chrome's scrubber lands it now, and both click
     /// surfaces keep it while they accumulate.
-    nonisolated public static func pendingClickStep(after next: PlayerHUDState,
-                                             on event: RemoteEvent) -> PendingClickStep {
+    nonisolated static func pendingClickStep(after next: PlayerHUDState, on event: RemoteEvent) -> PendingClickStep {
         switch next {
         case .swipeScrub: .drop
         case .clickSeek: .keep

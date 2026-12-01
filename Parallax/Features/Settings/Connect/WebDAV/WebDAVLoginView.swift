@@ -62,7 +62,10 @@ struct WebDAVLoginView: View {
     @ViewBuilder
     private var fieldsSection: some View {
         #if os(tvOS)
-        CredentialRowList(rows: credentialRows)
+        VStack(alignment: .leading, spacing: 7) {
+            CredentialRowList(rows: credentialRows)
+            SettingsSectionFooter(model.serverFooter)
+        }
         #else
         connectionFieldsSection
         #endif
@@ -83,14 +86,14 @@ struct WebDAVLoginView: View {
     private var connectionFieldsSection: some View {
         @Bindable var model = model
         return VStack(spacing: Space.s18) {
-            SettingsGroup(title: "Server", footer: serverFooter) {
+            SettingsGroup(title: "Server", footer: model.serverFooter) {
                 CredentialFieldRow(icon: FileServerData.webDAVSystemImage) {
                     TextField("https://example.com/dav", text: $model.address)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .submitChain(.address, focus: $focusedField) { handleSubmit() }
+                        .submitChain(.address, focus: $focusedField) { model.submitIfReady() }
                 }
             }
             SettingsGroup(title: "Sign In") {
@@ -98,7 +101,7 @@ struct WebDAVLoginView: View {
                     TextField("Username", text: $model.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .submitChain(.username, focus: $focusedField) { handleSubmit() }
+                        .submitChain(.username, focus: $focusedField) { model.submitIfReady() }
                 }
                 CredentialFieldRow(icon: "lock") {
                     HStack {
@@ -108,23 +111,12 @@ struct WebDAVLoginView: View {
                         }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .submitChain(.password, focus: $focusedField) { handleSubmit() }
+                        .submitChain(.password, focus: $focusedField) { model.submitIfReady() }
                         PasswordRevealToggle(isRevealed: $showPassword)
                     }
                 }
             }
         }
-    }
-
-    private var serverFooter: String {
-        model.sendsPasswordUnencrypted
-            ? "This address uses http, so the password crosses the network unencrypted."
-            : "The address of the folder to open. Without https:// or http://, https is used."
-    }
-
-    private func handleSubmit() {
-        guard model.canConnect else { return }
-        model.connect()
     }
     #endif
 
@@ -132,13 +124,11 @@ struct WebDAVLoginView: View {
 
     /// One button that morphs Connect ⇄ Cancel, for the tvOS focus reason `SMBLoginView` gives.
     private var connectButton: some View {
-        Button {
-            if model.isConnecting { model.cancelConnect() } else { model.connect() }
-        } label: {
-            Text(model.isConnecting ? "Cancel" : "Connect")
+        Button(action: model.primaryAction) {
+            Text(model.primaryTitle)
                 .formActionLabel(isWorking: model.isConnecting)
         }
         .formActionButton(.solid)
-        .disabled(!model.isConnecting && !model.canConnect)
+        .disabled(!model.isPrimaryEnabled)
     }
 }

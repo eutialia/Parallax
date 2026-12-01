@@ -8,7 +8,8 @@ import ParallaxJellyfin
 /// leaves the old session's latches standing, and nothing can kill its encode a second time.
 @MainActor
 final class SessionReporter {
-    private let playbackInfo: any PlaybackReporting
+    /// Nil for a file, which reports to no one.
+    private let playbackInfo: PlaybackInfoService?
     /// The keepalive's waits.
     private let clock: any Clock<Duration>
     /// Ping cadence for `keepaliveTask`: half the server's 60s idle kill timeout.
@@ -37,7 +38,7 @@ final class SessionReporter {
     }
     private var session: PlaySession?
 
-    init(playbackInfo: any PlaybackReporting, clock: any Clock<Duration>) {
+    init(playbackInfo: PlaybackInfoService?, clock: any Clock<Duration>) {
         self.playbackInfo = playbackInfo
         self.clock = clock
     }
@@ -60,7 +61,7 @@ final class SessionReporter {
         keepaliveTask = Task { [playbackInfo, clock] in
             while !Task.isCancelled {
                 do { try await clock.sleep(for: interval) } catch { return }
-                await playbackInfo.pingSession(playSessionID: sessionID)
+                await playbackInfo?.pingSession(playSessionID: sessionID)
             }
         }
     }
@@ -75,12 +76,12 @@ final class SessionReporter {
     func reportLiveBeat(position: CMTime, isPaused: Bool, opensSession: Bool) async -> Bool {
         guard let current = session else { return false }
         if current.isOpen {
-            await playbackInfo.reportProgress(beat(position: position, isPaused: isPaused, from: current.resolved))
+            await playbackInfo?.reportProgress(beat(position: position, isPaused: isPaused, from: current.resolved))
             return false
         }
         guard opensSession else { return false }
         session?.isOpen = true
-        await playbackInfo.reportStart(beat(position: position, isPaused: isPaused, from: current.resolved))
+        await playbackInfo?.reportStart(beat(position: position, isPaused: isPaused, from: current.resolved))
         return true
     }
 
@@ -91,7 +92,7 @@ final class SessionReporter {
         guard let current = session, current.isOpen else { return }
         session?.isOpen = false
         let final = beat(position: lastPosition, isPaused: true, from: current.resolved)
-        await Self.outlivingTeardown { [playbackInfo] in await playbackInfo.reportStopped(final) }
+        await Self.outlivingTeardown { [playbackInfo] in await playbackInfo?.reportStopped(final) }
     }
 
     /// Kills the session's server-side transcode job, exactly once, and with it the keepalive
@@ -108,7 +109,7 @@ final class SessionReporter {
         guard let current = session, current.resolved.method == .transcode, !current.didStopEncoding else { return }
         session?.didStopEncoding = true
         let playSessionID = current.resolved.playSessionID
-        await Self.outlivingTeardown { [playbackInfo] in await playbackInfo.stopEncoding(playSessionID: playSessionID) }
+        await Self.outlivingTeardown { [playbackInfo] in await playbackInfo?.stopEncoding(playSessionID: playSessionID) }
     }
 
     /// The final requests of a session are sent from the paths that tear it down, and a

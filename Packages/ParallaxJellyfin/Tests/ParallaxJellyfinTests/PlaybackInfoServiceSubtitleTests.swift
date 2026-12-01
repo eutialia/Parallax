@@ -7,7 +7,7 @@ import ParallaxJellyfinTestSupport
 import Testing
 
 /// The subtitles a Jellyfin title hands the player, and the subtitle settings a pick leaves on the
-/// server, through the real playback client over `FakeJellyfinServer`.
+/// server, through the playback store ParallaxFeatures asks, over `FakeJellyfinServer`.
 @Suite("Subtitles from a Jellyfin server")
 struct PlaybackInfoServiceSubtitleTests {
 
@@ -18,23 +18,15 @@ struct PlaybackInfoServiceSubtitleTests {
         FakeJellyfinServer().user(user).library("Films").movie(title, in: "Films")
     }
 
-    private static func service(for server: FakeJellyfinServer) -> PlaybackInfoService {
-        PlaybackInfoService(
-            client: DefaultJellyfinPlaybackClient(
-                session: server.session(signedInAs: user),
-                identity: JellyfinFixtures.identity(),
-                onTokenRejected: { _ in },
-                sessionConfiguration: StubHTTPTransport.configuration
-            ),
-            clock: TestClock()
-        )
+    private static func service(for server: FakeJellyfinServer) async -> PlaybackInfoService {
+        await JellyfinStack().player(server.session(signedInAs: user))
     }
 
     private static func resolve(
         on server: FakeJellyfinServer, selection: StreamSelection? = nil
     ) async throws -> ResolvedPlayback {
         try await service(for: server).resolve(
-            item: ItemID(rawValue: server.itemID(of: title)), capabilities: JellyfinFixtures.caps(),
+            item: ItemID(rawValue: server.itemID(of: title)), capabilities: .phone,
             startTime: nil, selection: selection)
     }
 

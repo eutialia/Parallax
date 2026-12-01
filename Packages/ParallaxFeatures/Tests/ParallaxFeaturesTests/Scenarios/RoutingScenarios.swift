@@ -108,4 +108,73 @@ struct RoutingScenarios {
         try await world.openHome()
         #expect(world.app.isContentReady)
     }
+
+    @Test("a second server signed in lists its libraries at once, and the first stays the active one")
+    func secondServerListsItsLibraries() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo", password: "pw").library("Movies")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = attic.url.absoluteString
+        login.username = "bo"
+        login.password = "pw"
+
+        await login.submit()
+
+        try await world.until {
+            world.sidebar == [
+                AppWorld.SidebarSection(title: "Den", libraries: ["Films"]),
+                AppWorld.SidebarSection(title: "Attic", libraries: ["Movies"]),
+            ]
+        }
+        #expect(world.app.router.activeServerID == ServerID(rawValue: den.id))
+    }
+
+    @Test("signing out a server that isn't the active one drops its libraries from the list")
+    func signingOutAnotherServerDropsItsLibraries() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo").library("Movies")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
+        try await world.openHome()
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+
+        await settings.signOut(try #require(settings.sessions.first { $0.serverName == "Attic" }))
+
+        try await world.until { world.sidebar == [AppWorld.SidebarSection(title: "Libraries", libraries: ["Films"])] }
+        #expect(world.app.router.activeServerID == ServerID(rawValue: den.id))
+    }
+
+    @Test("a saved SMB server alone opens Home with its share listed and no Jellyfin server active")
+    func smbOnlyOpensHome() async throws {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+
+        try await world.openHome()
+
+        #expect(world.app.router.destination == .home)
+        #expect(world.app.router.activeServerID == nil)
+        #expect(world.sidebar == [AppWorld.SidebarSection(title: "Libraries", libraries: ["Media"])])
+    }
+
+    @Test("signing out the last Jellyfin server with an SMB server left keeps Home and Settings open, and signing out of everything closes Settings")
+    func settingsStaysWhileASourceRemains() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")], savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.openHome()
+        world.app.router.presentingSettings = true
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+
+        await settings.signOut(try #require(settings.sessions.first))
+        #expect(world.app.router.destination == .home)
+        #expect(world.app.router.activeServerID == nil)
+        #expect(world.app.router.presentingSettings)
+        try await world.until { world.sidebar == [AppWorld.SidebarSection(title: "Libraries", libraries: ["Media"])] }
+
+        let fileServers = world.app.makeFileServerSettings(id: AppWorld.smbRef.id, data: AppWorld.smbRef.data)
+        await fileServers.remove()
+        #expect(world.app.router.destination == .login)
+        #expect(!world.app.router.presentingSettings)
+    }
 }

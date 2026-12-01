@@ -2,6 +2,7 @@
 import SwiftUI
 import ParallaxJellyfin
 import ParallaxCore
+import ParallaxFeatures
 
 /// The library's nav-bar sort+genre menu: the direction pair as a Photos-style tile row, the sort
 /// fields, and Genre as a nested submenu. A plain SwiftUI `Menu` with a `Label` so the system can
@@ -9,41 +10,34 @@ import ParallaxCore
 /// an overflow menu it shows its title. Mounting needs no view model (it renders from plain
 /// values), which keeps the toolbar item from only appearing after the push animation settled.
 struct LibrarySortMenuButton: View {
-    let sortField: ItemSort.Field
-    let sortDirection: ItemSort.Direction
-    let selectedGenre: String?
-    let availableGenres: [String]
-    /// False until the grid's view model exists — the button is visible
-    /// immediately but inert for that first beat.
-    let isEnabled: Bool
+    /// The fields and directions, and whether the menu is usable yet: a library's grid mounts it
+    /// before its view model exists, from `LibrarySortMenu.placeholder`.
+    let sortMenu: LibrarySortMenu
+    let genreMenu: GenreMenu
     let onSelectField: (ItemSort.Field) -> Void
     let onSelectDirection: (ItemSort.Direction) -> Void
     let onSelectGenre: (String?) -> Void
 
     var body: some View {
         Menu {
-            SortMenuSections(fields: ItemSort.Field.allCases, field: sortField,
-                             fieldLabel: LibrarySortVocabulary.label(for:),
-                             directionOptions: LibrarySortVocabulary.directionOptions(for: sortField),
-                             direction: sortDirection,
-                             onSelectField: onSelectField, onSelectDirection: onSelectDirection)
-            if !availableGenres.isEmpty {
-                Picker(selection: Binding(get: { selectedGenre }, set: onSelectGenre)) {
-                    Text("All Genres").tag(String?.none)
-                    ForEach(availableGenres, id: \.self) { Text($0).tag(Optional($0)) }
+            SortMenuSections(menu: sortMenu, onSelectField: onSelectField, onSelectDirection: onSelectDirection)
+            if genreMenu.isOffered {
+                Picker(selection: Binding(get: { genreMenu.selected }, set: onSelectGenre)) {
+                    Text(GenreMenu.clearTitle).tag(String?.none)
+                    ForEach(genreMenu.genres, id: \.self) { Text($0).tag(Optional($0)) }
                 } label: {
-                    Label(selectedGenre ?? "Genre", systemImage: "theatermasks")
+                    Label(genreMenu.title, systemImage: "theatermasks")
                 }
                 .pickerStyle(.menu)
             }
         } label: {
             // Resting: the bare funnel. A genre filter flips it to the filled-disc variant: the
             // stock active-filter signal, and the only in-palette state change a monochrome bar has.
-            Label("Sort and Genre", systemImage: selectedGenre == nil
-                  ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+            Label(GenreMenu.combinedTitle, systemImage: genreMenu.isFiltering
+                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .disabled(!isEnabled)
-        .accessibilityValue(selectedGenre ?? "")
+        .disabled(!sortMenu.isEnabled)
+        .accessibilityValue(genreMenu.accessibilityValue)
     }
 }
 
@@ -80,11 +74,8 @@ struct LibrarySortMenuButton: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         LibrarySortMenuButton(
-                            sortField: .releaseDate,
-                            sortDirection: .descending,
-                            selectedGenre: nil,
-                            availableGenres: ["Action", "Drama"],
-                            isEnabled: true,
+                            sortMenu: LibrarySortMenu(library: .defaultForLibrary),
+                            genreMenu: GenreMenu(genres: ["Action", "Drama"], selected: nil),
                             onSelectField: { _ in },
                             onSelectDirection: { _ in },
                             onSelectGenre: { _ in }

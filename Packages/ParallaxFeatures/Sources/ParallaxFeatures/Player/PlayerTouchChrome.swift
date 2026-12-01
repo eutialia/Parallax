@@ -17,6 +17,12 @@ public struct PlayerSeekBurst: Equatable, Sendable {
     /// dome), held across same-direction taps.
     public let burstStart: Date
     public let lastTap: Date
+
+    /// "20 seconds", under the dome.
+    public var label: String { "\(seconds) seconds" }
+    public var accessibilityLabel: String {
+        "\(direction == .forward ? "Skipped forward" : "Skipped back") \(seconds) seconds"
+    }
 }
 
 /// The touch player's chrome: whether it shows, what the user is doing inside it, the drag-scrub
@@ -27,7 +33,7 @@ public struct PlayerSeekBurst: Equatable, Sendable {
 public struct PlayerTouchChrome: Equatable, Sendable {
     /// The drag-scrub: a finger on the bar, then the commit it hands off, which outlives the
     /// finger. Each drag mints a generation, so a slow commit can't end a newer drag's scrub.
-    public enum Scrub: Equatable, Sendable {
+    enum Scrub: Equatable, Sendable {
         case idle
         case dragging(generation: Int)
         case committing(generation: Int)
@@ -39,25 +45,35 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     }
 
     /// How long the chrome stays up after the last interaction.
-    public static let autoHideDelay: Duration = .seconds(3)
+    static let autoHideDelay: Duration = .seconds(3)
     /// A tap in an outer third within this of a previous tap in the SAME third is the second tap
     /// of a pair. The standard iOS double-tap gap — long enough to pair a relaxed double-tap,
     /// short enough that a lone edge tap's toggle reads as instant.
-    public static let doubleTapWindow: TimeInterval = 0.3
+    static let doubleTapWindow: TimeInterval = 0.3
+    /// How long a burst's dome and bar stay after its last tap: one march of the dome.
+    public static let burstDuration: Duration = .milliseconds(900)
+
+    /// The outer third `x` falls in on a surface `width` wide; nil for the middle third.
+    static func zone(at x: Double, width: Double) -> PlayerSeekDirection? {
+        guard width > 0 else { return nil }
+        if x < width / 3 { return .backward }
+        if x > width * 2 / 3 { return .forward }
+        return nil
+    }
 
     /// A hidden chrome has no menu open: every hide closes them in the same step, since the chips
     /// that anchor a panel go with the chrome and an open menu would lock the user out of it.
-    public private(set) var visible = true
-    public private(set) var interaction = PlayerHUDInteraction()
-    public private(set) var scrub = Scrub.idle
-    public private(set) var burst: PlayerSeekBurst?
+    private(set) var visible = true
+    private(set) var interaction = PlayerHUDInteraction()
+    private(set) var scrub = Scrub.idle
+    private(set) var burst: PlayerSeekBurst?
     private var lastTap: Tap?
     private var lastGeneration = 0
 
-    public init() {}
+    init() {}
 
     /// A finger is on the bar: the chrome collapses into the lone bar over a held frame.
-    public var dragScrubbing: Bool {
+    var dragScrubbing: Bool {
         if case .dragging = scrub { true } else { false }
     }
     /// A drag-scrub's finger or its commit is live; the centre transport stays out until the seek
@@ -66,26 +82,26 @@ public struct PlayerTouchChrome: Equatable, Sendable {
 
     /// The status bar hides with the chrome, and under a drag-scrub, whose lone bar reads as a
     /// clean screen.
-    public var statusBarHidden: Bool { !visible || dragScrubbing }
+    var statusBarHidden: Bool { !visible || dragScrubbing }
     /// The home indicator follows the same rule as the status bar.
-    public var systemOverlaysVisible: Bool { !statusBarHidden }
+    var systemOverlaysVisible: Bool { !statusBarHidden }
     /// The pull stands down while a panel owns the screen (a drag inside a list must not drag the
     /// player) and while a finger holds the scrub bar.
-    public var pullToDismissEnabled: Bool { !interaction.menuOpen && !dragScrubbing }
+    var pullToDismissEnabled: Bool { !interaction.menuOpen && !dragScrubbing }
     /// The segment button yields the bottom edge to the drag-scrub's lone bar.
-    public var segmentPromptEnabled: Bool { !dragScrubbing }
+    var segmentPromptEnabled: Bool { !dragScrubbing }
 
     /// No auto-hide while a panel is open, a finger holds the bar (hiding mid-drag would unmount
     /// the gesture's view and strand the engine held), a pull-to-dismiss drag is live (hiding
     /// collapses the status-bar inset and shears the top bar off the moving card), or playback is
     /// paused — a paused frame with vanishing chrome reads as a dead player.
-    public func autoHideEligible(pullDragging: Bool, desiredPlaying: Bool) -> Bool {
+    func autoHideEligible(pullDragging: Bool, desiredPlaying: Bool) -> Bool {
         !interaction.menuOpen && !dragScrubbing && !pullDragging && desiredPlaying
     }
 
     /// The burst draws only over a hidden chrome and a player that accepts commands — the full
     /// HUD's scrubber sits at the burst bar's exact rect, so the two never show together.
-    public func showsBurst(playbackReady: Bool) -> Bool {
+    func showsBurst(playbackReady: Bool) -> Bool {
         burst != nil && playbackReady && !visible
     }
 
@@ -93,27 +109,27 @@ public struct PlayerTouchChrome: Equatable, Sendable {
 
     /// The auto-hide timer ran out. A timer that outlived a panel opening or a finger taking the
     /// bar does nothing.
-    public mutating func autoHideFired() {
+    mutating func autoHideFired() {
         guard !interaction.menuOpen, !dragScrubbing else { return }
         hide()
     }
 
     /// Open a track panel, as a fresh open of it (see `PlayerPanel`). The chrome comes up under
     /// it and stays.
-    public mutating func openPanel(_ kind: PlayerTrackMenuKind) -> [PlayerTouchEffect] {
+    mutating func openPanel(_ kind: PlayerTrackMenuKind) -> [PlayerTouchEffect] {
         visible = true
         interaction.panel = PlayerPanel(kind: kind)
         return [.cancelHide]
     }
 
-    public mutating func closePanel() -> [PlayerTouchEffect] {
+    mutating func closePanel() -> [PlayerTouchEffect] {
         guard interaction.panel != nil else { return [] }
         interaction.panel = nil
         return interaction.menuOpen ? [] : [.rearmHide]
     }
 
     /// The debug sheet opened or closed, from its chip, its own button or a system dismissal.
-    public mutating func debugSheetChanged(open: Bool) -> [PlayerTouchEffect] {
+    mutating func debugSheetChanged(open: Bool) -> [PlayerTouchEffect] {
         guard interaction.debugOpen != open else { return [] }
         interaction.debugOpen = open
         if open {
@@ -124,7 +140,7 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     }
 
     /// Any interaction with the chrome: bring it back and restart the auto-hide.
-    public mutating func reveal() -> [PlayerTouchEffect] {
+    mutating func reveal() -> [PlayerTouchEffect] {
         visible = true
         return [.rearmHide]
     }
@@ -135,7 +151,7 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// it: an outer third steps it, the middle third does nothing, so a stray tap can't raise the
     /// HUD over the affordance. A burst that is not showing takes no taps. The middle third never
     /// seeks; a player that can't seek just toggles.
-    public mutating func tap(zone: PlayerSeekDirection?, at point: CGPoint, now: Date,
+    mutating func tap(zone: PlayerSeekDirection?, at point: CGPoint, now: Date,
                              playbackReady: Bool, durationKnown: Bool) -> [PlayerTouchEffect] {
         // A middle-third tap records a nil zone, so it can never pair with a later outer tap.
         let paired = lastTap.flatMap { now.timeIntervalSince($0.date) < Self.doubleTapWindow ? $0.zone : nil }
@@ -156,7 +172,7 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// Show or hide the chrome. An open menu closes instead, leaving the chrome up. A second
     /// finger's tap never yanks the chrome out from under a drag-scrub — unmounting the bar would
     /// kill the gesture with the frame held.
-    public mutating func toggle() -> [PlayerTouchEffect] {
+    mutating func toggle() -> [PlayerTouchEffect] {
         guard !dragScrubbing else { return [] }
         if interaction.menuOpen {
             interaction = PlayerHUDInteraction()
@@ -174,7 +190,7 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// A drag on the bar moved. The first move enters the scrub: the auto-hide stops, a queued
     /// burst is dropped (its commit would drag playback back to a stale target) and the picture
     /// is held on the preview frame — the transport intent is untouched.
-    public mutating func scrubDragChanged() -> [PlayerTouchEffect] {
+    mutating func scrubDragChanged() -> [PlayerTouchEffect] {
         guard !dragScrubbing else { return [] }
         lastGeneration += 1
         scrub = .dragging(generation: lastGeneration)
@@ -185,7 +201,7 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// The finger lifted at `fraction`. With nothing to commit the bar is handed back and the
     /// picture let go; otherwise one commit seeks there, and the scrub stays in flight until it
     /// lands.
-    public mutating func scrubDragEnded(at fraction: Double, canCommit: Bool) -> [PlayerTouchEffect] {
+    mutating func scrubDragEnded(at fraction: Double, canCommit: Bool) -> [PlayerTouchEffect] {
         visible = true
         guard canCommit else {
             scrub = .idle
@@ -196,13 +212,13 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     }
 
     /// A drag's commit returned. A newer drag owns the bar by then and keeps it.
-    public mutating func scrubCommitLanded(generation: Int) {
+    mutating func scrubCommitLanded(generation: Int) {
         if scrub == .committing(generation: generation) { scrub = .idle }
     }
 
     /// VoiceOver's adjust on the bar: one ±10s step. A burst's dome would otherwise keep drawing
     /// its stale label over the step and take the next tap.
-    public mutating func accessibilityStep(_ direction: PlayerSeekDirection) -> [PlayerTouchEffect] {
+    mutating func accessibilityStep(_ direction: PlayerSeekDirection) -> [PlayerTouchEffect] {
         visible = true
         burst = nil
         return [.rearmHide, .cancelBurstDismissal, .stepSeek(seconds: Self.stepSeconds(direction))]
@@ -210,17 +226,17 @@ public struct PlayerTouchChrome: Equatable, Sendable {
 
     /// Another seek-shaped action (an episode jump, a chapter pick) or a track reload: a queued
     /// burst's commit would fire after it and drag playback back to the stale target.
-    public mutating func dropBurst() -> [PlayerTouchEffect] {
+    mutating func dropBurst() -> [PlayerTouchEffect] {
         burst = nil
         return [.dropPendingSeek, .cancelBurstDismissal]
     }
 
     /// The burst's self-dismissal ran out.
-    public mutating func burstExpired() { burst = nil }
+    mutating func burstExpired() { burst = nil }
 
     /// An input to the auto-hide moved. Losing eligibility stops the timer and regaining it
     /// re-arms; playback resuming re-arms only a chrome that shows.
-    public func hideTimer(after change: AutoHideInput) -> PlayerTouchEffect? {
+    func hideTimer(after change: AutoHideInput) -> PlayerTouchEffect? {
         switch change {
         case .pullDragging(let dragging): dragging ? .cancelHide : .rearmHide
         case .desiredPlaying(let playing): playing ? (visible ? .rearmHide : nil) : .cancelHide
@@ -232,7 +248,7 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// controls, and their drag, panels and burst die with them, so it also starts the chrome
     /// over: the status bar and home indicator return over the error scrim, pull-to-dismiss
     /// works there, and a retry re-mounts the controls visible and idle.
-    public mutating func phaseChanged(from old: PlayerViewModel.Phase, to new: PlayerViewModel.Phase) {
+    mutating func phaseChanged(from old: PlayerViewModel.Phase, to new: PlayerViewModel.Phase) {
         if case .failed = new {
             self = PlayerTouchChrome()
         } else if old == .playing, new != .playing {
@@ -270,13 +286,13 @@ public struct PlayerTouchChrome: Equatable, Sendable {
 }
 
 /// An input the touch chrome's auto-hide depends on.
-public enum AutoHideInput: Equatable, Sendable {
+enum AutoHideInput: Equatable, Sendable {
     case pullDragging(Bool)
     case desiredPlaying(Bool)
 }
 
 /// What the view runs for the touch chrome, in order.
-public enum PlayerTouchEffect: Equatable, Sendable {
+enum PlayerTouchEffect: Equatable, Sendable {
     /// Restart the auto-hide, if the chrome is eligible for one.
     case rearmHide
     case cancelHide

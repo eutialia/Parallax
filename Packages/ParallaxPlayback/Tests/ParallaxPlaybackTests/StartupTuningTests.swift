@@ -1,7 +1,7 @@
 import AVFoundation
 import Testing
 import ParallaxCoreTestSupport
-@testable import ParallaxPlayback
+import ParallaxPlayback
 
 /// What a tuning profile does to the item the engine loads, before it plays.
 @Suite("StartupTuning — the loaded item", .serialized, .timeLimit(.minutes(1)))

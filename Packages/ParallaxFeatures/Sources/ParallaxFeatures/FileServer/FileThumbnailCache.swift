@@ -52,19 +52,19 @@ nonisolated struct CachedThumbnail: Sendable, Equatable {
 /// a write blip would poison a perfectly decodable file. The produced URL feeds `ArtworkSource.local(_:)`.
 actor FileThumbnailCache {
     private let directory: URL
-    private let fileManager: FileManager
+    private let fileManager = FileManager.default
     private let now: @Sendable () -> Date
 
     /// Total cache-size ceiling. At ~30–120 KB per HEIC this holds several thousand thumbnails —
     /// generous for a NAS library. Once exceeded, `sweep()` evicts least-recently-accessed first.
-    private let sizeCapBytes: Int64
+    static let sizeCapBytes: Int64 = 150 * 1024 * 1024
     /// Post-sweep target — trimming to below the cap (not exactly to it) keeps a sweep from
     /// re-firing on the very next write.
-    private let trimTargetBytes: Int64
+    static let trimTargetBytes: Int64 = 120 * 1024 * 1024
     /// Sweep cadence: the directory scan is amortised over this many writes rather than run on
     /// every miss. The sha256-size-mtime filename self-invalidates (a changed file is a new
     /// file), so between sweeps the only unbounded growth is orphaned old-version entries.
-    private let sweepInterval: Int
+    private static let sweepInterval = 32
     private var writesSinceSweep: Int
 
     /// The image extensions the cache reads, newest-codec first. `existing` probes them in order, so
@@ -81,27 +81,13 @@ actor FileThumbnailCache {
 
     /// - Parameters:
     ///   - directory: where thumbnails live (`<Caches>/SMBThumbnails/` in the app).
-    ///   - fileManager: injectable for tests.
     ///   - now: wall time for the failure marker's stamp and its expiry (`AppEnvironment.now`).
-    ///   - sizeCapBytes / trimTargetBytes / sweepInterval: eviction tuning; small values in tests
-    ///     exercise the sweep without writing thousands of files.
-    init(
-        directory: URL,
-        now: @escaping @Sendable () -> Date,
-        fileManager: FileManager = .default,
-        sizeCapBytes: Int64 = 150 * 1024 * 1024,
-        trimTargetBytes: Int64 = 120 * 1024 * 1024,
-        sweepInterval: Int = 32
-    ) {
-        self.fileManager = fileManager
+    init(directory: URL, now: @escaping @Sendable () -> Date) {
         self.now = now
-        self.sizeCapBytes = sizeCapBytes
-        self.trimTargetBytes = trimTargetBytes
-        self.sweepInterval = max(1, sweepInterval)
         // Start "due": the first store of a session sweeps once, bounding a cache that persisted
         // across launches (the counter resets per process; the on-disk directory does not, so a
         // purely write-amortised cadence could blow past the cap after relaunch before catching up).
-        self.writesSinceSweep = self.sweepInterval
+        self.writesSinceSweep = Self.sweepInterval
         self.directory = directory
     }
 
@@ -113,7 +99,7 @@ actor FileThumbnailCache {
     /// (the same technique Nuke's `DataCache` uses) — otherwise eviction silently degrades to
     /// oldest-written-first regardless of how often a thumbnail is actually viewed.
     func existing(for key: FileThumbnailKey) -> CachedThumbnail? {
-        let base = baseName(for: key)
+        let base = Self.baseName(for: key)
         adoptUnprefixedFiles(of: key, as: base)
         for ext in Self.imageExtensions {
             let url = directory.appendingPathComponent("\(base).\(ext)")
@@ -127,7 +113,7 @@ actor FileThumbnailCache {
     /// Renames a thumbnail written before names carried their server, with its duration, to the
     /// name `removeAll(server:)` finds, so it is shown without being made again over the network.
     private func adoptUnprefixedFiles(of key: FileThumbnailKey, as base: String) {
-        let old = unprefixedBaseName(for: key)
+        let old = Self.unprefixedBaseName(for: key)
         for ext in Self.imageExtensions + ["dur"] {
             let from = directory.appendingPathComponent("\(old).\(ext)")
             guard fileManager.fileExists(atPath: from.path) else { continue }
@@ -137,7 +123,7 @@ actor FileThumbnailCache {
 
     /// Deletes every thumbnail, duration and failure marker stored for `serverID`.
     func removeAll(server serverID: String) {
-        let prefix = serverPrefix(serverID)
+        let prefix = Self.serverPrefix(serverID)
         guard let entries = try? fileManager.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
         ) else { return }
@@ -151,10 +137,11 @@ actor FileThumbnailCache {
     /// returning the cached record, or nil if the image write fails (createDirectory /
     /// atomic-write error). A nil here means a STORAGE failure, NOT a generation failure — the caller
     /// already produced valid bytes — so the caller must not treat it as a reason to negative-cache
-    /// the key. No partial file is left behind on failure. A successful write CLEARS any persistent
-    /// failure marker for the key (the file just proved decodable).
+    /// the key. No partial file is left behind on failure. A failure marker left beside the image is
+    /// never read again, since a hit returns first, and the sweep drops it with the image or after
+    /// its week.
     func store(_ data: Data, duration: Duration?, for key: FileThumbnailKey) -> CachedThumbnail? {
-        let base = baseName(for: key)
+        let base = Self.baseName(for: key)
         let url = directory.appendingPathComponent("\(base).\(Self.currentImageExtension)")
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -162,8 +149,6 @@ actor FileThumbnailCache {
         } catch {
             return nil
         }
-        // A decodable file: drop any stale failure marker so its backoff doesn't linger.
-        removeFailure(base: base)
         // Persist the duration sidecar and report back ONLY what actually reached disk: a failed
         // sidecar write means a later `existing(for:)` reads nil, so store() must return nil too —
         // otherwise the same key shows a duration now and none after a scroll-off/scroll-back.
@@ -188,7 +173,7 @@ actor FileThumbnailCache {
         // Amortise the bounded-LRU sweep across writes — never on the read/hit path, so the steady
         // state (all thumbnails cached) costs nothing.
         writesSinceSweep += 1
-        if writesSinceSweep >= sweepInterval {
+        if writesSinceSweep >= Self.sweepInterval {
             writesSinceSweep = 0
             sweep()
         }
@@ -201,7 +186,7 @@ actor FileThumbnailCache {
     /// or a prior success cleared it, or the file changed so the new key reads a fresh base). The
     /// provider turns `attempts` into an exponential backoff (capped, never permanent).
     func failureState(for key: FileThumbnailKey) -> (attempts: Int, lastAttempt: Date)? {
-        failureState(at: failURL(base: baseName(for: key)))
+        failureState(at: failURL(base: Self.baseName(for: key)))
     }
 
     private func failureState(at url: URL) -> (attempts: Int, lastAttempt: Date)? {
@@ -231,7 +216,7 @@ actor FileThumbnailCache {
     /// count still reflects the increment so the in-session mirror stays coherent.
     @discardableResult
     func recordFailure(for key: FileThumbnailKey) -> (attempts: Int, lastAttempt: Date) {
-        let base = baseName(for: key)
+        let base = Self.baseName(for: key)
         let attempts = (failureState(for: key)?.attempts ?? 0) + 1
         let stamp = now()
         let epoch = Int64(stamp.timeIntervalSince1970.rounded())
@@ -261,7 +246,7 @@ actor FileThumbnailCache {
     /// launch, and drops every failure marker so previously-undecodable files get a fresh attempt.
     func clear() {
         try? fileManager.removeItem(at: directory)
-        writesSinceSweep = sweepInterval
+        writesSinceSweep = Self.sweepInterval
     }
 
     // MARK: - Sidecars
@@ -316,7 +301,7 @@ actor FileThumbnailCache {
     /// Stamps `url`'s access date to now so a hit counts as "recently used" for `sweep()`.
     private func touchAccessDate(_ url: URL) {
         var values = URLResourceValues()
-        values.contentAccessDate = Date()
+        values.contentAccessDate = now()
         var mutable = url
         try? mutable.setResourceValues(values)
     }
@@ -341,8 +326,7 @@ actor FileThumbnailCache {
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         ) else { return }
 
-        var files: [(url: URL, size: Int64, accessed: Date)] = []
-        var total: Int64 = 0
+        var files: [CachedImage] = []
         let sweptAt = now()
         for entry in entries {
             // Images (heic + legacy png) are the eviction units; `.dur`/`.failures` sidecars are tiny
@@ -365,23 +349,37 @@ actor FileThumbnailCache {
             guard Self.imageExtensions.contains(entry.pathExtension) else { continue }
             guard let values = try? entry.resourceValues(forKeys: Set(keys)),
                   values.isRegularFile == true else { continue }
-            let size = Int64(values.totalFileAllocatedSize ?? 0)
-            files.append((entry, size, values.contentAccessDate ?? .distantPast))
-            total += size
+            files.append(CachedImage(
+                url: entry, size: Int64(values.totalFileAllocatedSize ?? 0),
+                accessed: values.contentAccessDate ?? .distantPast))
         }
 
-        guard total > sizeCapBytes else { return }
-
-        // Oldest access first → evict until under the trim target. Each image takes its sidecars with it.
-        files.sort { $0.accessed < $1.accessed }
-        for file in files where total > trimTargetBytes {
-            if (try? fileManager.removeItem(at: file.url)) != nil {
-                total -= file.size
-                let base = (file.url.lastPathComponent as NSString).deletingPathExtension
-                removeDuration(base: base)
-                removeFailure(base: base)
-            }
+        // Each image takes its sidecars with it.
+        for file in Self.evictions(of: files) where (try? fileManager.removeItem(at: file.url)) != nil {
+            let base = (file.url.lastPathComponent as NSString).deletingPathExtension
+            removeDuration(base: base)
+            removeFailure(base: base)
         }
+    }
+
+    struct CachedImage: Equatable {
+        let url: URL
+        let size: Int64
+        let accessed: Date
+    }
+
+    /// The images a sweep deletes: none while the cache is within `sizeCapBytes`, else the least
+    /// recently accessed until what is left is within `trimTargetBytes`.
+    static func evictions(of images: [CachedImage]) -> [CachedImage] {
+        let total = images.reduce(0) { $0 + $1.size }
+        guard total > sizeCapBytes else { return [] }
+        let oldestFirst = images.sorted { $0.accessed < $1.accessed }
+        let kept = oldestFirst.reduce(into: (left: total, evicted: [CachedImage]())) { sweep, image in
+            guard sweep.left > trimTargetBytes else { return }
+            sweep.left -= image.size
+            sweep.evicted.append(image)
+        }
+        return kept.evicted
     }
 
     /// `<sha256(serverID + share + path)>-<size>-<mtimeEpoch>` — the shared base name for a key's
@@ -392,17 +390,17 @@ actor FileThumbnailCache {
     /// unambiguous.
     ///
     /// Prefixed with a digest of the server id, so removing a server finds its files.
-    private func baseName(for key: FileThumbnailKey) -> String {
+    static func baseName(for key: FileThumbnailKey) -> String {
         serverPrefix(key.serverID) + unprefixedBaseName(for: key)
     }
 
-    private func serverPrefix(_ serverID: String) -> String {
+    private static func serverPrefix(_ serverID: String) -> String {
         String(Data(serverID.utf8).sha256Hex.prefix(16)) + "_"
     }
 
     /// The name thumbnails had before it carried the server. Still read, so an existing cache is
     /// not regenerated over the network.
-    private func unprefixedBaseName(for key: FileThumbnailKey) -> String {
+    private static func unprefixedBaseName(for key: FileThumbnailKey) -> String {
         let hash = Data("\(key.serverID)\u{0}\(key.share)\u{0}\(key.path)".utf8).sha256Hex
         let mtime = key.modifiedAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? "na"
         return "\(hash)-\(key.size)-\(mtime)"

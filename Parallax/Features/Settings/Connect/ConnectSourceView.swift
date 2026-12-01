@@ -16,7 +16,11 @@ struct ConnectSourceView: View {
     @Environment(AppRouter.self) private var router
     @Environment(AppModel.self) private var app
     @State private var path: [ConnectRoute] = []
-    @State private var settings: SettingsViewModel?
+    @State private var settings: SettingsViewModel
+
+    init(app: AppModel) {
+        _settings = State(initialValue: SettingsViewModel(app: app))
+    }
 
     private enum ConnectRoute: Hashable {
         case jellyfin
@@ -26,32 +30,20 @@ struct ConnectSourceView: View {
         case webdav
     }
 
-    /// Servers Parallax still has on file but can no longer sign requests for. Non-empty when the
-    /// LAST source lost its session — a revoked token, or a Keychain slot that didn't survive.
-    private var signedOutServers: [SignedOutServerRow] {
-        SettingsView.signedOutRows(settings?.signedOutServers ?? [])
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
-            // The subtitle follows the actual situation. "Choose how to connect" reads as a
-            // first-run greeting; arriving here because a token was revoked isn't first-run, and
-            // being greeted as though you'd never set anything up is the wrong tone for it.
-            SettingsScaffold(brandSubtitle: signedOutServers.isEmpty ? "Choose how to connect" : "Sign back in, or add another source") {
+            SettingsScaffold(brandSubtitle: settings.connectSubtitle) {
                 // Above the "add something" choices, because this isn't adding anything: it's the
                 // server you already had, one tap from working again. Landing here after a token
                 // was revoked and being offered only a blank "Jellyfin Server" form would mean
                 // retyping an address the app still has on disk.
-                if !signedOutServers.isEmpty {
-                    SettingsGroup(
-                        title: "Signed Out",
-                        footer: "Parallax still has these servers, but not a valid sign-in for them."
-                    ) {
-                        ForEach(signedOutServers) { server in
+                if let group = settings.signedOutGroup {
+                    SettingsGroup(title: group.title, footer: group.footer) {
+                        ForEach(group.rows) { server in
                             SignedOutServerButton(
                                 server: server,
-                                onSignIn: { path.append(.signInAgain($0.serverURL)) },
-                                onRemove: { id in Task { await settings?.removeSignedOutServer(id) } }
+                                onSignIn: { path.append(.signInAgain($0.signInAddress)) },
+                                onRemove: { id in Task { await settings.removeSignedOutServer(id) } }
                             )
                         }
                     }
@@ -97,10 +89,7 @@ struct ConnectSourceView: View {
                 }
             }
         }
-        .task {
-            if settings == nil { settings = SettingsViewModel(app: app) }
-            await settings?.refresh()
-        }
+        .task { await settings.refresh() }
         // The surface color is owned by whoever wraps this per platform — `tvSettingsFloor()` on
         // tvOS, the hosted `SettingsScaffold` on iOS — so this view paints none of its own.
         .tvSettingsFloor()
@@ -111,8 +100,10 @@ struct ConnectSourceView: View {
 /// state behind it to peek at, so no sheet idiom; the scaffold gives the same flat settings look
 /// whether you're signed in or out.
 struct LoggedOutRootView: View {
+    @Environment(AppModel.self) private var app
+
     var body: some View {
-        ConnectSourceView()
+        ConnectSourceView(app: app)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

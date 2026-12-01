@@ -21,13 +21,22 @@ public final class FakeKeychain: KeychainStoring, @unchecked Sendable {
 
     private let lock = NSLock()
     private var behaviors: [String: ReadBehavior] = [:]
+    private var deleteErrors: [String: Error] = [:]
+    private var storeError: Error?
     private var _storeCalls: [String] = []
     private var _deleteCalls: [String] = []
+    private var _readCalls: [String] = []
+    private var heldAccount: String?
+    private var heldRead: CheckedContinuation<Void, Never>?
 
     // Call records for assertions. Lock-guarded so an assertion can race an
     // in-flight call without undefined behavior.
     public var storeCalls: [String] { lock.withLock { _storeCalls } }
     public var deleteCalls: [String] { lock.withLock { _deleteCalls } }
+    /// The account of every read, in order.
+    public var readCalls: [String] { lock.withLock { _readCalls } }
+    /// Whether a read is parked by `holdNextRead()`.
+    public var isHoldingARead: Bool { lock.withLock { heldRead != nil } }
 
     public init() {}
 
@@ -49,18 +58,52 @@ public final class FakeKeychain: KeychainStoring, @unchecked Sendable {
         lock.withLock { behaviors[account] = .error(error) }
     }
 
+    /// Parks the next read of `account` until `releaseHeldRead()`, a Keychain slow to unlock. The
+    /// read answers what was stored when it was asked.
+    public func holdNextRead(account: String) {
+        lock.withLock { heldAccount = account }
+    }
+
+    public func releaseHeldRead() {
+        let held = lock.withLock {
+            defer { heldRead = nil }
+            return heldRead
+        }
+        held?.resume()
+    }
+
+    /// Make deletes for `account` throw `error`, leaving the item in place.
+    public func setDeleteError(account: String, error: Error) {
+        lock.withLock { deleteErrors[account] = error }
+    }
+
+    /// Make every store throw `error`, saving nothing, as a locked device does; nil saves again.
+    public func setStoreError(_ error: Error?) {
+        lock.withLock { storeError = error }
+    }
+
     // MARK: - KeychainStoring
 
     public func store<Value: Codable & Sendable>(_ value: Value, for key: KeychainKey<Value>) async throws {
         let data = try JSONEncoder().encode(value)
-        lock.withLock {
+        let refusal: Error? = lock.withLock {
             _storeCalls.append(key.account)
+            if let storeError { return storeError }
             behaviors[key.account] = .value(data)
+            return nil
         }
+        if let refusal { throw refusal }
     }
 
     public func read<Value: Codable & Sendable>(_ key: KeychainKey<Value>) async throws -> Value? {
-        let behavior = lock.withLock { behaviors[key.account] }
+        let (behavior, parks) = lock.withLock {
+            _readCalls.append(key.account)
+            defer { if heldAccount == key.account { heldAccount = nil } }
+            return (behaviors[key.account], heldAccount == key.account)
+        }
+        if parks {
+            await withCheckedContinuation { continuation in lock.withLock { heldRead = continuation } }
+        }
         switch behavior {
         case .value(let data):
             return try JSONDecoder().decode(Value.self, from: data)
@@ -76,9 +119,14 @@ public final class FakeKeychain: KeychainStoring, @unchecked Sendable {
     }
 
     public func delete<Value: Codable & Sendable>(_ key: KeychainKey<Value>) async throws {
-        lock.withLock {
+        let refusal: Error? = lock.withLock {
             _deleteCalls.append(key.account)
-            behaviors.removeValue(forKey: key.account)
+            guard let error = deleteErrors[key.account] else {
+                behaviors.removeValue(forKey: key.account)
+                return nil
+            }
+            return error
         }
+        if let refusal { throw refusal }
     }
 }

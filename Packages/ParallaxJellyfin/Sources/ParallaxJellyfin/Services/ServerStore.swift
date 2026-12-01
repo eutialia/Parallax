@@ -35,8 +35,7 @@ public actor ServerStore {
         }
     }
 
-    /// Internal (not private) so tests can re-read the persisted blob through the typed key.
-    static let persistedServersKey = SettingKey<[PersistedServer]>(
+    private static let persistedServersKey = SettingKey<[PersistedServer]>(
         name: "ParallaxJellyfin.persistedSessions",
         defaultValue: []
     )
@@ -85,7 +84,7 @@ public actor ServerStore {
     ///
     /// Conservative by construction: bytes that don't decode as the current shape
     /// (a legacy v1 blob, a partial migration) answer `false` and get the full story.
-    public nonisolated static func persistedSetupHasOnlyFileServers(defaults: UserDefaults = .standard) -> Bool {
+    public nonisolated static func persistedSetupHasOnlyFileServers(defaults: UserDefaults) -> Bool {
         guard let data = defaults.data(forKey: persistedServersKey.name),
               let servers = try? JSONDecoder().decode([PersistedServer].self, from: data),
               !servers.isEmpty
@@ -98,18 +97,6 @@ public actor ServerStore {
     public var servers: [PersistedServer] { persistedServers }
 
     public var sessions: [Session] { loadedSessions }
-
-    /// Jellyfin servers with a persisted row but no live session — either the token couldn't be
-    /// rebuilt at launch (Keychain slot lost or unreadable) or the server rejected it at runtime
-    /// (`invalidateSession(_:)`). Surfaced so Settings can render them as signed-out instead of
-    /// letting them ghost invisibly; re-signing-in heals the row in place (deterministic server
-    /// id → `add` replaces), `remove(_:)` discards it.
-    public var signedOutJellyfinServers: [PersistedServer] {
-        persistedServers.filter { server in
-            guard case .jellyfin = server.kind else { return false }
-            return !loadedSessions.contains { $0.id == server.id }
-        }
-    }
 
     /// Whether any file server is configured. The router doesn't read this directly — it goes
     /// through `SourceSnapshot.hasAuxiliarySources` below, which this property feeds.
@@ -203,8 +190,8 @@ public actor ServerStore {
                     // `remove(_:)`, which deletes the row along with the token — so a token-less
                     // row means the Keychain lost data underneath us (access-group change after a
                     // bundle-id rename, device migration with ThisDeviceOnly items). Keep the row:
-                    // it surfaces via `signedOutJellyfinServers`, and re-signing-in heals it in
-                    // place (deterministic server id → `add` replaces). Pruning here once turned
+                    // it surfaces via `SourceReading.signedOutJellyfinServers`, and re-signing-in
+                    // heals it in place (deterministic server id → `add` replaces). Pruning here once turned
                     // exactly this fault into a silently vanished server.
                     Log.persistence.error("ServerStore.load: token missing for \(server.id.rawValue) — keeping row as signed-out")
                 }
@@ -530,8 +517,8 @@ public actor ServerStore {
     }
 
     /// Drops a Jellyfin server's live session after the SERVER rejected its token (HTTP 401),
-    /// keeping the persisted row. The server then reads as signed-out (`signedOutJellyfinServers`),
-    /// which Settings renders with a "Sign In Again" prompt.
+    /// keeping the persisted row. The server then reads as signed-out
+    /// (`SourceReading.signedOutJellyfinServers`), which Settings renders with a "Sign In Again" prompt.
     ///
     /// Distinct from `remove(_:)`, which is a deliberate sign-out and discards the row entirely.
     /// Here the user still wants this server — only its credential died, for reasons the app never
@@ -617,15 +604,9 @@ public actor ServerStore {
         return stored
     }
 
-    /// The opaque Keychain account that holds a server's secret — the Jellyfin bearer token
-    /// for `.jellyfin`, the password for a file server. Internal so package tests address the same slot.
-    static func tokenAccount(for id: ServerID) -> String {
-        "token-\(id.rawValue)"
-    }
-
-    /// The typed Keychain key for that slot — every read/write/delete in this actor goes through
-    /// here, so the account string and the value type are decided in exactly one place.
+    /// The Keychain slot that holds a server's secret — the Jellyfin bearer token for `.jellyfin`,
+    /// the password for a file server. Every read, write and delete in this actor goes through here.
     private static func secretKey(for id: ServerID) -> KeychainKey<String> {
-        KeychainKey<String>(account: tokenAccount(for: id))
+        KeychainKey<String>(account: "token-\(id.rawValue)")
     }
 }

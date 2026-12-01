@@ -4,14 +4,14 @@ import Testing
 import Nuke
 import ParallaxCore
 import ParallaxJellyfinTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 @Suite("ImagePipelineFactory")
 struct ImagePipelineFactoryTests {
     /// A private, purged defaults suite rather than `.standard` — the provider persists a device
     /// id, and a shared domain would leak one test's id into the next run.
     private func provider() -> DeviceIdentityProvider {
-        let (settings, _) = JellyfinFixtures.settingsStore("ImagePipelineFactoryTests")
+        let (settings, _) = JellyfinFixtures.settingsStore()
         return DeviceIdentityProvider(
             client: "Parallax",
             deviceName: "iPhone Test",
@@ -38,7 +38,7 @@ struct ImagePipelineFactoryTests {
     /// The configuration is the one every API client shares, so the token header has to land on
     /// the pipeline's own copy of it. The disk cache goes where the caller says, one directory
     /// per server.
-    @Test("Image bytes go out on the injected transport with the session's token, and the configuration stays clean")
+    @Test("Image bytes go out on the injected transport with the session's token and the device's identity, and the configuration stays clean")
     func imageDataUsesTheInjectedTransport() async throws {
         let stub = StubHTTPTransport()
         let bytes = Data([0x89, 0x50, 0x4E, 0x47])
@@ -46,8 +46,9 @@ struct ImagePipelineFactoryTests {
         let configuration = stub.configuration
         let caches = cacheDirectory()
         defer { try? FileManager.default.removeItem(at: caches) }
+        let identity = provider()
         let factory = ImagePipelineFactory(
-            identityProvider: provider(), sessionConfiguration: configuration, cacheDirectory: caches
+            identityProvider: identity, sessionConfiguration: configuration, cacheDirectory: caches
         )
         let session = JellyfinFixtures.session(token: "tok-img", serverURL: stub.baseURL)
         let ref = ImageRef(itemID: ItemID(rawValue: "item-1"), kind: .primary, tag: ImageTag(rawValue: "t1"))
@@ -57,27 +58,11 @@ struct ImagePipelineFactoryTests {
         #expect(data == bytes)
         let exchange = try stub.onlyExchange()
         #expect(exchange.path == "/Items/item-1/Images/Primary")
-        #expect(exchange.headers["Authorization"]?.contains("Token=\"tok-img\"") == true)
+        let deviceID = await identity.current().deviceID
+        #expect(exchange.headers["Authorization"] == #"MediaBrowser Client="Parallax", Device="iPhone Test", DeviceId="\#(deviceID)", Version="0.3.0", Token="tok-img""#)
         #expect(exchange.headers["X-Emby-Authorization"] == nil)
         #expect(configuration.httpAdditionalHeaders == nil)
         let cache = await factory.pipeline(for: session).configuration.dataCache as? DataCache
         #expect(cache?.path.standardizedFileURL == caches.appending(path: "com.lhdev.parallax.images.s1").standardizedFileURL)
-    }
-
-    @Test("Authorization header builder includes Token and Client metadata")
-    func authHeader() {
-        let identity = JellyfinFixtures.identity(
-            client: "Parallax",
-            deviceName: "iPhone Test",
-            deviceID: "test-dev-id",
-            version: "0.3.0"
-        )
-        let header = ImagePipelineFactory.authorizationHeader(identity: identity, token: "tok-abc")
-        #expect(header.hasPrefix("MediaBrowser "))
-        #expect(header.contains("Client=\"\(identity.client)\""))
-        #expect(header.contains("Device=\"\(identity.deviceName)\""))
-        #expect(header.contains("DeviceId=\"\(identity.deviceID)\""))
-        #expect(header.contains("Version=\"\(identity.version)\""))
-        #expect(header.contains("Token=\"tok-abc\""))
     }
 }

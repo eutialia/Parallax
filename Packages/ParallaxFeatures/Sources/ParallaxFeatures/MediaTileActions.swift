@@ -90,3 +90,42 @@ public nonisolated enum MediaTileMenuAction: Hashable, Sendable {
         }
     }
 }
+
+extension MediaTileMenuAction {
+    /// The menu entry's words. A favorite or watched entry says what choosing it does.
+    public var title: String {
+        switch self {
+        case .goToSeries: "Go to Series"
+        case .viewDetails: "View Details"
+        case .play(_, let resumes): resumes ? "Resume" : "Play"
+        case .playFromBeginning: "Play from Beginning"
+        case .toggleFavorite(_, let isFavorite): FavoriteToggle(isFavorite: isFavorite).accessibilityLabel
+        case .togglePlayed(_, let played): played ? "Mark as Unwatched" : "Mark as Watched"
+        case .toggleSeriesPlayed(_, let played): played ? "Mark All Unwatched" : "Mark All Watched"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .goToSeries, .viewDetails: "info.circle"
+        case .play: "play.fill"
+        case .playFromBeginning: "gobackward"
+        case .toggleFavorite(_, let isFavorite): isFavorite ? "heart.slash" : "heart"
+        case .togglePlayed(_, let played), .toggleSeriesPlayed(_, let played): played ? "minus.circle" : "checkmark.circle"
+        }
+    }
+}
+
+/// The heart button on a hero or a detail page. Its label says what a tap does, and it reads as
+/// selected while the item is a favorite, so VoiceOver says "selected" rather than rereading the label.
+public nonisolated struct FavoriteToggle: Equatable, Sendable {
+    public let systemImage: String
+    public let accessibilityLabel: String
+    public let isSelected: Bool
+
+    public init(isFavorite: Bool) {
+        systemImage = isFavorite ? "heart.fill" : "heart"
+        accessibilityLabel = isFavorite ? "Remove from Favorites" : "Add to Favorites"
+        isSelected = isFavorite
+    }
+}

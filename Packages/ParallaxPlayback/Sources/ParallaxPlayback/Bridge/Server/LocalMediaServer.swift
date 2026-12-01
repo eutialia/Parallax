@@ -17,7 +17,7 @@ import Synchronization
 /// all mutable state (`lifecycle`, `connections`) is touched only under actor
 /// isolation. The responder and its readers serialise their own access, so multiple
 /// simultaneous connections (AVPlayer probes with concurrent range requests) are independent.
-public actor LocalMediaServer {
+actor LocalMediaServer {
 
     private static let logger = Log.custom(category: "LocalMediaServer")
     private static let requestLog = Log.retained(category: "BridgeRequests")

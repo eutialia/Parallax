@@ -69,7 +69,7 @@ public struct DetailMetadata: Sendable, Hashable {
         year.map(String.init)
     }
 
-    private static func runtime(_ runtime: Duration?) -> String? {
+    static func runtime(_ runtime: Duration?) -> String? {
         guard let runtime else { return nil }
         let mins = Int(runtime.components.seconds / 60)
         guard mins > 0 else { return nil }

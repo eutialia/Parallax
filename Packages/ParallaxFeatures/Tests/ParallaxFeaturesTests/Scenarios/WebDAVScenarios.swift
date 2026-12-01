@@ -180,6 +180,7 @@ struct WebDAVScenarios {
         #expect(world.engine.loadedAssets.last?.startTime == .seconds(1800))
         try await world.closePlayerAndSlideOut()
 
+        dav.addFile("Movies/Heat.mp4", contents: try AppWorld.film())
         dav.addFile("Movies/Ran.mp4", contents: AppWorld.mp4Bytes)
         dav.addFile("Movies/Ran-poster.jpg", contents: TestFrames.scene)
         let level = await world.openFileFolder(ref, share: "Movies")
@@ -195,12 +196,11 @@ struct WebDAVScenarios {
         }
         let image = try #require(CGImageSourceCreateWithURL(posterURL as CFURL, nil))
         #expect(CGImageSourceCreateImageAtIndex(image, 0, nil)?.width == 320, "the poster beside Ran, re-encoded")
-        #expect(world.thumbnailer.grabs == 0)
+        #expect(!dav.requests.contains { $0.path.hasSuffix("/Ran.mp4") && $0.method == "GET" })
 
         #expect(level.artwork[heat.id] == nil)
         let frame = await provider.artwork(for: heat, ref: ref, sidecar: nil)
-        #expect(frame.duration == .seconds(42))
-        #expect(world.thumbnailer.grabs == 1)
+        #expect(frame.duration == AppWorld.filmLength)
     }
 
     @Test("When the server later refuses the saved password, I am asked for the password again")
@@ -233,12 +233,12 @@ struct WebDAVScenarios {
     @Test("Removing a WebDAV server removes it from the list, deletes its password, and deletes its thumbnails")
     func removingAServerDeletesItsTraces() async throws {
         let dav = FakeWebDAVServer()
-        dav.addFile("Movies/Heat.mp4", contents: AppWorld.mp4Bytes)
+        dav.addFile("Movies/Heat.mp4", contents: try AppWorld.film())
         let data = Self.saved(dav)
         let ref = AppWorld.webDAVRef(data)
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")], savedWebDAV: [(data, "viewer-pass")])
         world.nas.setFolder([FileEntry(name: "Heat.mp4", isDirectory: false, size: 4096, modifiedAt: nil)], share: "Media")
-        world.nas.setContents(AppWorld.mp4Bytes)
+        world.nas.setContents(try AppWorld.film())
         let provider = world.app.services.mediaArtworkProvider
 
         let smbLevel = await world.openFileFolder(AppWorld.smbRef, share: "Media")
@@ -247,8 +247,9 @@ struct WebDAVScenarios {
         let smbThumbnails = world.thumbnailFiles
         let davLevel = await world.openFileFolder(ref, share: "Movies")
         try await world.until { davLevel.media.count == 1 }
-        _ = await provider.artwork(for: davLevel.media[0], ref: ref, sidecar: nil)
-        #expect(world.thumbnailer.grabs == 2)
+        let davFrame = await provider.artwork(for: davLevel.media[0], ref: ref, sidecar: nil)
+        #expect(smbThumbnails != [])
+        #expect(davFrame.duration == AppWorld.filmLength)
         #expect(world.thumbnailFiles.count > smbThumbnails.count)
 
         await world.app.makeFileServerSettings(id: ref.id, data: ref.data).remove()

@@ -20,15 +20,13 @@ struct DebugInfoOverlay: View {
     let vm: PlayerViewModel
     let onClose: () -> Void
 
-    /// Single instance (final-review M3) — a picker write and a label read must hit the
-    /// same `UserDefaults`-backed seam, and three inline `StartupTuningStore()` values
-    /// were harmless (all wrap `.standard`) but pointless.
-    private let startupTuningStore = StartupTuningStore()
+    /// A picker write and a label read must hit the same store.
+    private let startupTuningStore = StartupTuningStore(defaults: .standard)
 
     @State private var snapshot: PlaybackDebugInfo = .empty
     /// The picker below is the store's only writer and updates this alongside it, so the
     /// label needs no polling. Seeded from the store so frame 0 shows the real profile.
-    @State private var startupProfile: StartupProfile = StartupTuningStore().selected
+    @State private var startupProfile: StartupProfile = StartupTuningStore(defaults: .standard).selected
 
     /// Readable at couch distance on the tvOS canvas; dense on touch screens.
     private var fontSize: CGFloat {

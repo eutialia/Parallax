@@ -17,10 +17,14 @@ public struct DiagnosticsChannel: Sendable {
 
     public let category: String
     private let logger: Logger
+    /// Where the retained records go; nil records into the process's log (`becomeProcessLog()`),
+    /// for code that is handed no log.
+    private let log: DiagnosticsLog?
 
-    public init(category: String) {
+    init(category: String, log: DiagnosticsLog?) {
         self.category = category
         self.logger = Log.custom(category: category)
+        self.log = log
     }
 
     /// Routine progress, Console ONLY — see `DiagnosticsLevel.isRetained`. Use it for the records
@@ -54,7 +58,7 @@ public struct DiagnosticsChannel: Sendable {
     public func mark(_ message: @autoclosure () -> String) {
         let text = "\(message()) \(DiagnosticsVitals.summary())"
         logger.log(level: .default, "\(text, privacy: .public)")
-        DiagnosticsLog.recordWithWallClock(category: category) { text }
+        destination?.recordWithWallClock(category: category) { text }
     }
 
     private func write(_ level: DiagnosticsLevel, _ message: () -> String) {
@@ -62,15 +66,19 @@ public struct DiagnosticsChannel: Sendable {
         // (describing an error, formatting a count) and must not run twice.
         let text = message()
         logger.log(level: level.osLogType, "\(text, privacy: .public)")
-        DiagnosticsLog.record(category: category, level: level) { text }
+        destination?.record(category: category, level: level) { text }
+    }
+
+    private var destination: DiagnosticsLog? {
+        log ?? processLog.withLock { $0 }
     }
 }
 
 public extension Log {
-    /// A retained channel for `category` — Console *and* the on-device diagnostics file. Use this
-    /// (rather than `Log.custom`) for the lifecycle facts that have to survive a crash; `Log.custom`
-    /// stays right for everything whose only reader is a live Console session.
+    /// A retained channel for `category` — Console *and* the process's on-device diagnostics file.
+    /// Use this (rather than `Log.custom`) for the lifecycle facts that have to survive a crash, in
+    /// code that is handed no `DiagnosticsLog`; code that is handed one uses `channel(category:)`.
     static func retained(category: String) -> DiagnosticsChannel {
-        DiagnosticsChannel(category: category)
+        DiagnosticsChannel(category: category, log: nil)
     }
 }

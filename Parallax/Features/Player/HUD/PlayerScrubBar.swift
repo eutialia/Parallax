@@ -1,5 +1,4 @@
 import SwiftUI
-import CoreMedia
 import ParallaxFeatures
 
 /// The lone progress bar shown while seeking with the chrome down — `PlayerProgressBar`
@@ -74,32 +73,28 @@ extension PlayerProgressBar {
          onScrubChanged: ((Double) -> Void)? = nil,
          onScrubEnded: ((Double) -> Void)? = nil,
          reportsPullExclusion: Bool = true) {
-        // Incomplete media plays with an `.indefinite` duration that never resolves (`dur` is NaN).
-        // Without a known runtime there's no scrubbable timeline: show the LIVE elapsed position
-        // only (no fraction, no total/remaining, no bubble, no scrub handlers), and let the bar
-        // render its indeterminate dim-track form. `vm.hasKnownDuration` is the one truth every
-        // such check reads. (`formatPlaybackTime` already maps a NaN to "0:00" defensively.)
+        // Incomplete media plays with an `.indefinite` duration that never resolves. Without a
+        // known runtime there's no scrubbable timeline: the readout carries the live position
+        // alone, and the bar renders its indeterminate dim-track form with no fraction, bubble or
+        // scrub handlers.
         let known = vm.hasKnownDuration
-        let dur = CMTimeGetSeconds(vm.currentDuration)
         let previewing = vm.flight?.stage == .previewing
-        let p = vm.virtualFraction
-        let shown = known ? p * dur : CMTimeGetSeconds(vm.currentPosition)
-        let remaining = max(0, dur - shown)
+        let readout = vm.timeReadout
         self.init(
             metrics: metrics, mode: mode, playhead: playhead, indeterminate: !known,
-            played: known ? p : 0,
+            played: known ? vm.virtualFraction : 0,
             concrete: previewing && known ? vm.concreteFraction : nil,
             buffered: known ? vm.bufferedFraction : nil,
             // Every scrub surface gets the pulse from the one place the readout is derived.
             // The flight itself is the newest-wins gate: a gesture supersedes what it
             // interrupts, and a `.previewing` stage publishes no span at all.
             flight: known ? vm.seekSpan : nil,
-            elapsed: formatPlaybackTime(shown),
-            remaining: known ? (remaining > 0 ? "-\(formatPlaybackTime(remaining))" : formatPlaybackTime(dur)) : "",
-            elapsedSeconds: shown, remainingSeconds: known ? remaining : 0,
+            elapsed: readout.elapsed,
+            remaining: readout.remaining,
+            elapsedSeconds: readout.elapsedSeconds, remainingSeconds: readout.remainingSeconds,
             chapters: known ? vm.chapterFractions : [],
-            bubbleTime: showsBubble && known ? formatPlaybackTime(shown) : nil,
-            bubbleChapter: showsBubble && known ? vm.chapterTitle(atSeconds: shown) : nil,
+            bubbleTime: showsBubble ? readout.bubbleTime : nil,
+            bubbleChapter: showsBubble ? readout.bubbleChapter : nil,
             onScrubChanged: known ? onScrubChanged : nil,
             onScrubEnded: known ? onScrubEnded : nil,
             scrubDigitRoll: scrubDigitRoll,

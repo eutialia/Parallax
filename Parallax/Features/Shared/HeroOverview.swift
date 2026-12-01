@@ -2,33 +2,6 @@ import SwiftUI
 import ParallaxJellyfin
 import ParallaxCore
 
-// MARK: - Formatting
-
-enum OverviewFormatting {
-    /// Jellyfin overviews use single `\n` between paragraphs (not `\n\n`); blank lines
-    /// are normalized away. Leading ideographic space (`　`) is trimmed — detail uses
-    /// VStack spacing instead.
-    private static let trimCharacters: CharacterSet = {
-        var set = CharacterSet.whitespacesAndNewlines
-        set.insert(charactersIn: "\u{3000}")
-        return set
-    }()
-
-    static func paragraphs(from text: String) -> [String] {
-        text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: trimCharacters) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Single flowing paragraph for hero truncation — `lineLimit` counts every rendered
-    /// line fragment, so newlines would steal lines from the 3-line cap.
-    static func heroBlurb(from text: String) -> String {
-        paragraphs(from: text).joined(separator: " ")
-    }
-}
-
 // MARK: - Hero
 
 /// Hero overview that shrinks its line count to the space the foreground cap leaves. `ViewThatFits`
@@ -60,15 +33,5 @@ struct AdaptiveHeroOverview: View {
             .fixedSize(horizontal: false, vertical: true)
             // Wide band carries no veil — the blurb wears the subtitle-style contour instead.
             .heroTypeContour(idiom: idiom)
-    }
-}
-
-extension AdaptiveHeroOverview {
-    init?(item: Item) {
-        guard let overview = item.overview?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-              !overview.isEmpty
-        else { return nil }
-        self.text = OverviewFormatting.heroBlurb(from: overview)
     }
 }

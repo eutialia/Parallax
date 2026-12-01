@@ -91,8 +91,7 @@ struct HomeHeroCarousel: View {
     /// the bleed swaps with its own crossfade on settle (`HeroFloorBleed`'s `.id`/`.transition`).
     private var displayedBleedHash: String? {
         guard count > 0 else { return nil }
-        let page = ((carousel.displayedPage % count) + count) % count
-        return entries[page].entry.presentation.heroArtwork(regularWidth: regularWidth).ref?.blurHash
+        return entries[carousel.page(of: count)].entry.presentation.heroArtwork(regularWidth: regularWidth).ref?.blurHash
     }
 
     var body: some View {
@@ -157,7 +156,7 @@ struct HomeHeroCarousel: View {
         .overlay(alignment: .bottom) {
             HeroPageIndicator(
                 numberOfPages: count,
-                currentPage: ((carousel.displayedPage % count) + count) % count,
+                currentPage: carousel.page(of: count),
                 autoAdvanceInterval: 6,
                 isPaused: carousel.isDragging || prefersReducedResourceUsage,
                 reduceMotion: reduceMotion,
@@ -175,7 +174,7 @@ struct HomeHeroCarousel: View {
             HorizontalPanGesture(
                 onChanged: { panChanged(translationX: $0, width: size.width) },
                 onEnded: { commit(to: carousel.endDrag(translationX: Double($0), velocityX: Double($1), width: Double(size.width))) },
-                isEnabled: count > 1
+                isEnabled: viewModel.heroPages
             )
         )
         #endif
@@ -188,7 +187,7 @@ struct HomeHeroCarousel: View {
         // Left is deliberately unhandled (from Play it reveals the `.sidebarAdaptable` sidebar);
         // forward-only by design (auto-advance still cycles); up/down fall through to the shelves.
         .onMoveCommand { direction in
-            guard count > 1, direction == .right, chevronFocused else { return }
+            guard viewModel.heroPages, direction == .right, chevronFocused else { return }
             commit(to: carousel.displayedPage + 1)
         }
         #endif
@@ -204,28 +203,32 @@ struct HomeHeroCarousel: View {
         if let session = sourced.jellyfinSession {
             // Placement (readable column + insets) and the action-row focus section now live in
             // `HeroBand`/`HeroForeground`; this just binds the slots for the settled page.
+            let text = HeroText(entry: entry, regularWidth: regularWidth)
             HeroForeground(
-                eyebrow: entry.eyebrow.rawValue,
-                title: HeroTitle(item: item, session: session, idiom: idiom, scale: .home)
+                eyebrow: text.eyebrow,
+                title: HeroTitle(text: text, session: session, idiom: idiom, scale: .home)
             ) {
-                if let overview = AdaptiveHeroOverview(item: item) {
-                    overview
-                } else if let meta = item.heroMetadataLine {
+                switch text.subtitle {
+                case .overview(let overview):
+                    AdaptiveHeroOverview(text: overview)
+                case .metadata(let meta):
                     Text(meta)
                         .font(.cardHeaderSubtitle)
                         .foregroundStyle(.white)
                         // Same contour as the overview it stands in for (bare wide band).
                         .heroTypeContour(idiom: idiom)
+                case nil:
+                    EmptyView()
                 }
             } actions: {
                 PrimaryPlayButton(
                     title: entry.playButtonTitle,
                     fillWidth: false,
-                    layoutReserveTitle: ItemPlayButtonLabel.layoutReserveTitle(for: .episodeNumbered)
+                    layoutReserveTitle: viewModel.heroPlayReserveTitle
                 ) {
                     playback.play(entry.playTarget.id, in: session)
                 }
-                FavoriteActionButton(isFavorite: item.userData.isFavorite) {
+                FavoriteActionButton(toggle: FavoriteToggle(isFavorite: item.userData.isFavorite)) {
                     Task { await viewModel.toggleFavorite(for: item.id, source: sourced.source.sourceID) }
                 }
                 #if os(tvOS)
@@ -236,10 +239,10 @@ struct HomeHeroCarousel: View {
                 // right-press during ordinary Play→Favorite→chevron navigation never pages. There is no
                 // left/previous counterpart by design (left from Play just reveals the sidebar). Shown
                 // only for a real carousel.
-                if count > 1 {
+                if viewModel.heroPages {
                     CircleGlassButton(
                         systemImage: "chevron.right",
-                        accessibilityLabel: "Next featured item",
+                        accessibilityLabel: HomeViewModel.heroNextPageLabel,
                         bareUntilFocused: true
                     ) {
                         commit(to: carousel.displayedPage + 1)

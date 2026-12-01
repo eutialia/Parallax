@@ -24,8 +24,32 @@ public final class WebDAVAddServerModel {
     public private(set) var saveError: String?
 
     public var canConnect: Bool { Self.url(from: address) != nil && !isConnecting }
-    /// The address is plain http, so the password crosses the network unencrypted on every request.
-    public var sendsPasswordUnencrypted: Bool { Self.url(from: address)?.scheme == "http" }
+    /// The footer under the address: what to type, or, for plain http, that the password crosses
+    /// the network unencrypted on every request.
+    public var serverFooter: String {
+        Self.url(from: address)?.scheme == "http"
+            ? "This address uses http, so the password crosses the network unencrypted."
+            : "The address of the folder to open. Without https:// or http://, https is used."
+    }
+
+    /// The form's one button: Connect, or Cancel while connecting.
+    public var primaryTitle: String { isConnecting ? "Cancel" : "Connect" }
+    /// Off only while idle with no address: never while connecting, where it is the way out.
+    public var isPrimaryEnabled: Bool { isConnecting || canConnect }
+
+    public func primaryAction() {
+        if isConnecting { cancelConnect() } else { connect() }
+    }
+
+    /// The return key on the last field: connects when the form is complete.
+    public func submitIfReady() {
+        guard canConnect else { return }
+        connect()
+    }
+
+    public var folderRows: [ShareRow] { ShareRow.rows(live: discoveredFolders, picked: selectedFolders) }
+    public var addButtonTitle: String { ShareRow.addTitle(picked: selectedFolders.count, noun: "folder") }
+    public var canSave: Bool { !selectedFolders.isEmpty && !isSaving }
 
     private let offered: @Sendable (FileServerData, String) async throws -> [OfferedShare]
     private let serverStore: ServerStore
@@ -87,7 +111,7 @@ public final class WebDAVAddServerModel {
                     return
                 }
                 connected = server
-                discoveredFolders = folders.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+                discoveredFolders = ShareRow.byName(folders)
                 selectedFolders = []
                 saveError = nil
                 showFolderSelector = true
@@ -122,7 +146,7 @@ public final class WebDAVAddServerModel {
 
     /// Saves the server with the picked folders and re-routes. Returns whether it saved.
     public func save() async -> Bool {
-        guard let connected, !selectedFolders.isEmpty, !isSaving else { return false }
+        guard let connected, canSave else { return false }
         isSaving = true
         saveError = nil
         do {

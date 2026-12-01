@@ -11,8 +11,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
     /// - Parameters:
     ///   - onTokenRejected: called when this server rejects the session's access token (HTTP
     ///     401), see `JellyfinResponseValidator`.
-    ///   - sessionConfiguration: the transport every request runs on. Tests hand in one carrying
-    ///     a stub `URLProtocol`, so the real request and response path runs without a server.
+    ///   - sessionConfiguration: the transport every request runs on.
     public init(
         session: Session,
         identity: DeviceIdentity,

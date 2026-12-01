@@ -10,14 +10,6 @@ struct WebDAVFolderSelectionView: View {
     let model: WebDAVAddServerModel
     var onAdded: () -> Void
 
-    private var addButtonTitle: String {
-        switch model.selectedFolders.count {
-        case 0: "Add Folders"
-        case 1: "Add 1 Folder"
-        default: "Add \(model.selectedFolders.count) Folders"
-        }
-    }
-
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             VStack(spacing: Space.s18) {
@@ -31,12 +23,8 @@ struct WebDAVFolderSelectionView: View {
                 #endif
 
                 SettingsGroup(title: "Folders") {
-                    ForEach(model.discoveredFolders, id: \.name) { folder in
-                        ShareSelectionRow(
-                            share: folder,
-                            isSelected: model.selectedFolders.contains(folder.name),
-                            onToggle: { model.toggleFolder(folder.name) }
-                        )
+                    ForEach(model.folderRows) { row in
+                        ShareSelectionRow(row: row) { model.toggleFolder(row.name) }
                     }
                 }
 
@@ -51,10 +39,10 @@ struct WebDAVFolderSelectionView: View {
                 Button {
                     Task { if await model.save() { onAdded() } }
                 } label: {
-                    Text(addButtonTitle).formActionLabel(isWorking: model.isSaving)
+                    Text(model.addButtonTitle).formActionLabel(isWorking: model.isSaving)
                 }
                 .formActionButton(.solid)
-                .disabled(model.selectedFolders.isEmpty || model.isSaving)
+                .disabled(!model.canSave)
                 .padding(.top, Space.s3)
             }
         }

@@ -21,6 +21,14 @@ public struct FileBrowsePath: Hashable {
         self.share = share
         self.path = path
     }
+
+    /// The share's own top level, not a folder in it.
+    public var isShareRoot: Bool { path.isEmpty }
+
+    /// The level a tap on the folder `name` here opens.
+    public func child(named name: String) -> FileBrowsePath {
+        FileBrowsePath(ref: ref, share: share, path: path.isEmpty ? name : "\(path)/\(name)")
+    }
 }
 
 /// Backs one level of `FileBrowseView`: builds the level's lister (`open()`), lists a single
@@ -68,6 +76,11 @@ public final class FileBrowseViewModel {
     public private(set) var setup = Setup.opening
     public private(set) var folders: [FileEntry] = []
     public private(set) var media: [Item] = []
+
+    /// The level's folders, above its videos.
+    public var folderGroup: RowGroup<FileEntry>? { RowGroup(title: "Folders", rows: folders) }
+    /// The level's videos, below its folders.
+    public var videoGroup: RowGroup<Item>? { RowGroup(title: "Videos", rows: media) }
     /// Strict per-item sidecar-image matches for `media` (keyed by `ItemID`); only matched items
     /// appear. Threaded to each tile so the thumbnail provider prefers a real poster over a frame-grab.
     public private(set) var artwork: [ItemID: FileEntry] = [:]
@@ -110,8 +123,9 @@ public final class FileBrowseViewModel {
     public var isRefreshing: Bool { if case .revalidating = listing { true } else { false } }
 
     /// Whether this level is the one the user is looking at. A level covered by a pushed screen
-    /// stays mounted and must not re-list under it, so the view reports its appearance here.
-    public var isOnScreen = false
+    /// stays mounted and must not re-list under it, so the view reports its appearance through
+    /// `appear()` and `disappear()`.
+    private(set) var isOnScreen = false
 
     /// Showing a blocking failure with nothing listed — a recoverable setup failure, or a
     /// share-root/per-folder listing error — the state an offline→online `recover()` repairs.
@@ -154,6 +168,8 @@ public final class FileBrowseViewModel {
         set { sort = BrowseSort(field: sort.field, direction: newValue) }
     }
 
+    public var sortMenu: BrowseSortMenu { BrowseSortMenu(browse: sort) }
+
     private let openShare: (FileServerRef, _ share: String) async throws -> any FileShare
     private let artworkProvider: MediaArtworkProvider
     private let playback: PlaybackPresenter
@@ -183,14 +199,21 @@ public final class FileBrowseViewModel {
     /// `loadTask` (single-flight): whichever starts last owns the generation. Only `load` preempts;
     /// `refresh` skips while either is in flight.
     private var loadGeneration = 0
+    /// A refresh's start and end, in the retained log.
+    private let lifecycle: DiagnosticsChannel
+    private let clock: any Clock<Duration>
 
     init(
         path: FileBrowsePath,
         openShare: @escaping (FileServerRef, _ share: String) async throws -> any FileShare,
         artworkProvider: MediaArtworkProvider,
         playback: PlaybackPresenter,
+        lifecycle: DiagnosticsChannel,
+        clock: any Clock<Duration>,
         onOpen: @escaping (FileBrowseViewModel) -> Void
     ) {
+        self.lifecycle = lifecycle
+        self.clock = clock
         self.path = path
         self.openShare = openShare
         self.artworkProvider = artworkProvider
@@ -229,6 +252,11 @@ public final class FileBrowseViewModel {
         prefetchedThrough = -1
     }
 
+    /// The level left the screen: pushed past, popped, or covered.
+    public func disappear() {
+        isOnScreen = false
+    }
+
     /// Builds this level's lister and starts the first list. Failure before the lister exists lands
     /// in `setup`; only a confirmed-lost credential slot is terminal. There is one open at a time:
     /// callers join the one in flight, and once it has settled this does nothing. A cancelled open
@@ -262,12 +290,9 @@ public final class FileBrowseViewModel {
             load()
         } catch {
             guard !Task.isCancelled else { return abandon() }
-            let appError = error as? AppError
+            let appError = error as? AppError ?? .unexpected("File share open", underlying: AnySendableError(error))
             let isCredentialLoss = if case .auth(.credentialUnavailable) = appError { true } else { false }
-            setup = .failed(
-                message: appError?.userMessage ?? "Couldn't open this share.",
-                isCredentialLoss: isCredentialLoss
-            )
+            setup = .failed(message: appError.userMessage, isCredentialLoss: isCredentialLoss)
         }
     }
 
@@ -388,14 +413,14 @@ public final class FileBrowseViewModel {
         // instant it has spawned this, so a bracket at the call site would measure the spawn (~1ms)
         // and say nothing about the work. What matters is when the listing FINISHES, so the start
         // instant is captured here at spawn and the elapsed time is reported from the task's `defer`.
-        let started = ContinuousClock().now
-        let lifecycle = Log.retained(category: "AppLifecycle")
+        let elapsed = clock.stopwatch()
+        let lifecycle = lifecycle
         let (share, path) = (path.share, path.path)
         lifecycle.mark("→ refresh \(share)\(DiagnosticsRedaction.path(path))")
         loadTask = Task { [source, sort] in
             defer {
                 lifecycle.mark(
-                    "← refresh \(share)\(DiagnosticsRedaction.path(path)) in \(started.duration(to: ContinuousClock().now))")
+                    "← refresh \(share)\(DiagnosticsRedaction.path(path)) in \(elapsed())")
             }
             let fresh = try? await source.browse(in: path, sort: sort)
             guard generation == loadGeneration else { return }

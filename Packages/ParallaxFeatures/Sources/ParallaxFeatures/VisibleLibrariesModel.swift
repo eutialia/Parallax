@@ -9,10 +9,39 @@ import ParallaxJellyfin
 @Observable
 @MainActor
 public final class VisibleLibrariesModel {
-    public private(set) var collections: [MediaCollection] = []
-    public private(set) var hidden: Set<String> = []
-    public private(set) var isLoading = true
-    public private(set) var loadError: String?
+    /// One library on the picker: checked when it shows in the library list.
+    public struct Row: Identifiable, Equatable, Sendable {
+        public let collection: MediaCollection
+        public let isVisible: Bool
+
+        public var id: CollectionID { collection.id }
+        public var title: String { collection.name }
+        public var symbolName: String { collection.collectionType.symbolName }
+        public var accessibilityValue: String { isVisible ? "Visible" : "Hidden" }
+    }
+
+    public enum Phase: Equatable, Sendable {
+        case loading
+        case failed(String)
+        case empty
+        case rows([Row])
+    }
+
+    public static let title = "Visible Libraries"
+    public static let emptyMessage = "This server has no libraries."
+    public static let footer = "Hidden libraries won’t appear in your library list."
+
+    private var collections: [MediaCollection] = []
+    private var hidden: Set<String> = []
+    private var isLoading = true
+    private var loadError: String?
+
+    public var phase: Phase {
+        if isLoading { return .loading }
+        if let loadError { return .failed(loadError) }
+        if collections.isEmpty { return .empty }
+        return .rows(collections.map { Row(collection: $0, isVisible: !hidden.contains($0.id.rawValue)) })
+    }
 
     private let session: Session
     private let app: AppModel

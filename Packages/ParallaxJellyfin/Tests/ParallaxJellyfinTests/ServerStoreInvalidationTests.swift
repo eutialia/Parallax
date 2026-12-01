@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 /// `invalidateSession(_:)` — the runtime path for a token the SERVER rejected (HTTP 401), as
 /// opposed to `remove(_:)`, which is a deliberate sign-out. The distinction is the whole point:
@@ -10,7 +10,7 @@ import ParallaxCoreTestSupport
 @Suite("ServerStore token invalidation")
 struct ServerStoreInvalidationTests {
     private func freshStore() -> (ServerStore, FakeKeychain, SettingsStore) {
-        let harness = JellyfinFixtures.serverStore("ServerStoreInvalidationTests")
+        let harness = JellyfinFixtures.serverStore()
         return (harness.store, harness.keychain, harness.settings)
     }
 
@@ -31,7 +31,7 @@ struct ServerStoreInvalidationTests {
         // The row survives — this is NOT `remove(_:)`. Losing it would silently delete a server
         // the user never asked to remove, with no trace that it was ever configured.
         #expect(await store.servers.count == 1)
-        #expect(await store.signedOutJellyfinServers.map(\.id) == [ServerID(rawValue: "s1")])
+        #expect(await store.sourceReading.signedOutJellyfinServers.map(\.id) == [ServerID(rawValue: "s1")])
     }
 
     /// The dead token must not survive to the next launch: `load()` would rebuild a session from
@@ -51,7 +51,7 @@ struct ServerStoreInvalidationTests {
         let relaunched = ServerStore(settings: settings, keychain: keychain, snapshots: JellyfinFixtures.scratchSnapshots())
         try await relaunched.load()
         #expect(await relaunched.sessions.isEmpty)
-        #expect(await relaunched.signedOutJellyfinServers.count == 1)
+        #expect(await relaunched.sourceReading.signedOutJellyfinServers.count == 1)
     }
 
     /// Concurrent requests all 401 together, so the handler is called several times for one dead
@@ -110,7 +110,7 @@ struct ServerStoreInvalidationTests {
     /// Keychain write. The re-sign-in must not land on whatever row now sits where its server was.
     @Test("A rejection landing mid re-sign-in keeps every other server's session")
     func rejectionDuringReSignInKeepsNeighbours() async throws {
-        let (settings, _) = JellyfinFixtures.settingsStore("ServerStoreInvalidationTests")
+        let (settings, _) = JellyfinFixtures.settingsStore()
         let keychain = HeldStoreKeychain()
         let store = ServerStore(settings: settings, keychain: keychain, snapshots: JellyfinFixtures.scratchSnapshots())
         let old = session(id: "s1", token: "old")
@@ -134,7 +134,7 @@ struct ServerStoreInvalidationTests {
     /// server in again. The delete must not land on the token that sign-in just stored.
     @Test("A re-sign-in during a rejection's Keychain delete keeps its new token")
     func reSignInDuringRejectionKeepsTheNewToken() async throws {
-        let (settings, _) = JellyfinFixtures.settingsStore("ServerStoreInvalidationTests")
+        let (settings, _) = JellyfinFixtures.settingsStore()
         let keychain = HeldStoreKeychain()
         let store = ServerStore(settings: settings, keychain: keychain, snapshots: JellyfinFixtures.scratchSnapshots())
         let old = session(id: "s1", token: "old")

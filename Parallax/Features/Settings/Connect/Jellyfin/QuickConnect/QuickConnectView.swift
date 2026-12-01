@@ -46,13 +46,13 @@ struct QuickConnectView: View {
             case .idle, .starting, .awaitingCode:
                 VStack(spacing: Space.s12) {
                     QuickConnectLoadingSkeleton()
-                    Text("Getting a code from your server…")
+                    Text(vm.statusText)
                         .font(.callout)
                         .foregroundStyle(Color.secondaryLabel)
                 }
             case .showingCode(let code):
                 VStack(spacing: Space.s16) {
-                    Text("Open Jellyfin on the web, go to your user menu → Quick Connect, and enter this code:")
+                    Text(vm.statusText)
                         .font(.callout)
                         .foregroundStyle(Color.secondaryLabel)
                         .multilineTextAlignment(.center)
@@ -67,30 +67,34 @@ struct QuickConnectView: View {
                         .padding(.horizontal, Space.s22)
                         .padding(.vertical, Space.s16)
                         .background(Color.surface, in: .rect(cornerRadius: Radius.card))
-                    waitingIndicator
+                    if let note = vm.approvalNote {
+                        waitingIndicator(note)
+                    }
                 }
             case .signingIn:
                 VStack(spacing: Space.s12) {
                     QuickConnectLoadingSkeleton()
-                    Text("Signing you in…")
+                    Text(vm.statusText)
                         .font(.callout)
                         .foregroundStyle(Color.secondaryLabel)
                 }
-            case .failure(let message):
+            case .failure:
                 VStack(spacing: Space.s12) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.largeTitle)
                         .foregroundStyle(Color.red)
-                    Text(message)
+                    Text(vm.statusText)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.label)
-                    Button {
-                        retryToken &+= 1
-                    } label: {
-                        Label("Try again", systemImage: "arrow.clockwise")
-                            .formActionLabel()
+                    if let retry = vm.retryTitle {
+                        Button {
+                            retryToken &+= 1
+                        } label: {
+                            Label(retry, systemImage: "arrow.clockwise")
+                                .formActionLabel()
+                        }
+                        .formActionButton(.glass)
                     }
-                    .formActionButton(.glass)
                 }
             }
         } else {
@@ -102,8 +106,8 @@ struct QuickConnectView: View {
     /// app's in-progress visual language (this screen polls the server on a timer; the
     /// shimmer stands in for the removed spinner). Static under Reduce Motion via
     /// `skeletonShimmer`.
-    private var waitingIndicator: some View {
-        Text("Waiting for approval…")
+    private func waitingIndicator(_ note: String) -> some View {
+        Text(note)
             .font(.footnote.weight(.medium))
             .foregroundStyle(Color.secondaryLabel)
             .padding(.horizontal, Space.s14)

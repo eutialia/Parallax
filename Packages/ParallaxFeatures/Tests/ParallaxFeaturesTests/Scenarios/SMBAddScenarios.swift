@@ -17,19 +17,19 @@ struct SMBAddScenarios {
         let world = try await AppWorld.launch()
         world.nas.acceptOnly(password: "hunter2")
         world.nas.setShareListOutcome(.shares(Self.shares))
-        let discovery = world.app.services.smbDiscovery
         let add = world.app.makeSMBAddServer()
 
-        discovery.start()
+        let discovery = Task { await add.discoverServers() }
         world.advertiseSMB(["Attic"])
-        try await world.until { discovery.discovered.map(\.host) == ["Attic.local"] }
-        add.host = discovery.discovered[0].host
+        try await world.until { add.discoveredServers.map(\.host) == ["Attic.local"] }
+        add.pick(add.discoveredServers[0])
+        discovery.cancel()
         add.username = "ana"
         add.password = "hunter2"
         add.connect()
         try await world.until { add.showShareSelector }
 
-        #expect(add.discoveredShares.map(\.name) == ["Media", "Photos", "Backups"])
+        #expect(add.discoveredShares.map(\.name) == ["Backups", "Media", "Photos"])
         add.toggleShare("Photos")
         add.toggleShare("Media")
         #expect(await add.save())
@@ -47,14 +47,65 @@ struct SMBAddScenarios {
 
         world.background()
         world.smbBrowseFails()
-        // Not rendered: the rows keep the last snapshot. Waits for the browse to wind down, so the
-        // return below finds it ended rather than racing its exit.
-        try await world.until { !world.app.services.smbDiscovery.isDiscovering }
         world.advertiseSMB(["Attic", "Basement"])
         world.foreground()
 
         try await world.until { add.discoveredServers.map(\.host) == ["Attic.local", "Basement.local"] }
         discovery.cancel()
+    }
+
+    @Test("returning to the form while its browse still runs starts a fresh one in its place, and keeps the hosts listed")
+    func returningWithALiveBrowseKeepsItsRows() async throws {
+        let world = try await AppWorld.launch()
+        let add = world.app.makeSMBAddServer()
+        world.advertiseSMB(["Attic"])
+        let discovery = Task { await add.discoverServers() }
+        try await world.until { add.discoveredServers.map(\.host) == ["Attic.local"] }
+
+        world.background()
+        world.foreground()
+        try await world.until { () async in world.smbBrowsesStarted == 2 && world.smbBrowses == 1 }
+
+        #expect(add.discoveredServers.map(\.host) == ["Attic.local"])
+        discovery.cancel()
+    }
+
+    @Test("Reopening the server picker as the closed one winds down keeps one browse running, which stops when the picker closes")
+    func reopenedPickerKeepsOneBrowse() async throws {
+        let world = try await AppWorld.launch()
+        let add = world.app.makeSMBAddServer()
+        world.advertiseSMB(["Attic"])
+        let closed = Task { await add.discoverServers() }
+        try await world.until { add.discoveredServers.map(\.host) == ["Attic.local"] }
+        closed.cancel()
+        await closed.value
+
+        let reopened = Task { await add.discoverServers() }
+        world.advertiseSMB(["Attic", "Basement"])
+        try await world.until { add.discoveredServers.map(\.host) == ["Attic.local", "Basement.local"] }
+        try await world.until { () async in world.smbBrowses == 1 }
+        reopened.cancel()
+        await reopened.value
+
+        try await world.until { () async in world.smbBrowses == 0 }
+    }
+
+    // The form's own close lands its stop before a reopen starts, so this drives the shared browser
+    // the way two forms would if one started before the other's stopped browse had wound down.
+    @Test("A browse stopped and started again before the stopped one winds down keeps the new one running until it is stopped")
+    func restartedBrowseOutlivesTheStoppedOne() async throws {
+        let world = try await AppWorld.launch()
+        let discovery = world.app.services.smbDiscovery
+        world.advertiseSMB(["Attic"])
+        discovery.start()
+        discovery.stop()
+        discovery.start()
+
+        world.advertiseSMB(["Attic", "Basement"])
+        try await world.until { discovery.discovered.map(\.host) == ["Attic.local", "Basement.local"] }
+        discovery.stop()
+
+        try await world.until { () async in world.smbBrowses == 0 }
     }
 
     @Test("a wrong password on connect says the server refused and saves nothing")

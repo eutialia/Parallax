@@ -1,25 +1,6 @@
 import SwiftUI
+import ParallaxFeatures
 import ParallaxJellyfin
-
-/// A signed-out Jellyfin server's row data — the persisted server survives, its session doesn't.
-struct SignedOutServerRow: Identifiable {
-    let id: ServerID
-    let name: String
-    /// Display host, matching `Session.displayHost` so a server reads identically signed-in and out.
-    let host: String
-    /// The full server address, used to pre-fill the sign-in form. Kept separate from `host`, which
-    /// is display-only and drops the scheme and port — pre-filling with that would hand the user a
-    /// URL that doesn't connect, which is worse than an empty field.
-    let serverURL: String
-
-    init?(_ server: PersistedServer) {
-        guard case .jellyfin(let data) = server.kind else { return nil }
-        id = server.id
-        name = data.serverName
-        host = data.serverURL.host() ?? data.serverName
-        serverURL = data.serverURL.absoluteString
-    }
-}
 
 /// One signed-out Jellyfin server row, with its sign-in-again / remove prompt.
 ///
@@ -51,15 +32,15 @@ struct SignedOutServerButton: View {
             SettingsRowLabel(
                 image: "JellyfinGlyph",
                 iconSize: 22,
-                title: server.name,
-                subtitle: "Jellyfin · \(server.host) · Signed out"
+                title: server.title,
+                subtitle: server.subtitle
             )
         }
         .tvListRowButton()
         .accessibilityHint("Sign in again or remove this server")
         // Attached per-row (not on the list) so iPad's popover rendering anchors to the tapped row.
         .confirmationDialog(
-            "Signed out of \(server.name)",
+            server.promptTitle,
             isPresented: $isPrompting,
             titleVisibility: .visible
         ) {
@@ -67,11 +48,7 @@ struct SignedOutServerButton: View {
             Button("Remove Server", role: .destructive) { onRemove(server.id) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            // Deliberately doesn't name a cause. A row lands here two ways — the saved token
-            // couldn't be READ (lost Keychain slot) or the server REJECTED it (revoked device,
-            // server rebuild, the demo server's nightly reset) — and the user's move is the same
-            // either way. Naming one would be wrong half the time.
-            Text("Parallax is signed out of \(server.host). Sign in again to restore this server, or remove it.")
+            Text(server.promptMessage)
         }
     }
 }

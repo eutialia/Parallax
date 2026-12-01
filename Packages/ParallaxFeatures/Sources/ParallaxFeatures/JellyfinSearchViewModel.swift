@@ -13,6 +13,9 @@ public final class JellyfinSearchViewModel {
 
     /// Bound straight to the search field. The model exists before the first keystroke, so nothing
     /// typed while the providers are still being built is lost.
+    /// What the empty search field says.
+    public static let fieldPrompt = "Search your library"
+
     public var query: String = "" {
         didSet {
             if query != oldValue {
@@ -41,6 +44,31 @@ public final class JellyfinSearchViewModel {
     /// scope row's visibility so it enters/leaves in the same motion as the content swap
     /// (both flip on the same debounced state transition, unlike the raw keystroke).
     public var hasActiveSearch: Bool { state != .idle }
+
+    /// What the search screen shows for `state`.
+    public enum Screen: Equatable {
+        case prompt(title: String, message: String)
+        case loading
+        case noResults
+        case results(AggregatedSearchResults)
+        case failed(title: String, message: String)
+    }
+
+    public var screen: Screen {
+        switch state {
+        case .idle: .prompt(title: "Find something to watch", message: "Movies, shows, and episodes from your library.")
+        case .loading: .loading
+        case .loaded(let results) where results.isEmpty: .noResults
+        case .loaded(let results): .results(results)
+        case .failed(let message): .failed(title: "Couldn't search your library", message: message)
+        }
+    }
+
+    /// A refine is running over results already on screen. The loading skeleton is its own
+    /// progress signal, and an empty result set has nothing to refine over.
+    public var showsRefiningIndicator: Bool {
+        if isSearching, case .results = screen { true } else { false }
+    }
     /// Every searchable source. Sources that can't answer yet (file servers, until they have an index) report
     /// `canSearch == false` and are filtered out here, so they contribute nothing rather than
     /// erroring — see `SearchProviding`. `nil` until the first `refreshProviders()` lands: a query
@@ -149,7 +177,7 @@ public final class JellyfinSearchViewModel {
 
     /// Re-run the current query after an offline→online recovery (search has no `load()`; the
     /// query drives everything). A no-op for an empty field — there's nothing to re-search.
-    public func retry() async {
+    func retry() async {
         await runQuery(query)
     }
 

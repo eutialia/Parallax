@@ -5,7 +5,7 @@ import Testing
 
 /// Event text as it reaches the tagger: escaped, with the author's override blocks, in every
 /// script the bundle draws.
-@Suite("Font tagging")
+@Suite("Font tagging", .timeLimit(.minutes(1)))
 struct FontTaggingProperties {
 
     private static let cases = 300
@@ -100,7 +100,7 @@ struct FontTaggingProperties {
         for run in 0..<Self.cases {
             let track = Self.track(of: Self.plain + Self.scripts + Self.markup, &random)
             for field in track.fields {
-                let tagged = SubtitleFontTagger.authoredTagged(field, plan: track.plan)
+                let tagged = SubtitleFontTagger.authoredTagged(field, plan: track.plan, styleIsVertical: Bool.random(using: &random))
 
                 try Self.expectOnlyFontTagsWereAdded(to: field, giving: tagged, "run \(run): \(field.debugDescription) -> \(tagged.debugDescription)")
                 #expect(!tagged.contains("\\fs"), "run \(run): the author's sizes are theirs")
@@ -115,7 +115,7 @@ struct FontTaggingProperties {
             let track = Self.track(of: Self.plain + Self.markup, &random)
             for field in track.fields {
                 #expect(SubtitleFontTagger.tagged(field, plan: track.plan, styleFontSize: 48) == field, "run \(run)")
-                #expect(SubtitleFontTagger.authoredTagged(field, plan: track.plan) == field, "run \(run)")
+                #expect(SubtitleFontTagger.authoredTagged(field, plan: track.plan, styleIsVertical: Bool.random(using: &random)) == field, "run \(run)")
             }
         }
     }

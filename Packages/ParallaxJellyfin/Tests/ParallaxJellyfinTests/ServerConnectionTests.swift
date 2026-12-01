@@ -3,17 +3,19 @@ import Network
 import Synchronization
 import Testing
 import ParallaxCore
-@testable import ParallaxJellyfin
-import ParallaxJellyfinTestSupport
+import ParallaxCoreTestSupport
+import ParallaxJellyfin
 
 /// An HTTP server on loopback that answers every `GET` with an empty item list and every other
-/// request with 204, keeps each connection open, and counts the connections made to it.
+/// request with 204, keeps each connection open, and counts the connections and requests made to it.
 private final class CountingHTTPServer: Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "CountingHTTPServer")
     private let accepted = Mutex(0)
+    private let answered = Mutex(0)
 
     var connections: Int { accepted.withLock { $0 } }
+    var requests: Int { answered.withLock { $0 } }
 
     init() throws {
         let parameters = NWParameters.tcp
@@ -58,6 +60,7 @@ private final class CountingHTTPServer: Sendable {
                     .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
                 guard pending.count >= head.upperBound - pending.startIndex + length else { break }
                 pending = Data(pending[(head.upperBound + length)...])
+                answered.withLock { $0 += 1 }
                 let body = #"{"Items":[],"TotalRecordCount":0}"#
                 let reply = text.hasPrefix("GET")
                     ? "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
@@ -78,18 +81,26 @@ struct ServerConnectionTests {
         let url = try await server.start()
         defer { server.stop() }
         let session = JellyfinFixtures.session(id: "s1", token: "tok-1", serverURL: url, userID: "u1")
-        let playback = DefaultJellyfinPlaybackClient(
-            session: session, identity: JellyfinFixtures.identity(), onTokenRejected: { _ in },
-            sessionConfiguration: .ephemeral)
-        let library = DefaultJellyfinLibraryClient(
-            session: session, identity: JellyfinFixtures.identity(), onTokenRejected: { _ in },
-            sessionConfiguration: .ephemeral)
+        let identity = DeviceIdentityProvider(
+            client: "Parallax", deviceName: "Tester", version: "1.0",
+            settings: JellyfinFixtures.settingsStore().settings)
+        let playback = await PlaybackInfoServiceStore(
+            clientFactory: DefaultJellyfinPlaybackClientFactory(
+                identityProvider: identity, onTokenRejected: { _ in }, sessionConfiguration: .ephemeral),
+            clock: TestClock()
+        ).service(for: session)
+        let library = await LibraryRepositoryStore(
+            clientFactory: DefaultJellyfinLibraryClientFactory(
+                identityProvider: identity, onTokenRejected: { _ in }, sessionConfiguration: .ephemeral)
+        ).repository(for: session)
 
-        for _ in 0..<3 { try await playback.pingSession(playSessionID: "ps-1") }
-        let afterPlayback = server.connections
-        for _ in 0..<3 { _ = try await library.getCollections() }
+        for _ in 0..<3 { await playback.pingSession(playSessionID: "ps-1") }
+        let (playbackConnections, playbackRequests) = (server.connections, server.requests)
+        for _ in 0..<3 { _ = try await library.collections() }
 
-        #expect(afterPlayback == 1)
-        #expect(server.connections - afterPlayback == 1)
+        #expect(playbackConnections == 1)
+        #expect(playbackRequests == 3)
+        #expect(server.connections - playbackConnections == 1)
+        #expect(server.requests - playbackRequests == 3)
     }
 }

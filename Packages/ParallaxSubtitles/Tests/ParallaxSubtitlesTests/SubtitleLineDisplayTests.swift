@@ -84,7 +84,7 @@ struct SubtitleLineDisplayTests {
         let before = try #require(display.renderer)
         let sans = try await inkDrawn(by: before, at: 2)
 
-        display.applyAppearance(converted: SubtitleStyleOverride(fontFamily: "Noto Serif"))
+        display.applyAppearance(converted: SubtitleStyleOverride(fontFamily: SubtitleFontBundle.serifCueFamily))
         #expect(display.renderer === before)
         try await Self.until(display) { $0 !== before }
         let serif = try await inkDrawn(by: try #require(display.renderer), at: 2)

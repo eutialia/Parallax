@@ -55,6 +55,13 @@ public final class AppRouter {
     /// here rather than in view `@State` for the same reason `activeServerID` does.
     public var presentingSettings: Bool = false
 
+    /// Takes a pending Settings request, for a root that shows Settings as a tab rather than a sheet.
+    public func takeSettingsRequest() -> Bool {
+        guard presentingSettings else { return false }
+        presentingSettings = false
+        return true
+    }
+
     /// Monotonic counter the roots fold into `libraryReloadToken`.
     private(set) var libraryRevision = 0
 
@@ -63,7 +70,7 @@ public final class AppRouter {
     /// Bump to force the roots to rebuild their merged library list when the SET of configured
     /// servers changes without the active Jellyfin session changing (e.g. a file server
     /// added/removed). Distinct from a session switch, which already moves `activeServerID`.
-    public func bumpLibraryRevision() { libraryRevision += 1 }
+    func bumpLibraryRevision() { libraryRevision += 1 }
 
     /// Reload key for the roots' library `.task`: re-fires on a Jellyfin server switch, a
     /// server-set change (revision bump), AND when auxiliary (file-server) sources appear/disappear. The
@@ -97,7 +104,7 @@ public final class AppRouter {
     /// signature made source-set changes depend on each mutation site also remembering to call
     /// `bumpLibraryRevision()`, and two of them didn't — which is how a newly added second Jellyfin
     /// server stayed missing from the sidebar until relaunch.
-    public func updateForSources(_ snapshot: SourceSnapshot) {
+    func updateForSources(_ snapshot: SourceSnapshot) {
         activeServerID = snapshot.activeSessionID
         hasAuxiliarySources = snapshot.hasAuxiliarySources
         sourceSetIdentity = snapshot.setIdentity
