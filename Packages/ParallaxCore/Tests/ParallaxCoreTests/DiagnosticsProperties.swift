@@ -99,9 +99,7 @@ struct DiagnosticsProperties {
     private static let names = ["Anime", "Series", "Season 1", "[Group] Some Series [01-13][WebRip 1080p]", "Movies", "Shows", "Extras", "é"]
 
     /// Depth says how far into a share a listing went; the names would say what the user watches.
-    /// The digest only has to tell apart the handful of paths one session touches, and its salt
-    /// changes per launch, so distinctness is checked on a handful.
-    @Test("a path keeps only its depth and a digest equal for equal paths and different for a session's few paths, and one with no component is left as it is")
+    @Test("a path keeps only its depth and a digest equal for equal paths, and one with no component is left as it is")
     func redaction() {
         var random = SeededGenerator(seed: 0x9EDA)
         for _ in 0..<Self.runs {
@@ -118,7 +116,23 @@ struct DiagnosticsProperties {
             for component in components { #expect(redacted.contains(component) == false, "\(path) → \(redacted)") }
             #expect(DiagnosticsRedaction.path(path) == redacted)
         }
+    }
+
+    /// Four hex characters tell a session's few paths apart almost always, not always: two paths
+    /// at one depth collide once in 65,536 launches. The salt changes per launch so a digest in one
+    /// exported file matches nothing in another, which holds just as often.
+    @Test("under almost every launch's salt a session's paths read apart, and a path's digest in one launch matches the next launch's almost never")
+    func redactionSalt() {
+        var random = SeededGenerator(seed: 0x5A17)
         let session = ["/Movies", "/Shows", "/Anime/Series", "/Anime/Series/Extras", "/Anime/Series/Season 1"]
-        #expect(Set(session.map(DiagnosticsRedaction.path)).count == session.count)
+        let launches = (0..<4000).map { _ in UInt64.random(in: .min ... .max, using: &random) }
+        let blurred = launches.filter { salt in
+            Set(session.map { DiagnosticsRedaction.path($0, salt: salt) }).count < session.count
+        }
+        let linked = zip(launches, launches.dropFirst()).filter { this, next in
+            DiagnosticsRedaction.path("/Movies", salt: this) == DiagnosticsRedaction.path("/Movies", salt: next)
+        }
+        #expect(blurred.count <= 2, "\(blurred.count) of \(launches.count)")
+        #expect(linked.count <= 2, "\(linked.count) of \(launches.count - 1)")
     }
 }

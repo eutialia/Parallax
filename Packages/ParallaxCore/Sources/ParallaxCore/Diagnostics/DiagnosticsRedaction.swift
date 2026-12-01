@@ -28,16 +28,20 @@ public enum DiagnosticsRedaction {
     /// Paths that carry nothing to hide come back untouched, so a share root still reads as a share
     /// root rather than as a redaction: `""` and `"/"` are returned as-is.
     public static func path(_ path: String) -> String {
+        Self.path(path, salt: salt)
+    }
+
+    static func path(_ path: String, salt: UInt64) -> String {
         // Both separators, because an SMB path can arrive in either form depending on who built it.
         let components = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
         guard !components.isEmpty else { return path }
-        return "/…\(components.count)#\(digest(path))"
+        return "/…\(components.count)#\(digest(path, salt: salt))"
     }
 
     /// Four hex characters of a salted FNV-1a. Short because it is read by eye in a dense log and
     /// only ever has to distinguish the handful of paths one session touches — not to be
     /// collision-proof, which it does not need to be and could not cheaply be.
-    static func digest(_ value: String) -> String {
+    static func digest(_ value: String, salt: UInt64) -> String {
         let prime: UInt64 = 0x0000_0100_0000_01b3
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         // Salt bytes folded in by shifting rather than through an `Array`, and `value.utf8` consumed
