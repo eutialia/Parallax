@@ -120,6 +120,7 @@ struct PlayerSurfaceScenarios {
         let atTheEnd = heat.player.timeReadout
         #expect(atTheEnd.elapsed == "2:50:00")
         #expect(atTheEnd.remaining == "2:50:00")
+        #expect(atTheEnd.remainingSeconds == 10200)
         #expect(atTheEnd.bubbleChapter == "Chapter 2 · Heist")
     }
 
