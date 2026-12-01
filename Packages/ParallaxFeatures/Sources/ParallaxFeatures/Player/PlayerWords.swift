@@ -109,10 +109,11 @@ extension PlayerViewModel {
         }
         let duration = CMTimeGetSeconds(currentDuration)
         let shown = virtualFraction * duration
-        let remaining = max(0, duration - shown)
+        let left = max(0, duration - shown)
+        let remaining = left > 0 ? left : duration
         return PlayerTimeReadout(
             elapsed: formatPlaybackTime(shown),
-            remaining: remaining > 0 ? "-\(formatPlaybackTime(remaining))" : formatPlaybackTime(duration),
+            remaining: left > 0 ? "-\(formatPlaybackTime(left))" : formatPlaybackTime(duration),
             elapsedSeconds: shown, remainingSeconds: remaining,
             bubbleTime: formatPlaybackTime(shown), bubbleChapter: chapterTitle(atSeconds: shown)
         )
