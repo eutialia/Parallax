@@ -48,6 +48,13 @@ struct SubtitleFileScenarios {
         return (world, player)
     }
 
+    /// Every announcement the player made while it was open, read once it has closed.
+    private static func everything(_ announcements: AsyncStream<String>) async -> [String] {
+        var heard: [String] = []
+        for await words in announcements { heard.append(words) }
+        return heard
+    }
+
     /// Whether the app's own subtitle drawing shows anything at `seconds`.
     private static func draws(_ player: PlayerViewModel, at seconds: Double) async -> Bool {
         guard let renderer = player.subtitleRenderer else { return false }
@@ -146,7 +153,7 @@ struct SubtitleFileScenarios {
         #expect(player.selectedSubtitleTrack == stored)
     }
 
-    @Test("a file beside the film that cannot be read puts the film's own subtitle back on screen")
+    @Test("a file beside the film that cannot be read puts the film's own subtitle back on screen, and VoiceOver hears so once")
     func aFailedFileFallsBackToTheStoredSubtitle() async throws {
         let (world, player) = try await openHeat(beside: ["Heat.en.srt": Data()])
         try await world.engineFetchesTheWholeFilm()
@@ -154,14 +161,30 @@ struct SubtitleFileScenarios {
         let file = try #require(player.availableSubtitleTracks.first { $0.isExternal })
         await player.selectSubtitleTrack(stored)
         try await world.until { await Self.draws(player, at: 2) }
-        let failures = player.subtitleFetchFailureTick
+        let heard = player.announcements()
 
         await player.selectSubtitleTrack(file)
 
-        try await world.until { player.subtitleFetchFailureTick != failures }
-        #expect(player.subtitleFailureAnnouncement == "Subtitle isn't ready yet. Try again shortly.")
-        #expect(player.selectedSubtitleTrack == stored)
+        try await world.until { player.selectedSubtitleTrack == stored }
         try await world.until { await Self.draws(player, at: 2) }
+        await world.closePlayer()
+        #expect(await Self.everything(heard) == ["Subtitle isn't ready yet. Try again shortly."])
+    }
+
+    @Test("picking subtitles that reach the screen, and turning them off, gives VoiceOver nothing to announce")
+    func landedPicksAreNotAnnounced() async throws {
+        let (world, player) = try await openHeat()
+        try await world.engineFetchesTheWholeFilm()
+        let srt = try #require(player.availableSubtitleTracks.first { $0.displayName == "SRT" })
+        let heard = player.announcements()
+
+        await player.selectSubtitleTrack(srt)
+        try await world.until { await Self.draws(player, at: 2) }
+        await player.selectSubtitleTrack(nil)
+        try await world.until { !(await Self.draws(player, at: 2)) }
+
+        await world.closePlayer()
+        #expect(await Self.everything(heard) == [])
     }
 
     @Test("one of the film's own subtitles whose text cannot be read does not stay picked: the subtitle from before it is back on screen, and the chip is told")

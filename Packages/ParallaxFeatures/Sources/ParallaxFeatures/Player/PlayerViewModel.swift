@@ -181,8 +181,9 @@ public final class PlayerViewModel {
         return subtitleURLs.first { $0.value == url }.map { .jellyfinStream($0.key) }
     }
     /// Bumps once per sidecar fetch that failed and put the selection back; the subtitle chip
-    /// keys its failure animation and announcement on it.
+    /// keys its failure animation on it.
     public private(set) var subtitleFetchFailureTick = 0
+    @ObservationIgnored private var announcementListeners: [UUID: AsyncStream<String>.Continuation] = [:]
     /// The subtitle on screen: the last one that LANDED (a drawn sidecar, an engine track, a
     /// burn-in, or Off), never an optimistic pick. A sidecar that doesn't land hands the selection
     /// back to it, once (`sidecarFailed`).
@@ -1028,6 +1029,7 @@ public final class PlayerViewModel {
         selectedSubtitleTrack = fallback
         currentSubtitleStreamIndex = Self.subtitleIndex(of: fallback)
         subtitleFetchFailureTick &+= 1
+        announce(subtitleFailureAnnouncement)
         if let fallback, let stored = fallback.id.fileStreamIndex.flatMap({ fileSubtitles[$0] }) {
             subtitleDisplay.show(stored.lines, languageCode: fallback.languageCode)
             subtitleLanded(fallback)
@@ -1780,6 +1782,22 @@ public final class PlayerViewModel {
         await stop()
         await replay?.value
         await released.value
+        announcementListeners.values.forEach { $0.finish() }
+    }
+
+    /// What VoiceOver should hear, each as it falls due, until the player closes.
+    public func announcements() -> AsyncStream<String> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        announcementListeners[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor [weak self] in self?.announcementListeners[id] = nil }
+        }
+        return stream
+    }
+
+    private func announce(_ words: String) {
+        announcementListeners.values.forEach { $0.yield(words) }
     }
 
     /// Tears the session down, once. A second call joins the teardown in flight instead of
