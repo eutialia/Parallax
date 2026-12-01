@@ -760,12 +760,12 @@ struct PlayerControlsView: View {
         openMenu?.kind == kind
     }
 
-    /// Pure playhead-nearest pick over the measured chip frames — `playheadChip`'s
-    /// core, extracted nonisolated so `PlayerControlsViewTests` can pin the mapping.
+    /// Pure playhead-nearest pick over the measured chips in row order; a tie goes to the
+    /// earlier chip, so the pick never depends on a dictionary's order.
     nonisolated static func chipNearest(
-        playheadX: CGFloat, in frames: [PlayerTrackMenuKind: CGRect]
+        playheadX: CGFloat, in row: [(kind: PlayerTrackMenuKind, frame: CGRect)]
     ) -> PlayerTrackMenuKind? {
-        frames.min { abs($0.value.midX - playheadX) < abs($1.value.midX - playheadX) }?.key
+        row.min { abs($0.frame.midX - playheadX) < abs($1.frame.midX - playheadX) }?.kind
     }
 
     #if os(tvOS)
@@ -774,7 +774,7 @@ struct PlayerControlsView: View {
     /// (always present) before geometry lands.
     private var playheadChip: PlayerTrackMenuKind {
         let progress = vm.virtualFraction
-        let candidates = chipFrames.filter { frame in vm.chips.contains { $0.menu == frame.key } }
+        let candidates = vm.chips.compactMap { chip in chipFrames[chip.menu].map { (kind: chip.menu, frame: $0) } }
         guard scrubberFrame.width > 0, !candidates.isEmpty else { return .speed }
         let x = scrubberFrame.minX + progress * scrubberFrame.width
         return Self.chipNearest(playheadX: x, in: candidates) ?? .speed
