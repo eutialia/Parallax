@@ -93,7 +93,7 @@ public final class FilePasswordRecoveryModel {
 
         watchdogTask?.cancel()
         watchdogTask = Task { [clock] in
-            try? await clock.sleep(for: .seconds(30))
+            try? await clock.sleep(for: signInTimeLimit)
             guard !Task.isCancelled, isVerifying else { return }
             verifyTask?.cancel()
             verifyTask = nil

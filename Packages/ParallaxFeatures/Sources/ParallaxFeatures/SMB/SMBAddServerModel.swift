@@ -77,8 +77,8 @@ public final class SMBAddServerModel {
     /// device run once spun forever — so the attempt is ALSO bounded here, above every layer this
     /// model awaits.
     private var watchdogTask: Task<Void, Never>?
-    /// Diagnostic breadcrumb: the last stage the connect attempt reached, surfaced by the watchdog's
-    /// DEBUG error message.
+    /// Diagnostic breadcrumb: the last stage the connect attempt reached, logged when the watchdog
+    /// fires.
     @ObservationIgnored private var stage = "idle"
 
     init(
@@ -172,16 +172,13 @@ public final class SMBAddServerModel {
 
         watchdogTask?.cancel()
         watchdogTask = Task { [clock] in
-            try? await clock.sleep(for: .seconds(30))
+            try? await clock.sleep(for: signInTimeLimit)
             guard !Task.isCancelled, isConnecting else { return }
             connectTask?.cancel()
             connectTask = nil
             isConnecting = false
-            #if DEBUG
-            connectionError = "Timed out after 30 s (stage: \(stage))."
-            #else
+            Log.network.notice("SMB connect timed out at stage \(self.stage, privacy: .public)")
             connectionError = "Timed out. Check the host and try again."
-            #endif
         }
     }
 

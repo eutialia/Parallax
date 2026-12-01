@@ -123,7 +123,7 @@ public final class WebDAVAddServerModel {
         }
         watchdogTask?.cancel()
         watchdogTask = Task { [clock] in
-            try? await clock.sleep(for: .seconds(30))
+            try? await clock.sleep(for: signInTimeLimit)
             guard !Task.isCancelled, isConnecting else { return }
             connectTask?.cancel()
             connectTask = nil
