@@ -77,14 +77,8 @@ public struct Episode: Sendable, Hashable, Codable, Identifiable {
 }
 
 public extension Episode {
-    /// Season/episode label, e.g. "S1 · E2" — nil when either index is unknown.
-    var seasonEpisodeLabel: String? {
-        guard let season = parentIndexNumber, let index = indexNumber else { return nil }
-        return "S\(season) · E\(index)"
-    }
-
     /// Whole-minute runtime for shelf captions, e.g. Next Up's `"S1 · E2 · 45 min"`.
-    var runtimeLengthMinutes: Int? {
+    private var runtimeLengthMinutes: Int? {
         guard let runtime else { return nil }
         let minutes = Int(runtime.components.seconds / 60)
         return minutes > 0 ? minutes : nil
@@ -93,7 +87,8 @@ public extension Episode {
     /// Episode index caption — `"S1 · E2"`, degrading to `"E2"` when the season is unknown;
     /// nil when the episode index is too.
     var indexCaption: String? {
-        seasonEpisodeLabel ?? indexNumber.map { "E\($0)" }
+        guard let index = indexNumber else { return nil }
+        return parentIndexNumber.map { "S\($0) · E\(index)" } ?? "E\(index)"
     }
 
     /// Time caption — `"22 min left"` while mid-watch, `"45 min"` otherwise; nil when the

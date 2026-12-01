@@ -16,11 +16,10 @@ public final class PlaybackPresenter {
         public enum Target {
             /// Detail already in hand (a detail page's Play button) — no refetch.
             /// Carries its Jellyfin `Session`; a file server has none (`.file` below).
-            /// `fromBeginning` is the explicit restart intent (the context menu's
-            /// "Play from Beginning" — Task 4): true skips any saved resume position.
-            case detail(ItemDetail, Session, fromBeginning: Bool)
+            case detail(ItemDetail, Session)
             /// Play by id — the player resolves it under its loading veil. Carries
-            /// the Jellyfin `Session` it resolves against and the same restart intent.
+            /// the Jellyfin `Session` it resolves against and the restart intent: true for the
+            /// tile menu's "Play from Beginning", which skips any saved resume position.
             case itemID(ItemID, Session, fromBeginning: Bool)
             /// Play a browsed file-server file — the player resolves the `FilePlaybackItem`
             /// (Keychain + sidecar subs) under its loading veil, no `Session` involved.
@@ -85,15 +84,13 @@ public final class PlaybackPresenter {
     private var deviceHolds: Set<DeviceHold> = []
 
     /// Latch hold: the host's dismiss spring (0.45s) plus headroom, so the next player never
-    /// slides in over the outgoing one. The device itself is `deviceHolds`'s.
-    /// Injectable (tests pass .zero) — `.zero` disables the latch. Pure state
+    /// slides in over the outgoing one. The device itself is `deviceHolds`'s. Pure state
     /// here: the present/dismiss ANIMATION is `PlayerPresentationHost`'s
     /// business — this class never knows how the player moves.
-    private let teardownGrace: Duration
+    private static let teardownGrace: Duration = .milliseconds(600)
     private let clock: any Clock<Duration>
 
-    public init(teardownGrace: Duration = .milliseconds(600), clock: any Clock<Duration>) {
-        self.teardownGrace = teardownGrace
+    public init(clock: any Clock<Duration>) {
         self.clock = clock
     }
 
@@ -103,10 +100,10 @@ public final class PlaybackPresenter {
         present(.init(target: .itemID(itemID, session, fromBeginning: fromBeginning)))
     }
 
-    /// Play an already-loaded detail (e.g. the movie detail's Play button).
-    /// `fromBeginning` — see `play(_ itemID:in:fromBeginning:)`.
-    public func play(_ detail: ItemDetail, in session: Session, fromBeginning: Bool = false) {
-        present(.init(target: .detail(detail, session, fromBeginning: fromBeginning)))
+    /// Play an already-loaded detail (e.g. the movie detail's Play button), from its saved
+    /// position.
+    public func play(_ detail: ItemDetail, in session: Session) {
+        present(.init(target: .detail(detail, session)))
     }
 
     /// Play a browsed file-server file. The player resolves the `FilePlaybackItem` under its
@@ -144,10 +141,9 @@ public final class PlaybackPresenter {
         exitHandler?()
         exitHandler = nil
         request = nil
-        guard teardownGrace > .zero else { return }
         isTearingDown = true
-        Task { [weak self, teardownGrace, clock] in
-            try? await clock.sleep(for: teardownGrace)
+        Task { [weak self, clock] in
+            try? await clock.sleep(for: Self.teardownGrace)
             guard let self else { return }
             self.isTearingDown = false
             self.presentPendingIfSettled()

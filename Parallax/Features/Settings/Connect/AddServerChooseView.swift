@@ -1,4 +1,5 @@
 import SwiftUI
+import ParallaxFeatures
 import ParallaxJellyfin
 
 /// Add-Server step 1 — choose the source type (handoff 3b). An intro lockup and one option row per

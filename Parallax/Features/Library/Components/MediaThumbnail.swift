@@ -1,6 +1,7 @@
 import SwiftUI
 import ParallaxJellyfin
 import ParallaxCore
+import ParallaxFeatures
 
 /// The reusable artwork atom: the image box plus everything drawn *on* it — the top-right watched
 /// badge and an optional bottom shelf footer (caption + progress bar over a frosted blur ramp).
@@ -11,40 +12,6 @@ import ParallaxCore
 /// the caller owns the semantic accessibility — it just needs a label, since the thumbnail alone
 /// isn't the whole tile when `MediaTile` wraps it.
 struct MediaThumbnail: View {
-    /// Top-right corner badge state: a progress ring while a title is mid-watch, the check once
-    /// it's done — one disc, the ring "fills up into" the check.
-    enum WatchedStatus: Equatable {
-        case none
-        /// Watched fraction (0–1) — the disc's border fills clockwise.
-        case inProgress(Double)
-        case watched
-    }
-
-    /// The bottom shelf footer (Continue Watching / Next Up / episode shelves): a caption line plus
-    /// an optional progress bar, over the frosted blur ramp. Shelf tiles carry it; poster grid tiles
-    /// pass nil. A caption-less (bar-only) footer feathers a shorter ramp — see `shelfArtworkFooter`.
-    struct Footer: Equatable {
-        let caption: String
-        let progress: Double?   // 0.0–1.0; nil hides the bar
-
-        // Private so `make` is the only constructor — a contentless Footer can't be built and then
-        // painted as an empty ~56pt frosted band over the artwork.
-        private init(caption: String, progress: Double?) {
-            self.caption = caption
-            self.progress = progress
-        }
-
-        /// nil when there's nothing to show (no caption and no positive progress), so an empty
-        /// footer never paints its frosted band over the artwork. Callers pass the result straight
-        /// to `MediaThumbnail(footer:)`.
-        static func make(caption: String?, progress: Double?) -> Footer? {
-            let text = caption ?? ""
-            let hasProgress = (progress ?? 0) > 0
-            guard !text.isEmpty || hasProgress else { return nil }
-            return Footer(caption: text, progress: progress)
-        }
-    }
-
     @Environment(\.itemZoomNavigationValue) private var itemZoomNavigation
 
     /// The thumbnail's artwork source. Jellyfin items carry their `Session` so `MediaImage` can use
@@ -56,8 +23,10 @@ struct MediaThumbnail: View {
     }
 
     private let artworkSource: Artwork
-    let watched: WatchedStatus
-    let footer: Footer?
+    let watched: WatchedBadge
+    /// The caption and progress bar over the frosted ramp: Home shelves caption it, the series season
+    /// rows carry the bar alone, poster grids pass nil.
+    let footer: TileText.Footer?
     let aspectRatio: CGFloat
     let maxImageWidth: Int
     /// The point width the thumbnail renders at, when the caller knows it (fixed-width shelves).
@@ -72,8 +41,8 @@ struct MediaThumbnail: View {
     init(
         jellyfin ref: ImageRef?,
         session: Session,
-        watched: WatchedStatus = .none,
-        footer: Footer? = nil,
+        watched: WatchedBadge = .none,
+        footer: TileText.Footer? = nil,
         aspectRatio: CGFloat = MediaImage.poster,
         maxImageWidth: Int = 600,
         maxImageRenderWidth: CGFloat? = nil,
@@ -92,8 +61,8 @@ struct MediaThumbnail: View {
     /// with the same badge/footer chrome as the Jellyfin path.
     init(
         artwork: ArtworkSource,
-        watched: WatchedStatus = .none,
-        footer: Footer? = nil,
+        watched: WatchedBadge = .none,
+        footer: TileText.Footer? = nil,
         aspectRatio: CGFloat = MediaImage.poster,
         maxImageWidth: Int = 600,
         accessibilityLabel: String
@@ -112,7 +81,7 @@ struct MediaThumbnail: View {
             artwork
 
             if let footer {
-                shelfArtworkFooter(caption: footer.caption, progress: footer.progress)
+                shelfArtworkFooter(footer)
             }
         }
         .clipShape(.rect(cornerRadius: Radius.tile))
@@ -133,15 +102,7 @@ struct MediaThumbnail: View {
         .tvPosterHighlight(cornerRadius: Radius.tile)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(watchedAccessibilityValue)
-    }
-
-    private var watchedAccessibilityValue: String {
-        switch watched {
-        case .none: ""
-        case .inProgress(let fraction): "\(Int((fraction * 100).rounded()))% watched"
-        case .watched: "Watched"
-        }
+        .accessibilityValue(watched.accessibilityValue)
     }
 
     #if os(tvOS)
@@ -166,11 +127,10 @@ struct MediaThumbnail: View {
         switch watched {
         case .none:
             EmptyView()
-        case .inProgress(let fraction):
+        case .inProgress:
             badgeDisc {
                 Circle()
-                    // Floor the arc so "just started" still reads as a ring, not a dot.
-                    .trim(from: 0, to: min(max(fraction, 0.05), 1))
+                    .trim(from: 0, to: watched.ring ?? 0)
                     .stroke(.white, style: StrokeStyle(lineWidth: Self.badgeRing, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     // Center the arc on the hairline track: inset the path so the stroke straddles
@@ -196,21 +156,21 @@ struct MediaThumbnail: View {
     }
 
     @ViewBuilder
-    private func shelfArtworkFooter(caption: String, progress: Double?) -> some View {
-        // A bar-only band (empty caption — the series season rows moved their caption to the metadata
+    private func shelfArtworkFooter(_ footer: TileText.Footer) -> some View {
+        // A bar-only band (no caption — the series season rows moved their caption to the metadata
         // row below) feathers a shorter ramp; the caption path keeps the full 56pt bleed byte-for-byte.
-        let featherBleed = caption.isEmpty ? HomeShelf.footerBarOnlyFeatherBleed : HomeShelf.footerBlurFeatherBleed
+        let featherBleed = footer.caption == nil ? HomeShelf.footerBarOnlyFeatherBleed : HomeShelf.footerBlurFeatherBleed
         VStack(spacing: 0) {
             Color.clear.frame(height: featherBleed)
             VStack(alignment: .leading, spacing: 5) {
-                if !caption.isEmpty {
+                if let caption = footer.caption {
                     Text(caption)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let progress, progress > 0 {
+                if let progress = footer.progress {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Rectangle().fill(.white.opacity(0.28))
@@ -254,21 +214,6 @@ struct MediaThumbnail: View {
     }
 }
 
-extension MediaThumbnail.WatchedStatus {
-    /// Grid mapping from a library item: the check when played, the ring while mid-watch
-    /// (movies/episodes only — a series has no single playback position, so it's check-or-nothing
-    /// there).
-    init(_ item: Item) {
-        if item.userData.played {
-            self = .watched
-        } else if let fraction = item.playbackProgress, fraction > 0, fraction < 1 {
-            self = .inProgress(fraction)
-        } else {
-            self = .none
-        }
-    }
-}
-
 #if DEBUG
 /// The atom's two shelf footers (caption + progress, and caption-only) plus the standalone watched
 /// check — the shapes the Home / Series-detail shelves render. Over the gray placeholder the
@@ -281,14 +226,14 @@ extension MediaThumbnail.WatchedStatus {
         // proposes (the field floor's ignoresSafeArea proposes the whole screen here).
         MediaThumbnail(
             artwork: .none,
-            footer: .make(caption: "S1 E2 · 22 min left", progress: 0.4),
+            footer: TileText.onArt("", caption: "S1 E2 · 22 min left", progress: 0.4).footer,
             aspectRatio: MediaImage.poster,
             accessibilityLabel: "Continue watching"
         )
         .frame(width: 150, height: 225)
         MediaThumbnail(
             artwork: .none,
-            footer: .make(caption: "S1 E3 · 45 min", progress: nil),
+            footer: TileText.onArt("", caption: "S1 E3 · 45 min", progress: nil).footer,
             aspectRatio: MediaImage.poster,
             accessibilityLabel: "Next up"
         )

@@ -30,14 +30,6 @@ struct ServerSettingsView: View {
         _model = State(initialValue: ServerSettingsModel(session: session, app: app))
     }
 
-    private var statusText: String {
-        switch model.status {
-        case .checking: return "Checking…"
-        case .connected: return "Connected"
-        case .offline: return "Offline"
-        }
-    }
-
     /// Green LED only when reachable; a muted tertiary dot while checking or offline.
     private var statusLed: Color {
         model.status == .connected ? Color.ok : Color.tertiaryLabel
@@ -45,14 +37,14 @@ struct ServerSettingsView: View {
 
     var body: some View {
         ServerSettingsContentView(
-            serverName: session.serverName,
-            host: session.displayHost,
-            userName: session.user.name,
-            version: model.version,
-            statusText: statusText,
+            title: model.title,
+            meta: model.heroMeta,
+            host: model.host,
+            versionText: model.versionText,
+            statusText: model.statusText,
             statusLed: statusLed,
             visibleLibrariesLabel: model.visibleSummary,
-            signOutError: vm.signOutErrorMessage,
+            removeError: model.removeError,
             onVisibleLibraries: { showingVisibleLibraries = true },
             onRemove: { isConfirmingRemove = true }
         )
@@ -69,18 +61,15 @@ struct ServerSettingsView: View {
         .confirmationDialog("Remove this server?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task {
-                    await vm.signOut(session)
-                    // On success pop back — this server is gone. Always pop: if it was the last
-                    // SOURCE the router routed to login and tore the panel down (a no-op pop);
-                    // if an SMB source remains the router keeps the panel, so without this pop the user
-                    // is stranded on a ghost page for a server that no longer exists. On failure stay
-                    // so the shared vm's error message shows.
-                    if vm.signOutErrorMessage == nil { onRemoved() }
+                    // Gone: pop, or the user is stranded on a page for a server that no longer
+                    // exists (a no-op when it was the last source and login replaced the panel).
+                    // Not gone: stay, so the page says why.
+                    if await model.remove(from: vm) { onRemoved() }
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(session.serverName) will be removed from your servers.")
+            Text(model.removeMessage)
         }
     }
 }
@@ -89,30 +78,26 @@ struct ServerSettingsView: View {
 /// sections + the destructive Remove. Holds no view model — the parent maps VM state into plain values +
 /// callbacks, so this renders in a `#Preview` with mock data.
 struct ServerSettingsContentView: View {
-    let serverName: String
+    let title: String
+    let meta: String
     let host: String
-    let userName: String
-    /// Server version string ("12.2.0"); nil renders a dash until the probe lands.
-    var version: String?
-    var statusText: String = "Connected"
+    let versionText: String
+    let statusText: String
     var statusLed: Color = Color.ok
-    /// Visible-libraries summary ("4 of 6"); computed in the visible-libraries step. Defaults to "All".
-    var visibleLibrariesLabel: String = "All"
-    var signOutError: String? = nil
+    let visibleLibrariesLabel: String
+    var removeError: String? = nil
     let onVisibleLibraries: () -> Void
     let onRemove: () -> Void
-
-    private var versionLabel: String { version.map { "Jellyfin \($0)" } ?? "—" }
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             ServerIdentityHero(
                 image: "JellyfinGlyph",
-                name: serverName,
-                meta: "Jellyfin · \(userName)",
+                name: title,
+                meta: meta,
                 pills: [
                     StatusPillData(lead: .led(statusLed), text: statusText),
-                    StatusPillData(lead: .symbol("info.circle"), text: versionLabel),
+                    StatusPillData(lead: .symbol("info.circle"), text: versionText),
                 ]
             )
 
@@ -137,15 +122,15 @@ struct ServerSettingsContentView: View {
                 SettingsListRow(systemImage: "trash", title: "Remove Server", role: .destructive, action: onRemove)
             }
 
-            if let signOutError {
-                Text(signOutError)
+            if let removeError {
+                Text(removeError)
                     .font(.footnote)
                     .foregroundStyle(Color.destructive)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, SettingsMetrics.headerInset)
             }
         }
-        .navigationTitle(serverName)
+        .navigationTitle(title)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -157,10 +142,11 @@ private struct JellyfinServerDetailPreview: View {
     var body: some View {
         NavigationStack {
             ServerSettingsContentView(
-                serverName: "home-jellyfin",
+                title: "home-jellyfin",
+                meta: "Jellyfin · admin",
                 host: "jellyfin.example.lan",
-                userName: "admin",
-                version: "12.2.0",
+                versionText: "Jellyfin 12.2.0",
+                statusText: "Connected",
                 visibleLibrariesLabel: "4 of 6",
                 onVisibleLibraries: {},
                 onRemove: {}

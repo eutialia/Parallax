@@ -1,5 +1,6 @@
 import SwiftUI
 import ParallaxCore
+import ParallaxFeatures
 
 /// Capsule metrics for the ONE placeholder the live header still draws itself: the Genre slot while
 /// genres are in flight (`genreSlot` below). It's a hand-sized stand-in for a control that doesn't
@@ -24,13 +25,10 @@ enum LibraryHeaderChip {
 /// `LibrarySortMenuButton`. This row lives INSIDE the scroll content so the focus engine can
 /// scroll back up to it — a pinned header sits outside that scroll and can't be refocused.
 struct LibraryHeaderControls: View {
-    let sortField: ItemSort.Field
-    let sortDirection: ItemSort.Direction
-    let selectedGenre: String?
-    let availableGenres: [String]
-    /// Holds the Genre slot open with a skeleton capsule while genres are still in flight, so the
-    /// grid below doesn't shift when they land.
-    let isLoadingGenres: Bool
+    let sortMenu: LibrarySortMenu
+    /// Its `slot` holds the Genre chip open with a skeleton capsule while genres are still in
+    /// flight, so the grid below doesn't shift when they land.
+    let genreMenu: GenreMenu
     let onSelectField: (ItemSort.Field) -> Void
     let onSelectDirection: (ItemSort.Direction) -> Void
     let onSelectGenre: (String?) -> Void
@@ -45,7 +43,7 @@ struct LibraryHeaderControls: View {
         // re-renders the native button glass in its own layer — glyphs drift off the discs and the
         // glass desyncs from the system focus lift (pixel-measured in the "Action row parity"
         // preview).
-        let hasGenreSlot = isLoadingGenres || !availableGenres.isEmpty
+        let hasGenreSlot = genreMenu.slot != .none
         // Split the row into two equal halves so the pair is symmetric about the screen's center
         // axis: Genre hugs the trailing edge of the left half, Sort the leading edge of the right
         // half, so the gap between them stays centered however their content-sized widths differ.
@@ -54,7 +52,7 @@ struct LibraryHeaderControls: View {
         HStack(spacing: hasGenreSlot ? Space.s12 : 0) {
             genreSlot
                 .frame(maxWidth: hasGenreSlot ? .infinity : 0, alignment: .trailing)
-            chipOrStandIn(sortMenu)
+            chipOrStandIn(sortChip)
                 .frame(maxWidth: .infinity, alignment: hasGenreSlot ? .leading : .center)
         }
         .padding(.top, AppLayout.chipRowTopPadding)
@@ -68,7 +66,7 @@ struct LibraryHeaderControls: View {
         // full width into one focus target that diverts to the nearest chip — Up from ANY column
         // now reaches Genre/Sort. (Apple's tvOS catalog sample applies it for this exact case.)
         .tvFocusSection()
-        .animation(reduceMotion ? nil : .smooth, value: isLoadingGenres)
+        .animation(reduceMotion ? nil : .smooth, value: genreMenu.slot == .loading)
     }
 
     /// The header's left slot: the Genre menu once genres load, a skeleton capsule while they're
@@ -76,10 +74,13 @@ struct LibraryHeaderControls: View {
     /// and Sort centers — see `body`).
     @ViewBuilder
     private var genreSlot: some View {
-        if isLoadingGenres {
+        switch genreMenu.slot {
+        case .loading:
             Capsule().fill(Color.fill).frame(width: LibraryHeaderChip.genreWidth, height: LibraryHeaderChip.height)
-        } else if !availableGenres.isEmpty {
-            chipOrStandIn(genreMenu)
+        case .menu:
+            chipOrStandIn(genrePicker)
+        case .none:
+            EmptyView()
         }
     }
 
@@ -103,43 +104,42 @@ struct LibraryHeaderControls: View {
 
     /// Shares `libraryHeaderMenu` with Sort so the two chips are styled identically. An active
     /// filter shows as the genre's name in the label, not as a tint (see `libraryHeaderMenu`).
-    private var genreMenu: some View {
+    private var genrePicker: some View {
         libraryHeaderMenu(
-            title: selectedGenre ?? "Genre",
+            title: genreMenu.title,
             systemImage: "theatermasks",
-            accessibilityLabel: "Genre"
+            accessibilityLabel: GenreMenu.label
         ) {
             // Single-select genre filter, collapsed from a scrolling chip bar into one menu: the
             // inline `Picker` gives each genre the system's leading checkmark, "All Genres" clears.
-            Picker("Genre", selection: Binding(get: { selectedGenre }, set: onSelectGenre)) {
-                Text("All Genres").tag(String?.none)
-                ForEach(availableGenres, id: \.self) { genre in
+            Picker(GenreMenu.label, selection: Binding(get: { genreMenu.selected }, set: onSelectGenre)) {
+                Text(GenreMenu.clearTitle).tag(String?.none)
+                ForEach(genreMenu.genres, id: \.self) { genre in
                     Text(genre).tag(String?.some(genre))
                 }
             }
             .pickerStyle(.inline)
         }
-        .accessibilityValue(selectedGenre ?? "All Genres")
+        .accessibilityValue(genreMenu.accessibilityValue)
     }
 
-    private var sortMenu: some View {
+    private var sortChip: some View {
         libraryHeaderMenu(
-            title: "Sort",
+            title: LibrarySortMenu.title,
             systemImage: "arrow.up.arrow.down",
-            accessibilityLabel: "Sort"
+            accessibilityLabel: LibrarySortMenu.title
         ) {
-            // Same human-language direction labels as the iOS nav-bar menu (one vocabulary —
-            // `LibrarySortVocabulary`), but as an inline picker: the tile row is a touch-menu
+            // The iOS nav-bar menu's words, as an inline picker: the tile row is a touch-menu
             // affordance the tvOS focus engine doesn't render.
-            Picker("Order", selection: Binding(get: { sortDirection }, set: onSelectDirection)) {
-                ForEach(LibrarySortVocabulary.directionOptions(for: sortField), id: \.direction) { option in
-                    Label(option.title, systemImage: option.icon).tag(option.direction)
+            Picker(LibrarySortMenu.directionPickerTitle, selection: Binding(get: { sortMenu.direction }, set: onSelectDirection)) {
+                ForEach(sortMenu.directions) { option in
+                    Label(option.title, systemImage: option.systemImage).tag(option.value)
                 }
             }
             .pickerStyle(.inline)
-            Picker("Sort By", selection: Binding(get: { sortField }, set: onSelectField)) {
-                ForEach(ItemSort.Field.allCases, id: \.self) { field in
-                    Text(LibrarySortVocabulary.label(for: field)).tag(field)
+            Picker(LibrarySortMenu.fieldPickerTitle, selection: Binding(get: { sortMenu.field }, set: onSelectField)) {
+                ForEach(sortMenu.fields) { option in
+                    Text(option.title).tag(option.value)
                 }
             }
             .pickerStyle(.inline)
@@ -153,10 +153,10 @@ struct LibraryHeaderControls: View {
 /// (140 × 64 and 110 × 64) only approximated a native `.glass` Menu, which sizes itself from its
 /// label and its platform's type ramp.
 ///
-/// `isLoadingGenres: true` is what the grid itself passes before the genre list lands, so the Genre
-/// slot stays RESERVED here instead of collapsing to width 0 (the `!isLoadingGenres &&
-/// availableGenres.isEmpty` branch) — the skeleton shows exactly what the loaded header shows while
-/// its genres are still in flight, and the swap moves nothing.
+/// A genre menu still loading is what the grid itself passes before the genre list lands, so the
+/// Genre slot stays RESERVED here instead of collapsing to width 0 (the `.none` slot) — the skeleton
+/// shows exactly what the loaded header shows while its genres are still in flight, and the swap
+/// moves nothing.
 ///
 /// `.redacted(reason: .placeholder)` is the SIGNAL, not the paint: `LibraryHeaderControls` reads it
 /// and swaps each chip for a flat capsule over the hidden real Menu (`chipOrStandIn`), so the bar
@@ -176,11 +176,8 @@ struct LibraryHeaderControls: View {
 struct LibraryHeaderControlsSkeleton: View {
     var body: some View {
         LibraryHeaderControls(
-            sortField: ItemSort.defaultForLibrary.field,
-            sortDirection: ItemSort.defaultForLibrary.direction,
-            selectedGenre: nil,
-            availableGenres: [],
-            isLoadingGenres: true,
+            sortMenu: LibrarySortMenu(library: .defaultForLibrary),
+            genreMenu: GenreMenu(genres: [], selected: nil, isLoading: true),
             onSelectField: { _ in },
             onSelectDirection: { _ in },
             onSelectGenre: { _ in }
@@ -274,11 +271,8 @@ private func libraryHeaderMenu<Content: View>(
     VStack(spacing: 0) {
         LibraryHeaderControlsSkeleton()
         LibraryHeaderControls(
-            sortField: .title,
-            sortDirection: .ascending,
-            selectedGenre: nil,
-            availableGenres: ["Action", "Drama"],
-            isLoadingGenres: false,
+            sortMenu: LibrarySortMenu(library: ItemSort(field: .title, direction: .ascending)),
+            genreMenu: GenreMenu(genres: ["Action", "Drama"], selected: nil),
             onSelectField: { _ in },
             onSelectDirection: { _ in },
             onSelectGenre: { _ in }

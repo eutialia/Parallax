@@ -41,6 +41,16 @@ public final class LoginViewModel {
         hasServerURL && !trimmedUsername.isEmpty
     }
 
+    /// The Connect button: off while signing in, and until the form can be submitted.
+    public var canConnect: Bool { !isWorking && canSubmitPassword }
+
+    /// The return key on the last field signs in only when Connect would: the keyboard bypasses the
+    /// disabled button, and a double submit would sign in twice.
+    public func submitIfReady() async {
+        guard canConnect else { return }
+        await submit()
+    }
+
     /// Quick Connect only needs to know which server to pair with.
     public var canUseQuickConnect: Bool { hasServerURL }
 
@@ -58,13 +68,23 @@ public final class LoginViewModel {
 
     public var discoveredServers: [DiscoveredServer] { discovery.discovered }
 
+    /// The servers found on the network, offered above the address field.
+    public var discoveredGroup: RowGroup<DiscoveredServer>? {
+        RowGroup(title: "Discovered", rows: discoveredServers)
+    }
+
+    /// Fills the address with a server discovery found.
+    public func pick(_ server: DiscoveredServer) {
+        serverURLInput = server.address.absoluteString
+    }
+
     /// Discovery runs only while the sign-in screen is up: the call triggers the iOS Local Network
     /// permission prompt here (not mid-library browse), and ending the calling task stops it.
     /// Retries catch a late grant during the permission alert. Fills the server field from the
     /// first server found, whenever it lands — discovery races the permission prompt.
     public func discoverServers() async {
         let activations = app.lifecycle.activations
-        discovery.start(retries: 3, retryInterval: .seconds(2))
+        discovery.start(retries: 3)
         defer { discovery.stop() }
         await withDiscardingTaskGroup { group in
             group.addTask { await self.prefillFromDiscovery() }
@@ -151,7 +171,8 @@ public final class LoginViewModel {
         )
     }
 
-    public static func normalize(_ input: String) -> URL? {
+    /// The address as typed, with https when it names no scheme. Nil when it names no host.
+    nonisolated static func normalize(_ input: String) -> URL? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let withScheme: String

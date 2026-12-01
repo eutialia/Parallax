@@ -5,7 +5,7 @@ import Testing
 
 /// Authored ASS scripts as fansub tools write them: either line ending, the Format columns in
 /// any order, fonts nobody ships, and dialogue that mixes scripts and changes font inline.
-@Suite("Authored font substitution")
+@Suite("Authored font substitution", .timeLimit(.minutes(1)))
 struct AuthoredFontSubstitutionProperties {
 
     private static let cases = 300
@@ -161,6 +161,52 @@ struct AuthoredFontSubstitutionProperties {
         }
     }
 
+    private static let inlinePieces = [
+        "Hello", "这是简体", "これは", "สวัสดี", " ", "\\N", "\\", "{\\i1}", "{\\fn}", "{\\r}", "{\\rAlt}", "{\\b1\\fnArial}",
+        "{\\fnSimHei}", "{\\fn@MS Mincho}", "{\\fnTimes New Roman\\i1}", "{\\fnArial\\fnSimSun}",
+    ]
+
+    private static let cjkFaces = Set(CJKFontPlan.Language.allCases.flatMap { language in
+        SubtitleFontBundle.Design.allCases.map { SubtitleFontBundle.family(design: $0, script: .cjk(language)) }
+    })
+
+    /// Each font a field changes to by name, with the text shown until the font changes again.
+    /// Of two names in one block, the second is the one in force.
+    private static func inlineFonts(in field: String) -> [(name: String, text: String)] {
+        var fonts: [(name: String, text: String)] = []
+        var open: (name: String, text: String)?
+        for token in SubtitleFontTagger.tokenize(field) {
+            switch token {
+            case .override(let block) where block.contains("\\fn") || block.contains("\\r"):
+                if let open { fonts.append(open) }
+                let name = block.dropFirst().dropLast().components(separatedBy: "\\fn").last.map { $0.prefix { $0 != "\\" } } ?? ""
+                open = block.contains("\\fn") && !name.isEmpty ? (String(name), "") : nil
+            case .character(let character): open?.text.append(character)
+            case .override, .escaped, .lineBreak: break
+            }
+        }
+        if let open { fonts.append(open) }
+        return fonts
+    }
+
+    @Test("an inline font change draws from the track's CJK face when the text under it holds CJK, and from a Latin face when it holds none")
+    func inlineFontsFollowTheirText() {
+        var random = SeededGenerator(seed: 0x69_6E6C)
+        for run in 0..<Self.cases {
+            let field = (0..<Int.random(in: 1...10, using: &random)).map { _ in Self.inlinePieces.randomElement(using: &random)! }.joined()
+            let plan = SubtitleFontPlan.build(
+                lines: SubtitleFontTagger.plainLines(of: field) + ["这是简体"], styleFamily: SubtitleFontBundle.sansFamily,
+                languageHint: Self.hints.randomElement(using: &random)!)
+
+            let out = AuthoredFontSubstitution.substitutedInlineNames(in: field, plan: plan)
+
+            for font in Self.inlineFonts(in: out) {
+                let holdsCJK = font.text.unicodeScalars.contains { CJKFontPlan.isCJKScalar($0.value) }
+                #expect(Self.cjkFaces.contains(Self.unmarked(font.name)) == holdsCJK, "run \(run): \(field.debugDescription) -> \(out.debugDescription)")
+            }
+        }
+    }
+
     @Test("the fonts read off a script are the ones its styles and its inline changes name")
     func requestedFamiliesAreTheOnesNamed() {
         var random = SeededGenerator(seed: 0x72_6571)
@@ -168,6 +214,44 @@ struct AuthoredFontSubstitutionProperties {
             let script = Self.script(&random)
 
             #expect(ASSScriptScan.requestedFamilies(in: script.text) == script.fonts, "run \(run): \(script.text.debugDescription)")
+        }
+    }
+
+    private static let sansWords = ["Sans", "Gothic", "ゴシック", "黑体", "黒", "고딕", "돋움", "굴림", "Hei", "Heiti", "YaHei"]
+    private static let serifWords = [
+        "Serif", "Mincho", "SimSun", "Songti", "Myeongjo", "明朝", "宋体", "細明體", "바탕",
+        "Song", "Ming", "Times", "Georgia", "Garamond", "Roman", "Batang",
+    ]
+    /// Words that mean neither, some of them a serif or sans word with letters around it.
+    private static let otherWords = [
+        "Arial", "Open", "Pro", "N", "MS", "FZ", "Lan", "Ting", "W3", "Std", "Light",
+        "Songbird", "Flaming", "Fahrenheit", "Romance", "Timeless",
+    ]
+
+    /// A font name as foundries spell one: words glued, or apart on a space, hyphen or underscore.
+    /// Words in a script with no capitals are never glued, since nothing would mark where one ends.
+    private static func fontName(_ words: [String], _ random: inout SeededGenerator) -> String {
+        words.dropFirst().reduce(words[0]) { name, word in
+            let latin = { (text: String) in text.unicodeScalars.allSatisfy(\.isASCII) }
+            let glue = latin(word) && latin(String(name.last!)) ? ["", " ", "-", "_"] : [" ", "-", "_"]
+            return name + glue.randomElement(using: &random)! + word
+        }
+    }
+
+    @Test("a font name holding a sans word means sans whatever serif word it also holds, one holding only serif words means serif, any other means sans, and a leading @ changes nothing")
+    func fontNamesKeepTheirDesign() {
+        var random = SeededGenerator(seed: 0x64_7367)
+        for run in 0..<Self.cases {
+            let words = (0..<Int.random(in: 1...4, using: &random)).map { _ in
+                [Self.sansWords, Self.serifWords, Self.otherWords, Self.otherWords].randomElement(using: &random)!.randomElement(using: &random)!
+            }
+            let name = Self.fontName(words, &random)
+
+            let expected: SubtitleFontBundle.Design = words.contains(where: Self.sansWords.contains) ? .sans
+                : words.contains(where: Self.serifWords.contains) ? .serif : .sans
+
+            #expect(AuthoredFontSubstitution.design(forAuthoredName: name) == expected, "run \(run): \(name)")
+            #expect(AuthoredFontSubstitution.design(forAuthoredName: "@" + name) == expected, "run \(run): @\(name)")
         }
     }
 }

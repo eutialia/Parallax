@@ -19,7 +19,7 @@ struct SMBBrowseScenarios {
         FileEntry(name: name, isDirectory: true, size: 0, modifiedAt: nil)
     }
 
-    @Test("browsing a share lists folders above films in the chosen order, and opening a folder lists what's inside")
+    @Test("browsing a share lists folders above films in the chosen order, and a folder tapped at the root or deeper opens what's inside it")
     func browsingListsFoldersAndFilesInOrder() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([
@@ -28,20 +28,42 @@ struct SMBBrowseScenarios {
             Self.file("Brazil.avi", modified: 200, created: 20),
         ], share: "Media")
         world.nas.setFolder([Self.file("Ran.mkv"), Self.file("Ikiru.mkv")], share: "Media", path: "Movies")
+        world.nas.setFolder([Self.folder("Severance")], share: "Media", path: "Shows")
+        world.nas.setFolder([Self.file("Severance S1E1.mkv")], share: "Media", path: "Shows/Severance")
 
         let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { !root.isLoading }
         #expect(root.folders.map(\.name) == ["Movies", "Shows"])
         #expect(root.media.map(\.displayTitle) == ["Alien", "Brazil", "Heat"])
 
+        #expect(root.sortMenu.fields.map(\.title) == ["Name", "Date Modified", "Date Created"])
+        #expect(root.sortMenu.directions.map(\.title) == ["Newest", "Oldest"])
+        #expect(root.sortMenu.fieldTitle == "Date Created")
+
         root.sortField = .dateModified
         try await world.until { root.media.map(\.displayTitle) == ["Heat", "Brazil", "Alien"] }
+        #expect(root.sortMenu.directions.map(\.title) == ["Newest", "Oldest"])
+        #expect(root.sortMenu.direction == .descending)
+        #expect(root.sortMenu.fieldTitle == "Date Modified")
+        root.sortField = .name
+        try await world.until { root.media.map(\.displayTitle) == ["Alien", "Brazil", "Heat"] }
+        #expect(root.sortMenu.directions.map(\.title) == ["A to Z", "Z to A"])
+        #expect(root.sortMenu.directions.map(\.systemImage) == ["a.square", "z.square"])
+        #expect(root.sortMenu.direction == .ascending)
         #expect(root.folders.map(\.name) == ["Movies", "Shows"])
 
-        let movies = await world.openFileFolder(AppWorld.smbRef, share: "Media", path: "Movies")
+        let movies = await world.openFileFolder(root.path.child(named: "Movies"))
         try await world.until { !movies.isLoading }
         #expect(movies.folders.isEmpty)
         #expect(movies.media.map(\.displayTitle) == ["Ikiru", "Ran"])
+
+        let shows = await world.openFileFolder(root.path.child(named: "Shows"))
+        try await world.until { !shows.isLoading }
+        let severance = await world.openFileFolder(shows.path.child(named: try #require(shows.folders.first).name))
+        try await world.until { !severance.isLoading }
+        #expect(severance.path == FileBrowsePath(ref: AppWorld.smbRef, share: "Media", path: "Shows/Severance"))
+        #expect([root, movies, severance].map(\.path.isShareRoot) == [true, false, false])
+        #expect(severance.media.map(\.displayTitle) == ["Severance S1E1"])
     }
 
     @Test("a server whose saved password is gone shows the terminal credential state, and entering it again brings browsing back")
@@ -59,7 +81,7 @@ struct SMBBrowseScenarios {
         #expect(!root.isStalled)
 
         var recovered = false
-        let recovery = world.app.makePasswordRecovery(id: AppWorld.smbRef.id, data: .smb(AppWorld.smbServer)) { recovered = true }
+        let recovery = world.app.makePasswordRecovery(id: root.path.ref.id, data: root.path.ref.data) { recovered = true }
         recovery.password = "hunter3"
         recovery.submit()
         try await world.until { !recovery.isVerifying }
@@ -93,7 +115,7 @@ struct SMBBrowseScenarios {
         #expect(level.setup == .open)
     }
 
-    @Test("tapping a film asks the player to play it, resolved to a bridged URL that carries no credentials")
+    @Test("tapping a film asks the player to play it, from a bridged URL that carries no credentials")
     func tappingAFilmPlaysTheResolvedItem() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         world.nas.setFolder([Self.file("Heat.mp4"), Self.file("Heat.en.srt")], share: "Media", path: "Movies")
@@ -109,11 +131,10 @@ struct SMBBrowseScenarios {
         }
         #expect(item.displayTitle == "Heat")
         #expect(ref == AppWorld.smbRef)
-        let resolved = try await world.app.services.filePlaybackResolver.resolve(item, ref: ref)
-        #expect(resolved.url.scheme == "http")
-        #expect(resolved.url.lastPathComponent == "Heat.mp4")
-        #expect(!resolved.url.absoluteString.contains("hunter2"))
-        #expect(resolved.subtitleURLs.values.map(\.absoluteString) == [ShareFileURL.make(share: "Media", path: "Movies/Heat.en.srt").absoluteString])
-        await resolved.cleanup()
+        try await world.openPlayer()
+        let url = try #require(world.engine.loadedAssets.last?.url)
+        #expect(url.scheme == "http")
+        #expect(url.lastPathComponent == "Heat.mp4")
+        #expect(!url.absoluteString.contains("hunter2"))
     }
 }

@@ -115,11 +115,13 @@ struct MediaDeliveryHTTPTests {
         }
     }
 
-    @Test("Open-ended Range serves from the offset to EOF, 206")
-    func openEndedRangeServesToEOF() async throws {
+    /// A range may end past the file, as a client asking for a fixed-size chunk at its end does.
+    @Test("A Range open-ended or ending past EOF serves from the offset to EOF, 206", arguments: [nil, 1, 10_000] as [Int?])
+    func openEndedRangeServesToEOF(pastTheEnd: Int?) async throws {
         try await withDirect { url, data, _ in
             let start = data.count - 576
-            let (body, response) = try await ephemeralHTTPSession().data(for: Self.ranged(url, "\(start)-"))
+            let end = pastTheEnd.map { String(data.count - 1 + $0) } ?? ""
+            let (body, response) = try await ephemeralHTTPSession().data(for: Self.ranged(url, "\(start)-\(end)"))
             let http = try #require(response as? HTTPURLResponse)
             #expect(http.statusCode == 206)
             #expect(http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(data.count - 1)/\(data.count)")

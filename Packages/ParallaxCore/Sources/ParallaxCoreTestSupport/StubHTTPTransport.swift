@@ -91,7 +91,7 @@ public final class StubHTTPTransport: Observable, @unchecked Sendable {
     private var queuedReplies: [Reply] = []
     private var fallbackReply = Reply()
     private var responder: (@Sendable (Exchange) -> Reply)?
-    private var holds: (@Sendable (String) -> Bool)?
+    private var holds: (@Sendable (URL) -> Bool)?
     private var heldDeliveries: [(URLError.Code?) -> Void] = []
     /// Tells `Observations` the parked requests changed, so a wait on `heldReplyCount` re-reads it.
     private let registrar = ObservationRegistrar()
@@ -140,6 +140,11 @@ public final class StubHTTPTransport: Observable, @unchecked Sendable {
     /// Parks every request whose path `holds` accepts, from now on, unanswered, until
     /// `releaseReplies()`. Lets a test look at what the client shows while the network is still out.
     public func holdReplies(where holds: @escaping @Sendable (_ path: String) -> Bool = { _ in true }) {
+        holdReplies(toURLs: { holds($0.path) })
+    }
+
+    /// Parks every request whose URL, query included, `holds` accepts, as `holdReplies(where:)` does.
+    public func holdReplies(toURLs holds: @escaping @Sendable (URL) -> Bool) {
         lock.withLock { self.holds = holds }
     }
 
@@ -188,10 +193,10 @@ public final class StubHTTPTransport: Observable, @unchecked Sendable {
         Task { @MainActor in registrar.withMutation(of: self, keyPath: \.heldReplyCount) {} }
     }
 
-    /// Keeps `delivery` for `releaseReplies()` when replies to `path` are held. False means answer now.
-    fileprivate func park(_ path: String, _ delivery: @escaping (URLError.Code?) -> Void) -> Bool {
+    /// Keeps `delivery` for `releaseReplies()` when replies to `url` are held. False means answer now.
+    fileprivate func park(_ url: URL, _ delivery: @escaping (URLError.Code?) -> Void) -> Bool {
         let parked = lock.withLock {
-            guard holds?(path) == true else { return false }
+            guard holds?(url) == true else { return false }
             heldDeliveries.append(delivery)
             return true
         }
@@ -331,7 +336,7 @@ final class StubURLProtocol: URLProtocol {
         // A held reply is delivered back on this loading thread's run loop: the client expects
         // its callbacks on the thread that called `startLoading`.
         let runLoop = CFRunLoopGetCurrent()
-        let parked = transport.park(url.path) { failure in
+        let parked = transport.park(url) { failure in
             CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) { deliver(failure) }
             CFRunLoopWakeUp(runLoop)
         }

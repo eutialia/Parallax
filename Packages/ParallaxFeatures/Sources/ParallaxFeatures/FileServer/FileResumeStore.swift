@@ -29,6 +29,8 @@ public nonisolated struct FileResumeKey: Hashable, Sendable {
 /// from off-main, and the VM's beat handler fire-and-forgets writes into it.
 public actor FileResumeStore {
     private let defaults: UserDefaults
+    /// Stamps each save, which orders eviction.
+    private let now: @Sendable () -> Date
 
     /// Storage shape: one dictionary under `file.resume.v2`, entry per server and item —
     /// `["pos": seconds, "at": epochSeconds]`. `at` orders LRU eviction.
@@ -36,15 +38,13 @@ public actor FileResumeStore {
     /// Where SMB positions were kept by item alone, before they carried their server. The first
     /// SMB server to ask for one takes it.
     private static let itemOnlyKey = "smb.resume.v1"
-    /// The resume policy's three numbers. Internal rather than private so the tests assert against
-    /// the values the store actually applies instead of re-typing them — a retune then shows up as a
-    /// deliberate edit here, not as a silently-still-green test.
     static let maxEntries = 500
     static let minimumProgressSeconds: Double = 5
     static let completionFraction: Double = 0.95
 
-    public init(defaults: UserDefaults) {
+    public init(defaults: UserDefaults, now: @escaping @Sendable () -> Date) {
         self.defaults = defaults
+        self.now = now
     }
 
     /// The saved resume offset, or nil when the item has none (never saved,
@@ -70,31 +70,34 @@ public actor FileResumeStore {
         return entry
     }
 
-    /// Applies the resume rules: below the 5s floor → clear; at ≥95% of a known
-    /// duration → clear (finished); otherwise write, evicting the oldest entries
-    /// past the LRU cap.
+    /// Writes the position when `keeps` it, evicting the oldest entries past the cap, and clears the
+    /// entry otherwise.
     public func save(position: CMTime, duration: CMTime?, for key: FileResumeKey) {
         let seconds = CMTimeGetSeconds(position)
-        guard seconds.isFinite, seconds >= Self.minimumProgressSeconds else {
+        let total = duration.flatMap { $0.isNumeric ? CMTimeGetSeconds($0) : nil }
+        guard Self.keeps(position: seconds, of: total) else {
             clear(key)
             return
         }
-        if let duration, duration.isNumeric {
-            let total = CMTimeGetSeconds(duration)
-            if total > 0, seconds / total >= Self.completionFraction {
-                clear(key)
-                return
-            }
-        }
         var all = entries()
-        all[key.stored] = ["pos": seconds, "at": Date.now.timeIntervalSince1970]
-        if all.count > Self.maxEntries {
-            let overflow = all.count - Self.maxEntries
-            for (key, _) in all.sorted(by: { ($0.value["at"] ?? 0) < ($1.value["at"] ?? 0) }).prefix(overflow) {
-                all.removeValue(forKey: key)
-            }
-        }
-        defaults.set(all, forKey: Self.key)
+        all[key.stored] = ["pos": seconds, "at": now().timeIntervalSince1970]
+        defaults.set(Self.newest(Self.maxEntries, of: all), forKey: Self.key)
+    }
+
+    /// Whether a position `seconds` into a file `duration` seconds long is worth resuming: at or past
+    /// the floor, and short of the completion fraction when the duration is known. An unknown
+    /// duration never clears, so an incomplete file's estimated runtime cannot wipe real progress.
+    nonisolated static func keeps(position seconds: Double, of duration: Double?) -> Bool {
+        guard seconds.isFinite, seconds >= minimumProgressSeconds else { return false }
+        guard let duration, duration > 0 else { return true }
+        return seconds / duration < completionFraction
+    }
+
+    /// The `cap` most recently stamped of `entries`.
+    nonisolated static func newest(_ cap: Int, of entries: [String: [String: Double]]) -> [String: [String: Double]] {
+        guard entries.count > cap else { return entries }
+        return Dictionary(
+            uniqueKeysWithValues: entries.sorted { ($0.value["at"] ?? 0) > ($1.value["at"] ?? 0) }.prefix(cap).map { ($0.key, $0.value) })
     }
 
     public func clear(_ key: FileResumeKey) {

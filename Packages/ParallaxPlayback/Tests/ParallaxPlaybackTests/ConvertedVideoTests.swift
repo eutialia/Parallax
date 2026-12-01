@@ -1,15 +1,14 @@
+// No end reaches: a device with no HEVC encoder, and a keyframe that a read after a seek gives no presentation time.
 import Foundation
 import ParallaxCore
 import Testing
 @testable import ParallaxPlayback
 
-/// What no test host shows: a device with no HEVC encoder, and a keyframe a read gives no
-/// presentation time.
 @Suite("Converted video")
 struct ConvertedVideoTests {
     @Test("a file whose video has to be converted is refused by name on a device with no HEVC encoder")
     func noEncoderRefusesTheFile() async throws {
-        let demuxer = try await BridgeFixture.demuxer("numbered-vp9")
+        let demuxer = try await MediaDemuxer.open(InMemoryRandomAccessReader(data: BridgeFixture.data("numbered-vp9")))
 
         await #expect(throws: BridgeRefusal.videoEncoder(name: "vp9 Profile 0")) {
             _ = try await BridgePlan(reading: demuxer, support: BridgeFixture.fewestDecoders, showsHDR: true) { _ in

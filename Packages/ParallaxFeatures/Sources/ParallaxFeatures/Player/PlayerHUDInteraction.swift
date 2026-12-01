@@ -24,7 +24,7 @@ nonisolated public struct PlayerPanel: Hashable, Sendable {
     public let kind: PlayerTrackMenuKind
     private let token = UUID()
 
-    public init(kind: PlayerTrackMenuKind) { self.kind = kind }
+    init(kind: PlayerTrackMenuKind) { self.kind = kind }
 }
 
 /// The menus open inside the mounted HUD: a track panel or the debug sheet. One owner — the
@@ -32,10 +32,10 @@ nonisolated public struct PlayerPanel: Hashable, Sendable {
 /// facts the controls draw from are the same storage. The panels die with the controls; whoever
 /// unmounts them owns resetting this.
 public struct PlayerHUDInteraction: Equatable, Sendable {
-    public var panel: PlayerPanel?
-    public var debugOpen = false
+    public internal(set) var panel: PlayerPanel?
+    public internal(set) var debugOpen = false
 
-    public init() {}
+    init() {}
 
     /// A panel or the debug sheet owns the screen.
     public var menuOpen: Bool { panel != nil || debugOpen }

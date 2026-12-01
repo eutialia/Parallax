@@ -33,10 +33,6 @@ struct ShieldedJellyfinClient: Sendable {
         try await shielded { [client] in try await client.signIn(quickConnectSecret: quickConnectSecret) }
     }
 
-    func signOut() async throws {
-        try await shielded { [client] in try await client.signOut() }
-    }
-
     func url(with request: Request<some Any>, queryAPIKey: Bool) -> URL? {
         client.url(with: request, queryAPIKey: queryAPIKey)
     }

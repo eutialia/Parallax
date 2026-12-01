@@ -1,9 +1,9 @@
 import Foundation
 import NaturalLanguage
 
-/// Recovers the text of a fansub script that predates UTF-8.
+/// Recovers the text of a subtitle file that predates UTF-8, authored or converted.
 ///
-/// GBK/GB18030, Big5, Shift_JIS and EUC-KR files are still everywhere, and
+/// GBK/GB18030, Big5, Shift_JIS, EUC-KR and Windows-1252 files are still everywhere, and
 /// handing their raw bytes to libass' own iconv path renders them — but past
 /// our font machinery: the substitution pre-pass cannot parse them, so every
 /// style collapses onto `default_family` and every line onto the bare (Japanese)
@@ -24,6 +24,10 @@ enum ASSTextEncoding {
         /// The languages this encoding exists to carry. A decode whose text
         /// reads as anything else is mojibake by definition.
         let languages: Set<NLLanguage>
+        /// How sure the recognizer must be. A single-byte encoding decodes any bytes into
+        /// some Latin letters, and the recognizer names a language for them at low
+        /// confidence; only a high score says the letters were words.
+        var minimumConfidence = 0.0
     }
 
     static let candidates: [Candidate] = [
@@ -33,6 +37,14 @@ enum ASSTextEncoding {
         Candidate(
             encoding: encoding(.GB_18030_2000),
             languages: [.simplifiedChinese, .traditionalChinese]
+        ),
+        // Last: a single-byte encoding decodes nearly any bytes, so it may only claim a file
+        // that none of the double-byte ones does.
+        Candidate(
+            encoding: .windowsCP1252,
+            languages: [.english, .french, .german, .spanish, .italian, .portuguese, .dutch,
+                        .danish, .swedish, .norwegian, .finnish, .catalan],
+            minimumConfidence: 0.9
         ),
     ]
 
@@ -76,8 +88,9 @@ enum ASSTextEncoding {
         let sample = data.prefix(scoringSampleBytes)
         for candidate in candidates {
             guard let scored = decode(sample, as: candidate.encoding),
-                  let language = dominantLanguage(of: scored),
+                  let (language, confidence) = dominantLanguage(of: scored),
                   candidate.languages.contains(language),
+                  confidence >= candidate.minimumConfidence,
                   // The sample may have been cut mid-character; the text handed
                   // on is always a decode of the whole file.
                   let full = String(data: data, encoding: candidate.encoding)
@@ -106,16 +119,17 @@ enum ASSTextEncoding {
 
     /// Scored on the DIALOGUE only: an ASS script's headers, timecodes and
     /// style rows are ASCII whatever the encoding, and they dilute a short
-    /// track's evidence into noise.
-    private static func dominantLanguage(of script: String) -> NLLanguage? {
+    /// track's evidence into noise. An SRT or WebVTT file has no Dialogue line
+    /// and is scored whole.
+    private static func dominantLanguage(of script: String) -> (NLLanguage, Double)? {
         let dialogue = ASSScriptScan.scan(script: script).plainLines.joined(separator: "\n")
         let sample = dialogue.isEmpty ? script : dialogue
         guard !sample.isEmpty else { return nil }
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(sample)
         return recognizer.languageHypotheses(withMaximum: 1)
-            .max(by: { $0.value < $1.value })?
-            .key
+            .max(by: { $0.value < $1.value })
+            .map { ($0.key, $0.value) }
     }
 
     /// Enough bytes for the recognizer to settle on any real script.

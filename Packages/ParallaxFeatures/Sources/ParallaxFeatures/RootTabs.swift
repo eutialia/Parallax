@@ -1,0 +1,97 @@
+/// One tab of a navigation root.
+public nonisolated enum AppTab: Hashable, Sendable {
+    case home, library, search, settings
+    case collection(LibraryRef)
+    /// The cross-library Favorites grid: a virtual library, not a server collection.
+    case favorites
+
+    /// Tabs the sidebar's Libraries section lists.
+    public var isLibrary: Bool {
+        switch self {
+        case .collection, .favorites: true
+        case .home, .library, .search, .settings: false
+        }
+    }
+
+    /// Home, if this tab is a library collection no longer in `entries`, so a root never sits on a gone tab.
+    public func snappedIfStale(against entries: [LibraryEntry]) -> AppTab {
+        if case .collection(let ref) = self, !entries.contains(where: { $0.id == ref }) { return .home }
+        return self
+    }
+
+    /// The tab to keep when the root crosses between the sidebar and the compact tab bar. Library and
+    /// Settings exist only as compact tabs, and the per-library tabs only in the sidebar.
+    public func snapped(toSidebar isSidebar: Bool) -> AppTab {
+        if isSidebar { return self == .settings || self == .library ? .home : self }
+        return isLibrary ? .library : self
+    }
+}
+
+/// Which tabs a navigation root offers, for the layout it draws.
+public nonisolated struct RootTabs: Equatable, Sendable {
+    public enum Layout: Sendable {
+        /// iPhone, and iPad at compact width: a bottom tab bar.
+        case compact
+        /// iPad at regular width: the sidebar, with Settings in its footer.
+        case sidebar
+        /// Apple TV: the sidebar, with Settings as a tab.
+        case tv
+    }
+
+    /// The iPhone's card-list browser. The sidebar's library tabs are the browser elsewhere.
+    public let showsLibrary: Bool
+    /// Search is Jellyfin-backed: a file server has no index to search.
+    public let showsSearch: Bool
+    /// Favorites are a Jellyfin concept, listed top-level because they span servers. The iPhone's card
+    /// list carries its own Favorites card instead.
+    public let showsFavorites: Bool
+    public let showsSettings: Bool
+    /// One titled section of library tabs per server.
+    public let showsLibrarySections: Bool
+
+    public init(layout: Layout, hasSearchableSource: Bool, hasJellyfinSource: Bool) {
+        showsLibrary = layout == .compact
+        showsSearch = hasSearchableSource
+        showsFavorites = layout != .compact && hasJellyfinSource
+        showsSettings = layout != .sidebar
+        showsLibrarySections = layout != .compact
+    }
+
+    public static let homeTitle = "Home"
+    public static let libraryTitle = "Library"
+    public static let favoritesTitle = "Favorites"
+    public static let settingsTitle = "Settings"
+}
+
+/// The tab a root has selected, and the library last opened from its sidebar: the one library the
+/// collapsed iPad tab bar shows, Apple Music style. In memory only.
+public nonisolated struct RootTabSelection: Equatable, Sendable {
+    public private(set) var selected: AppTab = .home
+    public private(set) var lastVisitedLibrary: AppTab?
+
+    public init() {}
+
+    /// Records the last library in the same write as the selection, so the collapsed bar gains the
+    /// library on the frame the selection lands rather than one later.
+    public mutating func select(_ tab: AppTab) {
+        selected = tab
+        if tab.isLibrary { lastVisitedLibrary = tab }
+    }
+
+    public mutating func snapIfStale(against entries: [LibraryEntry]) {
+        selected = selected.snappedIfStale(against: entries)
+    }
+
+    public mutating func crossLayout(toSidebar isSidebar: Bool) {
+        selected = selected.snapped(toSidebar: isSidebar)
+    }
+
+    /// Whether `tab`, a library, shows in the collapsed tab bar.
+    public func showsInTabBar(_ tab: AppTab) -> Bool { tab == lastVisitedLibrary }
+}
+
+extension AppModel {
+    public func rootTabs(layout: RootTabs.Layout) -> RootTabs {
+        RootTabs(layout: layout, hasSearchableSource: router.hasSearchableSource, hasJellyfinSource: libraries.hasJellyfinSource)
+    }
+}

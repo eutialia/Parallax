@@ -508,7 +508,7 @@ actor MediaDemuxer {
     /// time, lands on, handed to `sink` until it is satisfied. That keyframe is at or before
     /// `time` in a container with an index. In one without (TS, PS) the seek lands on a packet
     /// before `time` and the keyframe is the first read from there, at most one past `time`.
-    /// A sink that is never satisfied is handed packets up to the first keyframe `videoRunOn`
+    /// A sink that is never satisfied is handed packets up to the first keyframe `VideoSpanRead.runOn`
     /// after the one the read starts at.
     func readVideo(fromKeyframeNear time: Int64, into sink: some PacketSink) throws {
         try seek(toVideoTick: av_rescale_q(time, Self.nanoseconds, timeBase(of: videoStream)))
@@ -520,7 +520,7 @@ actor MediaDemuxer {
             guard Int(packet.pointee.stream_index) == videoStream else { continue }
             if packet.pointee.flags & AV_PKT_FLAG_KEY != 0 {
                 let time = spanTime(of: packet)
-                if started, let startTime, let time, time - startTime >= Self.videoRunOn { return }
+                if started, let startTime, let time, time - startTime >= VideoSpanRead.runOn { return }
                 if !started { (started, startTime) = (true, time) }
             }
             guard started, let demuxed = demuxed(packet) else { continue }
@@ -529,25 +529,18 @@ actor MediaDemuxer {
         }
     }
 
-    /// The read goes on past the upper keyframe while the sink is not satisfied, up to the
-    /// first keyframe `videoRunOn` later: a decoder that gives nothing more must not read the
-    /// rest of the file.
     private func readVideo(from lowerTime: Int64, to upperTime: Int64, into sink: some PacketSink) throws {
-        var started = false
-        var passedUpper = false
+        var span = VideoSpanRead(from: lowerTime, to: upperTime)
         while let packet = try nextPacket() {
             defer { av_packet_unref(packet) }
             if sink.isCancelled { throw CancellationError() }
-            if passedUpper, sink.isSatisfied { return }
-            guard Int(packet.pointee.stream_index) == videoStream else { continue }
-            if packet.pointee.flags & AV_PKT_FLAG_KEY != 0, let time = spanTime(of: packet) {
-                if time >= upperTime {
-                    if sink.isSatisfied || time - upperTime >= Self.videoRunOn { return }
-                    passedUpper = true
-                }
-                if time >= lowerTime { started = true }
+            let isVideo = Int(packet.pointee.stream_index) == videoStream
+            let keyframeTime = isVideo && packet.pointee.flags & AV_PKT_FLAG_KEY != 0 ? spanTime(of: packet) : nil
+            switch span.next(isVideo: isVideo, keyframeTime: keyframeTime, satisfied: sink.isSatisfied) {
+            case .stop: return
+            case .skip: continue
+            case .take: if let demuxed = demuxed(packet) { try sink.accept(demuxed) }
             }
-            if started, let demuxed = demuxed(packet) { try sink.accept(demuxed) }
         }
     }
 
@@ -882,10 +875,6 @@ actor MediaDemuxer {
     }
 
     private static let audioSearchLimit = 4 << 20
-    /// Nanoseconds a video read goes on past its span for a sink that decodes. A decoder holds
-    /// back the pictures it is still reordering and those its threads are working on, a second
-    /// of video at most.
-    private static let videoRunOn: Int64 = 2_000_000_000
     /// Nanoseconds. Muxers store a stream's packets within a cluster of the video they play
     /// with, and a cluster holds five seconds at most.
     private static let interleaveLimit: Int64 = 5_000_000_000

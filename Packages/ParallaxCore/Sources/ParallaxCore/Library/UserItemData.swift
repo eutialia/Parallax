@@ -41,14 +41,13 @@ public struct UserItemData: Sendable, Hashable, Codable {
     /// hasn't started or there's no runtime to divide by.
     public func playedFraction(runtime: Duration?) -> Double? {
         guard playbackPositionTicks > 0 else { return nil }
-        return playedFraction(runtimeTicks: runtime.map { Int64($0.components.seconds) * 10_000_000 })
+        return playedFraction(runtimeTicks: runtime.map { Int64($0 / .nanoseconds(100)) })
     }
 
     /// Whole minutes left in the item; nil when runtime is unknown or fully watched.
     public func remainingMinutes(runtime: Duration?) -> Int? {
         guard let runtime else { return nil }
         let totalSeconds = runtime.components.seconds
-        guard totalSeconds > 0 else { return nil }
         let positionSeconds = playbackPositionTicks / 10_000_000
         let remaining = max(0, totalSeconds - positionSeconds)
         guard remaining > 0 else { return nil }

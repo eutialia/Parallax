@@ -30,13 +30,15 @@ struct ParallaxApp: App {
         // FIRST, before dependencies: the retained log has to be open before anything it might want
         // to record runs, and arming `CrashSentinel` early is the difference between a crash during
         // startup leaving a stack behind and leaving nothing.
-        DiagnosticsLog.start()
+        let environment = AppEnvironment.live()
+        environment.diagnosticsLog.becomeProcessLog()
+        environment.diagnosticsLog.start()
         AppDiagnostics.lifecycle.mark("launch")
 
         Task.detached(priority: .utility) { RetiredCaches.prune() }
         SubtitleFontBundle.warmUp()
 
-        let app = AppModel(environment: .live())
+        let app = AppModel(environment: environment)
         _app = State(initialValue: app)
     }
 
@@ -89,7 +91,7 @@ struct ParallaxApp: App {
             .measuresHeroViewport()
             // Unconditional scene-phase record for the retained log — see the modifier for why the
             // per-screen refresh modifiers can't stand in for it.
-            .recordsScenePhaseForDiagnostics()
+            .recordsScenePhaseForDiagnostics(into: app.services.diagnosticsLog)
             .forwardsScenePhase(to: app.lifecycle)
             .task {
                 await app.bootstrap()

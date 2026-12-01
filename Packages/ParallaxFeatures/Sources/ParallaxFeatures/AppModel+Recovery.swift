@@ -117,13 +117,15 @@ extension AppModel {
     /// resumes, `recoverStalledScreens` may already have listed a stalled level back to health on
     /// the same edge, and a re-list then would list it twice.
     ///
-    /// Held while the player is up: on iOS the player is an overlay, so the level stays mounted and
-    /// a flush plus re-list would run over the very uplink the stream is using.
+    /// Held while the player is up, and run once it is gone: on iOS the player is an overlay, so
+    /// the level stays mounted and a flush plus re-list would run over the very uplink the stream
+    /// is using.
     func refreshSMBLevelsOnForeground() async {
         var seen = 0
-        for await returns in Observations({ self.lifecycle.foregroundReturns }) where returns != seen {
+        for await (returns, playerUp) in Observations({
+            (self.lifecycle.foregroundReturns, self.playback.isPlayerPresent)
+        }) where returns != seen && !playerUp {
             seen = returns
-            guard !playback.isPlayerPresent else { continue }
             let onScreen = fileLevels.compactMap(\.level).filter(\.isOnScreen)
             guard !onScreen.isEmpty else { continue }
             let healthy = onScreen.filter { $0.setup == .open && !$0.isStalled && !$0.isLoading }

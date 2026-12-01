@@ -5,7 +5,7 @@ import Testing
 
 /// Which font files a track loads. libass keeps every file it is given for the life of the
 /// process, so a track must load the files its families live in and no others.
-@Suite("Font files for a track")
+@Suite("Font files for a track", .timeLimit(.minutes(1)))
 struct FontFilesProperties {
 
     private static let cases = 300

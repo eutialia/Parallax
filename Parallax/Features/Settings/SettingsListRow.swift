@@ -74,6 +74,8 @@ struct SettingsRowLabel: View {
         .tvFocusListRow()
         // Read title + subtitle + value + accessory as ONE VoiceOver element rather than separate stops.
         .accessibilityElement(children: .combine)
+        // The checkmark is only a glyph; the trait is what tells VoiceOver the row is the chosen one.
+        .accessibilityAddTraits(accessory == .checkmark ? .isSelected : [])
     }
 
     @ViewBuilder

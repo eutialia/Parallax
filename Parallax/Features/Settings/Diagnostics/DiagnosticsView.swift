@@ -33,10 +33,11 @@ struct DiagnosticsView: View {
 
     var body: some View {
         DiagnosticsContentView(
-            sessions: model.sessions,
-            isLoggingEnabled: model.isLoggingEnabled,
+            savedRuns: model.savedRuns,
+            loggingValue: model.loggingValue,
             onToggleLogging: { model.toggleLogging() },
             onDeleteLogs: { isConfirmingClear = true },
+            export: { [model] in try await model.export() },
             onFlushSMBConnections: flushSMBConnections,
             onTriggerTestCrash: triggerTestCrash
         )
@@ -68,7 +69,7 @@ struct DiagnosticsView: View {
     private var flushSMBConnections: (() -> Void)? {
         #if DEBUG
         return {
-            Task { await app.services.flushSMBConnections() }
+            Task { await model.flushSMBConnections() }
         }
         #else
         return nil
@@ -95,10 +96,12 @@ struct DiagnosticsView: View {
 /// uses, so the layout (including the crash row, which is hard to produce on demand) renders in a
 /// `#Preview` with mock sessions.
 struct DiagnosticsContentView: View {
-    let sessions: [DiagnosticsSession]
-    let isLoggingEnabled: Bool
+    let savedRuns: DiagnosticsModel.SavedRuns
+    let loggingValue: String
     let onToggleLogging: () -> Void
     let onDeleteLogs: () -> Void
+    /// The report Share Logs hands over, read when the share is performed.
+    let export: @Sendable () async throws -> DiagnosticsExportFile
     /// Debug-only probes; both nil in Release, where the section is absent entirely.
     var onFlushSMBConnections: (() -> Void)? = nil
     var onTriggerTestCrash: (() -> Void)? = nil
@@ -152,7 +155,7 @@ struct DiagnosticsContentView: View {
             }
             .tvListRowButton()
             #else
-            ShareLink(item: DiagnosticsExport(), preview: SharePreview("Parallax Diagnostics")) {
+            ShareLink(item: DiagnosticsExport(export: export), preview: SharePreview("Parallax Diagnostics")) {
                 SettingsRowLabel(
                     systemImage: "square.and.arrow.up",
                     title: "Share Logs",
@@ -174,31 +177,29 @@ struct DiagnosticsContentView: View {
 
     @ViewBuilder
     private var sessionsSection: some View {
-        SettingsGroup(
-            title: "Saved Runs",
-            footer: sessions.isEmpty ? nil : "Newest first. The last \(DiagnosticsLog.retainedSessions) runs are kept."
-        ) {
-            if sessions.isEmpty {
-                SettingsListRow(
-                    systemImage: "doc.text",
-                    title: "No Saved Logs",
-                    value: isLoggingEnabled ? nil : "Logging off"
-                )
-            } else {
-                ForEach(sessions) { session in
-                    NavigationLink(value: SettingsView.Route.diagnosticsSession(session)) {
+        SettingsGroup(title: "Saved Runs", footer: savedRunsFooter) {
+            switch savedRuns {
+            case .none(let note):
+                SettingsListRow(systemImage: "doc.text", title: "No Saved Logs", value: note)
+            case .runs(let rows, _):
+                ForEach(rows) { row in
+                    NavigationLink(value: SettingsView.Route.diagnosticsSession(row.session)) {
                         SettingsRowLabel(
-                            systemImage: session.endedInCrash ? "exclamationmark.triangle" : "doc.text",
-                            title: Self.title(for: session),
-                            subtitle: Self.subtitle(for: session),
+                            systemImage: row.endedInCrash ? "exclamationmark.triangle" : "doc.text",
+                            title: row.title,
+                            subtitle: row.subtitle,
                             accessory: .chevron,
-                            isDestructive: session.endedInCrash
+                            isDestructive: row.endedInCrash
                         )
                     }
                     .tvListRowButton()
                 }
             }
         }
+    }
+
+    private var savedRunsFooter: String? {
+        if case .runs(_, let footer) = savedRuns { footer } else { nil }
     }
 
     @ViewBuilder
@@ -210,7 +211,7 @@ struct DiagnosticsContentView: View {
             SettingsListRow(
                 systemImage: "text.append",
                 title: "Save Logs on This Device",
-                value: isLoggingEnabled ? "On" : "Off",
+                value: loggingValue,
                 action: onToggleLogging
             )
             SettingsListRow(
@@ -220,18 +221,6 @@ struct DiagnosticsContentView: View {
                 action: onDeleteLogs
             )
         }
-    }
-
-    // MARK: - Row text
-
-    static func title(for session: DiagnosticsSession) -> String {
-        let when = session.startedAt.formatted(date: .abbreviated, time: .shortened)
-        return session.isCurrent ? "\(when) (this run)" : when
-    }
-
-    static func subtitle(for session: DiagnosticsSession) -> String {
-        let size = Int64(session.byteCount).formatted(.byteCount(style: .file))
-        return session.endedInCrash ? "Crashed · \(size)" : size
     }
 }
 
@@ -245,9 +234,14 @@ struct DiagnosticsContentView: View {
 /// asynchronous content — and it also gives the share sheet a real file, which is what AirDrop, Mail
 /// and Messages need in order to offer themselves at all.
 private struct DiagnosticsExport: Transferable {
+    let export: @Sendable () async throws -> DiagnosticsExportFile
+
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .plainText) { _ in
-            SentTransferredFile(try DiagnosticsLog.exportReport())
+        FileRepresentation(exportedContentType: .plainText) { item in
+            let file = try await item.export()
+            let url = URL.temporaryDirectory.appending(path: file.fileName)
+            try file.payload.write(to: url, options: .atomic)
+            return SentTransferredFile(url)
         }
     }
 }
@@ -258,7 +252,7 @@ private struct DiagnosticsExport: Transferable {
 #Preview("Diagnostics — with a crash") {
     NavigationStack {
         DiagnosticsContentView(
-            sessions: [
+            savedRuns: .runs([
                 DiagnosticsSession(
                     id: "a", url: URL(fileURLWithPath: "/a"),
                     startedAt: .now, byteCount: 12_400, isCurrent: true, crashSummary: nil
@@ -273,10 +267,11 @@ private struct DiagnosticsExport: Transferable {
                     startedAt: .now.addingTimeInterval(-86_400), byteCount: 4_200, isCurrent: false,
                     crashSummary: nil
                 ),
-            ],
-            isLoggingEnabled: true,
+            ].map(DiagnosticsRunRow.init), footer: "Newest first. The last 5 runs are kept."),
+            loggingValue: "On",
             onToggleLogging: {},
-            onDeleteLogs: {}
+            onDeleteLogs: {},
+            export: { DiagnosticsExportFile(fileName: "diagnostics.txt", payload: Data()) }
         )
     }
     .background(BackgroundField.style)
@@ -285,10 +280,11 @@ private struct DiagnosticsExport: Transferable {
 #Preview("Diagnostics — empty, logging off") {
     NavigationStack {
         DiagnosticsContentView(
-            sessions: [],
-            isLoggingEnabled: false,
+            savedRuns: .none(note: "Logging off"),
+            loggingValue: "Off",
             onToggleLogging: {},
-            onDeleteLogs: {}
+            onDeleteLogs: {},
+            export: { DiagnosticsExportFile(fileName: "diagnostics.txt", payload: Data()) }
         )
     }
     .background(BackgroundField.style)

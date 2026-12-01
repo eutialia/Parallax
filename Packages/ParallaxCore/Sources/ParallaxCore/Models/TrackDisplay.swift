@@ -13,7 +13,7 @@ public enum TrackDisplay {
     /// survives — "zh-Hans"/"zh-Hant" read "Chinese, Simplified"/"Chinese,
     /// Traditional" instead of collapsing to one "Chinese"; region subtags keep
     /// the plain language-code path (nobody needs "(United States)" on a chip).
-    public static func languageName(_ code: String?, locale: Locale = .current) -> String? {
+    public static func languageName(_ code: String?) -> String? {
         guard let code, !code.isEmpty else { return nil }
         let lowered = code.lowercased()
         guard lowered != "und", lowered != "mis", lowered != "zxx" else { return nil }
@@ -22,10 +22,10 @@ public enum TrackDisplay {
         let hyphenated = code.replacingOccurrences(of: "_", with: "-")
         let subtags = lowered.replacingOccurrences(of: "_", with: "-").split(separator: "-")
         if subtags.count > 1, subtags[1].count == 4,
-           let scripted = locale.localizedString(forIdentifier: hyphenated) {
+           let scripted = Locale.current.localizedString(forIdentifier: hyphenated) {
             return scripted
         }
-        return locale.localizedString(forLanguageCode: hyphenated)
+        return Locale.current.localizedString(forLanguageCode: hyphenated)
     }
 
     /// Audio codec → the name a listener knows it by (Apple's labels where one

@@ -12,16 +12,6 @@ struct SMBShareSelectionView: View {
     let model: SMBAddServerModel
     var onAdded: () -> Void
 
-    // MARK: - Derived
-
-    private var addButtonTitle: String {
-        switch model.selectedShares.count {
-        case 0: return "Add Shares"
-        case 1: return "Add 1 Share"
-        default: return "Add \(model.selectedShares.count) Shares"
-        }
-    }
-
     // MARK: - Body
 
     var body: some View {
@@ -39,12 +29,8 @@ struct SMBShareSelectionView: View {
                 #endif
 
                 SettingsGroup(title: "Shares") {
-                    ForEach(model.discoveredShares, id: \.name) { share in
-                        ShareSelectionRow(
-                            share: share,
-                            isSelected: model.selectedShares.contains(share.name),
-                            onToggle: { model.toggleShare(share.name) }
-                        )
+                    ForEach(model.shareRows) { row in
+                        ShareSelectionRow(row: row) { model.toggleShare(row.name) }
                     }
                 }
 
@@ -59,10 +45,10 @@ struct SMBShareSelectionView: View {
                 Button {
                     Task { if await model.save() { onAdded() } }
                 } label: {
-                    Text(addButtonTitle).formActionLabel(isWorking: model.isSaving)
+                    Text(model.addButtonTitle).formActionLabel(isWorking: model.isSaving)
                 }
                 .formActionButton(.solid)
-                .disabled(model.selectedShares.isEmpty || model.isSaving)
+                .disabled(!model.canSave)
                 .padding(.top, Space.s3)
             }
         }
@@ -76,20 +62,16 @@ struct SMBShareSelectionView: View {
 #if DEBUG
 #Preview("SMB share selector · rows", traits: .fixedLayout(width: 540, height: 600)) {
     let stubShares = [
-        OfferedShare(name: "Media", comment: "Movies & TV"),
-        OfferedShare(name: "Backups", comment: ""),
-        OfferedShare(name: "Photos", comment: "Family photos"),
-        OfferedShare(name: "Downloads", comment: ""),
+        ShareRow(name: "Backups", subtitle: nil, isSelected: false, isUnavailable: false),
+        ShareRow(name: "Downloads", subtitle: nil, isSelected: false, isUnavailable: false),
+        ShareRow(name: "Media", subtitle: "Movies & TV", isSelected: true, isUnavailable: false),
+        ShareRow(name: "Photos", subtitle: "Family photos", isSelected: true, isUnavailable: false),
     ]
     ScrollView {
         VStack(spacing: Space.s18) {
             SettingsGroup(title: "Shares") {
-                ForEach(stubShares, id: \.name) { share in
-                    ShareSelectionRow(
-                        share: share,
-                        isSelected: share.name == "Media" || share.name == "Photos",
-                        onToggle: {}
-                    )
+                ForEach(stubShares) { row in
+                    ShareSelectionRow(row: row) {}
                 }
             }
             Button {} label: { Text("Add 2 Shares").formActionLabel() }

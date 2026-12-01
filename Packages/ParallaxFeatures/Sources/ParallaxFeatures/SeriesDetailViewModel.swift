@@ -24,6 +24,7 @@ public final class SeriesDetailViewModel {
     /// (`SeriesPlayAction.Availability`), so it must be set on every exit path.
     public private(set) var episodesSettled = false
     public private(set) var isFavorite = false
+    public var favoriteToggle: FavoriteToggle { FavoriteToggle(isFavorite: isFavorite) }
     public private(set) var resumeEpisode: Episode?
     /// Drives the stale-while-revalidate dim during `refresh()` (re-pull after a
     /// playback session ends). Also a re-entrancy guard — see `refreshQueued` below for what
@@ -206,6 +207,36 @@ public final class SeriesDetailViewModel {
         episodesBySeasonID[seasonID] ?? []
     }
 
+    /// The seasons that get a shelf: a season the server lists with no episodes in it has nothing
+    /// to show.
+    public var populatedSeasons: [Season] {
+        guard case .loaded(_, let seasons) = state else { return [] }
+        return seasons.filter { !episodes(for: $0.id).isEmpty }
+    }
+
+    /// A season shelf's episode tile: the numbered title under the still, a check once watched,
+    /// the progress bar while under way, and the time left or the running time.
+    public nonisolated struct EpisodeTile: Equatable, Sendable {
+        public let title: String
+        /// The check only: the bar on the art already carries partial progress, so a ring would
+        /// say it twice.
+        public let badge: WatchedBadge
+        public let progress: Double?
+        public let caption: String?
+
+        /// What the tile reads: the episode and its time under the art, and only the bar on it.
+        public var text: TileText { .underArt(title, leading: caption, trailing: nil, progress: progress) }
+    }
+
+    public func tile(for episode: Episode) -> EpisodeTile {
+        EpisodeTile(
+            title: episode.indexedNameCaption,
+            badge: episode.userData.played ? .watched : .none,
+            progress: episode.shelfPlaybackProgress,
+            caption: episode.timeCaption()
+        )
+    }
+
     /// First playable episode — S1 E1 in the common case, skipping Specials
     /// (season 0) whenever a regular season exists. This is the "Play" target
     /// that survives a fully-watched series: Jellyfin's /Shows/NextUp returns
@@ -221,10 +252,37 @@ public final class SeriesDetailViewModel {
         return nil
     }
 
+    public let failureTitle = "Couldn't load this series"
+
+    /// The hero's fact line, or nil when the series has none to show.
+    public var heroMetadata: DetailMetadata? {
+        guard case .loaded(let sd, _) = state else { return nil }
+        let metadata = DetailMetadata(series: sd.series)
+        return metadata.isEmpty ? nil : metadata
+    }
+
+    /// The overview and ledger above the season shelves, or nil when the series has nothing to put there.
+    public var info: DetailInfo? {
+        guard case .loaded(let sd, _) = state else { return nil }
+        let info = DetailInfo(series: sd)
+        return info.hasContent ? info : nil
+    }
+
     /// The hero's play pill. Built from the resume target, the first episode and whether the
     /// episodes have settled — see `SeriesPlayAction`.
     public var playAction: SeriesPlayAction {
         SeriesPlayAction.resolve(resume: resumeEpisode, first: firstEpisode, episodesSettled: episodesSettled)
+    }
+
+    /// The play pill's width reserve. Known from the seasons the moment the page loads, before the
+    /// resume target, so the pill takes its final width once and keeps it.
+    public var playReserveTitle: String {
+        let seasons: [Season] = if case .loaded(_, let seasons) = state { seasons } else { [] }
+        let episodes = episodesBySeasonID.values.flatMap(\.self) + [resumeEpisode].compactMap(\.self)
+        return ItemPlayButtonLabel.episodeReserveTitle(
+            seasons: seasons.compactMap(\.indexNumber) + episodes.compactMap(\.parentIndexNumber),
+            episodes: seasons.compactMap(\.episodeCount) + episodes.compactMap(\.indexNumber)
+        )
     }
 
     /// Starts the hero's play target. A no-op while there is none — the pill stays focusable then.

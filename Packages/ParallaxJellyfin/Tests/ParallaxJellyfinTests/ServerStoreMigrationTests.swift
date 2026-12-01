@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 @Suite("ServerStore migration")
 struct ServerStoreMigrationTests {
@@ -28,8 +28,8 @@ struct ServerStoreMigrationTests {
         try JSONEncoder().encode(sessions)
     }
 
-    private func seedLegacy(_ data: Data, suiteName: String) {
-        JellyfinFixtures.seedPersistedBytes(data, suiteName: suiteName)
+    private func seedLegacy(_ data: Data, into defaults: UserDefaults) {
+        JellyfinFixtures.seedPersistedBytes(data, into: defaults)
     }
 
     private func tokenKey(for id: ServerID) -> KeychainKey<String> {
@@ -45,7 +45,7 @@ struct ServerStoreMigrationTests {
     /// duplicated the identical seed just to assert a different side of one outcome.
     @Test("A legacy PersistedSession blob migrates in place, keeps the user signed in, and is written back")
     func migratesLegacyShape() async throws {
-        let (settings, suiteName) = JellyfinFixtures.settingsStore("ServerStoreMigrationTests-shape")
+        let (settings, defaults) = JellyfinFixtures.settingsStore()
         let serverID = ServerID(rawValue: "legacy-server-1")
         let legacy = LegacyPersistedSession(
             id: serverID,
@@ -53,7 +53,7 @@ struct ServerStoreMigrationTests {
             serverName: "Living Room",
             user: UserSnapshot(id: "user-42", name: "alice", serverLastUpdatedAt: nil)
         )
-        seedLegacy(try legacyWireBytes([legacy]), suiteName: suiteName)
+        seedLegacy(try legacyWireBytes([legacy]), into: defaults)
 
         // Token present → the migrated server resolves and is kept.
         let keychain = FakeKeychain()
@@ -83,7 +83,7 @@ struct ServerStoreMigrationTests {
 
         // The upgraded shape was written back: the same key now re-reads cleanly as the NEW type,
         // so no second migration happens next launch.
-        let upgraded = try await JellyfinFixtures.rereadPersistedServers(suiteName: suiteName)
+        let upgraded = try await JellyfinFixtures.rereadPersistedServers(in: defaults)
         #expect(upgraded?.count == 1)
         if case .jellyfin(let j2)? = upgraded?.first?.kind {
             #expect(j2.serverURL.absoluteString == "https://example.test")
@@ -98,11 +98,11 @@ struct ServerStoreMigrationTests {
     /// survive `load()` untouched: no re-migration.
     @Test("A hand-written v2 blob under the literal key loads as-is and is not rewritten")
     func newShapeLoadsWithoutMigration() async throws {
-        let (settings, suiteName) = JellyfinFixtures.settingsStore("ServerStoreMigrationTests-new")
+        let (settings, defaults) = JellyfinFixtures.settingsStore()
         let jellyfinRow = #"{"id":"srv-new","kind":{"jellyfin":{"_0":{"serverURL":"https://already.migrated","serverName":"New","user":{"id":"u","name":"bob"}}}}}"#
         let smbRow = #"{"id":"smb-nas.local","kind":{"smb":{"_0":{"host":"nas.local","username":"alice","domain":"WORKGROUP","shares":["Media","TV"]}}}}"#
         let blob = Data("[\(jellyfinRow),\(smbRow)]".utf8)
-        JellyfinFixtures.seedPersistedBytes(blob, suiteName: suiteName)
+        JellyfinFixtures.seedPersistedBytes(blob, into: defaults)
 
         let keychain = FakeKeychain()
         try keychain.setValue("tok", for: tokenKey(for: ServerID(rawValue: "srv-new")))
@@ -124,7 +124,7 @@ struct ServerStoreMigrationTests {
             ),
         ])
         #expect(await store.sessions.map(\.accessToken) == ["tok"])
-        #expect(JellyfinFixtures.rawPersistedBytes(suiteName: suiteName) == blob)
+        #expect(JellyfinFixtures.rawPersistedBytes(in: defaults) == blob)
     }
 
     /// An older server's user blob still carries a `primaryImageTag` this app dropped. Decoding
@@ -147,7 +147,7 @@ struct ServerStoreMigrationTests {
     /// would destroy the user's server list over a recoverable fault.
     @Test("Confirmed-nil Keychain token keeps the persisted Jellyfin server as signed-out")
     func keepsServerOnConfirmedNilToken() async throws {
-        let (settings, suiteName) = JellyfinFixtures.settingsStore("ServerStoreMigrationTests-prune")
+        let (settings, defaults) = JellyfinFixtures.settingsStore()
         let serverID = ServerID(rawValue: "srv-prune")
         let server = PersistedServer(
             id: serverID,
@@ -157,7 +157,7 @@ struct ServerStoreMigrationTests {
                 user: UserSnapshot(id: "u", name: "carol", serverLastUpdatedAt: nil)
             ))
         )
-        try JellyfinFixtures.seedPersistedServers([server], suiteName: suiteName)
+        try JellyfinFixtures.seedPersistedServers([server], into: defaults)
 
         let keychain = FakeKeychain()
         keychain.setAbsent(account: tokenKey(for: serverID).account)
@@ -168,11 +168,11 @@ struct ServerStoreMigrationTests {
         let sessions = await store.sessions
         #expect(servers.contains(where: { $0.id == serverID }), "the row must survive a lost token")
         #expect(sessions.isEmpty)
-        let signedOut = await store.signedOutJellyfinServers
+        let signedOut = await store.sourceReading.signedOutJellyfinServers
         #expect(signedOut.map(\.id) == [serverID])
 
         // Nothing was written back — the persisted blob still holds the row.
-        let persisted = try await JellyfinFixtures.rereadPersistedServers(suiteName: suiteName)
+        let persisted = try await JellyfinFixtures.rereadPersistedServers(in: defaults)
         #expect(persisted?.map(\.id) == [serverID])
     }
 
@@ -190,7 +190,7 @@ struct ServerStoreMigrationTests {
     /// incompatible old `.smb` half is hand-authored.
     @Test("load drops an old-shape SMB entry but keeps a valid Jellyfin entry")
     func tolerantDecodeDropsOldSMB() async throws {
-        let (settings, suiteName) = JellyfinFixtures.settingsStore("ServerStoreMigrationTests-tolerant")
+        let (settings, defaults) = JellyfinFixtures.settingsStore()
         let jellyfinID = ServerID(rawValue: "jf-1")
         let validJellyfin = PersistedServer(
             id: jellyfinID,
@@ -212,7 +212,7 @@ struct ServerStoreMigrationTests {
         // `_0`) for the wrong reason, undermining the test's fidelity.
         let oldSMB = #"{"id":"smb-old","kind":{"smb":{"_0":{"host":"nas","share":"Media","root":"/Movies","username":"a","domain":"W"}}}}"#
         let json = "[\(validString),\(oldSMB)]"
-        JellyfinFixtures.seedPersistedBytes(json.data(using: .utf8)!, suiteName: suiteName)
+        JellyfinFixtures.seedPersistedBytes(json.data(using: .utf8)!, into: defaults)
 
         let keychain = FakeKeychain()
         // Token present → the surviving Jellyfin server resolves and is kept.
@@ -229,7 +229,7 @@ struct ServerStoreMigrationTests {
 
         // The cleaned array was written back: the same key now re-reads as the
         // NEW type with the bad row already gone — no repeated salvage next launch.
-        let persisted = try await JellyfinFixtures.rereadPersistedServers(suiteName: suiteName)
+        let persisted = try await JellyfinFixtures.rereadPersistedServers(in: defaults)
         #expect(persisted?.count == 1)
         #expect(persisted?.first?.id == jellyfinID)
     }
@@ -251,9 +251,9 @@ struct ServerStoreMigrationTests {
         ]
     )
     func allIncompatibleThrowsAndRetains(blob: String) async throws {
-        let (settings, suiteName) = JellyfinFixtures.settingsStore("ServerStoreMigrationTests-retain")
+        let (settings, defaults) = JellyfinFixtures.settingsStore()
         let seededBytes = Data(blob.utf8)
-        JellyfinFixtures.seedPersistedBytes(seededBytes, suiteName: suiteName)
+        JellyfinFixtures.seedPersistedBytes(seededBytes, into: defaults)
 
         let store = ServerStore(settings: settings, keychain: FakeKeychain(), snapshots: JellyfinFixtures.scratchSnapshots())
 
@@ -264,7 +264,7 @@ struct ServerStoreMigrationTests {
             if case ServerStore.ServerStoreError.decodeFailed = error { true } else { false }
         }
 
-        #expect(JellyfinFixtures.rawPersistedBytes(suiteName: suiteName) == seededBytes)
+        #expect(JellyfinFixtures.rawPersistedBytes(in: defaults) == seededBytes)
     }
 
     /// Cold-reload contract (A1 review nit): an SMB server added at runtime must
@@ -274,7 +274,7 @@ struct ServerStoreMigrationTests {
     /// the same `SettingsStore`+`FakeKeychain` and asserts the reload.
     @Test("SMB server reloads on a fresh store with its shares intact")
     func smbServerColdReloadKeepsShares() async throws {
-        let harness = JellyfinFixtures.serverStore("ServerStoreMigrationTests-smb-reload")
+        let harness = JellyfinFixtures.serverStore()
 
         // First store: add an SMB server with multiple shares.
         let id = try await harness.store.addFileServer(
@@ -304,7 +304,7 @@ struct ServerStoreMigrationTests {
     /// session is skipped this launch. Locks the keep-on-error safety contract.
     @Test("Keychain read ERROR keeps the persisted server (only the session is skipped)")
     func keepsServerOnKeychainReadError() async throws {
-        let (settings, suiteName) = JellyfinFixtures.settingsStore("ServerStoreMigrationTests-keep")
+        let (settings, defaults) = JellyfinFixtures.settingsStore()
         let serverID = ServerID(rawValue: "srv-keep")
         let server = PersistedServer(
             id: serverID,
@@ -314,7 +314,7 @@ struct ServerStoreMigrationTests {
                 user: UserSnapshot(id: "u", name: "dave", serverLastUpdatedAt: nil)
             ))
         )
-        try JellyfinFixtures.seedPersistedServers([server], suiteName: suiteName)
+        try JellyfinFixtures.seedPersistedServers([server], into: defaults)
 
         let keychain = FakeKeychain()
         // A non-notFound fault — exactly the -34018 class of error load() guards.
@@ -333,7 +333,7 @@ struct ServerStoreMigrationTests {
         #expect(sessions.isEmpty)
 
         // The persisted blob is untouched — the keep was not a silent prune.
-        let persisted = try await JellyfinFixtures.rereadPersistedServers(suiteName: suiteName)
+        let persisted = try await JellyfinFixtures.rereadPersistedServers(in: defaults)
         #expect(persisted?.count == 1)
         #expect(persisted?.first?.id == serverID)
     }

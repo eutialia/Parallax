@@ -8,9 +8,7 @@ import ParallaxFeatures
 /// choose which shares to mount as libraries.
 ///
 /// Discovery lifecycle mirrors `LoginView`: `SMBAddServerModel.discoverServers()` runs for as
-/// long as the form is up, `#if !os(tvOS)` gated because tvOS has no mDNS LAN discovery
-/// prompt and the Bonjour browser is unconditional (no permission gate — safe to run on
-/// tvOS too, but the picker rows are irrelevant on the 10-foot UI).
+/// long as the form is up.
 struct SMBLoginView: View {
     /// Called after a server is successfully saved (shares selected + stored in Keychain).
     var onAdded: () -> Void
@@ -48,9 +46,7 @@ struct SMBLoginView: View {
                 .padding(.bottom, Space.s8)
                 #endif
 
-                #if !os(tvOS)
                 discoveredServersSection
-                #endif
 
                 fieldsSection
 
@@ -65,9 +61,7 @@ struct SMBLoginView: View {
                 connectButton
             }
         }
-        #if !os(tvOS)
         .task { await model.discoverServers() }
-        #endif
         // Tear down any in-flight connection test when leaving the form (Menu/Back, or a tab
         // switch away) — a full reset, not just task cancellation: a cancelled task's early
         // returns skip the epilogue, and a bare cancel left `isConnecting` latched, so switching
@@ -81,24 +75,22 @@ struct SMBLoginView: View {
 
     // MARK: - Discovered servers
 
-    #if !os(tvOS)
     @ViewBuilder
     private var discoveredServersSection: some View {
-        if !model.discoveredServers.isEmpty {
-            SettingsGroup(title: "Discovered") {
-                ForEach(model.discoveredServers) { server in
+        if let group = model.discoveredGroup {
+            SettingsGroup(title: group.title) {
+                ForEach(group.rows) { server in
                     SettingsListRow(
                         systemImage: "network",
                         title: server.name,
                         subtitle: server.host
                     ) {
-                        model.host = server.host
+                        model.pick(server)
                     }
                 }
             }
         }
     }
-    #endif
 
     // MARK: - Fields
 
@@ -140,7 +132,7 @@ struct SMBLoginView: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .submitChain(.host, focus: $focusedField) { handleSubmit() }
+                            .submitChain(.host, focus: $focusedField) { model.submitIfReady() }
                     }
                 }
             }
@@ -149,7 +141,7 @@ struct SMBLoginView: View {
                     TextField("Username", text: $model.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .submitChain(.username, focus: $focusedField) { handleSubmit() }
+                        .submitChain(.username, focus: $focusedField) { model.submitIfReady() }
                 }
                 CredentialFieldRow(icon: "lock") {
                     HStack {
@@ -159,19 +151,12 @@ struct SMBLoginView: View {
                         }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .submitChain(.password, focus: $focusedField) { handleSubmit() }
+                        .submitChain(.password, focus: $focusedField) { model.submitIfReady() }
                         PasswordRevealToggle(isRevealed: $showPassword)
                     }
                 }
             }
         }
-    }
-
-    /// "Go" on the last field connects, but only when the host is filled — the same
-    /// gate the Connect button enforces, so return on an incomplete form is a no-op.
-    private func handleSubmit() {
-        guard model.canConnect else { return }
-        model.connect()
     }
     #endif
 
@@ -185,15 +170,13 @@ struct SMBLoginView: View {
     /// and a way out. While working, `formActionLabel` keeps the "Cancel" title VISIBLE beside the
     /// spinner — hidden, the in-flight button read as a frozen blank pill on Apple TV.
     private var connectButton: some View {
-        Button {
-            if model.isConnecting { model.cancelConnect() } else { model.connect() }
-        } label: {
-            Text(model.isConnecting ? "Cancel" : "Connect")
+        Button(action: model.primaryAction) {
+            Text(model.primaryTitle)
                 .formActionLabel(isWorking: model.isConnecting)
         }
         .formActionButton(.solid)
         // Disabled ONLY when idle with an incomplete form — never while connecting, or focus is
         // stranded the instant the button would shed focus.
-        .disabled(!model.isConnecting && !model.canConnect)
+        .disabled(!model.isPrimaryEnabled)
     }
 }

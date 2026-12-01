@@ -268,7 +268,8 @@ public actor DiagnosticsHandoffServer {
     /// The name is app-generated today, so injection is not reachable — but "not reachable" is the
     /// kind of guarantee that quietly stops being true, and the header is built by hand.
     private static func sanitizedHeaderValue(_ value: String) -> String {
-        String(value.filter { $0 != "\r" && $0 != "\n" && $0 != "\"" })
+        // By scalar: a CR LF pair is one `Character`, equal to neither "\r" nor "\n".
+        String(String.UnicodeScalarView(value.unicodeScalars.filter { $0 != "\r" && $0 != "\n" && $0 != "\"" }))
     }
 
     private static func headers(status: String, fields: [(String, String)] = []) -> Data {

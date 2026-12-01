@@ -17,6 +17,26 @@ public final class QuickConnectViewModel {
 
     public private(set) var uiState: UIState = .idle
 
+    /// What the screen says in each state: the wait, how to enter the code, or why it failed.
+    public var statusText: String {
+        switch uiState {
+        case .idle, .starting, .awaitingCode: "Getting a code from your server…"
+        case .showingCode: "Open Jellyfin on the web, go to your user menu → Quick Connect, and enter this code:"
+        case .signingIn: "Signing you in…"
+        case .failure(let message): message
+        }
+    }
+
+    /// The note under a code while it waits for someone to approve it.
+    public var approvalNote: String? {
+        if case .showingCode = uiState { "Waiting for approval…" } else { nil }
+    }
+
+    /// The button that starts over with a new code, after a failure.
+    public var retryTitle: String? {
+        if case .failure = uiState { "Try again" } else { nil }
+    }
+
     private let sessionManager: SessionManager
     /// Runs once the server has approved this device and the session is saved: the same success
     /// path a password sign-in takes.

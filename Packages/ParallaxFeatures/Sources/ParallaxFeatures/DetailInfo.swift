@@ -1,3 +1,4 @@
+import Foundation
 import ParallaxJellyfin
 import ParallaxCore
 
@@ -41,9 +42,35 @@ public nonisolated struct DetailInfo: Equatable {
     /// renders nothing — and, on tvOS, doesn't add an empty focusable region. Includes `tagline`: a
     /// title whose only prose is the tagline still deserves the section (and the tvOS scroll target).
     public var hasContent: Bool {
-        overview?.isEmpty == false
-            || tagline?.isEmpty == false
+        shownOverview != nil
+            || shownTagline != nil
             || !genres.isEmpty || !directors.isEmpty || !studios.isEmpty || !castAndCrew.isEmpty
+    }
+
+    /// The prose column beside (or, compact, above) the ledger.
+    public nonisolated struct OverviewColumn: Equatable, Sendable {
+        public let tagline: String?
+        public let overview: String?
+        /// Stands in for missing prose so the wide layout's fixed ledger column doesn't hug the
+        /// leading edge. A tagline already holds the column, so the two never show together.
+        public let placeholder: String?
+    }
+
+    /// The prose column for this layout. Compact stacks the column above the ledger, so a column
+    /// with nothing in it is dropped there instead of leaving a dead slot; wide layouts always
+    /// keep it, with the placeholder when there is no prose at all.
+    public func overviewColumn(compact: Bool) -> OverviewColumn? {
+        let tagline = shownTagline, overview = shownOverview
+        let hasProse = tagline != nil || overview != nil
+        guard hasProse || !compact else { return nil }
+        return OverviewColumn(tagline: tagline, overview: overview, placeholder: hasProse ? nil : "No overview available")
+    }
+
+    private var shownOverview: String? { overview.flatMap(Self.prose) }
+    private var shownTagline: String? { tagline.flatMap(Self.prose) }
+
+    private static func prose(_ text: String) -> String? {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 
     /// The labeled lists in display order, empty ones dropped — drives the ledger so each call site

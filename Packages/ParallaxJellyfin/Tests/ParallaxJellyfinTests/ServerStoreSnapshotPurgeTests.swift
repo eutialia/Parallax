@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 /// A server's cached payloads have exactly the lifetime of the server. `ServerStore` is where a
 /// server stops existing — deliberately (`remove`) or because its token died (`invalidateSession`)
@@ -11,7 +11,6 @@ import ParallaxCoreTestSupport
 @Suite("ServerStore snapshot purge")
 struct ServerStoreSnapshotPurgeTests {
     private func withHarness(
-        _ label: String,
         _ body: (ServerStore, SnapshotStore) async throws -> Void
     ) async throws {
         let container = URL.temporaryDirectory.appending(
@@ -19,7 +18,7 @@ struct ServerStoreSnapshotPurgeTests {
         )
         defer { try? FileManager.default.removeItem(at: container) }
         let snapshots = SnapshotStore(container: container)
-        try await body(JellyfinFixtures.serverStore(label, snapshots: snapshots).store, snapshots)
+        try await body(JellyfinFixtures.serverStore(snapshots: snapshots).store, snapshots)
     }
 
     private func seed(_ snapshots: SnapshotStore, serverID: String) async {
@@ -32,7 +31,7 @@ struct ServerStoreSnapshotPurgeTests {
 
     @Test("Removing a server drops its cached Home feed and libraries")
     func removePurgesSnapshots() async throws {
-        try await withHarness("ServerStoreSnapshotPurgeTests.remove") { store, snapshots in
+        try await withHarness { store, snapshots in
             try await store.add(JellyfinFixtures.session(id: "s1", token: "t1"))
             await seed(snapshots, serverID: "s1")
 
@@ -45,7 +44,7 @@ struct ServerStoreSnapshotPurgeTests {
 
     @Test("A rejected token drops the cached payloads it produced")
     func invalidationPurgesSnapshots() async throws {
-        try await withHarness("ServerStoreSnapshotPurgeTests.invalidate") { store, snapshots in
+        try await withHarness { store, snapshots in
             let dead = JellyfinFixtures.session(id: "s1", token: "dead")
             try await store.add(dead)
             await seed(snapshots, serverID: "s1")

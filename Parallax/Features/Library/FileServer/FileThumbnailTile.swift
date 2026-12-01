@@ -76,27 +76,11 @@ struct FileThumbnailTile: View {
     /// own `@State`) and the tvOS `Lockup` (which feeds its sibling-loaded state).
     fileprivate func mediaTile(artwork: MediaArtwork) -> MediaTile {
         MediaTile(
-            title: item.displayTitle,
+            text: .file(item, duration: artwork.duration),
             artwork: artwork.source,
             watched: .init(item),
             aspectRatio: aspectRatio,
-            maxImageWidth: 600,
-            metadata: .init(leading: fileSizeLabel, trailing: durationLabel(artwork))
+            maxImageWidth: 600
         )
-    }
-
-    /// File size from the directory listing — the leading detail, available immediately, so the row
-    /// is never empty while a thumbnail generates.
-    private var fileSizeLabel: String? {
-        guard case .movie(let movie) = item, let size = movie.size, size > 0 else { return nil }
-        return size.formatted(.byteCount(style: .file))
-    }
-
-    /// The clip's duration once the frame-grab resolves it — the trailing detail, sitting beside the
-    /// file size rather than replacing it. nil (no trailing detail) for a cached thumbnail with no
-    /// `.dur` sidecar yet, or a sub-1-second clip whose label is empty.
-    private func durationLabel(_ artwork: MediaArtwork) -> String? {
-        guard let label = artwork.duration?.compactRuntimeLabel, !label.isEmpty else { return nil }
-        return label
     }
 }

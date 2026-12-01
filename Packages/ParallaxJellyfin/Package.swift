@@ -57,9 +57,6 @@ let package = Package(
                 .product(name: "Get", package: "Get"),
                 .product(name: "ParallaxCoreTestSupport", package: "ParallaxCore"),
             ],
-            resources: [
-                .copy("Fixtures"),
-            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

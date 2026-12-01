@@ -15,15 +15,36 @@ struct ServerSettingsScenarios {
         await settings.refresh()
         let session = try #require(settings.sessions.first { $0.serverName == "Den" })
 
-        await settings.signOut(session)
+        #expect(await settings.signOut(session) == nil)
 
-        #expect(settings.signOutErrorMessage == nil)
         #expect(world.app.router.destination == .home)
         #expect(world.app.router.activeServerID == ServerID(rawValue: attic.id))
         #expect(settings.sessions.map(\.serverName) == ["Attic"])
         #expect(await world.serverRows() == [
             AppWorld.ServerRow(name: "Attic", signedIn: true),
         ])
+    }
+
+    // Changed: the error was kept on the settings list, so the list and every other server's page
+    // showed it until the next sign-out.
+    @Test("A server that could not be removed says so on its own page, and no other page or the list says it")
+    func failedRemovalStaysOnItsPage() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
+        world.keychainRefusesToForget(ServerID(rawValue: den.id))
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+        let denPage = ServerSettingsModel(
+            session: try #require(settings.sessions.first { $0.serverName == "Den" }), app: world.app)
+
+        #expect(await !denPage.remove(from: settings))
+
+        #expect(denPage.removeError == "Couldn't fully sign out of Den: Something went wrong. Try again.")
+        #expect(settings.sessions.map(\.serverName).sorted() == ["Attic", "Den"])
+        let atticPage = ServerSettingsModel(
+            session: try #require(settings.sessions.first { $0.serverName == "Attic" }), app: world.app)
+        #expect(atticPage.removeError == nil)
     }
 
     @Test("a server signed out by its token being revoked offers its own address to sign in again")
@@ -68,23 +89,44 @@ struct ServerSettingsScenarios {
         #expect(await world.serverRows() == [])
     }
 
-    @Test("the server page reports Connected and the server's version")
+    @Test("The server page names the server and its account, says it is checking, then Connected with the server's version")
     func serverPageShowsConnection() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let session = try #require(await world.app.services.serverStore.active)
         let page = ServerSettingsModel(session: session, app: world.app)
+        #expect(page.title == "Den")
+        #expect(page.heroMeta == "Jellyfin · ana")
+        #expect(page.host == session.serverURL.host())
+        #expect(page.removeMessage == "Den will be removed from your servers.")
         #expect(page.status == .checking)
+        #expect(page.statusText == "Checking…")
+        #expect(page.versionText == "—")
 
         await page.probeServer()
 
         #expect(page.status == .connected)
-        #expect(page.version == "12.2.0")
+        #expect(page.statusText == "Connected")
+        #expect(page.versionText == "Jellyfin 12.2.0")
+    }
+
+    @Test("A server page whose server does not answer says Offline, with no version")
+    func serverPageOffline() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let page = ServerSettingsModel(session: try #require(await world.app.services.serverStore.active), app: world.app)
+        den.goOffline(failingWith: .cannotConnectToHost)
+
+        await page.probeServer()
+
+        #expect(page.status == .offline)
+        #expect(page.statusText == "Offline")
+        #expect(page.versionText == "—")
     }
 
     @Test("hiding a library shows N of M on the server page and survives a relaunch")
     func hiddenLibraryChangesSummaryAndPersists() async throws {
-        let den = FakeJellyfinServer(name: "Den").user("ana").library("Movies").library("Shows")
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Movies").library("Shows", of: .shows)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let session = try #require(await world.app.services.serverStore.active)
         let page = ServerSettingsModel(session: session, app: world.app)
@@ -93,10 +135,15 @@ struct ServerSettingsScenarios {
 
         let picker = VisibleLibrariesModel(session: session, app: world.app)
         await picker.load()
-        #expect(picker.collections.map(\.name) == ["Movies", "Shows"])
+        #expect(VisibleLibrariesModel.title == "Visible Libraries")
+        #expect(picker.rows.map(\.title) == ["Movies", "Shows"])
+        #expect(picker.rows.map(\.symbolName) == ["film", "tv"])
+        #expect(VisibleLibrariesModel.footer == "Hidden libraries won’t appear in your library list.")
+        #expect(picker.rows.map(\.accessibilityValue) == ["Visible", "Visible"])
         let tokenBefore = world.app.router.libraryReloadToken
-        await picker.toggle(try #require(picker.collections.last))
-        #expect(picker.hidden == ["library-Shows"])
+        await picker.toggle(try #require(picker.rows.last).collection)
+        #expect(picker.rows.map(\.isVisible) == [true, false])
+        #expect(picker.rows.map(\.accessibilityValue) == ["Visible", "Hidden"])
         #expect(world.app.router.libraryReloadToken != tokenBefore)
         try await world.until { page.visibleSummary == "1 of 2" }
 
@@ -104,5 +151,28 @@ struct ServerSettingsScenarios {
         let reopened = ServerSettingsModel(session: try #require(await world.app.services.serverStore.active), app: world.app)
         world.mount { await reopened.run() }
         try await world.until { reopened.visibleSummary == "1 of 2" }
+    }
+
+    @Test("Visible Libraries waits while it lists, says so when a server has no library, and says it couldn't when the server doesn't answer")
+    func visibleLibrariesStates() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let picker = VisibleLibrariesModel(session: try await world.session(on: den), app: world.app)
+        #expect(picker.phase == .loading)
+
+        await picker.load()
+        #expect(picker.phase == .empty)
+        #expect(VisibleLibrariesModel.emptyMessage == "This server has no libraries.")
+
+        den.goOffline()
+        await picker.load()
+        #expect(picker.phase == .failed("Couldn’t load this server’s libraries."))
+    }
+}
+
+extension VisibleLibrariesModel {
+    /// The picker's rows, or none while it loads, fails or finds no library.
+    var rows: [Row] {
+        if case .rows(let rows) = phase { rows } else { [] }
     }
 }

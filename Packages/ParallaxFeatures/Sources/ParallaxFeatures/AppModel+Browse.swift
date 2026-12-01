@@ -18,6 +18,39 @@ public nonisolated struct LibraryList: Equatable {
     public internal(set) var hasJellyfinSource = false
     /// True until a pass has committed something to show.
     public internal(set) var isResolving = true
+
+    /// What the Library tab shows.
+    public enum Screen: Equatable {
+        /// The libraries, under a notice naming the servers missing from them, if any.
+        case list(unreachableNotice: String?)
+        case resolving
+        /// Every source that could have listed libraries failed: offline, not empty.
+        case unreachable(title: String, message: String)
+        case empty(title: String, message: String)
+    }
+
+    public var screen: Screen {
+        if !groups.isEmpty { return .list(unreachableNotice: unreachableNotice) }
+        if isResolving { return .resolving }
+        if !failedSourceIDs.isEmpty {
+            return .unreachable(
+                title: "Couldn't load libraries",
+                message: "Parallax couldn't reach your servers. Check your connection and try again."
+            )
+        }
+        return .empty(title: "No libraries", message: "Add a Jellyfin or SMB source in Settings to browse your library.")
+    }
+
+    /// Names the servers missing from the list while the names are short enough to read; past
+    /// that a count carries the same meaning without turning the notice into a paragraph.
+    private var unreachableNotice: String? {
+        switch failedSourceNames.count {
+        case 0: nil
+        case 1: "Couldn't reach \(failedSourceNames[0]). Its libraries are missing."
+        case 2: "Couldn't reach \(failedSourceNames.joined(separator: " and ")). Their libraries are missing."
+        case let count: "Couldn't reach \(count) servers. Their libraries are missing."
+        }
+    }
 }
 
 extension AppModel {
@@ -72,7 +105,7 @@ extension AppModel {
     /// Resolves every source's libraries in ONE `MergedLibrary` pass. Also the offline-recovery
     /// path, so the launch and reconnect loads never drift. Commits only while its sources are
     /// still the configured ones (`isCurrent`): a now-stale snapshot must not clobber newer state.
-    public func loadLibraries() async {
+    func loadLibraries() async {
         let token = router.libraryReloadToken
         // One read of the store's shape drives both stages (see `MergedLibrary.SourceState`) — and
         // the Favorites gate reads the same `sessions`, so the two can't disagree.
@@ -88,7 +121,7 @@ extension AppModel {
         let outcome = await sources.resolve(
             retaining: libraries.groups,
             snapshots: services.snapshots,
-            jellyfinRepo: services.mediaRepoFactory
+            jellyfinRepo: services.jellyfinLibraryRepoFactory
         )
         guard isCurrent(token) else { return }
         libraries = LibraryList(
@@ -169,7 +202,8 @@ extension AppModel {
     /// One server collection's poster grid, unloaded.
     public func libraryGrid(for collection: MediaCollection, on session: Session) async -> LibraryGridViewModel {
         let grid = LibraryGridViewModel(
-            repo: await services.mediaRepoFactory(session),
+            repo: await services.jellyfinLibraryRepoFactory(session),
+            title: collection.name,
             source: .jellyfin(session.id),
             scope: .collection(collection.id),
             userDataActions: userDataActions

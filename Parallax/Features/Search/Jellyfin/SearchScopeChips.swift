@@ -1,26 +1,6 @@
 import SwiftUI
 import ParallaxCore
-
-/// One entry in the app's search-scope vocabulary.
-///
-/// `allOptions` is the SINGLE list of scopes-and-their-words, feeding both the iOS/iPadOS
-/// segmented `Picker` (`JellyfinSearchView.scopeOptions`) and the tvOS chip row below, so the
-/// two platforms' scope lists can't drift. Values rather than a shared `@ViewBuilder`, because
-/// the two surfaces need different controls out of the same words: `Text().tag()` rows for the
-/// Picker, focusable Buttons for the chips.
-struct SearchScopeOption: Identifiable, Hashable {
-    let scope: SearchScope
-    let title: String
-
-    var id: SearchScope { scope }
-
-    static let allOptions: [SearchScopeOption] = [
-        SearchScopeOption(scope: .all, title: "All"),
-        SearchScopeOption(scope: .movies, title: "Movies"),
-        SearchScopeOption(scope: .series, title: "Shows"),
-        SearchScopeOption(scope: .episodes, title: "Episodes"),
-    ]
-}
+import ParallaxFeatures
 
 /// The tvOS in-content search-scope chip row.
 ///
@@ -48,7 +28,7 @@ struct SearchScopeChips: View {
         // container re-renders native button glass in its own layer and desyncs from the system
         // focus lift.
         HStack(spacing: Space.s12) {
-            ForEach(SearchScopeOption.allOptions) { option in
+            ForEach(SearchScopeOption.all) { option in
                 chip(option)
             }
         }
@@ -57,7 +37,7 @@ struct SearchScopeChips: View {
         // the four chips are FOR before reading them — the Picker gets that from its title, which
         // a bare HStack of Buttons has no equivalent of. `.contain` keeps each chip its own stop.
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Search scope")
+        .accessibilityLabel(SearchScopeOption.groupLabel)
         .padding(.top, AppLayout.chipRowTopPadding)
         // Clear the first results row at 10-foot distance so the chips' focus lift can't collide
         // with row 1's. Shared with `LibraryHeaderControls` through the token — both rows sit above

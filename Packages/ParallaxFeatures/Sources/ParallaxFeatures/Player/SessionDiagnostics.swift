@@ -33,10 +33,8 @@ final class SessionDiagnostics {
     /// `.playing` beat, which includes a track-switch rebuild.
     @ObservationIgnored private var deliveryProbeTask: Task<Void, Never>?
 
-    /// The last open that reached `.playing`, as written to the retained log.
-    private(set) var lastOpen: OpenRecord?
-
-    private static let openLog = Log.retained(category: "PlayerOpen")
+    /// Where each open that reached `.playing` is recorded.
+    @ObservationIgnored private let openLog: DiagnosticsChannel
 
     /// The one stopwatch both metrics read; the first `.playing` beat consumes it.
     ///
@@ -73,9 +71,11 @@ final class SessionDiagnostics {
 
     init(
         clock: any Clock<Duration>,
+        openLog: DiagnosticsChannel,
         fetchDelivery: @escaping @Sendable (String) async -> TranscodeDelivery?
     ) {
         self.clock = clock
+        self.openLog = openLog
         self.elapsed = clock.stopwatch()
         self.fetchDelivery = fetchDelivery
     }
@@ -144,8 +144,7 @@ final class SessionDiagnostics {
                 total: now - start, resolve: resolve, load: now - dispatch,
                 route: route, origin: origin
             )
-            Self.openLog.notice(record.logLine)
-            lastOpen = record
+            openLog.notice(record.logLine)
         }
         stopwatch = .idle
     }

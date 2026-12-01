@@ -80,14 +80,3 @@ public protocol PlaybackEngine: AnyObject, Sendable {
     /// later `play()` resumes at the chosen speed.
     func setRate(_ rate: Float) async
 }
-
-public extension PlaybackEngine {
-    /// Default: zero. Real engines override with their live clock.
-    nonisolated var currentTime: CMTime { .zero }
-
-    /// Default: no debug info. Concrete engines override with real telemetry.
-    func debugSnapshot() async -> PlaybackDebugInfo { .empty }
-
-    /// Default: no-op. Engines that support variable-speed playback override.
-    func setRate(_ rate: Float) async {}
-}

@@ -1,3 +1,4 @@
+// No end reaches: a client that resets mid-download, a listener that dies after it was ready, and two starts racing one bind. A real start needs a LAN IPv4 address and nothing at an end can kill its listener.
 import Foundation
 import ParallaxCoreTestSupport
 import Testing

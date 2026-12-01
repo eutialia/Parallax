@@ -78,8 +78,8 @@ enum MergedLibrary {
         /// `MergedLibrary.resolve` over this read.
         func resolve(
             retaining previous: [LibraryGroup],
-            snapshots: SnapshotStore?,
-            jellyfinRepo: @escaping @Sendable (Session) async -> any MediaRepository
+            snapshots: SnapshotStore,
+            jellyfinRepo: @escaping @Sendable (Session) async -> LibraryRepository
         ) async -> Outcome {
             await MergedLibrary.resolve(
                 sessions: sessions,
@@ -111,7 +111,7 @@ enum MergedLibrary {
     /// contributes no group and does not abort the others (a flaky server can't blank the rest of
     /// the sidebar), but its id lands in `failedSourceIDs` so the roots can re-resolve it on
     /// reconnect. A Jellyfin server with no live session (its Keychain token was lost — see
-    /// `ServerStore.signedOutJellyfinServers`) is skipped silently here; Settings is where that
+    /// `SourceReading.signedOutJellyfinServers`) is skipped silently here; Settings is where that
     /// state is surfaced.
     ///
     /// - Parameter hiddenCollectionIDs: per-server hidden library ids, keyed by `ServerID` —
@@ -121,15 +121,14 @@ enum MergedLibrary {
     ///   its group from here instead of disappearing — the sidebar must not lose libraries the
     ///   user is looking at just because a revalidation couldn't reach the server. Its id still
     ///   lands in `failedSourceIDs`, so recovery re-pulls it.
-    /// - Parameter snapshots: where a successful listing is cached for the next launch. Nil skips
-    ///   caching entirely (tests, and any caller that doesn't want to write).
+    /// - Parameter snapshots: where a successful listing is cached for the next launch.
     static func resolve(
         sessions: [Session],
         servers: [PersistedServer],
-        hiddenCollectionIDs: [ServerID: Set<String>] = [:],
-        retaining previous: [LibraryGroup] = [],
-        snapshots: SnapshotStore? = nil,
-        jellyfinRepo: @escaping @Sendable (Session) async -> any MediaRepository
+        hiddenCollectionIDs: [ServerID: Set<String>],
+        retaining previous: [LibraryGroup],
+        snapshots: SnapshotStore,
+        jellyfinRepo: @escaping @Sendable (Session) async -> LibraryRepository
     ) async -> Outcome {
         // Resolve every source concurrently, tagged with its index, then reassemble in `servers`
         // order — concurrency must not be allowed to reorder the user's servers.
@@ -201,7 +200,7 @@ enum MergedLibrary {
     static func cached(
         sessions: [Session],
         servers: [PersistedServer],
-        hiddenCollectionIDs: [ServerID: Set<String>] = [:],
+        hiddenCollectionIDs: [ServerID: Set<String>],
         snapshots: SnapshotStore
     ) async -> [LibraryGroup] {
         var resolved: [(index: Int, group: LibraryGroup?, failed: MediaSourceID?)] = []
@@ -231,8 +230,8 @@ enum MergedLibrary {
         session: Session,
         index: Int,
         hiddenCollectionIDs: Set<String>,
-        snapshots: SnapshotStore?,
-        jellyfinRepo: @escaping @Sendable (Session) async -> any MediaRepository
+        snapshots: SnapshotStore,
+        jellyfinRepo: @escaping @Sendable (Session) async -> LibraryRepository
     ) async -> (Int, LibraryGroup?, MediaSourceID?) {
         let source: LibrarySource = .jellyfin(session)
         do {
@@ -240,7 +239,7 @@ enum MergedLibrary {
             // Cached RAW, before the filters below: they're local, cheap, and user-editable, so
             // baking them in would make a "Visible Libraries" change need a network round trip to
             // take effect on the cached list.
-            await snapshots?.setLibraries(collections, forServerID: session.id.rawValue)
+            await snapshots.setLibraries(collections, forServerID: session.id.rawValue)
             return (index, group(from: collections, source: source, hiddenCollectionIDs: hiddenCollectionIDs), nil)
         } catch {
             // Offline / server down: contribute no group, but flag the source so the roots

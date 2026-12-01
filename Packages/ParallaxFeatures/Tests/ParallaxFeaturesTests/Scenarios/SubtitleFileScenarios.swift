@@ -159,6 +159,7 @@ struct SubtitleFileScenarios {
         await player.selectSubtitleTrack(file)
 
         try await world.until { player.subtitleFetchFailureTick != failures }
+        #expect(player.subtitleFailureAnnouncement == "Subtitle isn't ready yet. Try again shortly.")
         #expect(player.selectedSubtitleTrack == stored)
         try await world.until { await Self.draws(player, at: 2) }
     }

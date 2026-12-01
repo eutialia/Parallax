@@ -34,7 +34,7 @@ struct SeriesDetailView: View {
                 switch vm.state {
                 case .idle, .loading:
                     DetailLoadingSkeleton(reserve: .episodeNumbered)
-                case .loaded(let sd, let seasons):
+                case .loaded(let sd, _):
                     // Built ONCE and handed to both halves of the hero: the fixed `heroBackdrop`
                     // behind the scroll view paints it, and the in-scroll `HeroBand` reserves its
                     // room (and renders it on tvOS). Two instances would mean two image loads and
@@ -62,8 +62,7 @@ struct SeriesDetailView: View {
                                         scale: .detail
                                     )
                                 ) {
-                                    let meta = DetailMetadata(series: sd.series)
-                                    if !meta.isEmpty {
+                                    if let meta = vm.heroMetadata {
                                         DetailHeroMetadataRow(metadata: meta)
                                     }
                                 } actions: {
@@ -82,7 +81,7 @@ struct SeriesDetailView: View {
                                     PrimaryPlayButton(
                                         title: playAction.title,
                                         fillWidth: false,
-                                        layoutReserveTitle: ItemPlayButtonLabel.layoutReserveTitle(for: .episodeNumbered)
+                                        layoutReserveTitle: vm.playReserveTitle
                                     ) {
                                         vm.play()
                                     }
@@ -96,7 +95,7 @@ struct SeriesDetailView: View {
                                     // a lie. Opacity, NOT `.disabled()`: disabling drops it out of
                                     // the tvOS focus chain, which is the focus bug all over again.
                                     .opacity(playAction.availability == .unavailable ? 0.5 : 1)
-                                    FavoriteActionButton(isFavorite: vm.isFavorite) {
+                                    FavoriteActionButton(toggle: vm.favoriteToggle) {
                                         Task { await vm.toggleFavorite() }
                                     }
                                 }
@@ -107,12 +106,11 @@ struct SeriesDetailView: View {
                             // the season shelves stay below it. The overview block is focusable, so
                             // even a series with NO season shelf has a tvOS scroll target. Body +
                             // shelves stay inside the tvOS title-safe region while the hero bleeds.
-                            let info = DetailInfo(series: sd)
                             VStack(alignment: .leading, spacing: Space.s22) {
-                                if info.hasContent {
+                                if let info = vm.info {
                                     DetailMetadataSection(info: info)
                                 }
-                                seasonEpisodeShelves(seasons: seasons, vm: vm)
+                                seasonEpisodeShelves(vm: vm)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .tvContentInset()
@@ -137,7 +135,7 @@ struct SeriesDetailView: View {
                     .scrollEdgeEffectHidden(true, for: .top)
                     #endif
                 case .failed(let message):
-                    StatusStateView.failure("Couldn't load this series", message: message)
+                    StatusStateView.failure(vm.failureTitle, message: message)
                 }
             } else {
                 DetailLoadingSkeleton(reserve: .episodeNumbered)
@@ -166,7 +164,7 @@ struct SeriesDetailView: View {
     }
 
     @ViewBuilder
-    private func seasonEpisodeShelves(seasons: [Season], vm: SeriesDetailViewModel) -> some View {
+    private func seasonEpisodeShelves(vm: SeriesDetailViewModel) -> some View {
         if vm.episodesLoading {
             EpisodeListLoadingSkeleton()
         } else {
@@ -178,7 +176,7 @@ struct SeriesDetailView: View {
             // shelf #1 eager (a guaranteed focus target under the hero/ledger), the rest lazy —
             // keeps focus reachable while deferring the expensive shelves: by the time shelf N is
             // focused on the ~⅓-viewport-tall rows, shelf N+1 is inside the lazy render window.
-            let populated = seasons.filter { !vm.episodes(for: $0.id).isEmpty }
+            let populated = vm.populatedSeasons
             VStack(alignment: .leading, spacing: Space.s22) {
                 if let first = populated.first {
                     seasonShelf(first, vm: vm, warmsArtwork: true)
@@ -217,7 +215,7 @@ struct SeriesDetailView: View {
                 // `.lockup()`: sibling label children on tvOS so the below-tile title
                 // nudges clear of the focus lift (contained on iOS) — the metadata row
                 // now under the tile makes this necessary (a bare thumbnail didn't).
-                episodeCard(episode).lockup()
+                episodeCard(vm.tile(for: episode), artwork: episode.imageRef(.primary)).lockup()
             }
             .pressableTileButton()
             // Menu A′: same as the play-first episode menu elsewhere, minus "Go to
@@ -251,23 +249,17 @@ struct SeriesDetailView: View {
     /// (the indexed episode title on line one, time on line two) with only a bar-only progress band
     /// on the image — a same-series surface can afford the episode name a bare shelf caption can't.
     /// Returns `MediaTile` (not `some View`) so the call site can wrap it in `.lockup()` for tvOS.
-    private func episodeCard(_ episode: Episode) -> MediaTile {
+    private func episodeCard(_ tile: SeriesDetailViewModel.EpisodeTile, artwork: ImageRef?) -> MediaTile {
         MediaTile(
-            title: episode.indexedNameCaption,
-            imageRef: episode.imageRef(.primary),
+            text: tile.text,
+            imageRef: artwork,
             session: session,
-            // Check only — the footer bar already carries partial progress, so a ring would say the
-            // same thing twice.
-            watched: episode.userData.played ? .watched : .none,
+            watched: tile.badge,
             aspectRatio: MediaImage.landscape,
             maxImageWidth: SeriesShelf.imageMaxWidth,
             // Trim the request to the tile's actual point width × display scale (capped at the @3x
             // ceiling), so a 2x panel doesn't decode the full @3x thumb. No visual change.
-            maxImageRenderWidth: AppLayout.seriesEpisodeTileWidth(idiom: idiom),
-            // Bar-only footer per the law — the caption moved to the metadata row below.
-            footer: MediaThumbnail.Footer.make(caption: nil, progress: episode.shelfPlaybackProgress),
-            // Time left-aligned under the title: "22 min left" mid-watch, else the full runtime.
-            metadata: .init(leading: episode.timeCaption(), trailing: nil)
+            maxImageRenderWidth: AppLayout.seriesEpisodeTileWidth(idiom: idiom)
         )
     }
 }

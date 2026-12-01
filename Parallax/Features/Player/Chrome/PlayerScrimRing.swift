@@ -71,19 +71,23 @@ struct PlayerScrimRing: View {
     /// tail rests and the head advances by `maxSweep − minSweep` (the growth);
     /// second half the head rests and the tail advances by the same amount (the
     /// chase). Carrying `maxSweep − minSweep` per completed cycle makes BOTH
-    /// ends land exactly where the next cycle picks them up — verified at the
-    /// half-cycle seam and the loop seam in `PlayerScrimRingTests`.
+    /// ends land exactly where the next cycle picks them up — held by
+    /// `PlayerScrimRingProperties`.
     nonisolated static func arcRotation(_ t: TimeInterval) -> Double {
         let spin = t.truncatingRemainder(dividingBy: rotationPeriod) / rotationPeriod
         let p = dashPhase(t)
         let chase = p < 0.5 ? 0 : (maxSweep - minSweep) * easeInOut((p - 0.5) / 0.5)
-        let completedCycles = (t / dashPeriod).rounded(.down)
+        let completedCycles = dashCycles(t).rounded(.down)
         return (spin + chase + (maxSweep - minSweep) * completedCycles)
             .truncatingRemainder(dividingBy: 1) * 360
     }
 
+    /// The phase and the completed cycles come from this one division: a remainder taken
+    /// separately disagrees with it a hair below a seam, and the arc then flashes half a turn.
+    private nonisolated static func dashCycles(_ t: TimeInterval) -> Double { t / dashPeriod }
+
     private nonisolated static func dashPhase(_ t: TimeInterval) -> Double {
-        t.truncatingRemainder(dividingBy: dashPeriod) / dashPeriod
+        dashCycles(t) - dashCycles(t).rounded(.down)
     }
 
     /// Smoothstep ≈ CSS ease-in-out.

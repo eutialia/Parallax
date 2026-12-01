@@ -1,20 +1,18 @@
 import SwiftUI
+import ParallaxFeatures
 
 /// Heart control over hero/detail backdrops — wraps `CircleGlassButton` so every screen
 /// shares the same iconography and accessibility label.
 struct FavoriteActionButton: View {
-    let isFavorite: Bool
+    let toggle: FavoriteToggle
     let action: () -> Void
 
     var body: some View {
         CircleGlassButton(
-            systemImage: isFavorite ? "heart.fill" : "heart",
-            // Stateful so VoiceOver announces what the tap will DO, not just the control's name.
-            accessibilityLabel: isFavorite ? "Remove from Favorites" : "Add to Favorites",
+            systemImage: toggle.systemImage,
+            accessibilityLabel: toggle.accessibilityLabel,
             action: action
         )
-        // Treat the heart as a toggle, not a renamed button, so VoiceOver says "selected"
-        // instead of re-reading the whole label on every tap.
-        .accessibilityAddTraits(isFavorite ? .isSelected : [])
+        .accessibilityAddTraits(toggle.isSelected ? .isSelected : [])
     }
 }

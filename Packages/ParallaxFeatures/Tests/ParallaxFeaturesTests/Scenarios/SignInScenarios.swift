@@ -1,3 +1,4 @@
+import Foundation
 import ParallaxFeatures
 import ParallaxJellyfinTestSupport
 import Testing
@@ -16,6 +17,32 @@ struct SignInScenarios {
         #expect(world.app.router.destination == .home)
         try await world.until { !world.app.launchGate.isFinished }
         #expect(await world.serverRows() == [AppWorld.ServerRow(name: "Den", signedIn: true)])
+    }
+
+    /// Each way of not reaching a server says what to check: the connection, the server's
+    /// responsiveness, or the address. Any other transport failure reads as a plain retry.
+    @Test("signing in to a server that can't be reached says what to check, and stays on login", arguments: [
+        (URLError.Code.notConnectedToInternet, "Couldn't reach your server. Check your connection."),
+        (.networkConnectionLost, "Couldn't reach your server. Check your connection."),
+        (.timedOut, "Your server took too long to respond. Try again."),
+        (.cannotFindHost, "Couldn't find your server. Check the URL, or make sure it's online."),
+        (.cannotConnectToHost, "Couldn't find your server. Check the URL, or make sure it's online."),
+        (.secureConnectionFailed, "The connection failed. Try again."),
+    ])
+    func unreachableServerSaysWhatToCheck(failure: URLError.Code, message: String) async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        den.goOffline(failingWith: failure)
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter2"
+
+        await login.submit()
+
+        #expect(login.errorMessage == message)
+        #expect(world.app.router.destination == .login)
+        #expect(await world.serverRows() == [])
     }
 
     @Test("signing in with a wrong password shows the server's error, stays on login and saves nothing")
@@ -59,8 +86,11 @@ struct SignInScenarios {
         login.switchToQuickConnect()
         let quickConnect = login.makeQuickConnectModel()
 
+        #expect(quickConnect.statusText == "Getting a code from your server…")
+
         let pairing = Task { await quickConnect.consume(serverURLInput: login.serverURLInput) }
         try await world.until { quickConnect.uiState == .showingCode("100001") }
+        #expect(quickConnect.statusText == "Open Jellyfin on the web, go to your user menu → Quick Connect, and enter this code:")
         #expect(world.app.router.destination == .login)
 
         try await world.clock.waitForSleep(dueIn: .seconds(5))
@@ -68,8 +98,48 @@ struct SignInScenarios {
         world.clock.advance(by: .seconds(5))
         await pairing.value
 
+        #expect(quickConnect.uiState == .signingIn)
+        #expect(quickConnect.statusText == "Signing you in…")
         #expect(world.app.router.destination == .home)
         #expect(await world.serverRows() == [AppWorld.ServerRow(name: "Den", signedIn: true)])
+    }
+
+    @Test("Connect shows it is working and turns off while the server checks the password, and on again if it refuses")
+    func connectWorksWhileTheServerChecks() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter3"
+        #expect(!login.isWorking)
+        den.holdResponses()
+
+        let signIn = Task { await login.submit() }
+        try await world.until { login.isWorking }
+        #expect(!login.canConnect)
+        den.releaseResponses()
+        await signIn.value
+
+        #expect(!login.isWorking)
+        #expect(login.canConnect)
+        #expect(login.errorMessage == "Incorrect username or password.")
+    }
+
+    @Test("Quick Connect on a server that has it turned off says so, not that the password is wrong")
+    func quickConnectTurnedOff() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana")
+        den.turnOffQuickConnect()
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.switchToQuickConnect()
+        let quickConnect = login.makeQuickConnectModel()
+
+        await quickConnect.consume(serverURLInput: login.serverURLInput)
+
+        #expect(quickConnect.statusText == "Quick Connect is turned off on this server. Sign in with your username and password instead.")
+        #expect(await world.serverRows() == [])
     }
 
     @Test("a server found on the LAN pre-fills the login address")
@@ -83,6 +153,21 @@ struct SignInScenarios {
         discovery.cancel()
 
         #expect(login.discoveredServers.map(\.name) == ["Den"])
+        #expect(login.discoveredServers.map(\.address.absoluteString) == [den.url.absoluteString])
+    }
+
+    @Test("Picking a server discovery found fills its address, over what was typed")
+    func pickingADiscoveredServer() async throws {
+        let den = FakeJellyfinServer(name: "Den")
+        let world = try await AppWorld.launch(discovering: [den])
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = "typo.example"
+        world.mount { await login.discoverServers() }
+        try await world.until { login.discoveredServers.map(\.name) == ["Den"] }
+
+        login.pick(login.discoveredServers[0])
+
+        #expect(login.serverURLInput == den.url.absoluteString)
     }
 
     @Test("a server that comes up while the app is away is listed on login once the user is back")

@@ -1,4 +1,5 @@
 import SwiftUI
+import ParallaxFeatures
 
 /// Navigation value for the Favorites drill-down — it has no `MediaCollection`
 /// to ride on (it's a virtual, cross-library grid).
@@ -12,12 +13,7 @@ struct FavoritesRoute: Hashable {}
 /// can't drift apart.
 struct FavoritesCard: View {
     var body: some View {
-        LibraryBannerCard(
-            chipGlyph: "heart",
-            displayName: "Favorites",
-            accessibilityName: "Favorites",
-            watermark: ("heart.fill", 110)
-        ) {
+        LibraryBannerCard(text: .favorites, watermark: ("heart.fill", 110)) {
             Rectangle().fill(Color.fill)
         }
     }

@@ -19,25 +19,16 @@ struct PlayerView: View {
     #endif
     @State private var viewModel: PlayerViewModel?
     #if os(tvOS)
-    /// The tvOS HUD (floor → swipeScrub → clickSeek → fullHUD, and what the user is doing
-    /// inside the full chrome), driven by `TVRemoteInputView` through `send(_:_:)`. See
-    /// `PlayerTVHUD` and `PlayerHUDReducer`.
-    @State private var hud = PlayerTVHUD()
-    private var hudState: PlayerHUDState { hud.state }
-    @State private var idleTask: Task<Void, Never>? = nil
-    /// Last activity-driven idle re-arm — coalesces the ~60Hz pan stream (re-arming
-    /// a multi-second timer per delta churns a cancel+Task each frame for nothing).
-    @State private var lastActivityRearm: ContinuousClock.Instant? = nil
-    /// The floor's landing bar outlives the flight by the crossing: the concrete indicator earns
-    /// its travel when the seek LANDS, which is the beat the model drops the flight on. Raised for
-    /// the flight's whole life (the mount gate is read on the same update the span drops, before
-    /// any `onChange` runs) and lowered `landingSeconds` after it ends.
-    @State private var landingLinger = false
-    @State private var landingLingerTask: Task<Void, Never>?
+    /// The HUD (floor → swipeScrub → clickSeek → fullHUD, and what the user is doing inside the
+    /// full chrome) and its timers, driven by `TVRemoteInputView`. Built with the player.
+    @State private var controls: PlayerRemoteControls?
+    /// Before the player exists the surface shows the full chrome, as a fresh HUD does.
+    private var hudState: PlayerHUDState { controls?.state ?? .fullHUD }
     #else
-    /// The chrome's visibility and what the user is doing inside it, owned here so the status
-    /// bar, home indicator and pull-to-dismiss derive from the same storage the controls drive.
-    @State private var chrome = PlayerTouchChrome()
+    /// The chrome's visibility, what the user is doing inside it, and its timers, owned here so
+    /// the status bar, home indicator and pull-to-dismiss derive from the same model the controls
+    /// drive. Built with the player.
+    @State private var controls: PlayerTouchControls?
     #endif
 
     /// Chrome visibility. tvOS: the full chrome is mounted (`PlayerHUDState.chromeUp`).
@@ -45,7 +36,7 @@ struct PlayerView: View {
         #if os(tvOS)
         hudState.chromeUp
         #else
-        chrome.visible
+        controls?.visible ?? true
         #endif
     }
 
@@ -72,17 +63,17 @@ struct PlayerView: View {
         // the sheet handle.
         .playerPullToDismiss(
             presentation: presentation,
-            isEnabled: chrome.pullToDismissEnabled,
+            isEnabled: controls?.pullToDismissEnabled ?? true,
             exclusionsActive: chromeVisible
         ) { exitPlayer() }
         #endif
-        .animation(.playerCoverFade, value: showsReloadCover)
-        .animation(.playerCoverFade, value: viewModel?.trackSwitchFailure != nil)
+        .animation(.playerCoverFade, value: viewModel?.showsLoadingScrim ?? true)
+        .animation(.playerCoverFade, value: viewModel?.trackSwitchScrim != nil)
         // The chip's wiggle is silent and may be off screen; VoiceOver hears it here.
         .onChange(of: viewModel?.subtitleFetchFailureTick) { old, new in
             // Only a bump: a player arriving (nil → 0) or replacing another (n → 0) failed nothing.
-            guard let old, let new, new > old else { return }
-            AccessibilityNotification.Announcement("Subtitle isn't ready yet. Try again shortly.").post()
+            guard let old, let new, new > old, let viewModel else { return }
+            AccessibilityNotification.Announcement(viewModel.subtitleFailureAnnouncement).post()
         }
         // The debug panel presents from the HUD's chip row (PlayerControlsView)
         // like the track menus — a corner overlay was unreachable (and its
@@ -94,7 +85,7 @@ struct PlayerView: View {
         #if !os(tvOS)
         // PlayerControlsView's HUDInsetLatch reads the same rule: it only adopts the
         // safe-area inset while this bar shows.
-        .statusBarHidden(chrome.statusBarHidden)
+        .statusBarHidden(controls?.statusBarHidden ?? false)
         // No `.defersSystemGestures(on: .top)`: deferring the top edge is what made
         // Control Center / Notification Center need TWO swipes (the first only surfaced
         // the system grabber). We'd added it so the pull-to-dismiss owned the top zone,
@@ -104,15 +95,10 @@ struct PlayerView: View {
         #endif
         .persistentSystemOverlays(systemOverlaysVisible ? .automatic : .hidden)
         .animation(.easeInOut(duration: 0.2), value: chromeVisible)
-        // iOS-only: on tvOS the chrome is the reducer's `chromeUp`, and the surface's
-        // phase hand-off owns it.
-        #if !os(tvOS)
-        .onChange(of: viewModel?.phase) { old, new in
-            guard let old, let new else { return }
-            chrome.phaseChanged(from: old, to: new)
-        }
-        #endif
         .task { await beginSession() }
+        // The controls follow the player for as long as the surface lives; their timers end
+        // with it.
+        .task(id: controls.map(ObjectIdentifier.init)) { await controls?.run() }
         #if !os(tvOS)
         // The iPhone player follows the device: presenting it widens the mask to
         // portrait+landscape so the physical orientation drives the rotation (no-op on
@@ -122,14 +108,12 @@ struct PlayerView: View {
         .onAppear { OrientationController.shared.beginPlayerPresentation() }
         #endif
         #if os(tvOS)
-        .onDisappear {
-            idleTask?.cancel()
-            landingLingerTask?.cancel()
-            landingLinger = false
-            DisplayCriteriaMatcher.clear()
+        .onDisappear { DisplayCriteriaMatcher.clear() }
+        // Every exit — Close, Back off the HUD, a finished film — clears the request; hand
+        // display-mode selection back to the system as the player leaves.
+        .onChange(of: playback.request == nil) { _, closed in
+            if closed { DisplayCriteriaMatcher.clear() }
         }
-        #endif
-        #if os(tvOS)
         // A movie / series finale that played to its end closes the player (`runPlayer`);
         // hand display-mode selection back as it goes, like the Close chevron does.
         .onChange(of: viewModel?.playbackDidComplete) { _, done in
@@ -154,6 +138,11 @@ struct PlayerView: View {
         guard viewModel == nil else { return }
         await app.runPlayer(for: request) { vm in
             viewModel = vm
+            #if os(tvOS)
+            controls = app.makeRemoteControls(for: vm, landing: .seconds(ScrubTravel.landingSeconds))
+            #else
+            controls = app.makeTouchControls(for: vm)
+            #endif
             #if DEBUG
             // Playback Lab seam: hand the live view model to a scripted lab run (no-op when no
             // lab is active). Before start(), so the lab observes the loading phase from its
@@ -170,20 +159,19 @@ struct PlayerView: View {
     private var playbackSurface: some View {
         ZStack {
             if let vm = viewModel {
-                // Mounted once, with stable identity across .loading→.playing. The reload
-                // cover (showsReloadCover) hides it until the first frame.
-                if showsVideoHost {
+                // Mounted once, with stable identity across .loading→.playing. The loading
+                // scrim (showsLoadingScrim) hides it until the first frame.
+                if vm.showsVideo {
                     videoHost(vm)
                 }
                 // Under the chrome, over the video: visual only (hit testing off),
                 // so loading never blocks the HUD mounted below.
-                if showsReloadCover {
+                if vm.showsLoadingScrim {
                     loadingVeil
                 }
                 switch vm.phase {
                 case .idle, .loading, .playing:
-                    let playing = vm.phase == .playing
-                    if playing {
+                    if vm.showsPlaybackOverlays {
                         SubtitleOverlayView(vm: vm)
                     }
                     #if os(tvOS)
@@ -201,28 +189,28 @@ struct PlayerView: View {
                     // tap-to-toggle, Close in its real spot, and the track chips as
                     // soon as their lists populate. Engine-backed transport is gated
                     // inside on vm.phase, so nothing inert looks tappable.
-                    PlayerControlsView(vm: vm, chrome: $chrome,
-                                       pullDragging: presentation.isDragging) { exitPlayer() }
+                    if let controls {
+                        PlayerControlsView(vm: vm, controls: controls,
+                                           pullDragging: presentation.isDragging) { exitPlayer() }
+                    }
                     #endif
                     // Contextual Skip Intro/Recap · Next Episode button — a sibling
                     // layer ABOVE the chrome so it's independent of the auto-hide HUD
                     // (it shows over a clean frame on segment entry). iOS taps it
-                    // directly; tvOS drives it through `send` (see `segmentButtonShowing`).
-                    if playing {
-                        PlayerSegmentPrompt(
-                            vm: vm,
-                            enabled: segmentPromptEnabled,
-                            onActivate: { activateSegmentPrompt(vm) }
-                        )
+                    // directly; tvOS drives it through the remote controls' `send`.
+                    if vm.showsPlaybackOverlays {
+                        PlayerSegmentPrompt(vm: vm, enabled: controls?.segmentPromptEnabled ?? false)
                     }
                     // A failed audio switch that fell back to the previous track:
                     // playback continues underneath; the scrim offers retry / keep.
-                    if playing, let failure = vm.trackSwitchFailure {
-                        trackSwitchFailureOverlay(failure, vm: vm)
+                    if let scrim = vm.trackSwitchScrim {
+                        trackSwitchFailureOverlay(scrim, vm: vm)
                             .transition(.opacity)
                     }
-                case .failed(let error):
-                    errorOverlay(error, vm: vm)
+                case .failed:
+                    if let scrim = vm.stoppedScrim {
+                        errorOverlay(scrim, vm: vm)
+                    }
                 }
             } else {
                 // Pre-VM beat (dependency factories resolving) — veil only.
@@ -237,66 +225,16 @@ struct PlayerView: View {
         #if os(tvOS)
         chromeVisible
         #else
-        chrome.systemOverlaysVisible
+        controls?.systemOverlaysVisible ?? true
         #endif
     }
 
-    /// Exit on user intent: end audio NOW, tear down AFTER the slide-out.
-    /// `beginExit()` owns that hand-off (fence the start path, freeze the last
-    /// frame, pause); the full `stop()` waits for the `.task` to end, once the dismiss
-    /// animation has landed and the host unmounts the view. Tearing down mid-slide unmounted
-    /// the video host (the card went blank as it moved) and `replaceCurrentItem(nil)`'s
-    /// synchronous main-thread burst ate dismissal frames (the "cut" slide-out).
-    /// Audio is the only urgent part; the frozen frame rides the card out.
+    /// Exit on user intent. Through the presenter, not `\.dismiss`: on iOS the player is a
+    /// root overlay (no presentation to dismiss); on tvOS clearing the request drives the
+    /// cover's item binding to nil all the same. The presenter's exit hand-off ends audio now
+    /// and tears down after the slide-out (`PlayerViewModel.beginExit`).
     private func exitPlayer() {
-        viewModel?.beginExit()
-        #if os(tvOS)
-        // Hand display-mode selection back to the system as the player leaves.
-        DisplayCriteriaMatcher.clear()
-        #endif
-        // Through the presenter, not `\.dismiss`: on iOS the player is a root
-        // overlay (no presentation to dismiss); on tvOS clearing the request
-        // drives the cover's item binding to nil all the same.
         playback.dismiss()
-    }
-
-    /// Whether the contextual segment button may show. tvOS gates on the clean floor
-    /// (revealing the HUD dismisses it); iOS hides it while a drag-scrub has collapsed
-    /// the chrome into the lone bar (which owns the bottom edge and reads as clean).
-    private var segmentPromptEnabled: Bool {
-        #if os(tvOS)
-        hudState == .floor
-        #else
-        chrome.segmentPromptEnabled
-        #endif
-    }
-
-    /// Whether the contextual segment button is on screen right now — the same gate
-    /// `PlayerSegmentPrompt` draws from, so `send` routes the floor remote to it off live
-    /// state rather than a frame-late mirrored flag that could strand across an episode swap.
-    private var segmentButtonShowing: Bool {
-        viewModel?.segmentPromptGate.promptVisible(enabled: segmentPromptEnabled) ?? false
-    }
-
-    /// Fire the active segment prompt — the shared action for the iOS tap and the tvOS
-    /// remote's Select. Skip seeks past the intro/recap and keeps playing; Next Episode
-    /// advances. No-op when nothing's active. One-shot-dismisses the button up front so
-    /// it hides on the press, not a frame later when the seek/reload lands.
-    private func activateSegmentPrompt(_ vm: PlayerViewModel) {
-        switch vm.segmentPrompt {
-        case .skip: Task { await vm.skipActiveSegment() }
-        case .nextEpisode: Task { await vm.playNextEpisode() }
-        case nil: return
-        }
-        vm.segmentPromptGate.expirePrompt()
-    }
-
-    /// Whether the persistent video host is mounted. Shown for every phase except
-    /// `.failed` (which replaces the surface with the error overlay).
-    private var showsVideoHost: Bool {
-        guard let vm = viewModel else { return false }
-        if case .failed = vm.phase { return false }
-        return true
     }
 
     /// Loading visual: a calm monochrome scrim over the video surface — a dim wash
@@ -311,6 +249,7 @@ struct PlayerView: View {
                 mode: scrimFlavor,
                 label: viewModel?.loaderTitle ?? PlayerViewModel.LoaderCaption.loadingVideo,
                 sublabel: viewModel?.loaderSubtitle,
+                accessibilityLabel: viewModel?.loaderAccessibilityLabel ?? PlayerViewModel.LoaderCaption.loadingVideo,
                 metrics: .forSurface(geo.size)
             )
         }
@@ -327,20 +266,7 @@ struct PlayerView: View {
         return vm.isMidSessionReload || vm.showsStallScrim ? .liveFrame : .coldStart
     }
 
-    /// Whether to show the loading veil: before the VM exists, while it's
-    /// idle/loading (initial load and a track-switch re-buffer), and during a
-    /// mid-stream stall (debounced — the light "Buffering" flavor over the
-    /// frozen frame). Hidden when playing healthily or failed.
-    private var showsReloadCover: Bool {
-        guard let vm = viewModel else { return true }
-        switch vm.phase {
-        case .idle, .loading: return true
-        case .playing: return vm.showsStallScrim
-        case .failed: return false
-        }
-    }
-
-    /// The video surface. Shown for every phase except `.failed`.
+    /// The video surface, while `showsVideo`.
     @ViewBuilder
     private func videoHost(_ vm: PlayerViewModel) -> some View {
         if let engine = vm.engine {
@@ -359,16 +285,17 @@ struct PlayerView: View {
     /// black player surface (the overlay pins dark, so the native Liquid Glass
     /// buttons resolve white-on-dark regardless of the app theme).
     @ViewBuilder
-    private func errorOverlay(_ error: AppError, vm: PlayerViewModel) -> some View {
+    private func errorOverlay(_ scrim: PlayerFailureScrim, vm: PlayerViewModel) -> some View {
         GeometryReader { geo in
             PlayerErrorScrim(
-                title: "Playback stopped",
-                message: error.userMessage,
-                details: error.diagnosticDescription,
+                title: scrim.title,
+                message: scrim.message,
+                details: scrim.details,
+                announcement: scrim.announcement,
                 metrics: .forSurface(geo.size)
             ) {
-                if error.retryCanSucceed {
-                    Button("Try again", systemImage: "arrow.clockwise") { Task { await vm.retry() } }
+                if let retry = scrim.retry {
+                    Button(retry, systemImage: "arrow.clockwise") { Task { await vm.retry() } }
                         .buttonStyle(.glassProminent)
                         .tint(.white)
                         .foregroundStyle(Color.playerInk)
@@ -376,10 +303,12 @@ struct PlayerView: View {
                 #if !os(tvOS)
                 // tvOS has no pasteboard; elsewhere the raw block is one tap from a
                 // bug report.
-                Button("Copy details") { UIPasteboard.general.string = error.diagnosticDescription }
-                    .buttonStyle(.glass)
+                if let copyDetails = scrim.copyDetails {
+                    Button(copyDetails) { UIPasteboard.general.string = scrim.details }
+                        .buttonStyle(.glass)
+                }
                 #endif
-                Button("Close") { exitPlayer() }
+                Button(scrim.dismiss) { exitPlayer() }
                     .buttonStyle(.glass)
             }
         }
@@ -397,21 +326,24 @@ struct PlayerView: View {
     /// the scrubber and menus stay live.
     @ViewBuilder
     private func trackSwitchFailureOverlay(
-        _ failure: PlayerViewModel.TrackSwitchFailure, vm: PlayerViewModel
+        _ scrim: PlayerFailureScrim, vm: PlayerViewModel
     ) -> some View {
         GeometryReader { geo in
             PlayerErrorScrim(
-                title: "Couldn't switch \(failure.requested.kindLabel)",
-                message: switchFailureMessage(failure),
+                title: scrim.title,
+                message: scrim.message,
+                announcement: scrim.announcement,
                 metrics: .forSurface(geo.size)
             ) {
-                Button("Try again", systemImage: "arrow.clockwise") {
-                    Task { await vm.retryFailedTrackSwitch() }
+                if let retry = scrim.retry {
+                    Button(retry, systemImage: "arrow.clockwise") {
+                        Task { await vm.retryFailedTrackSwitch() }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.white)
+                    .foregroundStyle(Color.playerInk)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(.white)
-                .foregroundStyle(Color.playerInk)
-                Button("Keep current track") { vm.dismissTrackSwitchFailure() }
+                Button(scrim.dismiss) { vm.dismissTrackSwitchFailure() }
                     .buttonStyle(.glass)
             }
         }
@@ -419,19 +351,6 @@ struct PlayerView: View {
         // Back = "Keep current track" — dismiss without killing playback.
         .onExitCommand { vm.dismissTrackSwitchFailure() }
         #endif
-    }
-
-    private func switchFailureMessage(_ failure: PlayerViewModel.TrackSwitchFailure) -> String {
-        // Off has no "source" of its own to blame — "The Off source didn't
-        // respond" reads as a bug in the copy, not the player. Phrase this one
-        // as the user's intent (turning subtitles off) instead.
-        if case .subtitle(nil) = failure.requested {
-            let kept = failure.fallback.map(\.displayName) ?? "the previous track"
-            return "Couldn't turn subtitles off. Playback kept \(kept) — nothing was lost."
-        }
-        let stayed = failure.fallback.map { "Playback stayed on \($0.displayName)" }
-            ?? "Playback continues on the previous track"
-        return "The \(failure.requested.displayName) source didn't respond. \(stayed) — nothing was lost."
     }
 
     #if os(tvOS)
@@ -443,19 +362,25 @@ struct PlayerView: View {
     /// scrubber. All input flows adapter → `send` → reducer → `apply`.
     @ViewBuilder
     private func tvPlaybackSurface(_ vm: PlayerViewModel) -> some View {
+        if let controls {
+            tvPlaybackSurface(vm, controls)
+        }
+    }
+
+    private func tvPlaybackSurface(_ vm: PlayerViewModel, _ controls: PlayerRemoteControls) -> some View {
         // One evaluation: the mount decision below and the fade's key are the same question.
-        let showsScrubBar = hudState.showsFloorScrubBar(landing: vm.seekSpan != nil || landingLinger,
-                                                        loading: vm.phase == .loading)
-        ZStack {
+        let showsScrubBar = controls.showsFloorScrubBar
+        let hudState = controls.state
+        return ZStack {
             // Analog pans are captured at the window level in EVERY state (one
             // recognizer for the surface's lifetime, so an in-flight pan keeps
-            // streaming deltas across floor↔scrub↔fullHUD transitions). `onPan`
-            // gates what reaches the reducer per state. `onActivity` feeds the
-            // inactivity timer with EVERY observed pan/press — including the
-            // focus-engine interactions in `.fullHUD` that never reach `send` —
-            // so the full HUD can auto-hide without hiding mid-interaction.
+            // streaming deltas across floor↔scrub↔fullHUD transitions). The controls
+            // gate what reaches the HUD per state, and every observed pan/press feeds the
+            // inactivity timer — including the focus-engine interactions in `.fullHUD`
+            // that never reach `send` — so the full HUD can auto-hide without hiding
+            // mid-interaction.
             TVPanCatcher(progressPerPoint: 0.00005,
-                         onActivity: { noteRemoteActivity() }) { onPan($0, vm) }
+                         onActivity: { controls.noteActivity() }) { controls.pan($0) }
                 .allowsHitTesting(false)
 
             // The raw adapter owns the remote's PRESSES on the floor and during a floor
@@ -463,8 +388,8 @@ struct PlayerView: View {
             // began on its scrubber — so the focus engine drives the chips/scrubber, and
             // while the switch-failure scrim shows, so its buttons can take focus (a mounted
             // adapter would swallow Select/Menu).
-            if !hudState.chromeUp && vm.trackSwitchFailure == nil {
-                TVRemoteInputView(onEvent: { send($0, vm) })
+            if controls.takesRemotePresses {
+                TVRemoteInputView(onEvent: { controls.send($0) })
                     .ignoresSafeArea()
             }
 
@@ -476,12 +401,10 @@ struct PlayerView: View {
                 .animation(.easeInOut(duration: 0.45), value: hudState.dimsVideo)
 
             // Paused status — dim + flat center glyph. Mounted for the whole eligible
-            // window (floor playback, not scrubbing/stalling) and fed the live pause
-            // intent; the overlay owns its glyph lifecycle (pause in → hold → play morph
-            // → close) so a resume gets a play-glyph beat instead of a hard cut. On the
-            // floor it brings its own dim; in .fullHUD the controls scrim already dims, so
-            // only the glyph rides (stacked dims read as a brightness glitch).
-            if pausedScrimEligible(vm) {
+            // window (`showsPausedOverlay`) and fed the live pause intent; the overlay owns
+            // its glyph lifecycle (pause in → hold → play morph → close) so a resume gets a
+            // play-glyph beat instead of a hard cut. On the floor it brings its own dim.
+            if controls.showsPausedOverlay {
                 PlayerPausedOverlay(metrics: .tv, dimmed: !hudState.chromeUp, isPaused: !vm.desiredPlaying)
                     .transition(.opacity)
             }
@@ -493,21 +416,15 @@ struct PlayerView: View {
             // hand the commit a fade-out where the concrete indicator is supposed to be crossing.
             if showsScrubBar {
                 PlayerScrubBar(metrics: .tv, vm: vm,
-                               positionAnimation: scrubPositionAnimation(vm))
+                               positionAnimation: scrubPositionAnimation(controls))
                     .transition(.opacity)
             }
 
             if hudState.chromeUp {
                 // Back handling lives INSIDE the controls (one root handler that
-                // closes an open panel before folding); `onExitHUD` is the no-menu
-                // branch.
-                PlayerControlsView(vm: vm, interaction: $hud.interaction,
-                                   onScrubberFocusChange: { hud.scrubberFocused = $0 },
-                                   onScrubberStep: { send(.click($0), vm) },
-                                   onScrubberSelect: { send(.select, vm) },
-                                   positionAnimation: scrubPositionAnimation(vm),
-                                   onActivity: { noteRemoteActivity() },
-                                   onExitHUD: { send(.menu, vm) }) { exitPlayer() }
+                // closes an open panel before folding).
+                PlayerControlsView(vm: vm, controls: controls,
+                                   positionAnimation: scrubPositionAnimation(controls)) { exitPlayer() }
                     .transition(.opacity)
             }
         }
@@ -526,197 +443,14 @@ struct PlayerView: View {
         // …and the stall scrim's arrival, so a paused→stall flip fades the paused
         // glyph out instead of popping it (review-found).
         .animation(.playerStateCrossfade, value: viewModel?.showsStallScrim ?? false)
-        // Dedicated Play/Pause button → reducer, in every HUD state.
-        .onPlayPauseCommand { send(.playPause, vm) }
-        // An open panel suspends the full HUD's auto-hide; closing it re-arms.
-        .onChange(of: hud.interaction.menuOpen) { _, open in
-            if open { idleTask?.cancel() } else { restartIdleTimer() }
-        }
-        // Pause pins the full HUD (the auto-hide guard reads the same intent); resuming
-        // re-arms it. Keyed on INTENT, not the engine mirror, so it agrees with
-        // `restartIdleTimer`'s guard: a stale `.paused` beat inside a slow engine's settle
-        // window would otherwise cancel the timer and pin the chrome up over live playback.
-        // Full-HUD only: swipe-scrub pauses the engine BY DESIGN (which never moves intent)
-        // and its 1s commit timer must keep running.
-        .onChange(of: vm.desiredPlaying) { _, playing in
-            guard hudState == .fullHUD else { return }
-            if playing { restartIdleTimer() } else { idleTask?.cancel() }
-        }
-        // The flight ending is what un-pins the chrome; re-arm the auto-hide then.
-        .onChange(of: vm.flight == nil) { _, ended in
-            guard ended, hudState.chromeUp else { return }
-            restartIdleTimer()
-        }
-        // The landing launches the concrete indicator's crossing, so the bar that shows it has
-        // to outlive the span that mounted it.
-        .onChange(of: vm.seekSpan != nil) { _, now in
-            landingLingerTask?.cancel()
-            guard !now else { landingLinger = true; return }
-            landingLingerTask = Task {
-                try? await Task.sleep(for: .seconds(ScrubTravel.landingSeconds))
-                guard !Task.isCancelled else { return }
-                landingLinger = false
-            }
-        }
-        .onAppear { perform(hud.surfaceAppeared(), vm) }
-        .onChange(of: vm.acceptsPlaybackCommands) { _, accepts in
-            perform(hud.acceptanceChanged(to: accepts), vm)
-        }
+        // Dedicated Play/Pause button → the HUD, in every state.
+        .onPlayPauseCommand { controls.send(.playPause) }
     }
 
     /// The position animation every tvOS bar rides: 1:1 under an analog swipe (the displayed
     /// head must equal what the commit lands on), a spring for a discrete step and the landing.
-    private func scrubPositionAnimation(_ vm: PlayerViewModel) -> Animation? {
-        hudState.animatesDiscreteStep(flightAlive: vm.flight != nil) ? PlayerScrubBar.scrubSpring : nil
-    }
-
-    /// Whether the paused-status overlay is RELEVANT (mounted): the surface is live on
-    /// the floor, not scrubbing, not stalling. Whether it actually paints — and the
-    /// pause→hold→play→close lifecycle — is the overlay's own call off `isPaused`, so it
-    /// must survive the resume (hence this drops the old `!isPlaying` term that used to
-    /// unmount it the instant playback resumed). It reads `desiredPlaying`, so a scrub
-    /// commit's transient beats can't paint a phantom pause and there's nothing left to
-    /// suppress: the old `scrubResumePending` term starved the overlay outright on wmv,
-    /// where the mirror needed ~5s to rise and clear it. Suppressed in `.fullHUD`: the centre
-    /// transport's own play/pause glyph stands in there, so a second centred mark would
-    /// double up. Also suppressed once `playbackDidComplete`: a finale/movie ends with
-    /// `phase` still `.playing` (no `.loading` swap, since nothing advances), and this
-    /// view is about to dismiss — without the term the pause glyph would flash through
-    /// the exit slide.
-    private func pausedScrimEligible(_ vm: PlayerViewModel) -> Bool {
-        vm.phase == .playing && !hudState.dimsVideo
-            && !vm.showsStallScrim && !hudState.chromeUp && !vm.playbackDidComplete
-    }
-
-    /// Window-level pan events; `PlayerTVHUD.routesPan` decides which reach `send`, so a
-    /// swipe on a chip still just moves the highlight.
-    private func onPan(_ event: RemoteEvent, _ vm: PlayerViewModel) {
-        guard hud.routesPan(event) else { return }
-        send(event, vm)
-    }
-
-    /// Feed a remote event through the HUD shell and run what it returns.
-    private func send(_ event: RemoteEvent, _ vm: PlayerViewModel) {
-        let ctx = PlayerTVHUDContext(
-            shownProgress: vm.virtualFraction,
-            durationSeconds: CMTimeGetSeconds(vm.currentDuration),
-            acceptsPlaybackCommands: vm.acceptsPlaybackCommands,
-            isPlaying: vm.phase == .playing,
-            segmentPromptShowing: segmentButtonShowing,
-            hasPendingSeek: vm.pendingSeekTarget != nil
-        )
-        perform(hud.send(event, ctx), vm)
-    }
-
-    private func perform(_ effects: [PlayerTVHUDEffect], _ vm: PlayerViewModel) {
-        for effect in effects {
-            switch effect {
-            case .player(let batch): runEffects(batch, vm)
-            case .flushPendingSeek: vm.flushPendingSeek()
-            case .dropPendingSeek: vm.cancelPendingSeek()
-            case .scheduleClickSeek(let target): scheduleClickSeek(to: target, vm)
-            case .activateSegmentPrompt: activateSegmentPrompt(vm)
-            case .expireSegmentPrompt: vm.segmentPromptGate.expirePrompt()
-            case .restartIdleTimer: restartIdleTimer()
-            case .cancelIdleTimer: idleTask?.cancel()
-            case .cancelPreview: vm.cancelPreview()
-            case .endScrubHold: vm.endScrubHold()
-            }
-        }
-    }
-
-    private func scheduleClickSeek(to target: Double, _ vm: PlayerViewModel) {
-        let duration = CMTimeGetSeconds(vm.currentDuration)
-        guard duration > 0 else { return }
-        vm.scheduleSeek(to: target * duration) {
-            // Drop the bar the moment the ONE coalesced seek lands — the click-seek bar used to
-            // ride the 4s `.clickSeek` idle timeout even after playback had already resumed at
-            // the new spot (user-reported lingering). The timeout stays only as a safety net if
-            // this task is cancelled mid-flight.
-            guard !Task.isCancelled, case .clickSeek = hudState else { return }
-            send(.idle, vm)
-        }
-    }
-
-    /// Apply a transition's effects **in order, in a single task**, so an ordered batch like
-    /// `[.seek, .releaseHold]` can't race: as detached per-effect tasks the release could land
-    /// before the seek, and a play-then-seek on a Jellyfin transcode parks AVPlayer in
-    /// `.waitingToPlayAtSpecifiedRate` (reported as playing) — the resume is lost.
-    ///
-    /// The preview writes and `.exit` are pulled out and run synchronously with the press. The
-    /// bar draws off the model, so a preview that landed a hop late would render one frame of
-    /// the new state against the old promise; and `beginExit()` must arm its fence before a
-    /// suspended start-path continuation can interleave, which the one-hop Task below is
-    /// exactly the window for.
-    private func runEffects(_ effects: [PlayerEffect], _ vm: PlayerViewModel) {
-        var engineEffects: [PlayerEffect] = []
-        for effect in effects {
-            switch effect {
-            case .exit:
-                exitPlayer()
-            case .preview(let progress):
-                let dur = CMTimeGetSeconds(vm.currentDuration)
-                guard dur > 0 else { continue }
-                vm.beginPreview(at: CMTime(seconds: progress * dur, preferredTimescale: 600))
-            case .cancelPreview:
-                vm.cancelPreview()
-            case .holdStillFrame, .releaseHold, .seek, .togglePlayPause:
-                engineEffects.append(effect)
-            }
-        }
-        guard !engineEffects.isEmpty else { return }
-        Task { for effect in engineEffects { await apply(effect, vm) } }
-    }
-
-    private func apply(_ effect: PlayerEffect, _ vm: PlayerViewModel) async {
-        switch effect {
-        case .holdStillFrame:
-            vm.beginScrubHold()
-        case .releaseHold:
-            vm.endScrubHold()
-        case .seek(let p):
-            let dur = CMTimeGetSeconds(vm.currentDuration)
-            guard dur > 0 else {
-                vm.endScrubHold()   // no commit is coming to end the hold
-                return
-            }
-            let target = CMTime(seconds: p * dur, preferredTimescale: 600)
-            // The commit ends the scrub's still-frame hold and reconciles the engine to the
-            // user's INTENT, which the hold deliberately left alone — so a scrub that began
-            // paused re-pauses the re-anchor's force-resume, and one that began playing
-            // resumes.
-            await vm.commitSeek(to: target)
-        case .togglePlayPause:
-            // Optimistic flip inside the vm — the paused overlay reacts on the press, not a
-            // beat later, and remote-press spam coalesces to the last intent.
-            vm.togglePlayPause()
-        case .preview, .cancelPreview, .exit:
-            // Applied synchronously in `runEffects` — they must not wait on this task's hop.
-            break
-        }
-    }
-
-    /// Remote activity from the window-level observers. Focus-engine moves in the full HUD
-    /// never reach `send`, so this is what keeps the chrome up mid-navigation. Coalesced to
-    /// ~4 re-arms/s: a pan streams a delta per frame, and the slop this adds (<250ms against
-    /// multi-second timeouts) is invisible — `send` still re-arms exactly.
-    private func noteRemoteActivity() {
-        let now = ContinuousClock.now
-        if let last = lastActivityRearm, now - last < .milliseconds(250) { return }
-        lastActivityRearm = now
-        restartIdleTimer()
-    }
-
-    /// Re-arm the current state's inactivity timer (`PlayerTVHUD.idleTimeout`), which feeds
-    /// the reducer `.idle` when it runs out.
-    private func restartIdleTimer() {
-        idleTask?.cancel()
-        guard let timeout = hud.idleTimeout(desiredPlaying: viewModel?.desiredPlaying == true,
-                                            flightAlive: viewModel?.flight != nil) else { return }
-        idleTask = Task {
-            try? await Task.sleep(for: timeout)
-            if !Task.isCancelled, let vm = viewModel { send(.idle, vm) }
-        }
+    private func scrubPositionAnimation(_ controls: PlayerRemoteControls) -> Animation? {
+        controls.animatesDiscreteStep ? PlayerScrubBar.scrubSpring : nil
     }
     #endif
 }

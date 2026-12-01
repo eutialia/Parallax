@@ -194,7 +194,7 @@ public actor SessionManager {
         guard let serverID = authResult.serverID else {
             throw AppError.unexpected("Jellyfin auth: missing serverID in response", underlying: nil)
         }
-        let serverName = publicInfo.serverName ?? server.host ?? "Jellyfin"
+        let serverName = publicInfo.serverName.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 } ?? server.host ?? "Jellyfin"
 
         let data = JellyfinServerData(
             serverURL: server,

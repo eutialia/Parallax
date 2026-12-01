@@ -20,17 +20,17 @@ struct LibraryListView: View {
     /// a Jellyfin concept). `FavoritesView` resolves its own servers, so no session is threaded
     /// through — a single one would have been the wrong shape anyway now that the wall spans them all.
     var showsFavorites: Bool = false
-    /// Servers whose libraries couldn't be listed this pass. Named above the grid rather than
-    /// dropped silently: the full-screen failure state only covers "every source failed", so
+    /// Names the servers whose libraries couldn't be listed this pass. Shown above the grid rather
+    /// than dropped silently: the full-screen failure state only covers "every source failed", so
     /// without this a partial outage is indistinguishable from having fewer libraries.
-    var unreachableServers: [String] = []
+    var unreachableNotice: String? = nil
 
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
         ScrollView {
-            if !unreachableServers.isEmpty {
-                UnreachableServersNotice(names: unreachableServers)
+            if let unreachableNotice {
+                UnreachableServersNotice(message: unreachableNotice)
                     .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
                     .padding(.bottom, Space.s12)
             }
@@ -84,7 +84,7 @@ struct LibraryListView: View {
 /// this is information, not an interruption. Recovery is automatic (`AppModel.recoverStalledScreens`
 /// reloads the list when the network returns), which is why there's no retry button to press.
 private struct UnreachableServersNotice: View {
-    let names: [String]
+    let message: String
 
     var body: some View {
         Label(message, systemImage: "exclamationmark.triangle")
@@ -92,15 +92,6 @@ private struct UnreachableServersNotice: View {
             .foregroundStyle(Color.secondaryLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-    }
-
-    private var message: String {
-        // Named while the list is short enough to read; past that a count carries the same meaning
-        // without turning the notice into a paragraph.
-        if names.count <= 2 {
-            return "Couldn't reach \(names.joined(separator: " and ")). Its libraries are missing."
-        }
-        return "Couldn't reach \(names.count) servers. Their libraries are missing."
     }
 }
 
@@ -209,12 +200,7 @@ struct LibraryEntryCell: View {
 
     var body: some View {
         NavigationLink(value: entry) {
-            switch entry.source {
-            case .jellyfin(let session):
-                LibraryCard(collection: entry.collection, session: session)
-            case .fileServer:
-                LibraryCard(smb: entry.collection)
-            }
+            LibraryCard(entry: entry)
         }
         // Banner reads as a bounded artwork card (clip, shadow, chip, one-up on iPhone) not a
         // text list row — same tile idiom as the grid/shelf tiles; tvOS forwards to

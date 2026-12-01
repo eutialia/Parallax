@@ -56,10 +56,6 @@ public struct SubtitleStyleOverride: Sendable, Equatable {
     /// also forces the colour override on — see the note above.
     public var opaqueBox: Bool?
 
-    /// Outline ring radius as a fraction of the em, boxless look only (the box
-    /// carries its own contrast). Nil keeps the synthesized default.
-    public var outlineEmRatio: Double?
-
     /// Rest distance from the bottom of the canvas, in script units. libass has
     /// a single flag for all three margins, so setting either margin field
     /// replaces the authored left/right/vertical margins together — a caller
@@ -74,7 +70,6 @@ public struct SubtitleStyleOverride: Sendable, Equatable {
         primaryColor: SubtitleColor? = nil,
         bold: Bool? = nil,
         opaqueBox: Bool? = nil,
-        outlineEmRatio: Double? = nil,
         marginVertical: Double? = nil,
         marginHorizontal: Double? = nil
     ) {
@@ -83,7 +78,6 @@ public struct SubtitleStyleOverride: Sendable, Equatable {
         self.primaryColor = primaryColor
         self.bold = bold
         self.opaqueBox = opaqueBox
-        self.outlineEmRatio = outlineEmRatio
         self.marginVertical = marginVertical
         self.marginHorizontal = marginHorizontal
     }
@@ -94,12 +88,9 @@ public struct SubtitleStyleOverride: Sendable, Equatable {
             && !overridesBorder && !overridesMargins
     }
 
-    /// Whether the border fields have to be pushed through. Either counts: without
-    /// this, an outline set on its own would be silently ignored (the flag is what
-    /// makes libass read the fields).
-    var overridesBorder: Bool {
-        opaqueBox != nil || outlineEmRatio != nil
-    }
+    /// Whether the border fields have to be pushed through: the box, or the canonical ring
+    /// in its place.
+    var overridesBorder: Bool { opaqueBox != nil }
 
     /// Whether any colour field has to be pushed through. The opaque box counts:
     /// it is painted with the back colour.

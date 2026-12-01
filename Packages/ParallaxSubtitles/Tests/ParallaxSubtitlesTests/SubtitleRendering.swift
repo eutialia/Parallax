@@ -11,12 +11,13 @@ func fixture(_ path: String) throws -> Data {
 
 let hdCanvas = CGSize(width: 1280, height: 720)
 
-/// A fixture loaded the way a player loads a subtitle: format from the file's extension,
-/// storage equal to the canvas unless given.
+/// A fixture loaded the way a player loads a subtitle: format from the file's extension, and
+/// the storage size the overlay gives that format. A converted script gets none, since its
+/// cells map to the screen; an authored one gets the video's, here the size of the canvas.
 struct LoadedSubtitle {
     let renderer: SubtitleRenderer
     let canvas: CGSize
-    let storage: CGSize
+    let storage: CGSize?
 
     /// What is drawn at `seconds`. The canvas is set again first, as an overlay does on
     /// layout, so the renderer hands back the frame even when it looks like the last one.
@@ -36,13 +37,13 @@ func loaded(
     languageHint: String? = nil,
     fontFamily: String = SubtitleRenderer.standardFontFamily,
     style: SubtitleStyleOverride? = nil,
-    canvas: CGSize = hdCanvas,
-    storage: CGSize? = nil
+    canvas: CGSize = hdCanvas
 ) async throws -> LoadedSubtitle {
     let renderer = SubtitleRenderer(defaultFontFamily: fontFamily)
+    let format = try format(of: path)
     await renderer.setStyleOverride(style)
-    try await renderer.load(try fixture(path), format: try format(of: path), languageHint: languageHint)
-    return LoadedSubtitle(renderer: renderer, canvas: canvas, storage: storage ?? canvas)
+    try await renderer.load(try fixture(path), format: format, languageHint: languageHint)
+    return LoadedSubtitle(renderer: renderer, canvas: canvas, storage: format.needsConversion ? nil : canvas)
 }
 
 func format(of path: String) throws -> SubtitleSourceFormat {

@@ -98,79 +98,118 @@ public struct DiagnosticsSession: Sendable, Identifiable, Hashable {
 /// out. Anything sensitive is redacted at the CALL SITE, exactly as for Console: this file is meant
 /// to be shared with a stranger.
 ///
-/// **Storage.** `Library/Caches`, which is the only durable-ish location an app owns on tvOS. The
-/// newest `retainedSessions` runs are kept and older ones deleted at startup.
-public enum DiagnosticsLog {
+/// **Storage.** `directory`, which on device is `Library/Caches/Diagnostics`: the only durable-ish
+/// location an app owns on tvOS. The newest `retainedSessions` runs are kept and older ones deleted
+/// at startup.
+///
+/// **One process, one crash handler.** Signal handlers belong to the process, so only the log that
+/// `becomeProcessLog()` names arms them, and channels made without a log (`Log.retained`) record
+/// into it. Every other instance is a plain file log.
+public final class DiagnosticsLog: Sendable {
 
     /// How many past runs to keep. Enough to hold a crash, the relaunch that followed it, and a
     /// couple of ordinary runs around them, without ever mattering on a cache volume.
-    public static let retainedSessions = 5
+    public let retainedSessions = 5
 
     /// Defaults key for the on/off switch. On by default: the failures this exists for are the ones
     /// nobody thought to turn logging on before.
     private static let enabledDefaultsKey = "diagnostics.retainedLogging.enabled"
 
-    private static let state = OSAllocatedUnfairLock(initialState: State())
+    private let directory: URL
+    private let exportDirectory: URL
+    /// `UserDefaults` is documented thread-safe; the SDK just doesn't mark it Sendable.
+    nonisolated(unsafe) private let defaults: UserDefaults
+    private let clock: any Clock<Duration>
+    private let now: @Sendable () -> Date
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     struct State {
         /// This run's open file, and when it opened. nil until `start()` opens one.
         var session: Session?
         var isEnabled = true
+        var isProcessLog = false
     }
 
     struct Session {
         let sink: DiagnosticsSink
-        let startInstant: ContinuousClock.Instant
+        let elapsed: @Sendable () -> Duration
+    }
+
+    /// - Parameters:
+    ///   - directory: where the runs are kept.
+    ///   - exportDirectory: where `exportReport()` writes the one file it hands to a share.
+    ///   - defaults: holds the on/off switch.
+    ///   - clock: stamps each record with the time since the run started. It has to keep running
+    ///     while the device sleeps: the gap across a sleep is the evidence that a wake happened.
+    ///   - now: wall time, for file names, the session header and the few wall-clock records.
+    public init(
+        directory: URL,
+        exportDirectory: URL,
+        defaults: UserDefaults,
+        clock: any Clock<Duration>,
+        now: @escaping @Sendable () -> Date
+    ) {
+        self.directory = directory
+        self.exportDirectory = exportDirectory
+        self.defaults = defaults
+        self.clock = clock
+        self.now = now
     }
 
     // MARK: - Lifecycle
 
-    /// Opens this run's file, prunes older runs, writes the session header, and arms `CrashSentinel`.
-    /// Call once, as early in launch as possible — records made before this are dropped.
+    /// Makes this the process's log: the one `CrashSentinel` writes a crash into and the one channels
+    /// made without a log record to. Also ignores `SIGPIPE`, which must hold even when logging is
+    /// off. The app calls this once, before `start()`.
+    public func becomeProcessLog() {
+        CrashSentinel.ignoreSIGPIPE()
+        state.withLock { $0.isProcessLog = true }
+        processLog.withLock { $0 = self }
+    }
+
+    /// Opens this run's file, prunes older runs, writes the session header, and, for the process's
+    /// log, arms `CrashSentinel`. Call once, as early in launch as possible — records made before
+    /// this are dropped.
     ///
     /// Never throws and never traps: a device that can't give us a log file gets an app with no
     /// diagnostics, not an app that fails to start.
-    public static func start() {
-        // Before every guard below: a dead-socket write must not kill the process even when
-        // retained logging is off or the sink fails to open.
-        CrashSentinel.ignoreSIGPIPE()
-
+    public func start() {
         guard isEnabled else { return }
-        guard let directory = directoryURL() else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let url = directory.appendingPathComponent(newSessionFileName())
-        guard let sink = openSession(at: url, in: state) else { return }
-        pruneOldSessions(in: directory, keeping: url)
+        guard let sink = openSession(at: url) else { return }
+        pruneOldSessions(keeping: url)
 
         sink.appendUncapped(sessionHeader())
-        CrashSentinel.install(writingTo: sink.descriptor)
+        if state.withLock({ $0.isProcessLog }) {
+            CrashSentinel.install(writingTo: sink.descriptor)
+        }
     }
 
-    /// Opens `url` as this run's session in `state`, or returns nil when a session is already open
-    /// there or the file can't be opened.
+    /// Opens `url` as this run's session, or returns nil when a session is already open or the file
+    /// can't be opened.
     ///
     /// The file is opened under the lock, after the open-session check: re-enabling logging calls
     /// `start()` again while this run's session is open, and a sink opened before that check would
     /// leak its never-closed descriptor and leave an empty session file behind.
-    static func openSession(at url: URL, in state: OSAllocatedUnfairLock<State>) -> DiagnosticsSink? {
+    private func openSession(at url: URL) -> DiagnosticsSink? {
         state.withLock { state in
             guard state.session == nil, let sink = DiagnosticsSink(url: url) else { return nil }
-            state.session = Session(sink: sink, startInstant: ContinuousClock().now)
+            state.session = Session(sink: sink, elapsed: clock.stopwatch())
             return sink
         }
     }
 
     /// Whether retained logging is on. Off stops new records AND leaves existing files alone — use
     /// `clear()` to remove them.
-    public static var isEnabled: Bool {
+    public var isEnabled: Bool {
         get {
-            let defaults = UserDefaults.standard
-            guard defaults.object(forKey: enabledDefaultsKey) != nil else { return true }
-            return defaults.bool(forKey: enabledDefaultsKey)
+            guard defaults.object(forKey: Self.enabledDefaultsKey) != nil else { return true }
+            return defaults.bool(forKey: Self.enabledDefaultsKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: enabledDefaultsKey)
+            defaults.set(newValue, forKey: Self.enabledDefaultsKey)
             state.withLock { $0.isEnabled = newValue }
             // Switching it ON has to open a sink NOW. `start()` runs once at launch and returns
             // early when the flag was off, so without this the toggle reads "On" while every record
@@ -180,12 +219,17 @@ public enum DiagnosticsLog {
         }
     }
 
+    /// A channel that records into this log, and to Console under `category`.
+    public func channel(category: String) -> DiagnosticsChannel {
+        DiagnosticsChannel(category: category, log: self)
+    }
+
     // MARK: - Recording
 
     /// Appends one record, if the level is retained at all (see `DiagnosticsLevel.isRetained`).
     /// Cheap when logging is off, unstarted, or below the retained floor: the message closure is
     /// never evaluated, so a call site can interpolate freely without paying for a disabled log.
-    public static func record(
+    public func record(
         category: String,
         level: DiagnosticsLevel,
         _ message: () -> String
@@ -194,8 +238,7 @@ public enum DiagnosticsLog {
         let session = state.withLock { $0.isEnabled ? $0.session : nil }
         guard let session else { return }
 
-        let elapsed = session.startInstant.duration(to: ContinuousClock().now)
-        session.sink.append("\(timestamp(elapsed)) \(level.symbol) [\(category)] \(threadLabel()) \(message())")
+        session.sink.append("\(Self.timestamp(session.elapsed())) \(level.symbol) [\(category)] \(Self.threadLabel()) \(message())")
     }
 
     /// States whether the crash handlers are armed and still ours, for the run currently being
@@ -204,7 +247,7 @@ public enum DiagnosticsLog {
     ///
     /// This exists because the ABSENCE of a crash record is evidence, and evidence is only usable if
     /// the reader can trust that a crash would have been recorded.
-    public static func recordCrashHandlerState() {
+    public func recordCrashHandlerState() {
         let displaced = CrashSentinel.displacedSignals()
         let state = displaced.isEmpty ? "all ours" : "DISPLACED: \(displaced.joined(separator: ","))"
         record(category: "CrashSentinel", level: .notice) {
@@ -214,25 +257,23 @@ public enum DiagnosticsLog {
 
     /// Records a record plus the current wall-clock time — for the few edges where "when did this
     /// happen in the real world" is the point (scene phase changes, device wake). The per-record
-    /// stamp is monotonic elapsed time, which is what orders a log but says nothing about the
-    /// eight hours the device spent asleep in between.
-    public static func recordWithWallClock(
+    /// stamp is elapsed time, which is what orders a log but says nothing about the eight hours the
+    /// device spent asleep in between.
+    public func recordWithWallClock(
         category: String,
         level: DiagnosticsLevel = .notice,
         _ message: () -> String
     ) {
-        let now = ISO8601DateFormatter.diagnostics.string(from: Date())
+        let now = ISO8601DateFormatter.diagnostics.string(from: now())
         record(category: category, level: level) { "\(message()) at=\(now)" }
     }
 
     // MARK: - Reading back
 
     /// Every retained run, newest first. The current run is included and marked.
-    public static func sessions() -> [DiagnosticsSession] {
-        guard let directory = directoryURL() else { return [] }
+    public func sessions() -> [DiagnosticsSession] {
         let currentURL = state.withLock { $0.session?.sink.url }
-        let manager = FileManager.default
-        let contents = (try? manager.contentsOfDirectory(
+        let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.fileSizeKey, .creationDateKey],
             options: [.skipsHiddenFiles]
@@ -248,33 +289,34 @@ public enum DiagnosticsLog {
                     url: url,
                     startedAt: values?.creationDate ?? .distantPast,
                     byteCount: values?.fileSize ?? 0,
-                    isCurrent: url == currentURL,
-                    crashSummary: crashSummary(of: url)
+                    isCurrent: url.lastPathComponent == currentURL?.lastPathComponent,
+                    crashSummary: Self.crashSummary(of: url)
                 )
             }
     }
 
     /// The text of one session, for the on-screen viewer. Bounded by the sink's own byte cap, so
     /// this is safe to hold in memory.
-    public static func text(of session: DiagnosticsSession) -> String {
+    public func text(of session: DiagnosticsSession) -> String {
         (try? String(contentsOf: session.url, encoding: .utf8)) ?? ""
     }
 
-    /// Writes every retained session into ONE file under `tmp` and returns it, ready to hand to a
-    /// share sheet (iOS) or the handoff server (tvOS). Newest run first — a support request is
-    /// almost always about the most recent one.
+    /// Writes every retained session into ONE file under `exportDirectory` and returns it, ready to
+    /// hand to a share sheet (iOS) or the handoff server (tvOS). Newest run first — a support request
+    /// is almost always about the most recent one.
     ///
     /// Regenerated on each call rather than cached: the current session keeps growing, and a stale
     /// export that stops just before the interesting part is worse than no export.
-    public static func exportReport() throws -> URL {
-        let stamp = fileStampFormatter.string(from: Date())
-        let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Parallax-Diagnostics-\(stamp).txt")
+    public func exportReport() throws -> URL {
+        let exportedAt = now()
+        try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
+        let destination = exportDirectory
+            .appendingPathComponent("Parallax-Diagnostics-\(Self.fileStampFormatter.string(from: exportedAt)).txt")
 
         // Enumerated ONCE: `sessions()` scans the directory and reads every file looking for a crash
         // marker, so calling it per line of the header would re-read the whole store.
         let sessions = sessions()
-        var report = "Parallax diagnostics export \(ISO8601DateFormatter.diagnostics.string(from: Date()))\n"
+        var report = "Parallax diagnostics export \(ISO8601DateFormatter.diagnostics.string(from: exportedAt))\n"
         report += "sessions: \(sessions.count)\n"
         for session in sessions {
             report += "\n\n========================================\n"
@@ -291,38 +333,30 @@ public enum DiagnosticsLog {
     /// Deletes every retained session except the one being written. The live file stays because its
     /// descriptor is held open (and by `CrashSentinel`) — unlinking it would leave the process
     /// writing to a file nobody can find.
-    public static func clear() {
-        guard let directory = directoryURL() else { return }
+    public func clear() {
         let currentURL = state.withLock { $0.session?.sink.url }
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
         )) ?? []
-        for url in contents where url != currentURL {
+        for url in contents where url.lastPathComponent != currentURL?.lastPathComponent {
             try? FileManager.default.removeItem(at: url)
         }
     }
 
     // MARK: - Session file bookkeeping
 
-    private static func directoryURL() -> URL? {
-        FileManager.default
-            .urls(for: .cachesDirectory, in: .userDomainMask)
-            .first?
-            .appendingPathComponent("Diagnostics", isDirectory: true)
-    }
-
     /// Leads with a sortable timestamp so plain lexical ordering is chronological, and carries the
     /// pid so two launches in the same second can't collide on one file.
-    private static func newSessionFileName() -> String {
-        "session-\(fileStampFormatter.string(from: Date()))-\(getpid()).log"
+    private func newSessionFileName() -> String {
+        "session-\(Self.fileStampFormatter.string(from: now()))-\(getpid()).log"
     }
 
-    private static func pruneOldSessions(in directory: URL, keeping current: URL) {
+    private func pruneOldSessions(keeping current: URL) {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
         )) ?? []
         let obsolete = contents
-            .filter { $0.pathExtension == "log" && $0 != current }
+            .filter { $0.pathExtension == "log" && $0.lastPathComponent != current.lastPathComponent }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
             .dropFirst(max(0, retainedSessions - 1))
         for url in obsolete {
@@ -332,13 +366,13 @@ public enum DiagnosticsLog {
 
     /// Scans a file for `CrashSentinel`'s marker and returns the line carrying it. Whole-file read is
     /// fine: the sink caps a session well below anything worth streaming.
-    ///
-    /// Package-internal rather than private so a test can drive it against a fixture file: this is
-    /// what decides whether a run is shown as crashed, and there is no other way to observe it
-    /// without actually crashing the test process.
-    static func crashSummary(of url: URL) -> String? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return text
+    private static func crashSummary(of url: URL) -> String? {
+        (try? String(contentsOf: url, encoding: .utf8)).flatMap(crashSummary(in:))
+    }
+
+    /// The first line of a session's text that holds the crash marker.
+    static func crashSummary(in text: String) -> String? {
+        text
             .split(separator: "\n", omittingEmptySubsequences: true)
             .first { $0.contains(CrashSentinel.crashMarker) }
             .map(String.init)
@@ -346,7 +380,7 @@ public enum DiagnosticsLog {
 
     // MARK: - Formatting
 
-    private static func sessionHeader() -> String {
+    private func sessionHeader() -> String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
@@ -355,9 +389,9 @@ public enum DiagnosticsLog {
 
         return """
         ================ Parallax diagnostics session ================
-        started: \(ISO8601DateFormatter.diagnostics.string(from: Date()))
+        started: \(ISO8601DateFormatter.diagnostics.string(from: now()))
         app: \(version) (\(build))  bundle: \(bundleID)
-        os: \(os)  model: \(hardwareModel())
+        os: \(os)  model: \(Self.hardwareModel())
         pid: \(getpid())
         \(CrashSentinel.imageManifest())
         --- records: [+elapsed seconds] LEVEL [category] thread message ---
@@ -381,9 +415,7 @@ public enum DiagnosticsLog {
         return String(validating: value.prefix { $0 != 0 }, as: UTF8.self) ?? "?"
     }
 
-    /// `+SSSS.mmm` — seconds since the session started, on a clock that KEEPS RUNNING while the
-    /// device sleeps (`ContinuousClock`). That is the whole point on tvOS: the gap between the last
-    /// record before sleep and the first one after it is the evidence that a wake happened.
+    /// `+SSSS.mmm` — seconds since the session started.
     private static func timestamp(_ elapsed: Duration) -> String {
         let components = elapsed.components
         let milliseconds = components.attoseconds / 1_000_000_000_000_000
@@ -406,6 +438,10 @@ public enum DiagnosticsLog {
         return formatter
     }()
 }
+
+/// The log `becomeProcessLog()` named, which channels made without a log record into. A crash
+/// handler is process-wide, so its log is too; nothing else in the process is.
+let processLog = OSAllocatedUnfairLock<DiagnosticsLog?>(initialState: nil)
 
 extension ISO8601DateFormatter {
     /// `nonisolated(unsafe)` because `ISO8601DateFormatter` isn't `Sendable` but IS documented as

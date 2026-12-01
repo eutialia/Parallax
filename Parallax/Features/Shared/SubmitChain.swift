@@ -1,4 +1,5 @@
 import SwiftUI
+import ParallaxFeatures
 
 /// Return-key field advance for the iOS sign-in forms. Each text field keyed by a `CaseIterable`
 /// field enum gets the right `submitLabel` — "next" for intermediate fields, "go" for the last —
@@ -18,10 +19,7 @@ extension View {
         focus: FocusState<Field?>.Binding,
         onComplete: @escaping () -> Void
     ) -> some View {
-        let order = Array(Field.allCases)
-        let next = order.firstIndex(of: field)
-            .map { $0 + 1 }
-            .flatMap { $0 < order.count ? order[$0] : nil }
+        let next = FormFields.field(after: field)
         return self
             .focused(focus, equals: field)
             .submitLabel(next == nil ? .go : .next)

@@ -42,15 +42,6 @@ public actor SubtitleRenderer {
         CGSize(width: ASSScriptBuilder.playResX, height: ASSScriptBuilder.playResY)
     }
 
-    /// The synthesized Default style's outline ring as a fraction of its em — the
-    /// look a converted cue has on the frames before an override lands. Exposed for
-    /// the same reason as the font fraction: the canonical ring lives in a package
-    /// this one cannot import, and the app asserts the two agree instead of
-    /// trusting a literal written twice.
-    public static var convertedScriptOutlineEmRatio: Double {
-        ASSScriptBuilder.outlineWidth / Double(ASSScriptBuilder.fontSize)
-    }
-
     /// - Parameter defaultFontFamily: the font of converted SRT/WebVTT
     ///   sidecars, and libass' fallback family for any name a script requests
     ///   that the bundle does not carry. Only `SubtitleFontBundle` families
@@ -96,7 +87,8 @@ public actor SubtitleRenderer {
         // and named explicitly, per run.
         let bytes: [UInt8]
         if format.needsConversion {
-            guard let text = ASSTextEncoding.utf8(data) else {
+            // A converted file has no raw fallback: the converters read text, not bytes.
+            guard let text = ASSTextEncoding.utf8(data) ?? ASSTextEncoding.decoded(data) else {
                 throw SubtitleError.undecodableText
             }
             var events = switch format {
@@ -318,20 +310,20 @@ public actor SubtitleRenderer {
     /// override's border moves the drawn edge 2.5× further.
     private static let overrideReferenceHeight = 288.0
 
-    /// Resolves the override's em-relative ring (or the box's padding) into the
-    /// units the override takes.
+    /// Resolves the canonical ring (or the box's padding) into the units the
+    /// override takes.
     ///
     /// The em is the AUTHORED one (`ASSScriptBuilder.fontSize`, since only
     /// converted scripts are overridden and those are ours) because libass scales
     /// Outline by the same factor it scales the font with — resolving against the
     /// size the cue really renders at would apply the user's size twice. The result
     /// is expressed on the override's reference canvas, so what reaches the pixels
-    /// is the fraction of the em the caller asked for.
+    /// is the fraction of the em the ring is.
     private static func borderGeometry(_ override: SubtitleStyleOverride) -> Double {
         let em = Double(ASSScriptBuilder.fontSize)
             * overrideReferenceHeight / Double(ASSScriptBuilder.playResY)
         guard override.opaqueBox != true else { return boxPaddingEmRatio * em }
-        return (override.outlineEmRatio ?? convertedScriptOutlineEmRatio) * em
+        return ASSScriptBuilder.outlineEmRatio * em
     }
 
     // MARK: - Rendering

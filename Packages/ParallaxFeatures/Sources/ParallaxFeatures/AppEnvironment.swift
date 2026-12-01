@@ -26,8 +26,7 @@ public struct AppEnvironment {
     /// One UDP broadcast pass of Jellyfin's LAN discovery probe, returning the raw replies.
     public let lanBroadcaster: @Sendable (TimeInterval) -> [Data]
     public let audioSession: any AudioSessionControlling
-    /// Every SMB connection the app opens, pooled. The pool is real in tests too; only the
-    /// connection underneath it is faked.
+    /// Every SMB connection the app opens, pooled.
     public let smbConnections: SMBConnections
     /// One live Bonjour browse for `_smb._tcp`: the complete set of service names on every change,
     /// stopping when the stream's consumer goes away.
@@ -44,8 +43,13 @@ public struct AppEnvironment {
     public let clientName: String
     public let deviceName: String
     public let appVersion: String
+    /// The build number, beside the version in About.
+    public let appBuild: String
     public let launchReveal: LaunchRevealCoverage
-    public let diagnostics: DiagnosticsEdge
+    /// This run's retained log, already started.
+    public let diagnosticsLog: DiagnosticsLog
+    /// A listener that serves one diagnostics export to another device on the network.
+    public let makeDiagnosticsHandoff: @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing
 
     public init(
         keychain: any KeychainStoring,
@@ -68,8 +72,10 @@ public struct AppEnvironment {
         clientName: String,
         deviceName: String,
         appVersion: String,
+        appBuild: String,
         launchReveal: LaunchRevealCoverage,
-        diagnostics: DiagnosticsEdge
+        diagnosticsLog: DiagnosticsLog,
+        makeDiagnosticsHandoff: @escaping @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing
     ) {
         self.keychain = keychain
         self.defaults = defaults
@@ -91,8 +97,10 @@ public struct AppEnvironment {
         self.clientName = clientName
         self.deviceName = deviceName
         self.appVersion = appVersion
+        self.appBuild = appBuild
         self.launchReveal = launchReveal
-        self.diagnostics = diagnostics
+        self.diagnosticsLog = diagnosticsLog
+        self.makeDiagnosticsHandoff = makeDiagnosticsHandoff
     }
 }
 

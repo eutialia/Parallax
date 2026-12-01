@@ -25,9 +25,7 @@ public enum ErrorMapping {
         }
 
         // Quick Connect needs no case here: `DefaultJellyfinAuthClient` owns that handshake's
-        // polling budget and throws `AppError.auth(.quickConnectExpired)` itself, which the
-        // passthrough above already carries. (It used to be classified by stringifying the SDK's
-        // internal `QuickConnectError` — see `QuickConnectPolling` for why that had to go.)
+        // polling and throws `AppError.auth(.quickConnectExpired)` and `.quickConnectDisabled` itself.
 
         // kean/Get's HTTP failure. Sessions built through the client factories never reach here
         // for a non-2xx — `JellyfinResponseValidator` already threw a typed `AppError` — so this

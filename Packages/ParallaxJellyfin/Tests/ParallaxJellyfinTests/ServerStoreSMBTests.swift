@@ -2,14 +2,14 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 @Suite("ServerStore SMB write path")
 struct ServerStoreSMBTests {
     // MARK: - Helpers
 
     private func freshStore() -> (ServerStore, SettingsStore, FakeKeychain) {
-        let harness = JellyfinFixtures.serverStore("ServerStoreSMBTests")
+        let harness = JellyfinFixtures.serverStore()
         return (harness.store, harness.settings, harness.keychain)
     }
 
@@ -56,7 +56,6 @@ struct ServerStoreSMBTests {
         #expect(stored.shares == ["Media", "Backups"])
         #expect(stored.username == "alice")
 
-        // Password stored under token-<id>
         let storedPassword: String? = try await keychain.read(tokenKey(for: id))
         #expect(storedPassword == "s3cr3t")
 
@@ -111,8 +110,7 @@ struct ServerStoreSMBTests {
         let storedPassword: String? = try await keychain.read(tokenKey(for: id))
         #expect(storedPassword == nil)
 
-        // FakeKeychain records the delete call, keyed through the production slot helper.
-        #expect(keychain.deleteCalls.contains(ServerStore.tokenAccount(for: id)))
+        #expect(keychain.deleteCalls.contains(JellyfinFixtures.tokenKey(for: id).account))
     }
 
     @Test("hasFileServers reflects SMB presence and ignores Jellyfin-only configs")

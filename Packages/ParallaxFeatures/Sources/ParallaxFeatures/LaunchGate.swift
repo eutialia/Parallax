@@ -23,8 +23,9 @@ public final class LaunchGate {
     /// its tail — on a 0.4s micro-reveal, most of it. The launch screen's field
     /// color covers the gap, so a first-frame zero is seamless.
     ///
-    /// A date because the overlay's `TimelineView` counts frames in dates. The release is
-    /// measured on `clock` from `stageStart`, the same zero.
+    /// A date because the overlay's `TimelineView` counts frames in dates, read from `now`, the
+    /// wall clock those dates come from. The release is measured on `clock` from `stageStart`, the
+    /// same zero.
     public private(set) var startDate: Date
     private var stageStart: Duration
 
@@ -44,6 +45,7 @@ public final class LaunchGate {
 
     /// The hold watchdog sleeps on it, and the release is measured on it.
     private let clock: any Clock<Duration>
+    private let now: @Sendable () -> Date
     private let elapsed: @Sendable () -> Duration
     private var armEpoch = 0
 
@@ -52,16 +54,17 @@ public final class LaunchGate {
     /// (or a file-server-only setup with no bootstrap at all) has nothing to cover, so
     /// it's born finished: content appears immediately, no stage, no reveal.
     /// `rearm()` still revives the full story for the post-sign-in moment.
-    public init(playsStory: Bool = true, clock: any Clock<Duration>) {
+    init(playsStory: Bool, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date) {
         self.clock = clock
+        self.now = now
         elapsed = clock.stopwatch()
-        startDate = Date()
+        startDate = now()
         stageStart = .zero
         isFinished = !playsStory
     }
 
     private func anchorStage() {
-        startDate = Date()
+        startDate = now()
         stageStart = elapsed()
     }
 
@@ -76,7 +79,7 @@ public final class LaunchGate {
     /// Releases the sync-hold. A no-op on a launch born finished (nothing is
     /// holding), but the call sites stay unconditional: "content is ready" is a
     /// fact about the app, not about whether a stage is up.
-    public func markContentReady() {
+    func markContentReady() {
         guard releasedAtRawTime == nil, !isFinished else { return }
         // Ready before the stage even rendered (cache hydration beating the
         // first frame): that's a release at raw time 0 — pre-intro, so the
@@ -119,18 +122,16 @@ public final class LaunchGate {
     /// Replay the reveal from frame 0 over the next content. Called when the
     /// FIRST Home is reached after a logged-out launch (sign-in): the cold-launch
     /// reveal was skipped for want of a server, so it plays now, over the booting
-    /// Home. No-op unless a prior story already finished (so it can't restart a
-    /// reveal that's mid-play, and a server switch — which never finished — stays
-    /// skeleton-only).
+    /// Home. Routing reaches it only from login, and landing on login finishes the
+    /// story, so it never restarts a reveal that's mid-play. The clock anchors at the
+    /// replay's first frame, in `beginStage()`.
     ///
     /// Always the FULL story, whatever this process launched with — reaching Home
     /// for the first time after a sign-in IS a first run: there was no cached
     /// content when the process started, and the Home behind this reveal is
     /// genuinely booting from nothing.
-    public func rearm() {
-        guard isFinished else { return }
+    func rearm() {
         armEpoch += 1
-        anchorStage()
         stageBegan = false
         releasedAtRawTime = nil
         isFinished = false

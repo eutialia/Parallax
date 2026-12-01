@@ -20,8 +20,9 @@ import ParallaxFeatures
 struct PlayerSeekFlash: View {
 
     var direction: PlayerSeekDirection
-    /// Accumulated skip for the running burst: 10, 20, 30…
-    var seconds: Int
+    /// The running burst's accumulated skip, as `PlayerSeekBurst` words it.
+    var label: String
+    var accessibilityLabel: String
     /// Tap location in the player surface's coordinate space — the ripple's origin.
     var tapPoint: CGPoint
     /// Bumped by the owner on every tap of the burst — re-arms the ripple and
@@ -34,7 +35,7 @@ struct PlayerSeekFlash: View {
 
     /// One march cycle — and the time after the LAST tap at which the owner
     /// clears the flash (the fade-out tail runs inside it).
-    static let duration: TimeInterval = 0.9
+    static let duration: TimeInterval = PlayerTouchChrome.burstDuration / .seconds(1)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// First tap of the burst — anchors the rise and the looping march.
@@ -51,7 +52,7 @@ struct PlayerSeekFlash: View {
         .allowsHitTesting(false)
         .onChange(of: trigger) { lastTap = .now }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(direction == .forward ? "Skipped forward" : "Skipped back") \(seconds) seconds")
+        .accessibilityLabel(accessibilityLabel)
     }
 
     /// Seconds since the burst began — the rise + march clock.
@@ -141,7 +142,7 @@ struct PlayerSeekFlash: View {
                         .shadow(color: .black.opacity(0.6), radius: 4.5 * metrics.u, y: 1 * metrics.u)
                 }
             }
-            Text("\(seconds) seconds")
+            Text(label)
                 .font(.system(size: metrics.seekLabelSize, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
@@ -194,7 +195,7 @@ struct PlayerSeekFlash: View {
     VStack(spacing: 1) {
         ZStack {
             bed
-            PlayerSeekFlash(direction: .forward, seconds: 20,
+            PlayerSeekFlash(direction: .forward, label: "20 seconds", accessibilityLabel: "Skipped forward 20 seconds",
                             tapPoint: CGPoint(x: 1280 * 0.84, y: 360 * 0.55),
                             trigger: 0, metrics: PlayerMetrics(width: 1280),
                             frozenProgress: 0.3)
@@ -202,7 +203,7 @@ struct PlayerSeekFlash: View {
         .frame(width: 1280, height: 360)
         ZStack {
             bed
-            PlayerSeekFlash(direction: .backward, seconds: 10,
+            PlayerSeekFlash(direction: .backward, label: "10 seconds", accessibilityLabel: "Skipped back 10 seconds",
                             tapPoint: CGPoint(x: 1280 * 0.16, y: 360 * 0.45),
                             trigger: 0, metrics: PlayerMetrics(width: 1280),
                             frozenProgress: 0.7)

@@ -33,11 +33,14 @@ public final class AppModel {
     /// The tvOS root withholds its tabs until then: its sidebar can only hand focus to content
     /// that has something focusable.
     public internal(set) var isContentReady = false
+    /// The saved servers and sessions the router last routed on. nil until the launch has routed.
+    public private(set) var sources: SourceReading?
     /// How many player sessions have stopped, their final reports answered. Moves once per
     /// session, after `runPlayer` closed its model, so a screen re-pulling progress after
     /// watching reads what the server has.
     var endedPlayerSessions = 0
     let clock: any Clock<Duration>
+    let now: @Sendable () -> Date
     let recoverableScreens = RecoverableScreens()
     let playbackRefreshScreens = PlaybackRefreshScreens()
     @ObservationIgnored var fileLevels: [WeakLevel] = []
@@ -49,20 +52,25 @@ public final class AppModel {
     private let hdrEligibilityChanges: @Sendable () -> AsyncStream<Void>
 
     let launchReveal: LaunchRevealCoverage
+    /// About's Version row: the app's name, its version and its build.
+    public let versionText: String
 
     public init(environment: AppEnvironment) {
         launchReveal = environment.launchReveal
+        versionText = "Parallax \(environment.appVersion) (\(environment.appBuild))"
         let (tokenRejections, reportTokenRejected) = AsyncStream<Session>.makeStream()
         self.tokenRejections = tokenRejections
         services = AppServices(environment: environment) { reportTokenRejected.yield($0) }
         playback = PlaybackPresenter(clock: environment.clock)
         launchGate = LaunchGate(
             playsStory: Self.playsLaunchStory(snapshots: services.snapshots, defaults: environment.defaults),
-            clock: environment.clock
+            clock: environment.clock,
+            now: environment.now
         )
         connectivity = ConnectivityMonitor(monitor: environment.reachability)
         subtitlePreferences = SubtitlePreferences(store: services.settings)
         clock = environment.clock
+        now = environment.now
         hdrEligibilityChanges = environment.hdrEligibilityChanges
     }
 
@@ -152,6 +160,8 @@ public final class AppModel {
             openShare: services.openShare,
             artworkProvider: services.mediaArtworkProvider,
             playback: playback,
+            lifecycle: services.diagnosticsLog.channel(category: "AppLifecycle"),
+            clock: clock,
             onOpen: { [weak self] in self?.trackFileLevel($0) }
         )
     }
@@ -175,11 +185,15 @@ public final class AppModel {
     }
 
     public func makeDiagnostics() -> DiagnosticsModel {
-        DiagnosticsModel(edge: services.diagnostics)
+        DiagnosticsModel(log: services.diagnosticsLog, flushSMBConnections: services.flushSMBConnections)
+    }
+
+    public func makeDiagnosticsSession(_ session: DiagnosticsSession) -> DiagnosticsSessionModel {
+        DiagnosticsSessionModel(session: session, log: services.diagnosticsLog)
     }
 
     public func makeDiagnosticsHandoff() -> DiagnosticsHandoffModel {
-        DiagnosticsHandoffModel(edge: services.diagnostics)
+        DiagnosticsHandoffModel(log: services.diagnosticsLog, makeServer: services.makeDiagnosticsHandoff)
     }
 
     public func makeFileServerSettings(id: ServerID, data: FileServerData) -> FileServerSettingsModel {
@@ -208,6 +222,7 @@ public final class AppModel {
     ///   becoming active leaves it playing.
     public func routeToSources() async {
         let reading = await services.serverStore.sourceReading
+        sources = reading
         let before = router.destination
         let activeBefore = router.activeServerID
         router.updateForSources(reading.snapshot)

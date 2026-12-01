@@ -35,10 +35,12 @@ enum ASSScriptBuilder {
     static let marginHorizontal = 40
     static let marginVertical = 36
 
-    /// Outline ring radius in PlayRes units: 1.92/48 = 4% of the em, the canonical
-    /// ring. That ratio is authored elsewhere; `SubtitleRenderer` republishes this
-    /// as one so the app can hold the two to the same number.
-    static let outlineWidth = 1.92
+    /// The canonical ring of a plain-text cue: radius 4% of the em, under half a Noto Sans
+    /// Regular stem (~9% of the em), so the counters stay open at small sizes.
+    static let outlineEmRatio = 0.04
+
+    /// Outline ring radius in PlayRes units.
+    static let outlineWidth = outlineEmRatio * Double(fontSize)
 
     /// `&HAABBGGRR`, the style line's colour spelling — the script's byte order,
     /// not `assPacked`'s in-memory one.

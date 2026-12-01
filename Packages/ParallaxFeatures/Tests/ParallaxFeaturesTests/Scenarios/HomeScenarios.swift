@@ -1,5 +1,7 @@
+import Foundation
 import ParallaxCore
-@testable import ParallaxFeatures
+import ParallaxFeatures
+import ParallaxJellyfin
 import ParallaxJellyfinTestSupport
 import Testing
 
@@ -80,6 +82,168 @@ struct HomeScenarios {
         #expect(world.sidebar == [AppWorld.SidebarSection(title: "Libraries", libraries: ["Films"])])
     }
 
+    @Test("Continue Watching posters carry time left and how far in, Next Up posters the episode and its length")
+    func shelfPostersCaptionTheirProgress() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shows", of: .shows)
+            .movie("Heat", in: "Films", minutes: 120).watch("Heat", minutes: 40)
+            .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1").watch("Severance S1E2", minutes: 20)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+        let home = try #require(world.app.home)
+
+        let continueWatching = home.continueWatching.map { HomeShelfTile(item: $0.item, on: .continueWatching) }
+        let nextUp = home.nextUp.map { HomeShelfTile(item: $0.item, on: .nextUp) }
+
+        #expect(continueWatching.map(\.caption) == ["S1 · E2 · 30 min left", "80 min left"])
+        #expect(continueWatching.map(\.progress) == [0.4, 1.0 / 3.0])
+        #expect(nextUp.map(\.caption) == ["S1 · E2 · 50 min"])
+        #expect(nextUp.map(\.progress) == [nil])
+        #expect(continueWatching.map(\.text.accessibilityLabel) == ["Severance S1E2", "Heat"])
+        #expect(continueWatching.map(\.text.showsTitleUnderArt) == [false, false])
+        #expect(continueWatching.map(\.text.footer?.caption) == ["S1 · E2 · 30 min left", "80 min left"])
+        #expect(nextUp.map(\.text.footer?.caption) == ["S1 · E2 · 50 min"])
+        #expect(nextUp.map(\.text.footer?.progress) == [nil])
+        #expect(home.emptyState == nil)
+    }
+
+    @Test("the hero reads each new film's eyebrow and title, its overview run into one paragraph or, with none, its year and length, and pages only with more than one film")
+    func heroText() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", year: 1995, minutes: 170).overview("A thief.\n\nA cop.\n", of: "Heat")
+            .movie("Arrival", in: "Films", year: 2016, minutes: 116)
+            .added("Heat", at: Date(timeIntervalSince1970: 1_000)).added("Arrival", at: Date(timeIntervalSince1970: 2_000))
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+        let home = try #require(world.app.home)
+
+        let texts = home.heroFeed.map { HeroText(entry: $0.entry, regularWidth: true) }
+        #expect(Set(texts.map(\.title)) == ["Heat", "Arrival"])
+        #expect(texts.allSatisfy { $0.eyebrow == "NEWLY ADDED" && $0.logo == nil })
+        #expect(texts.first { $0.title == "Heat" }?.subtitle == .overview("A thief. A cop."))
+        #expect(texts.first { $0.title == "Arrival" }?.subtitle == .metadata("2016 · 116 min"))
+        #expect(home.heroPages)
+        #expect(HomeViewModel.heroNextPageLabel == "Next featured item")
+
+        let carousel = HomeHeroCarouselState()
+        carousel.showPage(2)
+        #expect(carousel.page(of: home.heroFeed.count) == 0)
+        carousel.showPage(-1)
+        #expect(carousel.page(of: home.heroFeed.count) == 1)
+    }
+
+    @Test("a hero of one film does not page")
+    func singleHeroDoesNotPage() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", year: 1995)
+            .added("Heat", at: Date(timeIntervalSince1970: 1_000))
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+
+        let home = try #require(world.app.home)
+        #expect(home.heroFeed.count == 1)
+        #expect(!home.heroPages)
+    }
+
+    @Test("Home holds its placeholder while its first feed is on the way, then shows the feed")
+    func placeholderThenFeed() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films").watch("Heat", minutes: 40)
+        den.holdResponses()
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.until { world.app.home?.state == .loading }
+        #expect(world.app.homeScreen == .loading)
+
+        den.releaseResponses()
+        try await world.openHome()
+
+        #expect(world.app.homeScreen == .loaded)
+        #expect(world.continueWatching == ["Heat"])
+    }
+
+    @Test("a hero favorite the server never got puts the heart back and raises an alert that dismissing clears; the next one lands and keeps the hero on its page")
+    func heroFavoriteFailureAlerts() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films").movie("Arrival", in: "Films")
+            .added("Heat", at: Date(timeIntervalSince1970: 1_000)).added("Arrival", at: Date(timeIntervalSince1970: 2_000))
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+        let home = try #require(world.app.home)
+        let pages = home.heroFeed.map(\.id)
+        let heat = try #require(home.heroFeed.first { $0.entry.presentation.displayTitle == "Heat" })
+        func heatIsFavorite() -> Bool? {
+            home.heroFeed.first { $0.id == heat.id }?.entry.presentation.userData.isFavorite
+        }
+
+        den.goOffline()
+        await home.toggleFavorite(for: heat.entry.presentation.id, source: heat.source.sourceID)
+
+        #expect(home.isShowingFavoriteError)
+        #expect(HomeViewModel.favoriteErrorTitle == "Couldn't update favorite")
+        #expect(home.favoriteErrorMessage == "Couldn't find your server. Check the URL, or make sure it's online.")
+        #expect(heatIsFavorite() == false)
+
+        home.isShowingFavoriteError = false
+        #expect(home.favoriteErrorMessage == nil)
+
+        den.comeBackOnline()
+        await home.toggleFavorite(for: heat.entry.presentation.id, source: heat.source.sourceID)
+
+        #expect(!home.isShowingFavoriteError)
+        #expect(heatIsFavorite() == true)
+        #expect(den.isFavorite("Heat"))
+        #expect(home.heroFeed.map(\.id) == pages)
+    }
+
+    /// Jellyfin derives an item's id from its media path, so two servers over the same library
+    /// layout hand out the same id for the same film.
+    @Test("two servers that added the same film give the hero a page each, and each page favorites and plays on its own server")
+    func heroPagesKeepTheirServers() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films")
+            .added("Heat", at: Date(timeIntervalSince1970: 1_000))
+        let attic = FakeJellyfinServer(name: "Attic").user("bo").library("Movies").movie("Heat", in: "Movies")
+            .added("Heat", at: Date(timeIntervalSince1970: 2_000))
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
+        try await world.openHome()
+        let home = try #require(world.app.home)
+
+        #expect(home.heroFeed.count == 2)
+        #expect(Set(home.heroFeed.map(\.id)).count == 2)
+        #expect(home.heroFeed.map { $0.jellyfinSession?.serverName } == ["Den", "Attic"])
+
+        let atticPage = try #require(home.heroFeed.last)
+        await home.toggleFavorite(for: atticPage.entry.presentation.id, source: atticPage.source.sourceID)
+        #expect(home.heroFeed.map(\.entry.presentation.userData.isFavorite) == [false, true])
+        #expect(attic.isFavorite("Heat"))
+        #expect(!den.isFavorite("Heat"))
+
+        world.app.playback.play(atticPage.entry.playTarget.id, in: try #require(atticPage.jellyfinSession))
+        #expect(world.playRequest == AppWorld.PlayRequest(item: attic.itemID(of: "Heat"), server: "Attic", fromBeginning: false))
+    }
+
+    @Test("the hero's play pill reserves room for its longest episode number, so paging between pages never resizes it")
+    func heroPillReservesTheLongestEpisode() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shows", of: .shows)
+            .movie("Heat", in: "Films").series("Lost Tapes", in: "Shows", episodes: [120])
+            .added("Heat", at: Date(timeIntervalSince1970: 1_000)).added("Lost Tapes S1E120", at: Date(timeIntervalSince1970: 2_000))
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+        let home = try #require(world.app.home)
+
+        #expect(home.heroFeed.map(\.entry.playTarget.displayTitle) == ["Lost Tapes S1E120", "Heat"])
+        #expect(home.heroPlayReserveTitle == "Resume S99 E999")
+    }
+
+    @Test("a server with nothing watched and nothing new says Home has nothing yet")
+    func emptyHomeSaysSo() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.openHome()
+
+        let empty = try #require(world.app.home?.emptyState)
+        #expect(empty.title == "Nothing here yet")
+        #expect(empty.message == "Play something from your library and it will appear here.")
+        #expect(world.app.home?.showsHero == false)
+    }
+
     @Test("a relaunch shows the last feed while the server is still answering, then replaces it with the fresh one")
     func cachedFeedShowsBeforeTheNetwork() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
@@ -92,13 +256,11 @@ struct HomeScenarios {
         den.watch("Heat", minutes: 5)
         den.holdResponses()
         await world.relaunch()
-        let loading = Task { try await world.openHome() }
-        try await world.until { world.continueWatching == ["Arrival"] }
+        try await world.openHome()
+        #expect(world.continueWatching == ["Arrival"])
 
         den.releaseResponses()
-        try await loading.value
-
-        #expect(world.continueWatching == ["Heat", "Arrival"])
+        try await world.until { world.continueWatching == ["Heat", "Arrival"] }
     }
 
     @Test("a source change that leaves the signed-in servers alone keeps Home's shelves without reloading them")
@@ -112,7 +274,7 @@ struct HomeScenarios {
         den.watch("Heat", minutes: 50)
         let libraries = VisibleLibrariesModel(session: try await world.session(on: den), app: world.app)
         await libraries.load()
-        await libraries.toggle(try #require(libraries.collections.last))
+        await libraries.toggle(try #require(libraries.rows.last).collection)
         try await world.until { world.sidebar == [AppWorld.SidebarSection(title: "Libraries", libraries: ["Films"])] }
 
         #expect(world.app.home === shown)
@@ -151,6 +313,30 @@ struct HomeScenarios {
         #expect(world.continueWatching == ["Ronin", "Arrival", "Heat"])
     }
 
+    /// Jellyfin derives an item's id from its media path, so two servers over the same library
+    /// layout hand out the same id for the same film.
+    @Test("favoriting a film from one server's Continue Watching card leaves the same film, with the same id, unfavorited on the other server's card")
+    func favoriteStaysOnItsServersCard() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo").library("Movies").movie("Heat", in: "Movies")
+        den.watch("Heat", minutes: 40)
+        attic.watch("Heat", minutes: 10)
+        #expect(den.itemID(of: "Heat") == attic.itemID(of: "Heat"))
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
+        try await world.openHome()
+        let denSession = try await world.session(on: den)
+        let atticSession = try await world.session(on: attic)
+        try #require(world.continueWatching == ["Heat", "Heat"])
+
+        let favorite = try #require(world.favoriteEntry(onCardFrom: denSession))
+        await world.app.perform(favorite, on: denSession)
+
+        try await world.until { world.favoriteEntry(onCardFrom: denSession)?.title == "Remove from Favorites" }
+        #expect(world.favoriteEntry(onCardFrom: atticSession)?.title == "Add to Favorites")
+        #expect(den.isFavorite("Heat"))
+        #expect(!attic.isFavorite("Heat"))
+    }
+
     @Test("one server being down keeps the other's rows, and its rows come back once it is online again")
     func downServerKeepsTheOthersRows() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films")
@@ -167,9 +353,10 @@ struct HomeScenarios {
         #expect(world.app.home?.needsOfflineRepair == true)
 
         attic.comeBackOnline()
-        await world.app.home?.recoverFromOffline()
+        world.background()
+        world.foreground()
 
-        #expect(world.continueWatching == ["Arrival", "Heat"])
+        try await world.until { world.continueWatching == ["Arrival", "Heat"] }
         #expect(world.app.home?.needsOfflineRepair == false)
     }
 
@@ -181,29 +368,18 @@ struct HomeScenarios {
 
         try await world.openHome()
 
-        #expect(world.app.home?.state == .failed("Parallax couldn't reach your servers."))
+        #expect(world.app.homeScreen == .failed(message: "Parallax couldn't reach your servers."))
+        #expect(HomeScreen.failureTitle == "Couldn't load Home")
     }
 
-    @Test("a superseded Home load that ends while the newer one is still out leaves Home loading")
-    func supersededLoadEndingLateKeepsHomeLoading() async throws {
-        let den = FakeJellyfinServer(name: "Den").user("ana")
-        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+    @Test("with only an SMB server, Home says its feed comes from a Jellyfin server and points to the Library")
+    func smbOnlyHomeIsUnavailable() async throws {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await world.openHome()
-        let home = try #require(world.app.home)
 
-        den.holdResponses()
-        let superseded = Task { await home.load() }
-        try await world.until { den.heldResponseCount == 5 }
-        let current = Task { await home.load() }
-        try await world.until { den.heldResponseCount == 10 }
-        superseded.cancel()
-        await superseded.value
-
-        #expect(home.state == .loading)
-
-        den.releaseResponses()
-        await current.value
-        #expect(home.state == .loaded)
+        #expect(world.app.homeScreen == .unavailable)
+        #expect(HomeScreen.unavailableTitle == "No Home Feed")
+        #expect(HomeScreen.unavailableMessage.hasSuffix("Browse your other libraries from the Library section."))
     }
 
     @Test("playing a Continue Watching movie and closing the player shows its new progress")
@@ -232,6 +408,15 @@ struct HomeScenarios {
 }
 
 private extension AppWorld {
+    /// The favorite entry of the long-press menu on `session`'s Continue Watching card.
+    func favoriteEntry(onCardFrom session: Session) -> MediaTileMenuAction? {
+        app.home?.continueWatching.first { $0.source.sourceID == .jellyfin(session.id) }
+            .flatMap { card in
+                MediaTileMenuAction.menu(for: card.item, on: session, context: MediaTileMenuContext(moviePlaysOnTap: true))
+                    .first { if case .toggleFavorite = $0 { true } else { false } }
+            }
+    }
+
     /// Taps a Home shelf card, as its `ItemNavigator` does, and opens the player it asks for.
     func tap(_ card: SourcedItem) async throws {
         let session = try #require(card.jellyfinSession)

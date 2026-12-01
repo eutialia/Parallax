@@ -116,21 +116,15 @@ public extension MediaStreamInfo {
     /// the server's display title as a last resort (it bakes in codec noise) →
     /// "Track N". Single source of truth, shared by the transcode menu and the
     /// AVKit track matcher.
-    var menuLabel: String { menuLabel() }
-
-    /// `menuLabel` with an injectable locale for the language-name tier (tests
-    /// must not depend on the host locale).
-    func menuLabel(locale: Locale = .current) -> String {
-        preferredMenuName(locale: locale) ?? "Track \(index)"
-    }
+    var menuLabel: String { preferredMenuName() ?? "Track \(index)" }
 
     /// The nil-falling core of `menuLabel`, for callers with their own final
     /// fallback (the AVKit matcher prefers its ordinal "Audio N" over "Track N").
-    func preferredMenuName(locale: Locale = .current) -> String? {
+    func preferredMenuName() -> String? {
         if let title = Self.nonEmpty(title) {
             return Self.strippingDefaultSuffix(title)
         }
-        if let language = TrackDisplay.languageName(language, locale: locale) {
+        if let language = TrackDisplay.languageName(language) {
             return language
         }
         if let displayTitle = Self.nonEmpty(displayTitle) {

@@ -17,7 +17,8 @@ struct SubtitleDriverTests {
     }
 
     private let clock = TestClock()
-    private let tick = SubtitleDriver.tick
+    /// The overlay's tick, about fifteen a second.
+    private let tick = Duration.milliseconds(66)
     private let inputs = Inputs()
     private let driver = SubtitleDriver()
     private let display: SubtitleDisplay

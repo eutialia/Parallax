@@ -3,7 +3,7 @@
 /// Everything is rendered as ASS. `.srt` and `.vtt` are converted to a
 /// synthesized ASS script first, so a single engine and a single style override
 /// cover every source.
-public enum SubtitleSourceFormat: Sendable, CaseIterable {
+public enum SubtitleSourceFormat: Sendable {
     case ass
     case ssa
     case srt
@@ -24,7 +24,8 @@ public enum SubtitleSourceFormat: Sendable, CaseIterable {
 public enum SubtitleError: Error, Sendable, Equatable {
     /// libass could not be initialised — the engine is unusable for this session.
     case engineUnavailable
-    /// A converted sidecar was not valid UTF-8. Legacy single-byte encodings land here.
+    /// A converted sidecar is in no encoding the renderer reads: UTF-8, GBK, Big5,
+    /// Shift_JIS, EUC-KR, or Windows-1252 that reads as a western European language.
     case undecodableText
     /// The source parsed, but carried no displayable cue.
     case noCues

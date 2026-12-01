@@ -45,42 +45,12 @@ struct JellyfinSearchResultsView: View, Equatable {
         // it needs the same clearance before the next section's header (40pt on tvOS, the tight
         // 26pt on iPhone/iPad, which have no lift).
         VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: idiom)) {
-            if !results.series.isEmpty {
-                gridSection("Shows", count: results.series.count, cols: posterCols) {
-                    ForEach(results.series) { sourced in
-                        if let session = sourced.jellyfinSession, case .series(let s) = sourced.item {
-                            ItemNavigator(item: sourced.item, session: session) {
-                                MediaTile(title: s.title, imageRef: s.imageRef(.primary), session: session, watched: .init(sourced.item), aspectRatio: MediaImage.poster, maxImageWidth: 400)
-                            }
-                        }
-                    }
-                }
-            }
-            if !results.movies.isEmpty {
-                gridSection("Movies", count: results.movies.count, cols: posterCols) {
-                    ForEach(results.movies) { sourced in
-                        if let session = sourced.jellyfinSession, case .movie(let m) = sourced.item {
-                            ItemNavigator(item: sourced.item, session: session) {
-                                MediaTile(title: m.title, imageRef: m.imageRef(.primary), session: session, watched: .init(sourced.item), aspectRatio: MediaImage.poster, maxImageWidth: 400)
-                            }
-                        }
-                    }
-                }
-            }
-            if !results.episodes.isEmpty {
-                gridSection("Episodes", count: results.episodes.count, cols: landscapeCols) {
-                    ForEach(results.episodes) { sourced in
-                        if let session = sourced.jellyfinSession, case .episode(let e) = sourced.item {
-                            ItemNavigator(item: sourced.item, session: session) {
-                                // Episodes need the detail row a poster doesn't: neither the still
-                                // nor the episode name says which show this is. `.lockup()` so the
-                                // tvOS focus lift nudges that row aside instead of landing on it.
-                                MediaTile(
-                                    title: e.name, imageRef: e.stillFirstImageRef, session: session,
-                                    watched: .init(sourced.item), aspectRatio: MediaImage.landscape, maxImageWidth: 500,
-                                    metadata: .init(leading: e.seriesContextCaption, trailing: e.timeCaption())
-                                )
-                                .lockup()
+            ForEach(results.sections) { section in
+                gridSection(section.heading, cols: section.kind == .episodes ? landscapeCols : posterCols) {
+                    ForEach(section.tiles) { tile in
+                        if let session = tile.result.jellyfinSession {
+                            ItemNavigator(item: tile.result.item, session: session) {
+                                resultTile(tile, kind: section.kind, session: session)
                             }
                         }
                     }
@@ -90,8 +60,27 @@ struct JellyfinSearchResultsView: View, Equatable {
     }
 
     @ViewBuilder
-    private func gridSection<Content: View>(_ title: String, count: Int, cols: Int, @ViewBuilder content: () -> Content) -> some View {
-        GridSection(title: title, count: count, countNoun: "result") {
+    private func resultTile(_ tile: SearchSection.Tile, kind: SearchSection.Kind, session: Session) -> some View {
+        switch kind {
+        case .shows, .movies:
+            MediaTile(
+                text: tile.text, imageRef: tile.artwork, session: session, watched: .init(tile.result.item),
+                aspectRatio: MediaImage.poster, maxImageWidth: 400
+            )
+        case .episodes:
+            // `.lockup()` so the tvOS focus lift nudges the row under the still aside instead of
+            // landing on it.
+            MediaTile(
+                text: tile.text, imageRef: tile.artwork, session: session, watched: .init(tile.result.item),
+                aspectRatio: MediaImage.landscape, maxImageWidth: 500
+            )
+            .lockup()
+        }
+    }
+
+    @ViewBuilder
+    private func gridSection<Content: View>(_ heading: SectionHeading, cols: Int, @ViewBuilder content: () -> Content) -> some View {
+        GridSection(heading: heading) {
             // Shared idiom-aware gaps (40pt on tvOS) so a focused tile's lift
             // clears its neighbours — the same fix `libraryListSpacing` records.
             LazyVGrid(

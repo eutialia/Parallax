@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 /// `sourceSnapshot` is the one read the app's router is driven by, and `setIdentity` is what makes a
 /// change to the SET of configured sources visible to the navigation roots. These cover the cases
@@ -11,7 +11,7 @@ import ParallaxCoreTestSupport
 @Suite("ServerStore source snapshot")
 struct ServerStoreSourceSnapshotTests {
     private func freshStore() -> ServerStore {
-        JellyfinFixtures.serverStore("ServerStoreSourceSnapshotTests").store
+        JellyfinFixtures.serverStore().store
     }
 
     private func session(_ id: String) -> Session {
@@ -81,7 +81,7 @@ struct ServerStoreSourceSnapshotTests {
     func liveMarkerDistinguishesSignedOutRows() async throws {
         // A row whose Keychain token is unreadable rebuilds as signed-out on load: same persisted
         // id, but it contributes no libraries, so the roots must rebuild when it heals.
-        let harness = JellyfinFixtures.serverStore("ServerStoreSourceSnapshotTests-heal")
+        let harness = JellyfinFixtures.serverStore()
         let keychain = harness.keychain
         let settings = harness.settings
 
@@ -95,7 +95,7 @@ struct ServerStoreSourceSnapshotTests {
         try await reloaded.load()
 
         let withSignedOutRow = await reloaded.sourceSnapshot
-        #expect(await reloaded.signedOutJellyfinServers.count == 1)
+        #expect(await reloaded.sourceReading.signedOutJellyfinServers.count == 1)
 
         // Re-signing in heals the row in place — the id list is identical, only the live marker moves.
         try await reloaded.add(session("beta"))

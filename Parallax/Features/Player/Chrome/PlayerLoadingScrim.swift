@@ -19,6 +19,8 @@ struct PlayerLoadingScrim: View {
     /// Nil shows the ring alone, no caption (the design's `label={null}` mode).
     var label: String?
     var sublabel: String? = nil
+    /// What VoiceOver reads for the whole scrim, on every platform, captioned or not.
+    var accessibilityLabel: String
     var metrics: PlayerMetrics
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -40,19 +42,14 @@ struct PlayerLoadingScrim: View {
             withAnimation(reduceMotion ? nil : PlayerScrimStyle.rise) { entered = true }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityCaption)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.updatesFrequently)
-    }
-
-    private var accessibilityCaption: String {
-        let label = label ?? "Loading"
-        return sublabel.map { "\(label), \($0)" } ?? label
     }
 
     /// The caption renders on big screens only (`scrimShowsCaption`): a landscape
     /// iPhone has no room for it between the center-pinned ring and the bottom
     /// scrubber (see the metric's doc). The root accessibility label still carries
-    /// the caption text on every platform.
+    /// the caption on every platform.
     private var shownLabel: String? {
         metrics.scrimShowsCaption ? label : nil
     }
@@ -166,7 +163,8 @@ private struct RingDiscParityPreview: View {
                 .opacity(fullVeil ? 0.5 : 1)
             if fullVeil {
                 PlayerLoadingScrim(mode: .liveFrame, label: "Loading video",
-                                   sublabel: "English · 5.1 · AC3", metrics: m)
+                                   sublabel: "English · 5.1 · AC3",
+                                   accessibilityLabel: "Loading video, English · 5.1 · AC3", metrics: m)
             } else {
                 PlayerScrimRing(size: m.scrimRing, stroke: m.scrimRingStroke)
             }
@@ -184,7 +182,8 @@ private struct RingDiscParityPreview: View {
     ZStack {
         PlayerScrimStyle.previewBed
         PlayerLoadingScrim(mode: .liveFrame, label: "Loading video",
-                           sublabel: "English · 5.1 · AC3", metrics: .phone)
+                           sublabel: "English · 5.1 · AC3",
+                           accessibilityLabel: "Loading video, English · 5.1 · AC3", metrics: .phone)
     }
     .frame(width: 852, height: 393)
 }
@@ -202,7 +201,7 @@ private struct RingDiscParityPreview: View {
     ZStack {
         PlayerScrimStyle.previewBed
         PlayerLoadingScrim(mode: .coldStart, label: "Loading",
-                           metrics: PlayerMetrics(width: 1280))
+                           accessibilityLabel: "Loading", metrics: PlayerMetrics(width: 1280))
     }
     .frame(width: 1280, height: 720)
 }
@@ -212,6 +211,7 @@ private struct RingDiscParityPreview: View {
         PlayerScrimStyle.previewBed
         PlayerLoadingScrim(mode: .liveFrame, label: "Switching audio",
                            sublabel: "English · 5.1 · AC3",
+                           accessibilityLabel: "Switching audio, English · 5.1 · AC3",
                            metrics: PlayerMetrics(width: 1280))
     }
     .frame(width: 1280, height: 720)
@@ -224,10 +224,11 @@ private struct RingDiscParityPreview: View {
     ZStack {
         Color.black.ignoresSafeArea()
         PlayerLoadingScrim(mode: .coldStart, label: "Buffering",
-                           metrics: PlayerMetrics(width: 1280))
+                           accessibilityLabel: "Buffering", metrics: PlayerMetrics(width: 1280))
             .opacity(0.5)
         PlayerLoadingScrim(mode: .liveFrame, label: "Switching audio",
                            sublabel: "English · 5.1 · AC3",
+                           accessibilityLabel: "Switching audio, English · 5.1 · AC3",
                            metrics: PlayerMetrics(width: 1280))
             .opacity(0.5)
     }

@@ -12,6 +12,8 @@ public protocol NowPlayingUpdating: AnyObject {
         onPause: @escaping @MainActor () -> Void,
         onToggle: @escaping @MainActor () -> Void
     )
-    func update(position: CMTime, duration: CMTime, isPlaying: Bool, title: String)
+    /// `rate` is the speed the picture moves at, 0 while paused; `defaultRate` is the speed
+    /// playing moves it at, which the lock screen's clock counts at once it plays.
+    func update(position: CMTime, duration: CMTime, rate: Double, defaultRate: Double, title: String)
     func clear()
 }

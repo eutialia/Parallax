@@ -3,7 +3,7 @@ import ParallaxCoreTestSupport
 import Testing
 @testable import ParallaxSubtitles
 
-@Suite("UTF-8 reading")
+@Suite("UTF-8 reading", .timeLimit(.minutes(1)))
 struct ASSTextEncodingProperties {
 
     private static let cases = 500

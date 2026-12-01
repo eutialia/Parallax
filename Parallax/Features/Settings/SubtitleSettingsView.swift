@@ -13,7 +13,7 @@ struct SubtitleSettingsView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            SubtitleControlsList(style: prefs.style, onChange: { prefs.update($0) })
+            SubtitleControlsList(groups: prefs.optionGroups, onPick: { prefs.pick($0) })
         }
         .navigationTitle("Subtitles")
         #if !os(tvOS)
@@ -32,13 +32,13 @@ struct SubtitleSettingsView: View {
 
 /// The subtitle selection lists — Size, Color, Font, Background, Position, each
 /// captioned with what it does — plus the closing footnote, which says who the
-/// lists reach. A pure view (`SubtitleStyle` in, `onChange` out) so it renders in a
-/// `#Preview` with plain `@State`. Each control is the grouped-row idiom
+/// lists reach. A pure view (the groups in, the pick out) so it renders in a
+/// `#Preview`. Each control is the grouped-row idiom
 /// (`Button + SettingsRowLabel(accessory: .checkmark)`), the one tappable-selection
 /// pattern that's tvOS-focus-safe here (no native Form/Picker).
 struct SubtitleControlsList: View {
-    let style: SubtitleStyle
-    let onChange: (SubtitleStyle) -> Void
+    let groups: [SubtitleOptionGroup]
+    let onPick: (SubtitleOption) -> Void
 
     var body: some View {
         #if os(tvOS)
@@ -47,77 +47,25 @@ struct SubtitleControlsList: View {
         let spacing = Space.s22
         #endif
         VStack(spacing: spacing) {
-            section(sizeGroup, "Plain subtitles render at this size in every video and orientation.")
-            section(colorGroup, "The fill color for plain subtitles.")
-            section(fontGroup, "The typeface for plain subtitles.")
-            section(backgroundGroup, "The outline or box that keeps plain subtitles readable.")
-            section(positionGroup, "Raises plain subtitles from the bottom of the screen.")
+            ForEach(groups) { group in
+                VStack(spacing: Space.s8) {
+                    SettingsGroup(title: group.title) {
+                        ForEach(group.options) { option in
+                            if let swatch = option.swatch {
+                                colorRow(option, swatch: swatch)
+                            } else {
+                                SettingsListRow(
+                                    title: option.title,
+                                    accessory: option.isSelected ? .checkmark : .none,
+                                    action: { onPick(option) }
+                                )
+                            }
+                        }
+                    }
+                    caption(group.caption)
+                }
+            }
             footnote
-        }
-    }
-
-    private func section(_ group: some View, _ captionText: String) -> some View {
-        VStack(spacing: Space.s8) {
-            group
-            caption(captionText)
-        }
-    }
-
-    // MARK: Groups
-
-    private var sizeGroup: some View {
-        SettingsGroup(title: "Size") {
-            ForEach(Self.sizeOptions, id: \.self) { scale in
-                SettingsListRow(
-                    title: Self.sizeLabel(scale),
-                    accessory: Self.approxEqual(style.fontScale, scale) ? .checkmark : .none,
-                    action: { onChange(style.with { $0.fontScale = scale }) }
-                )
-            }
-        }
-    }
-
-    private var colorGroup: some View {
-        SettingsGroup(title: "Color") {
-            ForEach(Self.colorOptions) { option in
-                colorRow(option)
-            }
-        }
-    }
-
-    private var fontGroup: some View {
-        SettingsGroup(title: "Font") {
-            ForEach(Self.fontOptions, id: \.design) { option in
-                SettingsListRow(
-                    title: option.name,
-                    accessory: style.fontDesign == option.design ? .checkmark : .none,
-                    action: { onChange(style.with { $0.fontDesign = option.design }) }
-                )
-            }
-        }
-    }
-
-    private var backgroundGroup: some View {
-        SettingsGroup(title: "Background") {
-            ForEach(Self.backgroundOptions, id: \.value) { option in
-                SettingsListRow(
-                    title: option.name,
-                    accessory: style.background == option.value ? .checkmark : .none,
-                    action: { onChange(style.with { $0.background = option.value }) }
-                )
-            }
-        }
-    }
-
-    private var positionGroup: some View {
-        SettingsGroup(title: "Position") {
-            ForEach(Self.positionOptions, id: \.ratio) { option in
-                SettingsListRow(
-                    title: option.name,
-                    accessory: Self.approxEqual(style.verticalOffsetRatio, option.ratio) ? .checkmark : .none,
-                    action: { onChange(style.with { $0.verticalOffsetRatio = option.ratio }) }
-                )
-            }
         }
     }
 
@@ -145,23 +93,22 @@ struct SubtitleControlsList: View {
     /// Color row: a filled swatch in the glyph column (the only control that needs an arbitrary
     /// fill, so it can't go through `SettingsRowLabel`'s tinted glyph), otherwise the exact
     /// grouped-row layout + tvOS focus platter.
-    private func colorRow(_ option: SubtitleColorOption) -> some View {
-        let selected = Self.approxEqualColor(style.foreground, option.rgba)
-        return Button {
-            onChange(style.with { $0.foreground = option.rgba })
+    private func colorRow(_ option: SubtitleOption, swatch: SubtitleStyle.RGBA) -> some View {
+        Button {
+            onPick(option)
         } label: {
             HStack(spacing: Space.s12) {
                 Circle()
-                    .fill(Color(option.rgba))
+                    .fill(Color(swatch))
                     .frame(width: 20, height: 20)
                     .overlay(Circle().strokeBorder(Color.separator, lineWidth: 1))
                     .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
-                Text(option.name)
+                Text(option.title)
                     .font(.rowBody)
                     .foregroundStyle(Color.label)
                     .lineLimit(1)
                 Spacer(minLength: Space.s12)
-                if selected {
+                if option.isSelected {
                     Image(systemName: "checkmark")
                         .font(.rowBody.weight(.semibold))
                         .foregroundStyle(Color.label)
@@ -174,55 +121,8 @@ struct SubtitleControlsList: View {
             .contentShape(.rect)
             .tvFocusListRow()
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(option.isSelected ? .isSelected : [])
         }
         .tvListRowButton()
-    }
-
-    // MARK: Options
-
-    static let sizeOptions: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
-
-    struct SubtitleColorOption: Identifiable {
-        let name: String
-        let rgba: SubtitleStyle.RGBA
-        var id: String { name }
-    }
-    /// Curated standard caption colors, toned for tone-mapped HDR (matching the off-white default's
-    /// rationale) rather than peak primaries. "White" == the canonical default.
-    static let colorOptions: [SubtitleColorOption] = [
-        .init(name: "White", rgba: SubtitleStyle.standard.foreground),
-        .init(name: "Yellow", rgba: .init(red: 1.0, green: 0.93, blue: 0.30)),
-        .init(name: "Cyan", rgba: .init(red: 0.45, green: 0.90, blue: 0.96)),
-        .init(name: "Green", rgba: .init(red: 0.50, green: 0.92, blue: 0.55)),
-    ]
-
-    static let fontOptions: [(name: String, design: SubtitleFontDesign)] = [
-        ("Sans-Serif", .sansSerif),
-        ("Serif", .serif),
-    ]
-
-    static let backgroundOptions: [(name: String, value: SubtitleBackground)] = [
-        ("Outline", .outline),
-        ("Opaque Box", .opaqueBox),
-    ]
-
-    static let positionOptions: [(name: String, ratio: Double)] = [
-        ("Default", 0),
-        ("Low", 0.06),
-        ("Medium", 0.12),
-        ("High", 0.18),
-    ]
-
-    // MARK: Helpers
-
-    static func sizeLabel(_ scale: Double) -> String {
-        let pct = Int((scale * 100).rounded())
-        return scale == 1.0 ? "\(pct)% (Default)" : "\(pct)%"
-    }
-
-    static func approxEqual(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
-
-    static func approxEqualColor(_ a: SubtitleStyle.RGBA, _ b: SubtitleStyle.RGBA) -> Bool {
-        abs(a.red - b.red) < 0.01 && abs(a.green - b.green) < 0.01 && abs(a.blue - b.blue) < 0.01
     }
 }

@@ -1,92 +1,78 @@
 import Foundation
-import Security
+import ParallaxCore
 import ParallaxCoreTestSupport
+import Security
 import Testing
-@testable import ParallaxCore
 
-/// The entitled-host contract for the REAL keychain. Everything that merely needs a keychain
-/// (store layers, sign-in flows) runs on `FakeKeychain` instead — this suite exists only to prove
-/// the `SecItem` plumbing behind it behaves as those fakes assume.
-@Suite(
-    "Keychain",
-    .enabled(
-        if: KeychainEntitlementProbe.hasKeychainAccess,
-        "test host lacks the keychain entitlement (errSecMissingEntitlement -34018)"
-    )
-)
-struct KeychainTests {
-    private static let service = "com.lhdev.parallax.tests"
-
+/// One contract, held by the real keychain and by the `FakeKeychain` every store-layer suite runs
+/// on, so a drift between them fails here instead of as a mystery in an unrelated suite. The real
+/// side runs only on a host with the keychain entitlement.
+@Suite("What a keychain gives back")
+struct KeychainContractTests {
     private struct Token: Codable, Equatable, Sendable {
         let access: String
         let refresh: String
     }
 
-    /// Runs `body` with a keychain and a UUID-unique key, then deletes the item — including when
-    /// an expectation inside failed, which previously left orphans in the host's real keychain.
-    private func withKey<Value: Codable & Sendable>(
-        _ type: Value.Type = Value.self,
-        label: String,
-        _ body: (Keychain, KeychainKey<Value>) async throws -> Void
-    ) async throws {
-        let keychain = Keychain(service: Self.service)
-        let key = KeychainKey<Value>(account: "\(label)-\(UUID().uuidString)")
+    /// A second store must update rather than fail on a duplicate: every credential rotation
+    /// writes over an existing account. Accounts are independent: the multi-server store relies
+    /// on deleting one leaving the rest.
+    @Test("over any run of stores and deletes across accounts, a fake keychain read gives the last value stored there since its last delete, and nil otherwise")
+    func fakeReadsGiveTheLastStore() async throws {
+        try await Self.readsGiveTheLastStore(FakeKeychain())
+    }
+
+    @Test(
+        "the real keychain gives back the same reads over the same run",
+        .enabled(if: KeychainEntitlementProbe.hasKeychainAccess, "test host lacks the keychain entitlement (errSecMissingEntitlement)")
+    )
+    func realReadsGiveTheLastStore() async throws {
+        try await Self.readsGiveTheLastStore(Keychain(service: "com.lhdev.parallax.tests"))
+    }
+
+    private static func readsGiveTheLastStore(_ keychain: any KeychainStoring) async throws {
+        let run = UUID().uuidString
+        let accounts = (0..<3).map { "contract-\(run)-\($0)" }
+        let tokens = accounts.map { KeychainKey<Token>(account: $0) }
+        let names = accounts.map { KeychainKey<String>(account: "\($0)-name") }
+        func cleanUp() async {
+            for key in tokens { try? await keychain.delete(key) }
+            for key in names { try? await keychain.delete(key) }
+        }
         do {
-            try await body(keychain, key)
+            try await Self.run(keychain, accounts: accounts, tokens: tokens, names: names)
         } catch {
-            try? await keychain.delete(key)
+            await cleanUp()
             throw error
         }
-        try await keychain.delete(key)
+        await cleanUp()
     }
 
-    /// One generic path for every `Value`: the phantom type on `KeychainKey` is what keeps the
-    /// stored JSON and the read type in step, so the same flow must hold for a scalar and a struct.
-    private func assertRoundTrips<Value: Codable & Sendable & Equatable>(
-        _ value: Value,
-        label: String,
-        sourceLocation: SourceLocation = #_sourceLocation
+    private static func run(
+        _ keychain: any KeychainStoring, accounts: [String], tokens: [KeychainKey<Token>], names: [KeychainKey<String>]
     ) async throws {
-        try await withKey(Value.self, label: label) { keychain, key in
-            try await keychain.store(value, for: key)
-            let stored = try await keychain.read(key)
-            #expect(stored == value, sourceLocation: sourceLocation)
-        }
-    }
-
-    @Test("stored values read back identical, whatever the value type")
-    func storeAndRead() async throws {
-        try await assertRoundTrips("hello", label: "roundtrip-string")
-        try await assertRoundTrips(Token(access: "a", refresh: "b"), label: "roundtrip-token")
-    }
-
-    @Test("reading an absent account returns nil rather than throwing")
-    func readMissing() async throws {
-        try await withKey(String.self, label: "missing") { keychain, key in
-            let read = try await keychain.read(key)
-            #expect(read == nil)
-        }
-    }
-
-    @Test("delete removes the item")
-    func delete() async throws {
-        try await withKey(String.self, label: "delete") { keychain, key in
-            try await keychain.store("bye", for: key)
-            try await keychain.delete(key)
-            let read = try await keychain.read(key)
-            #expect(read == nil)
-        }
-    }
-
-    /// A second store must UPDATE, not fail on `errSecDuplicateItem` — every credential rotation
-    /// in the app writes over an existing account.
-    @Test("storing twice overwrites instead of duplicating")
-    func updateValue() async throws {
-        try await withKey(String.self, label: "update") { keychain, key in
-            try await keychain.store("first", for: key)
-            try await keychain.store("second", for: key)
-            let read = try await keychain.read(key)
-            #expect(read == "second")
+        var random = SeededGenerator(seed: 0xC4A1)
+        var model: [String: Token] = [:]
+        var nameModel: [String: String] = [:]
+        for step in 0..<40 {
+            let which = Int.random(in: 0..<accounts.count, using: &random)
+            switch Int.random(in: 0..<4, using: &random) {
+            case 0, 1:
+                let token = Token(access: "a\(step)", refresh: Gen.pick(["r", "", "ü\(step)"], &random))
+                try await keychain.store(token, for: tokens[which])
+                model[accounts[which]] = token
+            case 2:
+                try await keychain.delete(tokens[which])
+                model[accounts[which]] = nil
+            default:
+                let name = "n\(step)"
+                try await keychain.store(name, for: names[which])
+                nameModel[accounts[which]] = name
+            }
+            for (index, account) in accounts.enumerated() {
+                #expect(try await keychain.read(tokens[index]) == model[account], "step \(step), \(account)")
+                #expect(try await keychain.read(names[index]) == nameModel[account], "step \(step), \(account)")
+            }
         }
     }
 }

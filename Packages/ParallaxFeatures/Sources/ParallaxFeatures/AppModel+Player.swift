@@ -22,7 +22,7 @@ extension AppModel {
         let vm = switch request.target {
         case .file(let item, let ref):
             makeFilePlayer(item: item, ref: ref)
-        case .detail(_, let session, _), .itemID(_, let session, _):
+        case .detail(_, let session), .itemID(_, let session, _):
             await makeJellyfinPlayer(session: session)
         }
         guard !Task.isCancelled, playback.request?.id == request.id else { return }
@@ -36,8 +36,8 @@ extension AppModel {
             await vm.start(resolvingFile: { [resolver = services.filePlaybackResolver] in
                 try await resolver.resolve(item, ref: ref)
             })
-        case .detail(let detail, _, let fromBeginning):
-            await vm.start(item: detail, fromBeginning: fromBeginning)
+        case .detail(let detail, _):
+            await vm.start(item: detail)
         case .itemID(let itemID, _, let fromBeginning):
             await vm.start(itemID: itemID, fromBeginning: fromBeginning)
         }
@@ -63,22 +63,18 @@ extension AppModel {
         return PlayerViewModel(
             deviceProfileBuilder: services.deviceProfileBuilder,
             clock: clock,
-            playbackInfo: NoOpPlaybackReporting(),
-            resolve: { _, _, _, _ in
-                // Unreachable on the file-server path — `start(resolvingFile:)` delegates to
-                // `start(fileItem:)`, which never calls the Jellyfin resolve.
-                throw AppError.playback(.unsupportedFormat(reason: nil))
-            },
+            server: nil,
             engineFactory: services.playbackEngineFactory,
             audioSession: services.audioSession,
             nowPlaying: services.makeNowPlaying(),
-            subtitleFetch: { url in
+            subtitleFetch: { [clock] url in
                 if url.scheme == ShareFileURL.scheme {
                     return await resolver.subtitleData(for: url, ref: ref).map(SubtitleFetchOutcome.data) ?? .rejected
                 }
-                return await Self.fetchSubtitle(url, over: session)
+                return await Self.fetchSubtitle(url, over: session, clock: clock)
             },
-            fileResumeStore: services.fileResumeStore
+            fileResumeStore: services.fileResumeStore,
+            openLog: services.diagnosticsLog.channel(category: "PlayerOpen")
         )
     }
 
@@ -93,35 +89,13 @@ extension AppModel {
         return PlayerViewModel(
             deviceProfileBuilder: services.deviceProfileBuilder,
             clock: clock,
-            playbackInfo: info,
-            resolve: { id, caps, start, selection in
-                try await info.resolve(item: id, capabilities: caps, startTime: start, selection: selection)
-            },
+            server: JellyfinPlayback(info: info, library: repo, images: services.imagePipelineFactory, session: session),
             engineFactory: services.playbackEngineFactory,
             audioSession: services.audioSession,
             nowPlaying: services.makeNowPlaying(),
-            fetchDetail: { try await repo.detail(for: $0) },
-            subtitleFetch: { await Self.fetchSubtitle($0, over: urlSession) },
-            rememberTrackSelection: { await info.rememberTrackSelection($0) },
-            fetchSegments: { (try? await repo.mediaSegments(for: $0)) ?? [] },
-            fetchAdjacent: { (try? await repo.adjacentEpisodes(seriesID: $0, episodeID: $1)) ?? .none },
-            fetchDelivery: { await info.transcodingDelivery(playSessionID: $0) },
+            subtitleFetch: { [clock] in await Self.fetchSubtitle($0, over: urlSession, clock: clock) },
             fileResumeStore: services.fileResumeStore,
-            // Poster bytes for the scrub bar's accent hue. Through the session's own image
-            // pipeline, not a bare URLSession: the image endpoints reject anonymous reads on an
-            // auth-required server, and the pipeline is the one thing that carries the token. It
-            // shares the pipeline, that header, and the cache store with every poster tile — but
-            // not their cache ENTRIES, since `maxWidth` is part of Nuke's key and this asks for a
-            // thumbnail nothing else requests. `thumbnailMaxPixel` is the whole request: an
-            // accent needs a hue, not a picture.
-            //
-            // The capture is explicit and narrow on purpose: this closure lives as long as the
-            // player does, and an implicit `self` capture would pin the whole graph to it.
-            fetchArtwork: { [factory = services.imagePipelineFactory, session] item in
-                guard let ref = item.accentImageRef else { return nil }
-                return await factory.imageData(for: ref, session: session,
-                                               maxWidth: ArtworkAccent.thumbnailMaxPixel)
-            }
+            openLog: services.diagnosticsLog.channel(category: "PlayerOpen")
         )
     }
 
@@ -133,8 +107,10 @@ extension AppModel {
     /// URLSession does not throw on HTTP 4xx/5xx — it returns the error body. Without the status
     /// guard a server-side conversion failure hands back HTML/JSON "subtitles" and the ass→VTT
     /// fallback never fires.
-    private nonisolated static func fetchSubtitle(_ url: URL, over session: URLSession) async -> SubtitleFetchOutcome {
-        let started = ContinuousClock().now
+    private nonisolated static func fetchSubtitle(
+        _ url: URL, over session: URLSession, clock: any Clock<Duration>
+    ) async -> SubtitleFetchOutcome {
+        let elapsed = clock.stopwatch()
         // `…/Subtitles/{index}/…` on Jellyfin; the URL itself carries the token, so it stays out.
         let track = url.pathComponents.drop { $0 != "Subtitles" }.dropFirst().first ?? "?"
         let data: Data
@@ -145,14 +121,12 @@ extension AppModel {
         } catch {
             let code = (error as? URLError)?.code
             guard code != .cancelled else { return .rejected }
-            let elapsed = started.duration(to: ContinuousClock().now)
-            Log.playback.error("subtitle fetch failed: track=\(track, privacy: .public) URLError=\(code?.rawValue ?? 0) after \(elapsed, privacy: .public)")
+            Log.playback.error("subtitle fetch failed: track=\(track, privacy: .public) URLError=\(code?.rawValue ?? 0) after \(elapsed(), privacy: .public)")
             return code == .timedOut ? .notReady : .rejected
         }
         let status = (response as? HTTPURLResponse)?.statusCode
         guard !data.isEmpty, status.map({ (200..<300).contains($0) }) ?? true else {
-            let elapsed = started.duration(to: ContinuousClock().now)
-            Log.playback.error("subtitle fetch failed: track=\(track, privacy: .public) status=\(status ?? 0) bytes=\(data.count) after \(elapsed, privacy: .public)")
+            Log.playback.error("subtitle fetch failed: track=\(track, privacy: .public) status=\(status ?? 0) bytes=\(data.count) after \(elapsed(), privacy: .public)")
             return .rejected
         }
         return .data(data)
@@ -165,7 +139,7 @@ extension PlaybackPresenter.Request.Target {
     /// file server.
     func isLive(sessions: [Session], servers: [PersistedServer]) -> Bool {
         switch self {
-        case .detail(_, let session, _), .itemID(_, let session, _):
+        case .detail(_, let session), .itemID(_, let session, _):
             sessions.contains { $0.id == session.id && $0.accessToken == session.accessToken }
         case .file(_, let ref):
             servers.contains { $0.id == ref.id }
@@ -184,5 +158,18 @@ extension ItemDetail {
         case .episode(let detail): detail.episode.stillFirstImageRef
         case .series, .season: nil
         }
+    }
+}
+
+extension AppModel {
+    /// The touch controls for `player`, on the app's clock.
+    public func makeTouchControls(for player: PlayerViewModel) -> PlayerTouchControls {
+        PlayerTouchControls(player: player, clock: clock, now: now)
+    }
+
+    /// The remote's controls for `player`, on the app's clock. `landing` is how long the floor bar
+    /// stays after a seek lands, so the crossing it draws can play out.
+    public func makeRemoteControls(for player: PlayerViewModel, landing: Duration) -> PlayerRemoteControls {
+        PlayerRemoteControls(player: player, presenter: playback, clock: clock, landing: landing)
     }
 }

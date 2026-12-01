@@ -60,8 +60,7 @@ struct MovieDetailView: View {
                                         scale: .detail
                                     )
                                 ) {
-                                    let meta = DetailMetadata(movie: md.movie)
-                                    if !meta.isEmpty {
+                                    if let meta = vm.heroMetadata {
                                         DetailHeroMetadataRow(metadata: meta)
                                     }
                                 } actions: {
@@ -74,16 +73,14 @@ struct MovieDetailView: View {
                                     ) {
                                         vm.play()
                                     }
-                                    FavoriteActionButton(isFavorite: vm.isFavorite) {
+                                    FavoriteActionButton(toggle: vm.favoriteToggle) {
                                         Task { await vm.toggleFavorite() }
                                     }
                                     CircleGlassButton(
-                                        // Rest = a BARE `checkmark` (symmetric with the bare heart); the
-                                        // active state fills to `checkmark.circle.fill`. The old resting
-                                        // `checkmark.circle` drew a ring inside the disc (double ring).
-                                        systemImage: vm.isPlayed ? "checkmark.circle.fill" : "checkmark",
-                                        accessibilityLabel: vm.isPlayed ? "Watched" : "Mark Watched"
+                                        systemImage: vm.playedToggle.systemImage,
+                                        accessibilityLabel: vm.playedToggle.accessibilityLabel
                                     ) { Task { await vm.togglePlayed() } }
+                                    .accessibilityAddTraits(vm.playedToggle.isSelected ? .isSelected : [])
                                 }
                             }
                             .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
@@ -92,8 +89,7 @@ struct MovieDetailView: View {
                             // ledger — overview + labeled metadata straight on the floor. The
                             // overview block is the tvOS focus/scroll target below the action row.
                             // Stays inside the tvOS title-safe region while the hero bleeds full-width.
-                            let info = DetailInfo(movie: md)
-                            if info.hasContent {
+                            if let info = vm.info {
                                 DetailMetadataSection(info: info)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .tvContentInset()
@@ -118,7 +114,7 @@ struct MovieDetailView: View {
                     .scrollEdgeEffectHidden(true, for: .top)
                     #endif
                 case .failed(let message):
-                    StatusStateView.failure("Couldn't load this title", message: message)
+                    StatusStateView.failure(vm.failureTitle, message: message)
                 }
             } else {
                 DetailLoadingSkeleton(reserve: .verbOnly)

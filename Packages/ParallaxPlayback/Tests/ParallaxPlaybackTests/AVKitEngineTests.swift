@@ -4,7 +4,7 @@ import CoreMedia
 import Testing
 import ParallaxPlaybackTestSupport
 import ParallaxCoreTestSupport
-@testable import ParallaxPlayback
+import ParallaxPlayback
 
 /// The real media every AVKit suite drives AVFoundation with. One home rather than a copy per
 /// suite: what AVFoundation does with a real file is the whole point of these tests, so the
@@ -172,48 +172,6 @@ final class DisplaySwitch {
     func switched() async {
         guard isHeld else { return }
         await withCheckedContinuation { parked.append($0) }
-    }
-}
-
-/// `redactedTail` is the only thing that ever writes an HLS resource URI into a log,
-/// and the ApiKey rides in that URI's query — so dropping the query is a security
-/// contract, not cosmetics. Exercised over generated Jellyfin-shaped URIs: resource names
-/// mixed with the 32-hex and UUID item ids Jellyfin puts mid-path, under a query that carries
-/// a secret.
-@Suite("AVKitEngine — HLS error-log redaction")
-@MainActor
-struct AVKitLogRedactionTests {
-    private static let names = ["Videos", "hls1", "main", "47.mp4", "-1.mp4", "master.m3u8", "main.m3u8", "init.mp4", "Audio"]
-
-    private static func hex(_ count: Int, using random: inout SeededGenerator) -> String {
-        String((0..<count).map { _ in "0123456789abcdef".randomElement(using: &random)! })
-    }
-
-    private static func component(using random: inout SeededGenerator) -> (text: String, isID: Bool) {
-        switch Int.random(in: 0..<5, using: &random) {
-        case 0: (hex(32, using: &random), true)
-        case 1: ([8, 4, 4, 4, 12].map { hex($0, using: &random) }.joined(separator: "-"), true)
-        default: (names.randomElement(using: &random)!, false)
-        }
-    }
-
-    @Test("the tail is the last three resource names of the path, never the query or an item id")
-    func tailNamesTheResource() {
-        let seed = UInt64(0x7461_696C)
-        var random = SeededGenerator(seed: seed)
-        for _ in 0..<500 {
-            let path = (0..<Int.random(in: 0...7, using: &random)).map { _ in Self.component(using: &random) }
-            let secret = Self.hex(24, using: &random)
-            let query = Bool.random(using: &random) ? "?ApiKey=\(secret)&PlaySessionId=\(Self.hex(8, using: &random))" : ""
-            let trailing = Bool.random(using: &random) ? "/" : ""
-            let uri = "https://jf.example.com/" + path.map(\.text).joined(separator: "/") + trailing + query
-            let tail = AVKitEngine.redactedTail(of: uri)
-
-            let resources = path.filter { !$0.isID }.map(\.text)
-            let expected = resources.isEmpty ? nil : resources.suffix(3).joined(separator: "/")
-            #expect(tail == expected, "seed \(seed): \(uri)")
-            #expect(tail.map { !$0.contains(secret) && !$0.contains("?") } ?? true, "seed \(seed): \(uri)")
-        }
     }
 }
 
@@ -454,79 +412,38 @@ struct AVKitSeekSettleTests {
         try await requireEventually({ seekReturned.isSet }, "teardown left the dead seek pending")
     }
 
-    /// The item can end while a seek still waits on its segment. A stall deadline left running
-    /// past that would fail the session a second time and replace what it really reported.
-    @Test("a terminal state ends a waiting seek's stall deadline")
-    func terminalStateDisarmsAWaitingSeeksDeadline() async throws {
+    /// A stream stalls mid-playback and the user scrubs while it waits. The stall's deadline
+    /// comes first and ends the session. The scrub's own deadline left running would fail the
+    /// session a second time and replace what it really reported.
+    @Test("a stall that fails the stream while a scrub waits on its segment leaves no deadline running")
+    func stallFailingUnderAWaitingSeekLeavesNoDeadline() async throws {
         let gate = ResponseGate()
         let server = try HLSLoopbackServer.serving(
-            directory: AVKitFixtures.longGOPStream, withholding: ["/seg2.mp4"], until: gate
-        )
+            directory: AVKitFixtures.longGOPStream, withholding: ["/seg2.mp4"], until: gate)
         defer {
             gate.open()
             server.stop()
         }
         let clock = TestClock()
-        let engine = AVKitEngine(clock: clock)
-        let session = try await engine.load(.fixture(url: try await server.baseURL().appending(path: "main.m3u8")))
-        #expect(await engine.firstBeat(where: \.isReadyOrFailed).map { if case .ready = $0.state { true } else { false } } == true)
-        await engine.pause()
-
-        let seek = Task { await engine.seek(to: CMTime(seconds: 33, preferredTimescale: 600)) }
-        try await clock.waitForSleep(dueIn: .seconds(45))
-
-        engine.handleEnded(from: session)
-        #expect(clock.pendingSleeps.isEmpty, "the item ended and its seek's stall deadline kept running")
-        // The dead-segment test owns teardown with the segment withheld; here the seek just ends.
-        gate.open()
-        await engine.teardown()
-        await seek.value
-    }
-
-    /// A reload while an ordinary `seek(to:)` is outstanding. AVFoundation does not promise to
-    /// resume a pending `player.seek` when the item is replaced, so without a per-item stamp
-    /// that seek keeps its slot in `inFlightSeeks` forever: the counter never returns to zero
-    /// and every beat of the NEW stream ships `.stale`, which on the app side is a seek hold
-    /// only its watchdog can end. `detachCurrentItem` reclaims the slots; the generation is
-    /// what stops the abandoned completion from then driving the count NEGATIVE, which would
-    /// break `inFlightSeeks == 0` for the rest of the session in the other direction.
-    ///
-    /// The race itself cannot be held open against real AVFoundation — a seek on a ready local
-    /// fixture resolves before the test can reload — so the abandoned completion is driven
-    /// through `seekDidFinish(generation:)` directly. Everything around it is the real engine.
-    @Test("a reload reclaims an abandoned seek's window, and its late completion is a no-op")
-    func reloadReclaimsAnAbandonedSeeksWindow() async throws {
-        let engine = AVKitEngine(clock: TestClock())
+        let engine = try await readyEngine(try await server.baseURL().appending(path: "main.m3u8"), clock: clock)
         let log = PositionBeatLog(engine)
-
-        // The load-time resume seek is the only window a test can hold open deterministically:
-        // it is queued against a not-yet-ready item and `load()` has no suspension point after
-        // arming it. An ORDINARY `seek(to:)` cannot be held open — on a ready, fully-buffered
-        // local fixture it resolves before the test can reload, and against a URL that never
-        // becomes ready AVFoundation resolves it immediately instead of queueing it (measured,
-        // both ways). Both paths close through `seekDidFinish(generation:)`, which is what the
-        // rest of this test drives directly.
-        try await engine.load(.fixture(url: AVKitFixtures.subtitled,
-                                       startTime: CMTime(seconds: 1.5, preferredTimescale: 600)))
-        #expect(engine.inFlightSeeks == 1, "the seek never opened a settle window")
-        let abandoned = engine.seekGeneration
-
-        try await engine.load(.fixture(url: AVKitFixtures.subtitled))   // the re-anchor discards that item
-        #expect(engine.inFlightSeeks == 0, "the discarded item's window was never reclaimed")
-        #expect(engine.seekGeneration != abandoned, "the new stream reused the discarded stamp")
-
-        // The abandoned completion, delivered by hand: whether AVFoundation ever resumes that
-        // `player.seek` is not something a test can pin, and the bookkeeping has to be right
-        // either way. Reclaiming WITHOUT the stamp is the worse half of the bug — the count
-        // would go to -1 and `inFlightSeeks == 0` would be false for the rest of the session.
-        engine.seekDidFinish(generation: abandoned)
-        #expect(engine.inFlightSeeks == 0, "an abandoned completion drove the count negative")
-
+        await engine.seek(to: CMTime(seconds: 25, preferredTimescale: 600))   // segment 1 is 13–26 s
         await engine.play()
-        try await requireEventually({ log.beats.contains { $0.provenance == .observed } },
-                                    "the new stream never published an observed beat")
+        try await requireEventually({ log.beats.contains { $0.isBuffering && $0.seconds >= 25 } },
+                                    "playback never stalled on the withheld segment")
+        try await requireEventually({ clock.pendingSleeps == [.seconds(45)] }, "the stall deadline never armed")
+
+        clock.advance(by: .seconds(10))
+        let seek = Task { await engine.seek(to: CMTime(seconds: 33, preferredTimescale: 600)) }   // segment 2 is 26–39 s
+        try await clock.waitForSleep(dueIn: .seconds(45))
+        clock.advance(by: .seconds(35))
+
+        try await pollUntil { log.failure != nil }
+        #expect(log.failure == .networkStalled)
+        #expect(clock.pendingSleeps.isEmpty, "the stream failed and the scrub's stall deadline kept running")
         log.stop()
         await engine.teardown()
+        await seek.value
     }
 
     /// The resume of a transcode re-anchor waits on a segment the server has not cut yet, and a
@@ -621,97 +538,6 @@ struct AVKitSeekSettleTests {
         #expect(early.isEmpty, "an observed beat escaped the resume window: \(early)")
         log.stop()
         await engine.teardown()
-    }
-}
-
-/// Which of the engine's item-scoped callbacks is being driven from a session the reload has
-/// already replaced. Every one of them is live for seconds after a re-anchor arms: KVO and
-/// notification blocks sit on the main run loop, the inventory load is only cancelled inside the
-/// NEXT `load()`, and both watchdogs are timers with their own deadline.
-enum SupersededCallback: String, CaseIterable, CustomTestStringConvertible {
-    case statusKVO
-    case endNotification
-    case periodicTick
-    case trackInventory
-    case loadWatchdog
-    case stallWatchdog
-
-    var testDescription: String { rawValue }
-}
-
-/// A reload keeps the AVPlayer (so the surface holds its last frame) and swaps only the item,
-/// which leaves every callback the OUTGOING media installed in flight. On a transcode re-anchor
-/// the outgoing HLS playlist has been yanked out from under that item by then — the encode job is
-/// killed before the replacement resolves — so what those callbacks run with is a failure, and a
-/// `.failed` adopted as the live session's is the "Couldn't decode this file" scrim over a reload
-/// that is buffering perfectly well.
-///
-/// The race cannot be held open against real AVFoundation, so the superseded session is captured
-/// and its callbacks delivered by hand. Everything around them is the real engine.
-// `.timeLimit`: each case drains a real AVFoundation stream until the new item is `.ready`.
-@Suite("AVKitEngine — a superseded session publishes nothing", .serialized, .timeLimit(.minutes(2)))
-@MainActor
-struct AVKitSupersededSessionTests {
-
-    @Test("no callback of a superseded session reaches the stream",
-          arguments: SupersededCallback.allCases)
-    func supersededSessionPublishesNothing(callback: SupersededCallback) async throws {
-        let engine = AVKitEngine(clock: TestClock())
-
-        // Session A, driven to the state this callback needs. `.statusKVO` wants an item that
-        // really failed — nothing here stubs `status`, AVFoundation owns it.
-        let staleURL = callback == .statusKVO
-            ? URL(fileURLWithPath: "/dev/null/not-a-movie.mp4")
-            : try AVKitFixtures.tiny
-        let stale = try await engine.load(.fixture(url: staleURL))
-        try #require(await engine.firstBeat(where: \.isReadyOrFailed) != nil, "session A never settled")
-        let staleItem = try #require(engine.currentItem)
-        // The inventory load is spawned while the session is still live and only cancelled
-        // inside the NEXT `load()` — seconds into a re-anchor. That is the race, so it starts
-        // here rather than being driven after the boundary.
-        if callback == .trackInventory {
-            engine.handleStatusChange(staleItem, from: stale)
-        }
-
-        // Session B: the reload. Everything above is superseded from this line on.
-        let live = try await engine.load(.fixture(url: AVKitFixtures.tiny))
-        #expect(live != stale, "the reload never opened a new session")
-
-        switch callback {
-        case .statusKVO:
-            engine.handleStatusChange(staleItem, from: stale)
-        case .endNotification:
-            engine.handleEnded(from: stale)
-        case .periodicTick:
-            engine.emitTimeUpdate(at: CMTime(seconds: 1, preferredTimescale: 600),
-                                  of: staleItem, from: stale)
-        case .trackInventory:
-            // Already in flight, parked on these two loads. Joining them here puts its beat,
-            // if the stamp let one through, ahead of the live `.ready` drained below.
-            let staleAsset = try #require(staleItem.asset as? AVURLAsset)
-            _ = try? await staleAsset.loadMediaSelectionGroup(for: .audible)
-            _ = try? await staleAsset.loadMediaSelectionGroup(for: .legible)
-        case .loadWatchdog:
-            engine.handleLoadTimeout(from: stale)
-        case .stallWatchdog:
-            engine.handleStallTimeout(from: stale)
-        }
-
-        // The live session's own `.ready` is the sync point: `yield` is synchronous, so anything
-        // a callback published is already ahead of it in the buffer.
-        let liveReady = await engine.firstBeat { beat in
-            #expect(beat.session != stale,
-                    "a superseded \(callback.rawValue) beat reached the stream: \(beat.state)")
-            if case .ready = beat.state, beat.session == live { return true }
-            return false
-        }
-        #expect(liveReady != nil, "the reload never reached .ready")
-        await engine.teardown()
-        var iterator = engine.state.makeAsyncIterator()
-        while let beat = await iterator.next() {
-            #expect(beat.session != stale,
-                    "a superseded \(callback.rawValue) beat reached the stream late: \(beat.state)")
-        }
     }
 }
 

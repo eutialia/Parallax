@@ -12,13 +12,13 @@ import NaturalLanguage
 /// line; `SubtitleFontPlan` turns those answers into families.
 ///
 /// Public only for its `Language`, which `SubtitleFontBundle.family` takes.
-public enum CJKFontPlan {
+enum CJKFontPlan {
 
     // MARK: - Scripts and scalar classes
 
     /// The CJK languages whose writing systems need distinct font choices.
     /// Raw values are BCP-47 tags.
-    public enum Language: String, CaseIterable, Sendable {
+    enum Language: String, CaseIterable, Sendable {
         case japanese = "ja"
         case korean = "ko"
         case simplifiedChinese = "zh-Hans"
@@ -28,7 +28,7 @@ public enum CJKFontPlan {
         /// member, comparing whole subtags (so "zh-Mong" cannot match "mo").
         /// Bare "zh" carries no script and maps to nothing — content detection
         /// decides instead.
-        public init?(hintTag: String?) {
+        init?(hintTag: String?) {
             guard let tag = hintTag?.lowercased(), !tag.isEmpty else { return nil }
             let subtags = tag.split { $0 == "-" || $0 == "_" }.map(String.init)
             guard let primary = subtags.first else { return nil }

@@ -8,9 +8,9 @@ import Testing
 /// whose face is not in doubt: the missing-glyph box (U+E000, which no face has), or `次繁`
 /// drawn alone in a track whose language tag decides its face. 次 and 繁 differ between all
 /// four CJK regions.
-@Suite("Fonts per script and region")
+@Suite("Fonts per script and region", .timeLimit(.minutes(1)))
 struct ScriptAndRegionFontTests {
-    static let families = [SubtitleFontBundle.sansFamily, SubtitleFontBundle.serifFamily, SubtitleFontBundle.serifCueFamily]
+    static let families = [SubtitleFontBundle.sansFamily, SubtitleFontBundle.serifCueFamily]
 
     /// Where a top-left-anchored line's first two CJK glyphs fall on a 1280x720 canvas.
     static let firstTwoGlyphs = 30..<100
@@ -88,7 +88,7 @@ struct ScriptAndRegionFontTests {
     }
 
     /// `han-only.srt` opens with 次繁, Han that does not say which Chinese it is.
-    @Test("a track's language tag decides which face its Han-only lines take, and a tag that names no script draws as if untagged", arguments: [
+    @Test("a track's language tag decides which face its Han-only lines take", arguments: [
         ["ja", "jpn"], ["ko", "kor"], ["zh-Hant", "zh-TW", "chi-HK"], ["zh-Hans", "zh-CN"],
     ])
     func languageTagsPickTheFace(tags: [String]) async throws {
@@ -122,7 +122,6 @@ struct ScriptAndRegionFontTests {
         let drawn = try await Self.firstGlyphs(of: "regions-zh.srt", at: Double(second) + 0.5, languageHint: "zh-Hans", fontFamily: serif)
 
         #expect(drawn == (try await Self.reference(region, fontFamily: serif).columns(Self.firstTwoGlyphs)))
-        #expect(drawn == (try await Self.reference(region, fontFamily: SubtitleFontBundle.serifFamily).columns(Self.firstTwoGlyphs)))
         #expect(drawn != (try await Self.reference(region).columns(Self.firstTwoGlyphs)))
     }
 
@@ -165,7 +164,7 @@ struct ScriptAndRegionFontTests {
     /// `cjk-em.srt`: 字字字字. A CJK face's full-width advance is one em, so four of them
     /// span four Latin ems when the run is sized to the Latin text.
     @Test("a CJK run draws at the em size of the Latin text around it", arguments: [
-        (SubtitleFontBundle.sansFamily, 0.02), (SubtitleFontBundle.serifFamily, 0.03),
+        (SubtitleFontBundle.sansFamily, 0.02), (SubtitleFontBundle.serifCueFamily, 0.03),
     ])
     func cjkRunMatchesTheLatinEm(family: String, tolerance: Double) async throws {
         let width = try #require(try await drawing(of: "cjk-em.srt", at: 1.5, fontFamily: family).ink).width
@@ -188,9 +187,12 @@ struct ScriptAndRegionFontTests {
     func designsDifferByTheirEmBoxRatio() async throws {
         let canvas = CGSize(width: 2560, height: 1440)
         let sans = try await drawing(of: "cjk-em.srt", at: 1.5, fontFamily: SubtitleFontBundle.sansFamily, canvas: canvas).frame.imageRect
-        let serif = try await drawing(of: "cjk-em.srt", at: 1.5, fontFamily: SubtitleFontBundle.serifFamily, canvas: canvas).frame.imageRect
+        let serif = try await drawing(of: "cjk-em.srt", at: 1.5, fontFamily: SubtitleFontBundle.serifCueFamily, canvas: canvas).frame.imageRect
+        let ratio = SubtitleFontMetrics.emBoxFactor(forFamily: SubtitleFontBundle.sansFamily)
+            / SubtitleFontMetrics.emBoxFactor(forFamily: SubtitleFontBundle.serifCueFamily)
+        try #require(abs(ratio - 1) > 0.02, "the two faces' boxes are \(ratio) apart, too close to show a switch")
 
-        #expect(abs(serif.width / sans.width - 1.519 / 1.458) < 0.01, "\(serif) \(sans)")
+        #expect(abs(serif.width / sans.width - ratio) < 0.01, "\(serif) \(sans) against \(ratio)")
     }
 
     /// A CJK face's em dash is full width, so a mark routed off the Latin face shows.

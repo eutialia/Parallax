@@ -1,27 +1,7 @@
 import SwiftUI
 import ParallaxPlayback
-import ParallaxJellyfin
 import ParallaxCore
 import ParallaxFeatures
-
-/// A track-menu row's identity — ONE value that serves as both the scroll-target id
-/// (`.id(_:)` under `TrackMenuPanel`'s `scrollTargetLayout`) and the tvOS focus key, so
-/// the row a panel scrolls to and the row it focuses can't drift apart.
-///
-/// A dedicated enum rather than `AnyHashable`: `ScrollPosition.scrollTo(id:)` requires
-/// `Sendable`, and a typeless box can't vouch for its payload. It also collapses four key schemes (a `TrackID`, a
-/// `Double` rate, a chapter index, and the Off sentinel) into one id type, which is what
-/// `scrollTargetLayout` needs to resolve a row across menus.
-// nonisolated: `ScrollPosition` hashes this off the main actor, and the resolver tests
-// build values outside it — the app target's default-MainActor mode would otherwise
-// isolate the conformance.
-nonisolated enum TrackMenuRowID: Hashable, Sendable {
-    /// The subtitle menu's "Off" row — it has no `TrackID`.
-    case subtitlesOff
-    case track(TrackID)
-    case rate(Double)
-    case chapter(Chapter.ID)
-}
 
 // MARK: - tvOS row-focus plumbing
 
@@ -33,14 +13,14 @@ extension EnvironmentValues {
     /// menus' behavior): `prefersDefaultFocus` was a no-op here — it only applies when
     /// no view has focus, and opening a panel RELOCATES focus (the chip just disabled),
     /// which left first focus wherever the engine's geometry put it.
-    @Entry var trackMenuRowFocus: FocusState<TrackMenuRowID?>.Binding? = nil
+    @Entry var trackMenuRowFocus: FocusState<PlayerMenuRow.ID?>.Binding? = nil
 }
 #endif
 
 /// Binds a row to the panel's focus state under its key; inert on touch platforms
 /// (no focus engine in the inline panel).
 private struct TrackMenuRowFocus: ViewModifier {
-    let key: TrackMenuRowID
+    let key: PlayerMenuRow.ID
     #if os(tvOS)
     @Environment(\.trackMenuRowFocus) private var binding
     #endif
@@ -91,14 +71,14 @@ private enum MenuMetrics {
 
 private struct MenuCheckColumn: View {
     let isSelected: Bool
-    /// The row's sidecar is being fetched: the column spins instead of ticking. A cold
-    /// embedded Jellyfin stream is extracted server-side on first request, which can take
-    /// seconds.
-    var isLoading: Bool = false
+    /// What VoiceOver hears while the row's sidecar is fetched: the column spins instead of
+    /// ticking. A cold embedded Jellyfin stream is extracted server-side on first request,
+    /// which can take seconds.
+    var loadingLabel: String? = nil
 
     var body: some View {
         ZStack {
-            if isLoading {
+            if let loadingLabel {
                 ProgressView()
                     // Sized off the column, not `.controlSize(.small)`: tvOS bumps the
                     // column 22→34pt for the 10-foot UI, and a hardcoded small spinner
@@ -107,7 +87,7 @@ private struct MenuCheckColumn: View {
                     .controlSize(MenuMetrics.spinnerControlSize)
                     // An unlabeled indeterminate ProgressView contributes no text, so the
                     // row's merged VoiceOver label would be byte-identical loading or not.
-                    .accessibilityLabel("Loading")
+                    .accessibilityLabel(loadingLabel)
                     .accessibilityAddTraits(.updatesFrequently)
                     .transition(.opacity)
             } else if isSelected {
@@ -120,7 +100,7 @@ private struct MenuCheckColumn: View {
         .frame(width: MenuMetrics.checkColumn)
         // Spinner→checkmark is a completion, not a glitch: crossfade it, like every
         // other state change in this row.
-        .animation(.default, value: isLoading)
+        .animation(.default, value: loadingLabel != nil)
     }
 }
 
@@ -152,13 +132,12 @@ private struct MenuRowTitle: View {
 /// belongs on the detail line.
 private struct MenuMiniBadge: View {
     let text: String
-    var prominent: Bool = false
 
     var body: some View {
         Text(text)
             .font(.caption.weight(.bold))
             .tracking(0.3)
-            .foregroundStyle(prominent ? Color.label : Color.secondaryLabel)
+            .foregroundStyle(Color.label)
             .padding(.horizontal, MenuMetrics.badgePadX)
             .padding(.vertical, MenuMetrics.badgePadY)
             .background(Color.playerTrackBadgeFill, in: RoundedRectangle(cornerRadius: MenuMetrics.badgeRadius,
@@ -192,7 +171,7 @@ private struct MenuRow<Trailing: View>: View {
     /// `scrollTargetLayout`) AND — on tvOS — its focus key, what the panel assigns to land
     /// first focus here and what `defaultFocus` seeds (observed on device: that evaluation
     /// happens on the panel's first appearance and doesn't re-target afterwards).
-    let rowID: TrackMenuRowID
+    let rowID: PlayerMenuRow.ID
     let isSelected: Bool
     /// The row is shown but can't be picked. On tvOS this also drops it out of the focus
     /// order, which is the honest 10-foot equivalent of a greyed-out row.
@@ -244,203 +223,52 @@ private struct MenuRow<Trailing: View>: View {
     }
 }
 
-// MARK: - Public content views
+// MARK: - Rows
 
-struct AudioTrackMenu: View {
-    let tracks: [AudioTrack]
-    let selectedID: TrackID?
-    let onSelect: (AudioTrack) -> Void
-
-    private var anyTranscode: Bool { tracks.contains { $0.isTranscode } }
-    private var anyUnsupported: Bool { tracks.contains(where: \.isUnsupported) }
-
-    /// The row the panel opens scrolled to: the selected track, falling back to the
-    /// first. Unfiltered — a track the engine can't decode is still shown, so it still
-    /// gets to lead the list when it's the one selected.
-    nonisolated static func leadingRowID(tracks: [AudioTrack], selectedID: TrackID?) -> TrackMenuRowID? {
-        (tracks.first { $0.id == selectedID } ?? tracks.first).map { .track($0.id) }
-    }
-
-    /// First-focus row for the presenting panel (tvOS): the same pick over the SUPPORTED
-    /// rows only — the unsupported ones are `.disabled`, so the focus engine can't land
-    /// there. The one menu whose focus target can differ from its scroll target.
-    nonisolated static func focusableLeadingRowID(tracks: [AudioTrack], selectedID: TrackID?) -> TrackMenuRowID? {
-        leadingRowID(tracks: tracks.filter { !$0.isUnsupported }, selectedID: selectedID)
-    }
-
-    /// The detail line says what the track is made of; for a codec the engine can't
-    /// decode it also has to say so, because the row's dimming alone doesn't explain why.
-    ///
-    /// The marker leads: the line is one truncating row, and on the narrow phone panel
-    /// "TrueHD · 7.1 · Not supported" loses exactly the words that carry the meaning.
-    /// Codec detail is the safer thing to drop off the end.
-    static func detail(for track: AudioTrack) -> String? {
-        guard track.isUnsupported else { return track.detailLabel }
-        guard let detail = track.detailLabel else { return "Not supported" }
-        return "Not supported · \(detail)"
-    }
-
-    var body: some View {
-        ForEach(tracks, id: \.id) { track in
-            MenuRow(rowID: .track(track.id), isSelected: track.id == selectedID,
-                    isUnavailable: track.isUnsupported,
-                    action: { onSelect(track) }) {
-                HStack(spacing: Space.s12) {
-                    MenuCheckColumn(isSelected: track.id == selectedID)
-                    MenuRowTitle(name: track.displayName, detail: Self.detail(for: track))
-                    Spacer(minLength: Space.s8)
-                    // Direct-play rows stay quiet — the badge marks the
-                    // exceptional pick, the one that costs a re-encode.
-                    if track.isTranscode {
-                        MenuMiniBadge(text: "→ \(track.transcodeTarget ?? "AAC")", prominent: true)
-                    }
-                }
-            }
-        }
-        if anyTranscode {
-            MenuFootnote(text: "Lossless and surround tracks are transcoded to AAC on this device.")
-        }
-        if anyUnsupported {
-            MenuFootnote(text: "Some tracks use a format this device can't decode.")
-        }
-    }
-}
-
-struct SubtitleTrackMenu: View {
-    let tracks: [SubtitleTrack]
-    let selectedID: TrackID?
-    /// The track whose sidecar is being fetched — its check column spins instead of
-    /// ticking. A cold embedded stream is extracted server-side on first request.
-    var loadingID: TrackID? = nil
-    let onSelect: (SubtitleTrack?) -> Void
-
-    private var anyExternal: Bool { tracks.contains(where: \.isExternal) }
-    private var anyBurnedIn: Bool { tracks.contains(where: \.isBurnedIn) }
-
-    /// The row the panel opens scrolled to — and, on tvOS, focuses: the selected track,
-    /// or the Off row. Every row here is pickable, so scroll and focus can't diverge
-    /// (only the audio menu needs a second, filtered resolver).
-    nonisolated static func leadingRowID(tracks: [SubtitleTrack], selectedID: TrackID?) -> TrackMenuRowID {
-        tracks.first { $0.id == selectedID }.map { .track($0.id) } ?? .subtitlesOff
-    }
-
-    var body: some View {
-        // Off row
-        MenuRow(rowID: .subtitlesOff, isSelected: selectedID == nil,
-                action: { onSelect(nil) }) {
-            HStack(spacing: Space.s12) {
-                MenuCheckColumn(isSelected: selectedID == nil)
-                Text("Off")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Color.label)
-                Spacer(minLength: 0)
-            }
-        }
-        ForEach(tracks, id: \.id) { track in
-            MenuRow(rowID: .track(track.id), isSelected: track.id == selectedID,
-                    action: { onSelect(track) }) {
-                HStack(spacing: Space.s12) {
-                    MenuCheckColumn(
-                        isSelected: track.id == selectedID,
-                        isLoading: track.id == loadingID
-                    )
-                    MenuRowTitle(name: track.displayName, detail: track.detailLabel)
-                    Spacer(minLength: Space.s8)
-                    HStack(spacing: 6) {
-                        if track.isForced { MenuMiniBadge(text: "Forced", prominent: true) }
-                        if track.isSDH { MenuMiniBadge(text: "SDH", prominent: true) }
-                        // Quiet by default — the badge marks the exceptional pick,
-                        // the one that costs a full re-encode (mirrors the audio
-                        // menu's "→ AAC" transcode badge).
-                        if track.isBurnedIn { MenuMiniBadge(text: "Burn-in", prominent: true) }
-                    }
-                }
-            }
-        }
-        if anyExternal {
-            MenuFootnote(text: "External subtitles are matched by filename or fetched automatically.")
-        }
-        if anyBurnedIn {
-            MenuFootnote(text: "Image subtitles are burned into the video, which re-encodes the stream.")
-        }
-    }
-}
-
-struct ChapterMenu: View {
-    let chapters: [Chapter]
-    /// The chapter the playhead (the bar's virtual indicator) is in — the highlighted row,
-    /// like the selected track in the other menus. It moves while the panel is open.
-    let currentID: Int?
-    let onSelect: (Chapter) -> Void
+/// A track menu's rows and footnotes, as `PlayerViewModel.menu(_:)` lists them. Every menu
+/// is one row vocabulary: a check column (the chapter number in the chapter menu), the
+/// title over its detail line, and the badges or the chapter's start at the end.
+struct TrackMenuRows: View {
+    let menu: PlayerMenu
+    let onPick: (PlayerMenuRow) -> Void
 
     var body: some View {
         // The outer `LazyVStack` in `TrackMenuPanel` realizes these rows lazily, so a 30–60 chapter
         // movie defers off-screen rows (no build+measure hang on present).
-        ForEach(chapters) { chapter in
-            let isCurrent = chapter.id == currentID
-            MenuRow(rowID: .chapter(chapter.id), isSelected: isCurrent, action: { onSelect(chapter) }) {
+        ForEach(menu.rows) { row in
+            MenuRow(rowID: row.id, isSelected: row.isSelected, isUnavailable: !row.isEnabled,
+                    action: { onPick(row) }) {
                 HStack(spacing: Space.s12) {
-                    // The index stands in for the check column: the current chapter's reads
-                    // as ink, the rest recede.
-                    Text("\(chapter.index + 1)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isCurrent ? Color.label : Color.tertiaryLabel)
-                        .frame(width: MenuMetrics.checkColumn)
-                    // A name the panel can't fit loops instead of truncating
-                    // (panel width is the menu system's, not the longest title's).
-                    MarqueeText(
-                        text: chapter.name ?? "Chapter \(chapter.index + 1)",
-                        font: .callout.weight(.semibold),
-                        color: Color.label
-                    )
+                    if let number = row.number {
+                        // The index stands in for the check column: the current chapter's reads
+                        // as ink, the rest recede.
+                        Text(number)
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(row.isSelected ? Color.label : Color.tertiaryLabel)
+                            .frame(width: MenuMetrics.checkColumn)
+                        // A name the panel can't fit loops instead of truncating
+                        // (panel width is the menu system's, not the longest title's).
+                        MarqueeText(text: row.title, font: .callout.weight(.semibold), color: Color.label)
+                    } else {
+                        MenuCheckColumn(isSelected: row.isSelected, loadingLabel: row.loadingLabel)
+                        MenuRowTitle(name: row.title, detail: row.detail)
+                    }
                     Spacer(minLength: Space.s8)
-                    Text(Self.timecode(chapter.start))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Color.secondaryLabel)
+                    if let time = row.time {
+                        Text(time)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Color.secondaryLabel)
+                    }
+                    // Direct-play rows stay quiet: a badge marks the exceptional pick.
+                    if !row.badges.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(row.badges, id: \.self) { MenuMiniBadge(text: $0) }
+                        }
+                    }
                 }
             }
         }
-    }
-
-    private static func timecode(_ duration: Duration) -> String {
-        let total = Int(duration.components.seconds)
-        let whole = Duration.seconds(total)
-        return total >= 3600
-            ? whole.formatted(.time(pattern: .hourMinuteSecond(padHourToLength: 1, fractionalSecondsLength: 0)))
-            : whole.formatted(.time(pattern: .minuteSecond(padMinuteToLength: 1, fractionalSecondsLength: 0)))
-    }
-}
-
-struct SpeedMenu: View {
-    let options: [Double]
-    let selected: Double
-    let onSelect: (Double) -> Void
-
-    /// The row the panel opens scrolled to (and focuses on tvOS): the active rate,
-    /// falling back to the first.
-    nonisolated static func leadingRowID(options: [Double], selected: Double) -> TrackMenuRowID? {
-        (options.contains(selected) ? selected : options.first).map { .rate($0) }
-    }
-
-    var body: some View {
-        ForEach(options, id: \.self) { rate in
-            MenuRow(rowID: .rate(rate), isSelected: rate == selected, action: { onSelect(rate) }) {
-                HStack(spacing: Space.s12) {
-                    MenuCheckColumn(isSelected: rate == selected)
-                    Text(Self.label(rate))
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Color.label)
-                    Spacer(minLength: Space.s8)
-                }
-            }
-        }
-    }
-
-    /// Shared "1.5×" formatter — also used by the speed chip label so the chip and
-    /// the menu can't drift.
-    static func label(_ rate: Double) -> String {
-        let s = rate.formatted(.number.precision(.fractionLength(0...2)))
-        return s + "×"
+        ForEach(menu.footnotes, id: \.self) { MenuFootnote(text: $0) }
     }
 }
 
@@ -462,7 +290,7 @@ struct TrackMenuPanel<Content: View>: View {
     /// The row seated flush against the panel's top edge. On tvOS this is also the row
     /// first focus lands on (`PlayerControlsView.panelSeatRowID`) — scroll and focus have
     /// to aim at the same row, or the engine's reveal drags the offset off the seat.
-    let leadingRowID: TrackMenuRowID?
+    let leadingRowID: PlayerMenuRow.ID?
     let onContentHeightChange: (CGFloat) -> Void
     /// Called from the seating task, in the SAME turn as the `scrollTo` above it — not
     /// after the scroll has been applied, which nothing here can observe. tvOS lands first
@@ -473,7 +301,7 @@ struct TrackMenuPanel<Content: View>: View {
     /// it holds for every kind including audio. Fires ONCE per panel — see `didSeat`.
     var onSeated: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
-    @State private var position = ScrollPosition(idType: TrackMenuRowID.self)
+    @State private var position = ScrollPosition(idType: PlayerMenuRow.ID.self)
     /// The scroll view has a laid-out viewport, so `scrollTo(id:)` has something to resolve
     /// the target row against. A Bool, not the height: the seat wants ONE trigger, not one
     /// per re-measurement.
@@ -577,8 +405,8 @@ struct TrackMenuPanel<Content: View>: View {
 
 #Preview("Audio + subtitles", traits: .sizeThatFitsLayout) {
     VStack(spacing: 24) {
-        AudioTrackMenu(
-            tracks: [
+        TrackMenuRows(menu: .audio(
+            [
                 AudioTrack(
                     id: .jellyfinStream(1),
                     displayName: "English",
@@ -612,11 +440,10 @@ struct TrackMenuPanel<Content: View>: View {
                     isUnsupported: true
                 ),
             ],
-            selectedID: .jellyfinStream(1),
-            onSelect: { _ in }
-        )
-        SubtitleTrackMenu(
-            tracks: [
+            selected: .jellyfinStream(1)
+        ), onPick: { _ in })
+        TrackMenuRows(menu: .subtitles(
+            [
                 SubtitleTrack(
                     id: .jellyfinStream(4),
                     displayName: "English",
@@ -646,9 +473,9 @@ struct TrackMenuPanel<Content: View>: View {
                     isBurnedIn: true
                 ),
             ],
-            selectedID: .jellyfinStream(4),
-            onSelect: { _ in }
-        )
+            selected: .jellyfinStream(4),
+            loading: nil
+        ), onPick: { _ in })
     }
     .padding()
     // Mirrors the live panel width (PlayerControlsView.panelWidth): tvOS 320×1.5, iPad 320,
@@ -666,19 +493,18 @@ struct TrackMenuPanel<Content: View>: View {
 
 #Preview("Speed + chapters", traits: .sizeThatFitsLayout) {
     HStack(alignment: .top, spacing: 24) {
-        SpeedMenu(options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0], selected: 1.0, onSelect: { _ in })
+        TrackMenuRows(menu: .speed(PlayerViewModel.playbackRates, selected: 1), onPick: { _ in })
             .frame(width: 200)
-        ChapterMenu(
-            chapters: [
+        TrackMenuRows(menu: .chapters(
+            [
                 Chapter(index: 0, name: "Opening", start: .seconds(0)),
                 Chapter(index: 1, name: "A Chapter Title So Long It Cannot Possibly Fit The Panel",
                         start: .seconds(412)),
                 Chapter(index: 2, name: nil, start: .seconds(1815)),
                 Chapter(index: 3, name: "Finale", start: .seconds(5403)),
             ],
-            currentID: 1,
-            onSelect: { _ in }
-        )
+            current: 1
+        ), onPick: { _ in })
         .frame(width: 360)
     }
     .padding()
@@ -696,8 +522,8 @@ struct TrackMenuPanel<Content: View>: View {
     TrackMenuPanel(kind: .audio,
                    leadingRowID: .track(.jellyfinStream(1)),
                    onContentHeightChange: { _ in }) {
-        AudioTrackMenu(
-            tracks: [
+        TrackMenuRows(menu: .audio(
+            [
                 AudioTrack(id: .jellyfinStream(1), displayName: "English", languageCode: "eng",
                            detailLabel: "TrueHD · 7.1", isTranscode: true, transcodeTarget: "AAC"),
                 AudioTrack(id: .jellyfinStream(2), displayName: "English", languageCode: "eng",
@@ -705,9 +531,8 @@ struct TrackMenuPanel<Content: View>: View {
                 AudioTrack(id: .jellyfinStream(3), displayName: "Commentary", languageCode: "eng",
                            detailLabel: "AC3 · 5.1", isTranscode: false, transcodeTarget: nil),
             ],
-            selectedID: .jellyfinStream(1),
-            onSelect: { _ in }
-        )
+            selected: .jellyfinStream(1)
+        ), onPick: { _ in })
     }
     .frame(width: 320, height: 200)
     .padding(40)
@@ -735,9 +560,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
     TrackMenuPanel(kind: .subtitles,
                    leadingRowID: .track(.jellyfinStream(10)),
                    onContentHeightChange: { _ in }) {
-        SubtitleTrackMenu(tracks: previewSubtitleTracks(),
-                          selectedID: .jellyfinStream(10),
-                          onSelect: { _ in })
+        TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: .jellyfinStream(10), loading: nil), onPick: { _ in })
     }
     .frame(width: 256, height: 520)
     .padding(40)
@@ -752,9 +575,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
     TrackMenuPanel(kind: .subtitles,
                    leadingRowID: .track(.jellyfinStream(28)),
                    onContentHeightChange: { _ in }) {
-        SubtitleTrackMenu(tracks: previewSubtitleTracks(),
-                          selectedID: .jellyfinStream(28),
-                          onSelect: { _ in })
+        TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: .jellyfinStream(28), loading: nil), onPick: { _ in })
     }
     .frame(width: 256, height: 520)
     .padding(40)
@@ -769,7 +590,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
     TrackMenuPanel(kind: .speed,
                    leadingRowID: .rate(2.0),
                    onContentHeightChange: { _ in }) {
-        SpeedMenu(options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0], selected: 2.0, onSelect: { _ in })
+        TrackMenuRows(menu: .speed(PlayerViewModel.playbackRates, selected: 2), onPick: { _ in })
     }
     .frame(width: 160, height: 520)
     .padding(40)
@@ -785,9 +606,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
     TrackMenuPanel(kind: .subtitles,
                    leadingRowID: .subtitlesOff,
                    onContentHeightChange: { _ in }) {
-        SubtitleTrackMenu(tracks: previewSubtitleTracks(),
-                          selectedID: nil,
-                          onSelect: { _ in })
+        TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: nil, loading: nil), onPick: { _ in })
     }
     .frame(width: 256, height: 520)
     .padding(40)
@@ -816,7 +635,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
 private struct GrowingViewportPanelPreview: View {
     /// The row the panel seats on, and the selection it belongs to — the two cases that
     /// have to survive the growth: an offset AT the maximum, and one resting at the top.
-    let leadingRowID: TrackMenuRowID
+    let leadingRowID: PlayerMenuRow.ID
     var selectedID: TrackID? = nil
     /// The panel's measured content height — what `panelContentHeights` holds live.
     @State private var content: CGFloat?
@@ -832,9 +651,7 @@ private struct GrowingViewportPanelPreview: View {
                        leadingRowID: leadingRowID,
                        onContentHeightChange: { content = $0 },
                        onSeated: { Task { seated = true } }) {
-            SubtitleTrackMenu(tracks: previewSubtitleTracks(),
-                              selectedID: selectedID,
-                              onSelect: { _ in })
+            TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: selectedID, loading: nil), onPick: { _ in })
         }
         .frame(width: 256, height: height)
         // Trailing corner and yellow on purpose: the platter measurements scan a LEFT

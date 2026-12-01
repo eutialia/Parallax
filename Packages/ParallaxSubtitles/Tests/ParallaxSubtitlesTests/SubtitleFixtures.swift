@@ -97,3 +97,10 @@ func inkDrawn(by renderer: SubtitleRenderer, at seconds: Double) async throws ->
     let image = try #require(frame.image, "nothing is drawn at \(seconds) s")
     return (frame, try rendered(image).opaque)
 }
+
+extension SubtitleDisplay {
+    /// Returns once a renderer newer than the one counted `generation` is installed.
+    func installed(after generation: Int) async {
+        for await current in Observations({ self.rendererGeneration }) where current != generation { return }
+    }
+}

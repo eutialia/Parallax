@@ -1,0 +1,260 @@
+import CoreMedia
+import Foundation
+import Observation
+
+/// The touch player's controls: the chrome (`PlayerTouchChrome`), its auto-hide and burst timers
+/// on the app's clock, and the player calls each gesture, chip and menu row comes down to. The
+/// player surface builds one per player, runs it for the player's life, and draws from it.
+@Observable
+public final class PlayerTouchControls {
+    public private(set) var chrome = PlayerTouchChrome()
+
+    @ObservationIgnored private let player: PlayerViewModel
+    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private var pullDragging = false
+    /// The controls are on screen: the player is running and has not failed. A failure unmounts
+    /// them, and their timers and the drag's commit die with them.
+    @ObservationIgnored private var mounted = false
+    @ObservationIgnored private var hideTimer: Task<Void, Never>?
+    @ObservationIgnored private var burstTimer: Task<Void, Never>?
+    @ObservationIgnored private var scrubCommit: Task<Void, Never>?
+
+    init(player: PlayerViewModel, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date) {
+        self.player = player
+        self.clock = clock
+        self.now = now
+    }
+
+    // MARK: What the controls draw
+
+    public var visible: Bool { chrome.visible }
+    public var dragScrubbing: Bool { chrome.dragScrubbing }
+    public var statusBarHidden: Bool { chrome.statusBarHidden }
+    public var systemOverlaysVisible: Bool { chrome.systemOverlaysVisible }
+    public var pullToDismissEnabled: Bool { chrome.pullToDismissEnabled }
+    public var segmentPromptEnabled: Bool { chrome.segmentPromptEnabled }
+    public var interaction: PlayerHUDInteraction { chrome.interaction }
+    /// The double-tap burst, while it draws over a hidden chrome.
+    public var shownBurst: PlayerSeekBurst? {
+        chrome.showsBurst(playbackReady: player.acceptsPlaybackCommands) ? chrome.burst : nil
+    }
+    /// The centre transport: out until the stream plays, while the stall ring holds its spot, and
+    /// while a drag-scrub's commit is in flight, so the paused glyph can't flash before the seek's
+    /// buffering scrim.
+    public var showsTransport: Bool {
+        player.phase == .playing && !player.showsStallScrim && !chrome.scrubInFlight
+    }
+
+    // MARK: The player's life
+
+    /// Runs for as long as the player is on screen: the controls follow the player's phase and its
+    /// transport intent, and stop their timers when it ends.
+    public func run() async {
+        var last = watch()
+        mount(last.phase)
+        for await watch in Observations(watch) where watch != last {
+            defer { last = watch }
+            if watch.phase != last.phase {
+                chrome.phaseChanged(from: last.phase, to: watch.phase)
+                mount(watch.phase)
+            }
+            if watch.playing != last.playing {
+                apply(chrome.hideTimer(after: .desiredPlaying(watch.playing)))
+            }
+        }
+        unmount()
+    }
+
+    private struct Watch: Equatable, Sendable {
+        let phase: PlayerViewModel.Phase
+        let playing: Bool
+    }
+
+    private func watch() -> Watch {
+        Watch(phase: player.phase, playing: player.desiredPlaying)
+    }
+
+    private func mount(_ phase: PlayerViewModel.Phase) {
+        if case .failed = phase { unmount(); return }
+        guard !mounted else { return }
+        mounted = true
+        rearmHide()
+    }
+
+    private func unmount() {
+        mounted = false
+        hideTimer?.cancel()
+        burstTimer?.cancel()
+        scrubCommit?.cancel()
+    }
+
+    // MARK: Gestures
+
+    /// A tap-up at `point` on a surface `size` big. The outer thirds are the double-tap seek zones.
+    public func tap(at point: CGPoint, in size: CGSize) {
+        apply(chrome.tap(zone: PlayerTouchChrome.zone(at: point.x, width: size.width), at: point, now: now(),
+                         playbackReady: player.acceptsPlaybackCommands, durationKnown: durationSeconds > 0))
+    }
+
+    /// A finger on the scrub bar moved to `fraction` of it. Before the stream has a length there is
+    /// nothing to scrub against.
+    public func scrubDragged(to fraction: Double) {
+        let duration = durationSeconds
+        guard player.acceptsPlaybackCommands, duration > 0 else { return }
+        if !chrome.dragScrubbing { apply(chrome.scrubDragChanged()) }
+        player.beginPreview(at: CMTime(seconds: fraction * duration, preferredTimescale: 600))
+    }
+
+    /// The finger lifted at `fraction` of the bar.
+    public func scrubEnded(at fraction: Double) {
+        let canCommit = player.acceptsPlaybackCommands && player.engine != nil && durationSeconds > 0
+        apply(chrome.scrubDragEnded(at: fraction, canCommit: canCommit))
+    }
+
+    /// VoiceOver's adjust on the scrub bar: one ±10 s step.
+    public func adjustScrubBar(_ direction: PlayerSeekDirection) {
+        guard player.acceptsPlaybackCommands, durationSeconds > 0 else { return }
+        apply(chrome.accessibilityStep(direction))
+    }
+
+    /// The pull-to-dismiss drag began or ended. While it is live the chrome holds still.
+    public func pullDragChanged(_ dragging: Bool) {
+        pullDragging = dragging
+        apply(chrome.hideTimer(after: .pullDragging(dragging)))
+    }
+
+    // MARK: Buttons and menus
+
+    /// Any touch on the chrome: bring it back and restart the auto-hide.
+    public func reveal() {
+        apply(chrome.reveal())
+    }
+
+    public func togglePlayPause() {
+        reveal()
+        player.togglePlayPause()
+    }
+
+    public func playPreviousEpisode() {
+        reveal()
+        apply(chrome.dropBurst())
+        Task { await player.playPreviousEpisode() }
+    }
+
+    public func playNextEpisode() {
+        reveal()
+        apply(chrome.dropBurst())
+        Task { await player.playNextEpisode() }
+    }
+
+    public func startPiP() {
+        reveal()
+        player.startPiP()
+    }
+
+    public func open(_ menu: PlayerTrackMenuKind) {
+        apply(chrome.openPanel(menu))
+    }
+
+    /// A tap outside the open panel: close it, and keep the chrome up.
+    public func closeMenu() {
+        apply(chrome.closePanel())
+        reveal()
+    }
+
+    public func debugSheetChanged(open: Bool) {
+        apply(chrome.debugSheetChanged(open: open))
+    }
+
+    /// Picks `row` and closes its panel. An audio switch or a chapter jump drops a queued burst,
+    /// whose commit would land after it and drag playback back.
+    public func pick(_ row: PlayerMenuRow) {
+        player.armIndicator(for: row)
+        apply(chrome.closePanel())
+        reveal()
+        switch row.choice {
+        case .audio, .chapter: apply(chrome.dropBurst())
+        case .subtitle, .rate: break
+        }
+        Task { await player.choose(row) }
+    }
+
+    // MARK: Effects
+
+    private var durationSeconds: Double { CMTimeGetSeconds(player.currentDuration) }
+
+    private func apply(_ effects: [PlayerTouchEffect]) {
+        effects.forEach(apply)
+    }
+
+    private func apply(_ effect: PlayerTouchEffect?) {
+        switch effect {
+        case nil:
+            break
+        case .rearmHide:
+            rearmHide()
+        case .cancelHide:
+            hideTimer?.cancel()
+        case .stepSeek(let seconds):
+            stepSeek(by: seconds)
+        case .rearmBurstDismissal:
+            burstTimer?.cancel()
+            burstTimer = after(PlayerTouchChrome.burstDuration) { $0.chrome.burstExpired() }
+        case .cancelBurstDismissal:
+            burstTimer?.cancel()
+        case .dropPendingSeek:
+            // A burst whose commit is dropped must not leave the bar split.
+            player.cancelPreview()
+            player.cancelPendingSeek()
+        case .beginScrubHold:
+            player.beginScrubHold()
+        case .cancelScrub:
+            // Nothing will commit, so nothing else would end the hold or hand the bar back.
+            player.cancelPreview()
+            player.endScrubHold()
+        case .commitScrub(let generation, let fraction):
+            let target = CMTime(seconds: fraction * durationSeconds, preferredTimescale: 600)
+            scrubCommit?.cancel()
+            scrubCommit = Task { [weak self, player] in
+                await player.commitSeek(to: target)
+                // Cancelled: the player went away mid-seek.
+                guard !Task.isCancelled else { return }
+                self?.chrome.scrubCommitLanded(generation: generation)
+            }
+        }
+    }
+
+    private func rearmHide() {
+        hideTimer?.cancel()
+        guard mounted, chrome.autoHideEligible(pullDragging: pullDragging, desiredPlaying: player.desiredPlaying)
+        else { return }
+        hideTimer = after(PlayerTouchChrome.autoHideDelay) { $0.chrome.autoHideFired() }
+    }
+
+    /// One step from where the bar shows: the model previews it and the coalescer commits once the
+    /// steps settle. Without an engine no commit would land to clear the preview.
+    private func stepSeek(by seconds: Double) {
+        guard player.engine != nil else { return }
+        let target = min(max(CMTimeGetSeconds(player.virtualPosition) + seconds, 0), durationSeconds)
+        player.beginPreview(at: CMTime(seconds: target, preferredTimescale: 600))
+        player.scheduleSeek(to: target)
+    }
+
+    private func after(_ delay: Duration, _ fire: @escaping (PlayerTouchControls) -> Void) -> Task<Void, Never> {
+        Task { [weak self, clock] in
+            do { try await clock.sleep(for: delay) } catch { return }
+            guard let self else { return }
+            fire(self)
+        }
+    }
+}
+
+#if DEBUG
+extension PlayerTouchControls {
+    /// Controls for `PlayerViewModel.previewPlaying()`, on the wall clock.
+    public static func preview(for player: PlayerViewModel) -> PlayerTouchControls {
+        PlayerTouchControls(player: player, clock: ContinuousClock(), now: Date.init)
+    }
+}
+#endif

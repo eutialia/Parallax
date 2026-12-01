@@ -20,9 +20,6 @@ public struct AppServices {
     public let deviceIdentityProvider: DeviceIdentityProvider
     public let lanDiscovery: LANServerDiscovery
     public let jellyfinLibraryRepoFactory: @Sendable (Session) async -> LibraryRepository
-    /// Builds the browse repository for a Jellyfin session. A file server's shares are browsed
-    /// through `openShare` and `FileSource` instead.
-    public let mediaRepoFactory: @Sendable (Session) async -> any MediaRepository
     /// The app's file servers: ONE SMB connection pool and one WebDAV session, shared by browsing,
     /// the thumbnail provider and the playback resolver, so a browse-then-play flow reuses the
     /// same signed-in connections (and the one LAN/WAN classification) instead of signing in per
@@ -56,7 +53,8 @@ public struct AppServices {
     /// Generates + caches frame-grab posters for source-neutral items that carry no server
     /// artwork (file servers). App-scoped so generated thumbnail URLs survive grid teardown/re-entry.
     public let mediaArtworkProvider: MediaArtworkProvider
-    public let diagnostics: DiagnosticsEdge
+    public let diagnosticsLog: DiagnosticsLog
+    let makeDiagnosticsHandoff: @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing
 
     /// - Parameter onTokenRejected: every library and playback client reports here when a server
     ///   rejects our access token. The sign-in client is deliberately NOT wired: a 401 while
@@ -98,7 +96,6 @@ public struct AppServices {
             sessionConfiguration: environment.urlSessionConfiguration
         ))
         jellyfinLibraryRepoFactory = { session in await repoStore.repository(for: session) }
-        mediaRepoFactory = { session in await repoStore.repository(for: session) }
 
         // One PlaybackInfoService per server, token-keyed — mirrors the LibraryRepositoryStore
         // wiring above.
@@ -116,7 +113,7 @@ public struct AppServices {
             smb: environment.smbConnections,
             webDAV: WebDAVConnections(configuration: environment.urlSessionConfiguration))
         fileShares = shares
-        let lifecycle = Log.retained(category: "AppLifecycle")
+        let lifecycle = environment.diagnosticsLog.channel(category: "AppLifecycle")
         flushSMBConnections = {
             lifecycle.mark("→ foreground SMB flush")
             await shares.smb.flushIdle()
@@ -148,10 +145,11 @@ public struct AppServices {
         audioSession = environment.audioSession
         makeNowPlaying = environment.makeNowPlaying
         urlSession = URLSession(configuration: environment.urlSessionConfiguration)
-        diagnostics = environment.diagnostics
+        diagnosticsLog = environment.diagnosticsLog
+        makeDiagnosticsHandoff = environment.makeDiagnosticsHandoff
 
         smbDiscovery = SMBBonjourDiscovery(browse: environment.browseSMBServices)
-        let resumeStore = FileResumeStore(defaults: defaults)
+        let resumeStore = FileResumeStore(defaults: defaults, now: environment.now)
         fileResumeStore = resumeStore
         filePlaybackResolver = FilePlaybackResolver(
             serverStore: store, connections: shares, resumeStore: resumeStore, clock: environment.clock,

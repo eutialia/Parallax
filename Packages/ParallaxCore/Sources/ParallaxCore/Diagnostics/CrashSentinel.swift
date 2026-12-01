@@ -79,8 +79,8 @@ public enum CrashSentinel {
     /// into a plain EPIPE failure, which the connection layers already treat as a dead link.
     ///
     /// Separate from `install` on purpose: `install` only runs when retained logging opens a sink,
-    /// but a dead-socket write must be non-fatal regardless, so `DiagnosticsLog.start` calls this
-    /// before any of its own guards can return early.
+    /// but a dead-socket write must be non-fatal regardless, so `DiagnosticsLog.becomeProcessLog`
+    /// calls this whether or not logging is on.
     static func ignoreSIGPIPE() {
         var action = sigaction()
         action.__sigaction_u.__sa_handler = SIG_IGN
@@ -90,7 +90,7 @@ public enum CrashSentinel {
 
     /// Points the handlers at `descriptor` and installs them. Idempotent: a second call is ignored.
     ///
-    /// Called once at launch, from `DiagnosticsLog.start`, with the live session's descriptor.
+    /// Called once at launch, from the process log's `start`, with the live session's descriptor.
     static func install(writingTo descriptor: Int32) {
         guard crashReportDescriptor < 0 else { return }
         crashReportDescriptor = descriptor

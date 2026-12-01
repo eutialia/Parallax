@@ -37,9 +37,7 @@ struct LoginView: View {
             if viewModel == nil {
                 viewModel = LoginViewModel(app: app, prefilledServerURL: prefilledServerURL, onSignedIn: onSignedIn)
             }
-            #if !os(tvOS)
             await viewModel?.discoverServers()
-            #endif
         }
     }
 
@@ -82,22 +80,20 @@ struct LoginView: View {
             .padding(.bottom, Space.s8)
             #endif
 
-            #if !os(tvOS)
             // LAN-discovered servers as a grouped section: tap to quick-fill the URL.
-            if !vm.discoveredServers.isEmpty {
-                SettingsGroup(title: "Discovered") {
-                    ForEach(vm.discoveredServers) { server in
+            if let group = vm.discoveredGroup {
+                SettingsGroup(title: group.title) {
+                    ForEach(group.rows) { server in
                         SettingsListRow(
                             systemImage: "wifi",
                             title: server.name,
                             subtitle: server.address.absoluteString
                         ) {
-                            vm.serverURLInput = server.address.absoluteString
+                            vm.pick(server)
                         }
                     }
                 }
             }
-            #endif
 
             // Field stack — tvOS uses the Settings-style row list (rows → single-field keyboard screen);
             // iOS uses the inset-grouped fields. See `CredentialRowList` for why the inline tvOS field is avoided.
@@ -113,7 +109,7 @@ struct LoginView: View {
                     TextField("", text: $vm.serverURLInput, prompt: Self.urlPrompt)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.URL)
-                        .submitChain(.server, focus: $focusedField, onComplete: { handleSubmit(vm: vm) })
+                        .submitChain(.server, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
                 }
             }
             SettingsGroup(title: "Account") {
@@ -121,7 +117,7 @@ struct LoginView: View {
                     TextField("Username", text: $vm.username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.username)
-                        .submitChain(.username, focus: $focusedField, onComplete: { handleSubmit(vm: vm) })
+                        .submitChain(.username, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
                 }
                 CredentialFieldRow(icon: "lock") {
                     HStack {
@@ -135,7 +131,7 @@ struct LoginView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         // Tag both states .password so the "Show" toggle's plain TextField keeps AutoFill alive.
                         .textContentType(.password)
-                        .submitChain(.password, focus: $focusedField, onComplete: { handleSubmit(vm: vm) })
+                        .submitChain(.password, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
                         PasswordRevealToggle(isRevealed: $showPassword)
                     }
                 }
@@ -156,7 +152,7 @@ struct LoginView: View {
                 Text("Connect").formActionLabel(isWorking: vm.isWorking)
             }
             .formActionButton(.solid)
-            .disabled(vm.isWorking || !vm.canSubmitPassword)
+            .disabled(!vm.canConnect)
             .padding(.top, Space.s3)
 
             // OR divider
@@ -185,19 +181,6 @@ struct LoginView: View {
                 .padding(.top, Space.s3)
         }
     }
-
-    #if !os(tvOS)
-    /// The iOS return chain's submit on the last field — only fires a sign-in when the server and
-    /// username are filled (the password is optional, see `canSubmitPassword`); an incomplete form is
-    /// a no-op, the same gate the Connect button enforces. tvOS has no
-    /// last-field submit: its system keyboard's Done returns to the form and the Connect button signs in.
-    private func handleSubmit(vm: LoginViewModel) {
-        // `!vm.isWorking` too: the Button is disabled while signing in, but the keyboard bypasses it —
-        // without this a fast double-submit spawns two concurrent signIn()s.
-        guard vm.canSubmitPassword, !vm.isWorking else { return }
-        Task { await vm.submit() }
-    }
-    #endif
 
     // MARK: - iOS inline field helpers (tvOS uses CredentialRowList)
 

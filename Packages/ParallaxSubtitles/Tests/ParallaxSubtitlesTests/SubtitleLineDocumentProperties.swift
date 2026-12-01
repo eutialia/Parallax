@@ -4,7 +4,7 @@ import Testing
 @testable import ParallaxSubtitles
 
 /// Lines as a Matroska file stores them, written out as the file a renderer loads.
-@Suite("A subtitle written out from its lines")
+@Suite("A subtitle written out from its lines", .timeLimit(.minutes(1)))
 struct SubtitleLineDocumentProperties {
 
     private static let cases = 300

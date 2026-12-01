@@ -15,40 +15,24 @@ struct LibraryHostView: View {
     var body: some View {
         let libraries = app.libraries
         Group {
-            if !libraries.groups.isEmpty {
+            switch libraries.screen {
+            case .list(let unreachableNotice):
                 LibraryListView(
                     groups: libraries.groups,
                     showsFavorites: libraries.hasJellyfinSource,
-                    // A PARTIAL failure used to be silent: the full-screen error below only shows
-                    // when every source failed, so with two servers one unreachable server just
-                    // read as "I have fewer libraries than I remember". Naming it in-place is the
-                    // same answer the Favorites wall gives with its per-section failure row.
-                    unreachableServers: libraries.failedSourceNames
+                    unreachableNotice: unreachableNotice
                 )
-                .navigationTitle("Library")
-                // Note: no `.navigationSubtitle(session.serverName)`. It named a single server
-                // above a list that already mixed sources, and with several servers there is no
-                // one name to put there. Server identity now rides the per-server section headers
-                // inside the list, which is where it actually applies.
-            } else if libraries.isResolving {
+                // No `.navigationSubtitle`: with several servers there is no one name to put
+                // there. Server identity rides the per-server section headers inside the list.
+            case .resolving:
                 LibraryListLoadingPlaceholder()
-                    .navigationTitle("Library")
-            } else if !libraries.failedSourceIDs.isEmpty {
-                // Every source that could have contributed failed to list — offline, not empty.
-                StatusStateView.failure(
-                    "Couldn't load libraries",
-                    message: "Parallax couldn't reach your servers. Check your connection and try again."
-                )
-                .navigationTitle("Library")
-            } else {
-                StatusStateView(
-                    title: "No libraries",
-                    systemImage: "rectangle.stack.badge.xmark",
-                    message: "Add a Jellyfin or SMB source in Settings to browse your library."
-                )
-                .navigationTitle("Library")
+            case .unreachable(let title, let message):
+                StatusStateView.failure(title, message: message)
+            case .empty(let title, let message):
+                StatusStateView(title: title, systemImage: "rectangle.stack.badge.xmark", message: message)
             }
         }
+        .navigationTitle(RootTabs.libraryTitle)
         .screenFloor()
     }
 }

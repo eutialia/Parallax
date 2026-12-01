@@ -1,6 +1,7 @@
 import SwiftUI
 import ParallaxJellyfin
 import ParallaxCore
+import ParallaxFeatures
 
 /// Hero title treatment: text over `.primary` poster art (logo is often baked in),
 /// transparent logo over landscape/backdrop art.
@@ -103,11 +104,15 @@ struct HeroTitle: View {
 
 extension HeroTitle {
     init(item: Item, session: Session, idiom: AppIdiom, scale: Scale = .home) {
-        self.title = item.displayTitle
-        self.logoRef = item.heroLogoRef
+        self.init(text: HeroText(item: item, regularWidth: idiom.usesLandscapeHeroBand), session: session, idiom: idiom, scale: scale)
+    }
+
+    init(text: HeroText, session: Session, idiom: AppIdiom, scale: Scale = .home) {
+        self.title = text.title
+        self.logoRef = text.logo
         self.session = session
         self.idiom = idiom
-        self.usesLogo = item.heroUsesLogoTitle(regularWidth: idiom.usesLandscapeHeroBand)
+        self.usesLogo = text.logo != nil
         self.scale = scale
     }
 }

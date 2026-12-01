@@ -9,16 +9,11 @@ struct RootTabView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedTab: AppTab = .home
+    @State private var selection = RootTabSelection()
     /// One group per configured source, in server add order — the sidebar's titled, collapsible
     /// sections. Libraries are never merged across servers, so a group is exactly one server's
     /// libraries.
     private var groups: [LibraryGroup] { app.libraries.groups }
-    /// The last library opened from the sidebar's Libraries section (a server collection or
-    /// the virtual Favorites grid), surfaced as the lone dynamic tab in the collapsed tab bar
-    /// (Apple Music style). In-memory only: this `@State` resets on the `.id(activeServerID)`
-    /// remount (server switch) and on relaunch — never persisted.
-    @State private var lastVisitedLibraryTab: AppTab?
 
     var body: some View {
         tabView
@@ -29,20 +24,14 @@ struct RootTabView: View {
         .id(router.activeServerID)
         // If the selected library tab's backing entry just vanished, snap to Home so the detail
         // pane isn't left on a gone tab (shared with FocusRootView via `snappedIfStale`).
-        .onChange(of: groups) { _, groups in selectedTab = selectedTab.snappedIfStale(against: groups.allEntries) }
+        .onChange(of: groups) { _, groups in selection.snapIfStale(against: groups.allEntries) }
         // Tabs that exist at only one layout — Library + Settings are compact-only (sidebar
         // layouts browse libraries from the sidebar and host Settings in its footer), the
         // per-library tabs are sidebar-only. Crossing the layout boundary (iPad Split View /
         // Stage Manager resize — iPhone never crosses, see `isSidebarLayout`) removes the
         // selected tab and would leave the selection dangling on a blank pane, so snap back
         // to one that exists in the new layout.
-        .onChange(of: isSidebarLayout) { _, isSidebar in
-            if isSidebar {
-                if selectedTab == .settings || selectedTab == .library { selectedTab = .home }
-            } else if isLibraryTab(selectedTab) {
-                selectedTab = .library
-            }
-        }
+        .onChange(of: isSidebarLayout) { _, isSidebar in selection.crossLayout(toSidebar: isSidebar) }
     }
 
     /// Sidebar (iPad-regular) vs compact tab structure — keyed on what TabView actually renders,
@@ -58,12 +47,12 @@ struct RootTabView: View {
     }
 
     /// Tab selection that records the last sidebar-opened library *in the same transaction* as the
-    /// selection change. Updating `lastVisitedLibraryTab` here (rather than in a trailing
+    /// selection change. Updating `lastVisitedLibrary` here (rather than in a trailing
     /// `.onChange`) means the dynamic slot's tab-bar visibility flips in lockstep with selection —
     /// so the collapsed bar already contains the new library on the first frame of the sidebar→bar
     /// morph, instead of popping its layout a frame later (pills rendering small, then resizing).
     ///
-    /// Don't "simplify" this to `$selectedTab` + `.onChange`: that was the original form and it
+    /// Don't "simplify" this to a bound selection + `.onChange`: that was the original form and it
     /// produced exactly that visible pop on-device. `.onChange` is a post-update observer — it runs
     /// after the body pass that committed the selection, so its mutation lands a frame late. The
     /// binding setter runs *during* the selection write, coalescing both into one update.
@@ -72,18 +61,9 @@ struct RootTabView: View {
     /// card-list drill-down is a NavigationStack push, never a tab switch, so it can't reach here.
     private var tabSelection: Binding<AppTab> {
         Binding(
-            get: { selectedTab },
-            set: { newValue in
-                selectedTab = newValue
-                if isLibraryTab(newValue) { lastVisitedLibraryTab = newValue }
-            }
+            get: { selection.selected },
+            set: { selection.select($0) }
         )
-    }
-
-    /// Tabs that live in the sidebar's Libraries section (regular width only).
-    private func isLibraryTab(_ tab: AppTab) -> Bool {
-        if case .collection = tab { return true }
-        return tab == .favorites
     }
 
     /// One library row in a server's sidebar section, plus its collapsed-tab-bar visibility.
@@ -105,12 +85,14 @@ struct RootTabView: View {
         }
         // The last-opened library is the lone dynamic slot in the collapsed bar (Apple Music style);
         // every other library row stays sidebar-only.
-        .defaultVisibility(AppTab.collection(entry.id) == lastVisitedLibraryTab ? .visible : .hidden, for: .tabBar)
+        .defaultVisibility(selection.showsInTabBar(.collection(entry.id)) ? .visible : .hidden, for: .tabBar)
     }
+
+    private var tabs: RootTabs { app.rootTabs(layout: isSidebarLayout ? .sidebar : .compact) }
 
     private var tabView: some View {
         TabView(selection: tabSelection) {
-            Tab("Home", systemImage: "house", value: AppTab.home) {
+            Tab(RootTabs.homeTitle, systemImage: "house", value: AppTab.home) {
                 // Home keeps a transparent nav bar (see HomeView) so a pushed detail's back
                 // button shares a bar to cross-fade with instead of sliding off on dismiss.
                 NavigationStack {
@@ -121,8 +103,8 @@ struct RootTabView: View {
             // iPhone only: the card-list browser. On iPad the sidebar's per-library tabs (below)
             // ARE the browser — selecting a library drills straight to its grid — so there's no
             // separate Library tab to duplicate that, and no list to push a drill-down from.
-            if !isSidebarLayout {
-                Tab("Library", systemImage: "rectangle.stack", value: AppTab.library) {
+            if tabs.showsLibrary {
+                Tab(RootTabs.libraryTitle, systemImage: "rectangle.stack", value: AppTab.library) {
                     NavigationStack {
                         LibraryHostView()
                             .padNavigationBarMinimizesOnScroll()
@@ -138,7 +120,7 @@ struct RootTabView: View {
             // ~13:24 in WWDC25-323; see JellyfinSearchView). Hoisting `.searchable` onto the
             // TabView (the session's other search shape) was TRIED AND REVERTED 2026-08-10:
             // it floats a search affordance across every tab's chrome — owner-rejected.
-            if router.hasSearchableSource {
+            if tabs.showsSearch {
                 Tab(value: AppTab.search, role: .search) {
                     NavigationStack {
                         JellyfinSearchView(app: app)
@@ -154,21 +136,21 @@ struct RootTabView: View {
             // Favorites card) and Jellyfin-only — favorites are a Jellyfin concept, so an SMB-only
             // config (nil session) omits it. Hidden from the collapsed bar unless it's the
             // last-opened library, sharing the dynamic slot with the real libraries.
-            if isSidebarLayout, app.libraries.hasJellyfinSource {
-                Tab("Favorites", systemImage: "heart", value: AppTab.favorites) {
+            if tabs.showsFavorites {
+                Tab(RootTabs.favoritesTitle, systemImage: "heart", value: AppTab.favorites) {
                     NavigationStack {
                         FavoritesView()
                             .padNavigationBarMinimizesOnScroll()
                     }
                 }
-                .defaultVisibility(lastVisitedLibraryTab == .favorites ? .visible : .hidden, for: .tabBar)
+                .defaultVisibility(selection.showsInTabBar(.favorites) ? .visible : .hidden, for: .tabBar)
             }
 
             // iPhone only: Settings rides the bottom tab bar — there's no sidebar to host the
             // footer entry iPad uses. It's an inline tab in its own NavigationStack; iPad instead
             // opens the modal sheet from `RootView` via its sidebar footer.
-            if !isSidebarLayout {
-                Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+            if tabs.showsSettings {
+                Tab(RootTabs.settingsTitle, systemImage: "gearshape", value: AppTab.settings) {
                     NavigationStack {
                         SettingsView()
                             .padNavigationBarMinimizesOnScroll()
@@ -176,16 +158,6 @@ struct RootTabView: View {
                 }
             }
 
-            // iPad regular only: the libraries as a grouped, titled sidebar section. The section
-            // header earns its keep for the multi-source future (each Jellyfin / SMB server becomes
-            // its own section). Each library drills straight to its grid.
-            //
-            // Collapsed tab bar: the SECTION is hidden from the bar (`.defaultVisibility` below) so
-            // its "Libraries" header doesn't render there — per-tab hiding alone left the empty
-            // header behind as a stray pill. The last-opened library then overrides that hiding to
-            // appear as the lone dynamic slot to the right of Search; nothing shows before any
-            // library is opened (`lastVisitedLibraryID` starts nil). The expanded sidebar ignores
-            // `.tabBar` visibility and lists every library under the header.
             // iPad regular only: the libraries as grouped, titled sidebar sections — ONE SECTION
             // PER SERVER, in the order the user added their servers, each collapsible (the Music
             // app's sidebar shape). Libraries are never merged across servers: two servers that
@@ -196,9 +168,9 @@ struct RootTabView: View {
             // so its header doesn't render there — per-tab hiding alone left the empty header
             // behind as a stray pill. The last-opened library then overrides that hiding to appear
             // as the lone dynamic slot to the right of Search; nothing shows before any library is
-            // opened (`lastVisitedLibraryTab` starts nil). The expanded sidebar ignores `.tabBar`
+            // opened (`lastVisitedLibrary` starts nil). The expanded sidebar ignores `.tabBar`
             // visibility and lists every library under its server's header.
-            if isSidebarLayout {
+            if tabs.showsLibrarySections {
                 ForEach(groups) { group in
                     TabSection(groups.sectionTitle(for: group)) {
                         ForEach(group.entries) { libraryTab(for: $0) }
@@ -239,7 +211,7 @@ struct RootTabView: View {
     /// sidebar material.
     private var settingsFooter: some View {
         Button(action: openSettings) {
-            Label("Settings", systemImage: "gearshape")
+            Label(RootTabs.settingsTitle, systemImage: "gearshape")
                 .font(.body)
                 .foregroundStyle(sidebarChromeLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)

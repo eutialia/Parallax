@@ -4,7 +4,7 @@ import Testing
 
 /// Authored files arrive in whatever encoding their author's system used. Each case draws a
 /// file next to its UTF-8 twin, so a wrong decode shows as different glyphs.
-@Suite("Encodings")
+@Suite("Encodings", .timeLimit(.minutes(1)))
 struct EncodingTests {
     static func drawings(of path: String) async throws -> [Drawing] {
         let subtitle = try await loaded(path)
@@ -18,8 +18,22 @@ struct EncodingTests {
         let legacy = try await Self.drawings(of: "legacy/\(name).ass")
         let twin = try await Self.drawings(of: "legacy/\(name).utf8.ass")
 
-        #expect(twin.allSatisfy { !$0.isBlank })
+        try #require(twin.allSatisfy { $0.isBlank == false })
         #expect(legacy == twin)
+    }
+
+    /// Chinese, Japanese and Korean releases on a share often carry an SRT saved in the
+    /// encoding of their author's system; French, German and the other western European ones
+    /// carry Windows-1252 as often as UTF-8. Each Windows-1252 file holds a cue drawn from
+    /// 0x80–0x9F, where it parts from ISO-8859-1.
+    @Test("a GBK, Big5, Shift_JIS, EUC-KR or Windows-1252 SRT or WebVTT sidecar draws the same as its UTF-8 twin", arguments: [
+        "gbk", "big5", "shift-jis", "euc-kr", "cp1252-fr", "cp1252-de",
+    ], ["srt", "vtt"])
+    func legacySidecarDrawsLikeItsTwin(name: String, format: String) async throws {
+        let twin = try await Self.drawings(of: "legacy/\(name).utf8.\(format)")
+        try #require(twin.allSatisfy { $0.isBlank == false })
+
+        #expect(try await Self.drawings(of: "legacy/\(name).\(format)") == twin)
     }
 
     /// The damaged byte sits in a comment line of the header.

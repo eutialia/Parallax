@@ -6,30 +6,30 @@
 ///
 /// The chrome's controls are mounted only while `state.chromeUp`, so a fold takes their panels
 /// and their scrubber focus with it — neither can outlive the chrome.
-public struct PlayerTVHUD: Equatable, Sendable {
-    public private(set) var state: PlayerHUDState {
+struct PlayerTVHUD: Equatable, Sendable {
+    private(set) var state: PlayerHUDState {
         didSet {
             guard !state.chromeUp else { return }
             interaction = PlayerHUDInteraction()
             scrubberFocused = false
         }
     }
-    public var interaction = PlayerHUDInteraction()
+    var interaction = PlayerHUDInteraction()
     /// The full HUD's scrubber holds focus, as the controls report it. Gates window-level pans
     /// into analog scrub; on any other focused control a swipe stays with the focus engine.
-    public var scrubberFocused = false
+    var scrubberFocused = false
     /// The first accepted command has landed. The initial-load chrome (the full HUD over the
     /// loading scrim) hands off to the clean floor exactly once; later loading dips keep
     /// whatever HUD state the user is in, so an open menu survives a track-switch re-buffer.
-    public private(set) var didBeginPlayback = false
+    private(set) var didBeginPlayback = false
 
     /// A player that has not begun: the full chrome over the loading scrim.
-    public init() { state = .fullHUD }
+    init() { state = .fullHUD }
 
     /// A fresh surface. The initial load shows the full chrome; a remount after playback began
     /// (a post-failure retry) starts on the clean floor. Click-seek debris a previous mount left
     /// armed is dropped.
-    public mutating func surfaceAppeared() -> [PlayerTVHUDEffect] {
+    mutating func surfaceAppeared() -> [PlayerTVHUDEffect] {
         let began = didBeginPlayback
         self = PlayerTVHUD()
         didBeginPlayback = began
@@ -44,7 +44,7 @@ public struct PlayerTVHUD: Equatable, Sendable {
     ///   drops what it stranded: the pending step, the idle timer, the preview, and the hold —
     ///   this exit bypasses the reducer's `.releaseHold`, and a hold nothing releases pins the
     ///   engine paused under a play glyph.
-    public mutating func acceptanceChanged(to accepts: Bool) -> [PlayerTVHUDEffect] {
+    mutating func acceptanceChanged(to accepts: Bool) -> [PlayerTVHUDEffect] {
         if accepts {
             guard !didBeginPlayback else { return [] }
             didBeginPlayback = true
@@ -59,7 +59,7 @@ public struct PlayerTVHUD: Equatable, Sendable {
     }
 
     /// One remote event through the shell and the reducer.
-    public mutating func send(_ event: RemoteEvent, _ ctx: PlayerTVHUDContext) -> [PlayerTVHUDEffect] {
+    mutating func send(_ event: RemoteEvent, _ ctx: PlayerTVHUDContext) -> [PlayerTVHUDEffect] {
         // While the segment button shows over the floor, the remote acts on IT: Select fires it,
         // a directional reveal lifts the HUD and spends the one-shot. Back still exits and an
         // analog pan still scrubs.
@@ -111,7 +111,7 @@ public struct PlayerTVHUD: Equatable, Sendable {
     /// Whether a window-level pan reaches `send`. On the floor's states every pan does. Under the
     /// chrome native focus owns navigation; only a horizontal pan while the scrubber holds focus
     /// falls through, starting or feeding the scrub the chrome stays up for.
-    public func routesPan(_ event: RemoteEvent) -> Bool {
+    func routesPan(_ event: RemoteEvent) -> Bool {
         guard state.chromeUp else { return true }
         if scrubberFocused, case .swipeHorizontal = event { return true }
         return false
@@ -123,7 +123,7 @@ public struct PlayerTVHUD: Equatable, Sendable {
     /// (folding would unmount it), playback is paused (vanishing chrome over a frozen frame reads
     /// as a dead player) or a seek is alive (folding mid-flight would swap the HUD's dot bar for
     /// the floor's line bar in the middle of the crossing). The floor needs no timer.
-    public func idleTimeout(desiredPlaying: Bool, flightAlive: Bool) -> Duration? {
+    func idleTimeout(desiredPlaying: Bool, flightAlive: Bool) -> Duration? {
         switch state {
         case .floor: nil
         case .swipeScrub: SeekCommitCoalescer.interval
@@ -134,19 +134,19 @@ public struct PlayerTVHUD: Equatable, Sendable {
 }
 
 /// The model facts `PlayerTVHUD.send` reads, sampled by the view at the press.
-public struct PlayerTVHUDContext: Equatable, Sendable {
+struct PlayerTVHUDContext: Equatable, Sendable {
     /// The fraction the bar is showing — see `ReduceContext.shownProgress`.
-    public var shownProgress: Double
-    public var durationSeconds: Double
-    public var acceptsPlaybackCommands: Bool
-    public var isPlaying: Bool
+    var shownProgress: Double
+    var durationSeconds: Double
+    var acceptsPlaybackCommands: Bool
+    var isPlaying: Bool
     /// The segment button is on screen (`SegmentPromptGate.promptVisible` on the floor).
-    public var segmentPromptShowing: Bool
+    var segmentPromptShowing: Bool
     /// A debounced click-step commit is waiting to fire.
-    public var hasPendingSeek: Bool
+    var hasPendingSeek: Bool
 
-    public init(shownProgress: Double, durationSeconds: Double, acceptsPlaybackCommands: Bool,
-                isPlaying: Bool, segmentPromptShowing: Bool, hasPendingSeek: Bool) {
+    init(shownProgress: Double, durationSeconds: Double, acceptsPlaybackCommands: Bool,
+         isPlaying: Bool, segmentPromptShowing: Bool, hasPendingSeek: Bool) {
         self.shownProgress = shownProgress
         self.durationSeconds = durationSeconds
         self.acceptsPlaybackCommands = acceptsPlaybackCommands
@@ -157,7 +157,7 @@ public struct PlayerTVHUDContext: Equatable, Sendable {
 }
 
 /// What the view runs for the shell, in order.
-public enum PlayerTVHUDEffect: Equatable, Sendable {
+enum PlayerTVHUDEffect: Equatable, Sendable {
     /// A reducer batch, run as one ordered unit.
     case player([PlayerEffect])
     case flushPendingSeek

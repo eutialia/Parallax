@@ -5,7 +5,7 @@ import Testing
 
 /// SubRip files as muxers really write them: any line ending, a byte order mark or none, index
 /// lines present, missing or out of step, either decimal mark, and blank separators left out.
-@Suite("SRT conversion")
+@Suite("SRT conversion", .timeLimit(.minutes(1)))
 struct SRTConversionProperties {
 
     private static let cases = 500

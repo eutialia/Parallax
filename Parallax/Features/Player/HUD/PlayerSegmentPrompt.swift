@@ -16,7 +16,7 @@ import ParallaxFeatures
 /// - iOS: a tappable glass capsule. Tap fires the action; the surrounding screen-tap
 ///   layer still toggles the HUD.
 /// - tvOS: a VISUAL affordance only. The floor's `TVRemoteInputView` already holds
-///   focus, so `PlayerView.send` reinterprets floor presses while this shows — Select
+///   focus, so `PlayerRemoteControls.send` reinterprets floor presses while this shows — Select
 ///   fires the action, any directional press reveals the HUD (and one-shot-dismisses
 ///   this). No competing focusable, so the focus engine never strands.
 struct PlayerSegmentPrompt: View {
@@ -25,9 +25,6 @@ struct PlayerSegmentPrompt: View {
     /// (revealing the HUD hides it); iOS passes `PlayerTouchChrome.segmentPromptEnabled`
     /// (the collapsed drag-scrub bar reads as a clean screen and owns the bottom edge).
     let enabled: Bool
-    /// Fire the active prompt (skip / next episode). Same closure tvOS `send` calls, so
-    /// the action is identical across the tap and the remote.
-    let onActivate: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drain: Double = 1
@@ -38,14 +35,8 @@ struct PlayerSegmentPrompt: View {
     private var shownKey: String? { gate.shownSegmentID(enabled: enabled) }
     private var visible: Bool { shownKey != nil }
 
-    private var info: (icon: String, label: String, sub: String?) {
-        switch vm.segmentPrompt {
-        case .skip(let s): ("forward.fill", s.kind == .recap ? "Skip Recap" : "Skip Intro", nil)
-        // "Up Next": name the episode we'll roll into (data already loaded with the
-        // adjacency), so it's not a blind "Next Episode". Falls back when unnamed.
-        case .nextEpisode: ("forward.end.fill", "Next Episode", vm.nextEpisode?.name)
-        case nil: ("forward.fill", "", nil)
-        }
+    private static func icon(_ button: SegmentButton) -> String {
+        button.isNextEpisode ? "forward.end.fill" : "forward.fill"
     }
 
     var body: some View {
@@ -55,8 +46,8 @@ struct PlayerSegmentPrompt: View {
                 // Inert — only the button hit-tests, so empty taps still reach the
                 // screen-tap-to-toggle layer beneath the chrome.
                 Color.clear.allowsHitTesting(false)
-                if visible {
-                    control(m)
+                if visible, let button = vm.segmentButton {
+                    control(button, m)
                         .padding(.trailing, trailingInset(m))
                         .padding(.bottom, bottomInset(m))
                         .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -83,22 +74,22 @@ struct PlayerSegmentPrompt: View {
     }
 
     @ViewBuilder
-    private func control(_ m: PlayerMetrics) -> some View {
-        let button = SegmentPromptButton(icon: info.icon, label: info.label, sub: info.sub, drain: drain, metrics: m)
+    private func control(_ prompt: SegmentButton, _ m: PlayerMetrics) -> some View {
+        let button = SegmentPromptButton(icon: Self.icon(prompt), label: prompt.title, sub: prompt.subtitle,
+                                         drain: drain, metrics: m)
         #if os(tvOS)
-        // Visual only for sighted users — the floor remote drives it through PlayerView.send — but
-        // VoiceOver needs a labeled, activatable element or the Skip Intro / Next Episode affordance is
-        // invisible to it. The action mirrors the iOS tap (`onActivate` fires + one-shot-dismisses).
+        // Visual only for sighted users — the floor remote drives it through `PlayerRemoteControls`
+        // — but VoiceOver needs a labeled, activatable element or the Skip Intro / Next Episode
+        // affordance is invisible to it. The action mirrors the iOS tap.
         button
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(info.sub.map { "\(info.label), \($0)" } ?? info.label)
+            .accessibilityLabel(prompt.accessibilityLabel)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onActivate() }
+            .accessibilityAction { vm.activateSegmentPrompt() }
         #else
-        // `onActivate` fires the prompt AND one-shot-dismisses it (see PlayerView).
-        Button(action: onActivate) { button }
+        Button(action: vm.activateSegmentPrompt) { button }
             .buttonStyle(.plain)
-            .accessibilityLabel(info.sub.map { "\(info.label), \($0)" } ?? info.label)
+            .accessibilityLabel(prompt.accessibilityLabel)
         #endif
     }
 

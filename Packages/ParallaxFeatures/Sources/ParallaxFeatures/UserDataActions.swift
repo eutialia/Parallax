@@ -2,20 +2,6 @@ import Foundation
 import ParallaxCore
 import ParallaxJellyfin
 
-/// The write surface `UserDataActions` needs from a per-session repository — exactly the
-/// two Jellyfin user-data mutations. `LibraryRepository` satisfies it verbatim (the
-/// conformance below is declaration-only), so a caller always hands in the repo it already
-/// built for the item's session; the service never picks a server itself. A narrow protocol
-/// (not the concrete actor) keeps the service unit-testable with a fake, mirroring how
-/// `MediaRepository` abstracts the browse surface.
-public protocol UserDataWriting: Sendable {
-    func setFavorite(itemID: ItemID, isFavorite: Bool) async throws -> UserItemData
-    @discardableResult
-    func setPlayed(itemID: ItemID, isPlayed: Bool) async throws -> UserItemData
-}
-
-extension LibraryRepository: UserDataWriting {}
-
 /// Performs Jellyfin user-data mutations (favorite / played) for every surface and
 /// broadcasts the result so any screen showing that item can reflect it — the single
 /// service the context-menu wave's cross-screen updates are built on.
@@ -178,7 +164,7 @@ public final class UserDataActions {
         itemID: ItemID,
         source: MediaSourceID,
         currentlyFavorite: Bool,
-        via repo: some UserDataWriting
+        via repo: LibraryRepository
     ) async -> Outcome {
         await perform(.favorite, itemID: itemID, source: source) {
             try await repo.setFavorite(itemID: itemID, isFavorite: !currentlyFavorite)
@@ -189,7 +175,7 @@ public final class UserDataActions {
         itemID: ItemID,
         source: MediaSourceID,
         currentlyPlayed: Bool,
-        via repo: some UserDataWriting
+        via repo: LibraryRepository
     ) async -> Outcome {
         await perform(.played, itemID: itemID, source: source) {
             try await repo.setPlayed(itemID: itemID, isPlayed: !currentlyPlayed)

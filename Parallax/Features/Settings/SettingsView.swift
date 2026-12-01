@@ -159,13 +159,13 @@ struct SettingsView: View {
         case .subtitles:
             SubtitleSettingsView()
         case .about:
-            AboutView()
+            AboutView(versionText: app.versionText)
         case .license(let entry):
             LicenseTextView(entry: entry)
         case .diagnostics:
             DiagnosticsView(app: app)
         case .diagnosticsSession(let session):
-            DiagnosticsSessionView(session: session)
+            DiagnosticsSessionView(app: app, session: session)
         case .diagnosticsHandoff:
             #if os(tvOS)
             DiagnosticsHandoffView(app: app)
@@ -179,19 +179,12 @@ struct SettingsView: View {
     private var root: some View {
         if let vm = viewModel {
             SettingsContentView(
-                jellyfinServers: vm.sessions.map {
-                    SettingsJellyfinRow(id: $0.id, name: $0.serverName, host: $0.displayHost)
-                },
-                fileServers: Self.fileServerRows(vm.fileServers),
-                signedOutJellyfinServers: Self.signedOutRows(vm.signedOutServers),
-                signOutError: vm.signOutErrorMessage,
-                onSelectJellyfin: { id in
-                    if let session = vm.sessions.first(where: { $0.id == id }) {
-                        path.append(.server(session))
-                    }
-                },
+                jellyfinServers: vm.jellyfinRows,
+                fileServers: vm.fileServerRows,
+                signedOutJellyfinServers: vm.signedOutRows,
+                onSelectJellyfin: { row in path.append(.server(row.session)) },
                 onSelectFileServer: { ref in path.append(.fileServer(ref)) },
-                onSignInSignedOut: { server in path.append(.signInAgain(server.serverURL)) },
+                onSignInSignedOut: { server in path.append(.signInAgain(server.signInAddress)) },
                 onRemoveSignedOut: { id in Task { await vm.removeSignedOutServer(id) } },
                 onAddServer: {
                     // iPad (Settings IS a form sheet) and tvOS push the task in place; iPhone presents it
@@ -210,21 +203,6 @@ struct SettingsView: View {
         } else {
             ScrollView { ServerListLoadingSkeleton() }
                 .scrollDisabled(true)
-        }
-    }
-
-    /// Maps each signed-out `.jellyfin` `PersistedServer` (row survived; its token was lost from the
-    /// Keychain or rejected by the server) to a display row so it stays visible and actionable
-    /// instead of ghosting in UserDefaults.
-    static func signedOutRows(_ servers: [PersistedServer]) -> [SignedOutServerRow] {
-        servers.compactMap { SignedOutServerRow($0) }
-    }
-
-    /// Maps each file server `PersistedServer` to a display row, one row per server.
-    static func fileServerRows(_ servers: [PersistedServer]) -> [SettingsFileServerRow] {
-        servers.compactMap { server in
-            guard let data = server.kind.fileServer else { return nil }
-            return SettingsFileServerRow(ref: FileServerRef(id: server.id, data: data))
         }
     }
 
@@ -314,32 +292,14 @@ private struct SettingsDoneButton: View {
     }
 }
 
-/// A Jellyfin server row's display data (top-level, so it doesn't depend on `SettingsContentView`'s
-/// generic `Storage` parameter).
-struct SettingsJellyfinRow: Identifiable {
-    let id: ServerID
-    let name: String
-    let host: String
-}
-
-/// An SMB server's row data — one row per persisted server (one server per host).
-struct SettingsFileServerRow: Identifiable {
-    let ref: FileServerRef
-    var id: ServerID { ref.id }
-    var host: String { ref.data.host }
-    /// Row meta line: "SMB · N shares", "WebDAV · N folders".
-    var meta: String { ref.data.meta }
-}
-
 /// Pure, previewable presentation of the settings root: the Servers, Playback, and Storage sections.
 /// Holds no view model — the parent maps VM state into plain row data + callbacks, so this renders
 /// in a `#Preview` with mock data (the real screen, minus the network).
 struct SettingsContentView<Storage: View>: View {
-    let jellyfinServers: [SettingsJellyfinRow]
-    let fileServers: [SettingsFileServerRow]
+    let jellyfinServers: [JellyfinServerRow]
+    let fileServers: [FileServerRow]
     var signedOutJellyfinServers: [SignedOutServerRow] = []
-    var signOutError: String? = nil
-    let onSelectJellyfin: (ServerID) -> Void
+    let onSelectJellyfin: (JellyfinServerRow) -> Void
     let onSelectFileServer: (FileServerRef) -> Void
     var onSignInSignedOut: (SignedOutServerRow) -> Void = { _ in }
     var onRemoveSignedOut: (ServerID) -> Void = { _ in }
@@ -357,25 +317,18 @@ struct SettingsContentView<Storage: View>: View {
             playbackSection
             storage
             aboutSection
-            if let signOutError {
-                Text(signOutError)
-                    .font(.footnote)
-                    .foregroundStyle(Color.destructive)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, SettingsMetrics.headerInset)
-            }
         }
     }
 
     private var serversSection: some View {
         SettingsGroup(title: "Servers") {
             ForEach(jellyfinServers) { server in
-                Button { onSelectJellyfin(server.id) } label: {
+                Button { onSelectJellyfin(server) } label: {
                     SettingsRowLabel(
                         image: "JellyfinGlyph",
                         iconSize: 22,
-                        title: server.name,
-                        subtitle: "Jellyfin · \(server.host)",
+                        title: server.title,
+                        subtitle: server.subtitle,
                         accessory: .chevron
                     )
                 }
@@ -392,10 +345,10 @@ struct SettingsContentView<Storage: View>: View {
             ForEach(fileServers) { row in
                 Button { onSelectFileServer(row.ref) } label: {
                     SettingsRowLabel(
-                        systemImage: row.ref.data.systemImage,
+                        systemImage: row.systemImage,
                         iconSize: 22,
-                        title: row.host,
-                        subtitle: row.meta,
+                        title: row.title,
+                        subtitle: row.subtitle,
                         accessory: .chevron
                     )
                 }
@@ -438,7 +391,15 @@ private struct SettingsRootPreview: View {
     var body: some View {
         SettingsContentView(
             jellyfinServers: [
-                .init(id: ServerID(rawValue: "1"), name: "home-jellyfin", host: "jellyfin.example.lan"),
+                JellyfinServerRow(session: Session(
+                    id: ServerID(rawValue: "1"),
+                    data: JellyfinServerData(
+                        serverURL: URL(string: "https://jellyfin.example.lan")!,
+                        serverName: "home-jellyfin",
+                        user: UserSnapshot(id: "u", name: "admin", serverLastUpdatedAt: nil)
+                    ),
+                    accessToken: ""
+                )),
             ],
             fileServers: [
                 .init(ref: FileServerRef(id: ServerID(rawValue: "s1"), data: .smb(SMBServerData(host: "mynas.local", username: "", domain: "", shares: ["Media"])))),

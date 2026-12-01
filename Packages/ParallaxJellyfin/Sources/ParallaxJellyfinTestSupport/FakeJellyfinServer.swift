@@ -23,21 +23,34 @@ public final class FakeJellyfinServer: Observable, Sendable {
     /// The server's Jellyfin id, which `SessionManager` adopts as the persisted `ServerID`.
     public let id: String
 
-    public enum LibraryKind: Sendable { case movies, shows }
+    /// What a library declares itself to hold. `untyped` declares nothing, as a mixed-content
+    /// library does; the rest are the kinds Jellyfin serves that hold no films or shows.
+    public enum LibraryKind: Sendable { case movies, shows, untyped, music, musicVideos, books, photos, liveTV, playlists }
 
     /// How the server hands a title to the player: the file as it is, or an HLS transcode.
     public enum Delivery: Sendable { case directPlay, transcode }
 
-    /// One audio track of a title, in the order the file carries them.
+    /// One audio track of a title, in the order the file carries them. `title` is the label
+    /// the server composes (its `DisplayTitle`); `streamTitle` is the name the file gives the
+    /// track, which most files leave out.
     public struct AudioTrack: Sendable {
-        public let language: String
-        public let title: String
+        public let language: String?
+        public let title: String?
         public let codec: String
+        public let streamTitle: String?
+        public let channels: Int
+        public let profile: String?
 
-        public init(language: String, title: String, codec: String = "aac") {
+        public init(
+            language: String?, title: String?, codec: String = "aac",
+            streamTitle: String? = nil, channels: Int = 2, profile: String? = nil
+        ) {
             self.language = language
             self.title = title
             self.codec = codec
+            self.streamTitle = streamTitle
+            self.channels = channels
+            self.profile = profile
         }
     }
 
@@ -133,24 +146,24 @@ public final class FakeJellyfinServer: Observable, Sendable {
         }
     }
 
-    private struct User {
+    struct User {
         let id: String
         let name: String
         let password: String
     }
 
-    private struct PendingQuickConnect {
+    struct PendingQuickConnect {
         let code: String
         var approvedUserID: String?
     }
 
-    private struct Library {
+    struct Library {
         let name: String
         let kind: LibraryKind
         var id: String { "library-\(name)" }
     }
 
-    private struct CatalogItem {
+    struct CatalogItem {
         let id: String
         let kind: BaseItemKind
         let name: String
@@ -173,20 +186,26 @@ public final class FakeJellyfinServer: Observable, Sendable {
         var declinesBurnIn = false
         var intro: (start: Int, end: Int)?
         var playbackInfoAnswer: String?
+        var extras = CatalogExtras()
+        var overview: String?
+        var markers: [(type: MediaSegmentType, start: Int, end: Int)] = []
     }
 
-    private struct State {
+    struct State {
         var version = "12.2.0"
+        var sendsName = true
         var users: [User] = []
         var libraries: [Library] = []
         var catalog: [CatalogItem] = []
         var tokens: [String: String] = [:]
         var quickConnects: [String: PendingQuickConnect] = [:]
         var issuedQuickConnects = 0
-        var isDown = false
+        var quickConnectOff = false
+        var unreachable: URLError.Code?
         var configurations: [String: UserConfiguration] = [:]
         var playSessions = 0
         var playbackRequests: [PlaybackRequest] = []
+        var searchTerms: [String] = []
         var subtitleRequests: [SubtitleRequest] = []
         var failingPlaybackInfos = 0
         var playbackReports: [PlaybackReport] = []
@@ -194,10 +213,11 @@ public final class FakeJellyfinServer: Observable, Sendable {
         var configurationWrites = 0
         var failsConfigurationReads = false
         var playbackDeviceProfiles: [DeviceProfile] = []
+        var fidelity = Fidelity()
     }
 
     private let transport = StubHTTPTransport()
-    private let state = Mutex(State())
+    let state = Mutex(State())
     /// Tells `Observations` a request was answered, so a wait on the server's ledgers re-reads them.
     private let registrar = ObservationRegistrar()
 
@@ -214,6 +234,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
                 registrar.withMutation(of: self, keyPath: \.playbackReports) {}
                 registrar.withMutation(of: self, keyPath: \.playbackRequests) {}
                 registrar.withMutation(of: self, keyPath: \.subtitleRequests) {}
+                registrar.withMutation(of: self, keyPath: \.pings) {}
+                registrar.withMutation(of: self, keyPath: \.encodingKills) {}
             }
             return reply
         }
@@ -310,6 +332,13 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return self
     }
 
+    /// The server's public info leaves its name out, as a server whose admin never set one may.
+    @discardableResult
+    public func sendingNoName() -> Self {
+        state.withLock { $0.sendsName = false }
+        return self
+    }
+
     @discardableResult
     public func library(_ name: String, of kind: LibraryKind = .movies) -> Self {
         state.withLock { $0.libraries.append(Library(name: name, kind: kind)) }
@@ -377,11 +406,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return self
     }
 
-    /// Someone finished `title`, just now.
+    /// Someone finished `title`, just now. A server can keep the position the last session
+    /// stopped at, `leavingPositionAt` minutes in.
     @discardableResult
-    public func finish(_ title: String) -> Self {
+    public func finish(_ title: String, leavingPositionAt minutes: Int = 0) -> Self {
         mutate(title) { item in
-            item.positionTicks = 0
+            item.positionTicks = minutes * 60 * 10_000_000
             item.played = true
             item.lastPlayed = Self.nextPlayDate()
         }
@@ -413,10 +443,52 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return self
     }
 
+    /// `title` closes on credits from `start` to `end` seconds in.
+    @discardableResult
+    public func outro(of title: String, from start: Int, to end: Int) -> Self {
+        mutate(title) { item in item.markers.append((.outro, start, end)) }
+        return self
+    }
+
+    /// `title` opens on a recap of what came before, from `start` to `end` seconds in.
+    @discardableResult
+    public func recap(of title: String, from start: Int, to end: Int) -> Self {
+        mutate(title) { item in item.markers.append((.recap, start, end)) }
+        return self
+    }
+
+    /// The play session of every keepalive ping, in order.
+    public var pings: [String] {
+        registrar.access(self, keyPath: \.pings)
+        return sessionIDs(of: Paths.pingPlaybackSession(playSessionID: ""))
+    }
+
+    /// The play session of every transcode kill, in order.
+    public var encodingKills: [String] {
+        registrar.access(self, keyPath: \.encodingKills)
+        return sessionIDs(of: Paths.stopEncodingProcess(deviceID: "", playSessionID: ""))
+    }
+
+    private func sessionIDs<Response>(of request: Request<Response>) -> [String] {
+        requests(to: Self.path(of: request)).map { $0.values("playSessionId").first ?? "" }
+    }
+
     @discardableResult
     public func favorite(_ title: String) -> Self {
         mutate(title) { item in item.isFavorite = true }
         return self
+    }
+
+    /// `title`'s overview, as its metadata provider wrote it.
+    @discardableResult
+    public func overview(_ text: String, of title: String) -> Self {
+        mutate(title) { item in item.overview = text }
+        return self
+    }
+
+    /// Deletes `title` from the server, as removing its file from the library does.
+    public func remove(_ title: String) {
+        state.withLock { state in state.catalog.removeAll { $0.name == title } }
     }
 
     /// The Jellyfin id the server gave `title`.
@@ -428,6 +500,11 @@ public final class FakeJellyfinServer: Observable, Sendable {
     public var playbackRequests: [PlaybackRequest] {
         registrar.access(self, keyPath: \.playbackRequests)
         return state.withLock { $0.playbackRequests }
+    }
+
+    /// Every search term asked for so far, in order, one per query the client sent.
+    public var searchTerms: [String] {
+        state.withLock { $0.searchTerms }
     }
 
     /// Every subtitle file asked for so far, in order.
@@ -460,15 +537,16 @@ public final class FakeJellyfinServer: Observable, Sendable {
         state.withLock { state in state.catalog.first { $0.name == title }?.isFavorite ?? false }
     }
 
-    /// The server is unreachable until `comeBackOnline()`: every request throws a transport
-    /// `URLError(.cannotConnectToHost)`, as `URLSession` does against a host that is down. It never
-    /// answers an HTTP status.
-    public func goOffline() {
-        state.withLock { $0.isDown = true }
+    /// The server is unreachable until `comeBackOnline()`: every request throws the transport
+    /// `URLError(failure)`, as `URLSession` does against a host that is down (`.cannotConnectToHost`),
+    /// a name that doesn't resolve (`.cannotFindHost`), a host that never answers (`.timedOut`), or a
+    /// device with no network (`.notConnectedToInternet`). It never answers an HTTP status.
+    public func goOffline(failingWith failure: URLError.Code = .cannotConnectToHost) {
+        state.withLock { $0.unreachable = failure }
     }
 
     public func comeBackOnline() {
-        state.withLock { $0.isDown = false }
+        state.withLock { $0.unreachable = nil }
     }
 
     /// Which requests `holdResponses(to:)` leaves unanswered.
@@ -484,6 +562,16 @@ public final class FakeJellyfinServer: Observable, Sendable {
         case subtitles
         /// Only the PlaybackInfo negotiations, as a server slow to open a stream answers.
         case playbackInfo
+        /// Only a season's episode list, as a series page asks for it (`/Items?parentId=<season>`).
+        case episodes
+        /// Only the PlaybackInfo negotiations for one title, so another title still opens.
+        case playbackInfoOf(String)
+        /// Only the item images.
+        case images
+        /// Only the favorite writes, marking or unmarking.
+        case favorites
+        /// Only the search queries (`/Items?searchTerm=`).
+        case search
     }
 
     /// Leaves the chosen requests from now on unanswered until `releaseResponses()`, which answers
@@ -502,6 +590,28 @@ public final class FakeJellyfinServer: Observable, Sendable {
             transport.holdReplies { $0.contains("/Subtitles/") }
         case .playbackInfo:
             transport.holdReplies { $0.hasSuffix("/PlaybackInfo") }
+        case .episodes:
+            let items = Self.path(of: Paths.getItems())
+            transport.holdReplies(toURLs: { url in
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                return url.path == items
+                    && query.contains { $0.name == "parentId" }
+                    && query.contains { $0.name == "includeItemTypes" && $0.value == "Episode" }
+            })
+        case .playbackInfoOf(let title):
+            let path = Self.path(of: Paths.getPostedPlaybackInfo(itemID: Self.itemID(title)))
+            transport.holdReplies { $0 == path }
+        case .images:
+            transport.holdReplies { $0.contains("/Images/") }
+        case .favorites:
+            let favorites = Self.path(of: Paths.markFavoriteItem(itemID: Self.pathID)).replacing(Self.pathID, with: "")
+            transport.holdReplies { $0.hasPrefix(favorites) }
+        case .search:
+            let items = Self.path(of: Paths.getItems())
+            transport.holdReplies(toURLs: { url in
+                url.path == items
+                    && (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).contains { $0.name == "searchTerm" }
+            })
         }
     }
 
@@ -543,6 +653,14 @@ public final class FakeJellyfinServer: Observable, Sendable {
 
     /// The server's side of Quick Connect: someone already signed in enters `code` under their user
     /// menu. The device that asked for the code gets its token on the next poll.
+    /// The server's admin turns Quick Connect off: asking for a code, or for the state of one,
+    /// is refused as Jellyfin 12.4 refuses it.
+    public func turnOffQuickConnect() {
+        state.withLock { $0.quickConnectOff = true }
+    }
+
+    private static let quickConnectDisabled = StubHTTPTransport.Reply.json("\"Quick connect is disabled\"", status: 401)
+
     public func approveQuickConnect(code: String, as username: String) {
         state.withLock { state in
             guard let user = state.users.first(where: { $0.name == username }),
@@ -563,7 +681,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
 
     // MARK: - Routing
 
-    private typealias Handler = @Sendable (FakeJellyfinServer, StubHTTPTransport.Exchange, _ pathID: String) -> StubHTTPTransport.Reply
+    typealias Handler = @Sendable (FakeJellyfinServer, StubHTTPTransport.Exchange, _ pathID: String) -> StubHTTPTransport.Reply
 
     /// `Self.pathID` stands in for the one path parameter a route can carry.
     private static let routes: [(route: String, needsUser: Bool, handler: Handler)] = [
@@ -593,16 +711,18 @@ public final class FakeJellyfinServer: Observable, Sendable {
         (route(Paths.pingPlaybackSession(playSessionID: "")), true, { _, _, _ in .noContent }),
         (route(Paths.stopEncodingProcess(deviceID: "", playSessionID: "")), true, { _, _, _ in .noContent }),
         (route(Paths.getSessions()), true, { _, _, _ in .encoded([SessionInfoDto]()) }),
-        (route(Paths.getItemSegments(itemID: pathID)), true, { server, _, itemID in server.segments(of: itemID) }),
+        (route(Paths.getItemSegments(itemID: pathID)), true, { server, exchange, itemID in server.segments(of: itemID, exchange) }),
         (route(Paths.getEpisodes(seriesID: pathID)), true, { server, exchange, seriesID in server.episodes(of: seriesID, exchange) }),
         (route(Paths.getSubtitle(routeItemID: pathID, routeMediaSourceID: pathID, routeIndex: indexPlaceholder, routeFormat: pathID))
             .replacing(String(indexPlaceholder), with: pathID), true, { server, exchange, _ in server.subtitle(exchange) }),
     ]
 
     private func answer(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
-        if state.withLock({ $0.isDown }) { return .failure(.cannotConnectToHost) }
+        if let failure = state.withLock({ $0.unreachable }) { return .failure(failure) }
+        record(exchange)
+        if let failure = failure(for: exchange) { return failure }
         let requested = "\(exchange.method) \(exchange.path)"
-        for entry in Self.routes {
+        for entry in Self.extendedRoutes + Self.routes {
             guard let pathID = Self.match(requested, entry.route) else { continue }
             if entry.needsUser, authenticatedUser(exchange) == nil { return StubHTTPTransport.Reply(status: 401) }
             return entry.handler(self, exchange, pathID)
@@ -611,15 +731,15 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return StubHTTPTransport.Reply(status: 501)
     }
 
-    private static let pathID = "PATHID"
+    static let pathID = "PATHID"
     /// Stands in for an integer path parameter, which `Paths` can't take as `pathID`.
     private static let indexPlaceholder = Int.min
 
-    private static func route<Response>(_ request: Request<Response>) -> String {
+    static func route<Response>(_ request: Request<Response>) -> String {
         "\(request.method.rawValue) \(path(of: request))"
     }
 
-    private static func path<Response>(of request: Request<Response>) -> String {
+    static func path<Response>(of request: Request<Response>) -> String {
         request.url?.path ?? ""
     }
 
@@ -646,7 +766,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
     // MARK: - System and sign-in
 
     private func publicSystemInfo() -> StubHTTPTransport.Reply {
-        .encoded(PublicSystemInfo(id: id, serverName: name, version: state.withLock { $0.version }))
+        let (sendsName, version) = state.withLock { ($0.sendsName, $0.version) }
+        return .encoded(PublicSystemInfo(id: id, serverName: sendsName ? name : nil, version: version))
     }
 
     private func authenticate(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
@@ -667,6 +788,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
     }
 
     private func initiateQuickConnect() -> StubHTTPTransport.Reply {
+        if state.withLock({ $0.quickConnectOff }) { return Self.quickConnectDisabled }
         let (code, secret) = state.withLock { state in
             state.issuedQuickConnects += 1
             let code = String(format: "%06d", 100_000 + state.issuedQuickConnects)
@@ -678,9 +800,10 @@ public final class FakeJellyfinServer: Observable, Sendable {
     }
 
     private func quickConnectState(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        if state.withLock({ $0.quickConnectOff }) { return Self.quickConnectDisabled }
         guard let secret = exchange.query("secret"),
               let pending = state.withLock({ $0.quickConnects[secret] })
-        else { return StubHTTPTransport.Reply(status: 404) }
+        else { return .json("\"Unknown secret\"", status: 404) }
         return .encoded(QuickConnectResult(
             code: pending.code, isAuthenticated: pending.approvedUserID != nil, secret: secret
         ))
@@ -716,7 +839,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return .encoded(BaseItemDtoQueryResult(
             items: libraries.map { library in
                 BaseItemDto(
-                    collectionType: library.kind == .movies ? .movies : .tvshows,
+                    collectionType: Self.collectionType(of: library.kind),
                     id: library.id,
                     name: library.name
                 )
@@ -725,8 +848,25 @@ public final class FakeJellyfinServer: Observable, Sendable {
         ))
     }
 
+    private static func collectionType(of kind: LibraryKind) -> JellyfinAPI.CollectionType? {
+        switch kind {
+        case .movies: .movies
+        case .shows: .tvshows
+        case .untyped: nil
+        case .music: .music
+        case .musicVideos: .musicvideos
+        case .books: .books
+        case .photos: .photos
+        case .liveTV: .livetv
+        case .playlists: .playlists
+        }
+    }
+
     private func items(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
-        let catalog = state.withLock { $0.catalog }
+        let catalog = state.withLock { state in
+            if let term = exchange.query("searchTerm") { state.searchTerms.append(term) }
+            return state.catalog
+        }
         let kinds = Set(exchange.queryValues("includeItemTypes"))
         let ids = Set(exchange.queryValues("ids"))
         let genres = Set(exchange.queryValues("genres"))
@@ -745,10 +885,13 @@ public final class FakeJellyfinServer: Observable, Sendable {
         let start = exchange.query("startIndex").flatMap(Int.init) ?? 0
         let limit = exchange.query("limit").flatMap(Int.init) ?? matched.count
         let page = matched.dropFirst(start).prefix(limit)
-        return .encoded(BaseItemDtoQueryResult(items: page.map(dto), totalRecordCount: matched.count))
+        return .encoded(BaseItemDtoQueryResult(
+            items: page.map { withRequestedFields(dto($0), of: $0, exchange) },
+            totalRecordCount: matched.count + overReportedTotal
+        ))
     }
 
-    private static func sorted(_ items: [CatalogItem], by field: String, descending: Bool) -> [CatalogItem] {
+    static func sorted(_ items: [CatalogItem], by field: String, descending: Bool) -> [CatalogItem] {
         let ascending: [CatalogItem] = switch field {
         case ItemSortBy.sortName.rawValue:
             items.sorted { $0.name < $1.name }
@@ -757,7 +900,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
         case ItemSortBy.indexNumber.rawValue:
             items.sorted { ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0) }
         default:
-            items
+            extendedSorted(items, by: field) ?? items
         }
         return descending ? ascending.reversed() : ascending
     }
@@ -790,8 +933,13 @@ public final class FakeJellyfinServer: Observable, Sendable {
     }
 
     private func seasons(of seriesID: String) -> StubHTTPTransport.Reply {
-        let seasons = state.withLock { $0.catalog }.filter { $0.kind == .season && $0.seriesID == seriesID }
-        return .encoded(BaseItemDtoQueryResult(items: seasons.map(dto), totalRecordCount: seasons.count))
+        let catalog = state.withLock { $0.catalog }
+        let seasons = catalog.filter { $0.kind == .season && $0.seriesID == seriesID }.map { season in
+            var dto = dto(season)
+            dto.childCount = catalog.count { $0.kind == .episode && $0.seasonID == season.id }
+            return dto
+        }
+        return .encoded(BaseItemDtoQueryResult(items: seasons, totalRecordCount: seasons.count))
     }
 
     private func genres(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
@@ -862,7 +1010,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
         let hevcRanges = body.deviceProfile?.codecProfiles?
             .first { $0.codec == "hevc" }?.conditions?
             .first { $0.property == .videoRangeType }?.value ?? ""
-        let answer = state.withLock { state -> (CatalogItem, String, fails: Bool)? in
+        let userID = authenticatedUser(exchange)
+        let answer = state.withLock { state -> (CatalogItem, String, fails: Bool, audioLanguage: String?)? in
             guard let item = state.catalog.first(where: { $0.id == itemID }) else { return nil }
             state.playSessions += 1
             if let profile = body.deviceProfile { state.playbackDeviceProfiles.append(profile) }
@@ -877,16 +1026,20 @@ public final class FakeJellyfinServer: Observable, Sendable {
             ))
             let fails = state.failingPlaybackInfos > 0
             if fails { state.failingPlaybackInfos -= 1 }
-            return (item, "play-session-\(state.playSessions)", fails)
+            let audioLanguage = userID.flatMap { state.configurations[$0]?.audioLanguagePreference }
+            return (item, "play-session-\(state.playSessions)", fails, audioLanguage)
         }
-        guard let (item, playSessionID, fails) = answer else { return StubHTTPTransport.Reply(status: 404) }
+        guard let (item, playSessionID, fails, audioLanguage) = answer else { return StubHTTPTransport.Reply(status: 404) }
+        let delivery = negotiated(item, for: body.deviceProfile)
+        let presented = credentials(of: exchange)
         if fails { return StubHTTPTransport.Reply(status: 500) }
         if let json = item.playbackInfoAnswer { return .json(json) }
         let audioIndices = item.audio.indices.map { $0 + 1 }
         let streams = [MediaStream(codec: "h264", height: 1080, index: 0, type: .video, width: 1920)]
             + zip(audioIndices, item.audio).map { index, track in
-                MediaStream(channels: 2, codec: track.codec, displayTitle: track.title, index: index,
-                            isDefault: index == 1, isExternal: false, language: track.language, type: .audio)
+                MediaStream(channels: track.channels, codec: track.codec, displayTitle: track.title, index: index,
+                            isDefault: index == 1, isExternal: false, language: track.language,
+                            profile: track.profile, title: track.streamTitle, type: .audio)
             }
             + item.subtitles.enumerated().map { offset, track in
                 let isText = if case .image = track.content { false } else { true }
@@ -902,14 +1055,18 @@ public final class FakeJellyfinServer: Observable, Sendable {
                 )
             }
         let source = MediaSourceInfo(
-            container: item.delivery == .directPlay ? "mp4" : "mkv",
-            defaultAudioStreamIndex: body.audioStreamIndex ?? audioIndices.first,
+            container: item.delivery == .directPlay ? "mov,mp4,m4a,3gp,3g2,mj2" : "mkv",
+            defaultAudioStreamIndex: body.audioStreamIndex
+                ?? zip(audioIndices, item.audio).first { $0.1.language == audioLanguage }?.0
+                ?? audioIndices.first,
             defaultSubtitleStreamIndex: item.subtitles.firstIndex { $0.isServerDefault }.map { 1 + item.audio.count + $0 },
             id: "source-\(item.id)",
             mediaStreams: streams,
             runTimeTicks: item.minutes.map { $0 * 60 * 10_000_000 },
-            transcodingURL: item.delivery == .transcode
-                ? "/videos/\(item.id)/master.m3u8?PlaySessionId=\(playSessionID)" : nil
+            transcodingURL: delivery == .transcode
+                ? "/videos/\(item.id)/master.m3u8?DeviceId=\(presented.deviceID)&MediaSourceId=source-\(item.id)"
+                    + "&PlaySessionId=\(playSessionID)&ApiKey=\(presented.token)"
+                    + "&TranscodeReasons=\(item.extras.transcodeReasons.joined(separator: ","))" : nil
         )
         return .encoded(PlaybackInfoResponse(mediaSources: [source], playSessionID: playSessionID))
     }
@@ -919,6 +1076,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
         guard let info = try? exchange.decodedBody(PlaybackStateInfo.self), let itemID = info.itemID else {
             return StubHTTPTransport.Reply(status: 400)
         }
+        notePause(info.isPaused, of: itemID)
         return record(kind, itemID: itemID, positionTicks: info.positionTicks ?? 0)
     }
 
@@ -941,20 +1099,27 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return .noContent
     }
 
-    private func segments(of itemID: String) -> StubHTTPTransport.Reply {
-        let intro = state.withLock { state in state.catalog.first { $0.id == itemID }?.intro }
-        let segments = intro.map { intro in
+    /// Jellyfin answers only the types `includeSegmentTypes` names, and every type when it names none.
+    private func segments(of itemID: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        let item = state.withLock { state in state.catalog.first { $0.id == itemID } }
+        let segments = (item?.intro.map { intro in
             [MediaSegmentDto(endTicks: intro.end * 10_000_000, id: "intro-\(itemID)", itemID: itemID,
                              startTicks: intro.start * 10_000_000, type: .intro)]
-        } ?? []
-        return .encoded(MediaSegmentDtoQueryResult(items: segments, totalRecordCount: segments.count))
+        } ?? []) + (item?.markers ?? []).map { marker in
+            MediaSegmentDto(endTicks: marker.end * 10_000_000, id: "\(marker.type.rawValue.lowercased())-\(itemID)",
+                            itemID: itemID, startTicks: marker.start * 10_000_000, type: marker.type)
+        }
+        let asked = Set(exchange.queryValues("includeSegmentTypes").flatMap { $0.split(separator: ",").map(String.init) })
+        let answered = asked.isEmpty ? segments : segments.filter { $0.type.map { asked.contains($0.rawValue) } ?? false }
+        return .encoded(MediaSegmentDtoQueryResult(items: answered, totalRecordCount: answered.count))
     }
 
     /// Asked for the episodes `adjacentTo` one, answers it with its neighbors in airing order,
     /// across seasons.
     private func episodes(of seriesID: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
         let catalog = state.withLock { $0.catalog }
-        let episodes = Self.sorted(catalog.filter { $0.kind == .episode && $0.seriesID == seriesID },
+        let season = exchange.query("seasonId")
+        let episodes = Self.sorted(catalog.filter { $0.kind == .episode && $0.seriesID == seriesID && (season == nil || $0.seasonID == season) },
                                    by: ItemSortBy.indexNumber.rawValue, descending: false)
         guard let adjacentTo = exchange.query("adjacentTo") else {
             return .encoded(BaseItemDtoQueryResult(items: episodes.map(dto), totalRecordCount: episodes.count))
@@ -994,12 +1159,13 @@ public final class FakeJellyfinServer: Observable, Sendable {
 
     // MARK: - Encoding
 
-    private func dto(_ item: CatalogItem) -> BaseItemDto {
-        BaseItemDto(
+    func dto(_ item: CatalogItem) -> BaseItemDto {
+        decorated(BaseItemDto(
             genres: item.genres,
             id: item.id,
             indexNumber: item.kind == .season ? item.seasonNumber : item.episodeNumber,
             name: item.name,
+            overview: item.overview,
             parentID: item.libraryID ?? item.seasonID ?? item.seriesID,
             parentIndexNumber: item.kind == .episode ? item.seasonNumber : nil,
             premiereDate: item.year.flatMap { DateComponents(calendar: .init(identifier: .gregorian), year: $0, month: 1, day: 1).date },
@@ -1010,10 +1176,10 @@ public final class FakeJellyfinServer: Observable, Sendable {
             seriesName: item.seriesName,
             type: item.kind,
             userData: userData(item)
-        )
+        ), with: item)
     }
 
-    private func userData(_ item: CatalogItem) -> UserItemDataDto {
+    func userData(_ item: CatalogItem) -> UserItemDataDto {
         UserItemDataDto(
             isFavorite: item.isFavorite,
             isPlayed: item.played,
@@ -1027,7 +1193,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
 
     // MARK: - State
 
-    private func mutate(_ title: String, _ change: (inout CatalogItem) -> Void) {
+    func mutate(_ title: String, _ change: (inout CatalogItem) -> Void) {
         state.withLock { state in
             guard let index = state.catalog.firstIndex(where: { $0.name == title }) else {
                 Issue.record("FakeJellyfinServer has no item named \(title)")
@@ -1040,21 +1206,21 @@ public final class FakeJellyfinServer: Observable, Sendable {
     /// The token rides the `MediaBrowser` Authorization header, or the `ApiKey` query on the URLs a
     /// player fetches without headers (streams, subtitles). Like Jellyfin 12 with legacy
     /// authorization off, nothing else counts: no `X-Emby-*` headers, no `api_key`.
-    private func authenticatedUser(_ exchange: StubHTTPTransport.Exchange) -> String? {
+    func authenticatedUser(_ exchange: StubHTTPTransport.Exchange) -> String? {
         let header = exchange.headers["Authorization"]
-            .flatMap { $0.hasPrefix("MediaBrowser ") ? $0.firstMatch(of: /Token=([^,\s]+)/) : nil }
+            .flatMap { $0.hasPrefix("MediaBrowser ") ? $0.firstMatch(of: /Token="?([^,\s"]+)"?/) : nil }
             .map { String($0.1) }
         guard let token = header ?? exchange.query("ApiKey") else { return nil }
         return state.withLock { $0.tokens[token] }
     }
 
-    private func issueToken(for user: User, in state: inout State) -> String {
+    func issueToken(for user: User, in state: inout State) -> String {
         let token = "token-\(UUID().uuidString.lowercased())"
         state.tokens[token] = user.id
         return token
     }
 
-    private static func itemID(_ name: String) -> String {
+    static func itemID(_ name: String) -> String {
         "item-" + name.lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
     }
 

@@ -23,7 +23,7 @@ struct DiagnosticsHandoffView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            SettingsGroup(title: "Send to Another Device", footer: footer) {
+            SettingsGroup(title: "Send to Another Device", footer: model.footer) {
                 // EVERY state of this screen is static text — an address to read, a spinner label,
                 // an error. That makes it a zero-focusable tvOS screen, where focus never enters and
                 // Menu has no in-app responder to pop the stack, so it suspends the app instead (the
@@ -40,15 +40,12 @@ struct DiagnosticsHandoffView: View {
         switch model.phase {
         case .starting:
             SettingsListRow(systemImage: "wifi", title: "Starting…")
-        case .serving(let endpoint):
+        case .serving:
             VStack(alignment: .leading, spacing: Space.s12) {
                 Text("Open this address in a browser on your phone or computer:")
                     .font(.rowSubtitle)
                     .foregroundStyle(Color.secondaryLabel)
-                // The `http://` is shown, not trimmed for brevity: a bare `host:port` typed into
-                // Safari's unified address bar can be taken for a search term, and a search result
-                // is a much worse dead end than seven extra characters.
-                Text("http://\(endpoint.hostAndPort)")
+                Text(model.address ?? "")
                     .font(.system(size: 46, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Color.label)
                     .textCase(.lowercase)
@@ -57,15 +54,6 @@ struct DiagnosticsHandoffView: View {
             .padding(SettingsMetrics.rowHInset)
         case .failed(let message):
             SettingsListRow(systemImage: "exclamationmark.triangle", title: message, role: .destructive)
-        }
-    }
-
-    private var footer: String {
-        switch model.phase {
-        case .serving:
-            "Both devices must be on the same network. This stops as soon as you leave this screen."
-        default:
-            "Both devices must be on the same network."
         }
     }
 }

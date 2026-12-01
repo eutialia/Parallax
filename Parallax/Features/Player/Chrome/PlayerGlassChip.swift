@@ -42,7 +42,7 @@ struct PlayerGlassChip: View {
             }
         }
         .tvChipButton()
-        .accessibilityLabel(loadingAccessibilityLabel)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(loadingTraits)
         #else
         // iOS: glass OUTSIDE the button (the split pill's architecture). Bisect
@@ -65,15 +65,9 @@ struct PlayerGlassChip: View {
         )
         .contentShape(.hoverEffect, Capsule())
         .hoverEffect(.highlight)
-        .accessibilityLabel(loadingAccessibilityLabel)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(loadingTraits)
         #endif
-    }
-
-    /// An indeterminate spinner contributes no text, so without this VoiceOver reads a
-    /// chip that swapped its glyph as byte-identical to a resting one.
-    private var loadingAccessibilityLabel: String {
-        isLoading ? "\(accessibilityLabel), loading" : accessibilityLabel
     }
 
     private var loadingTraits: AccessibilityTraits { isLoading ? .updatesFrequently : [] }

@@ -5,6 +5,7 @@ import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
 import ParallaxPlayback
+import ParallaxPlaybackTestSupport
 
 /// A delivery of a file too large to read whole, and of reads that stick or fail once it plays.
 @Suite("MediaDelivery — a large file, and reads that stick or fail", .serialized, .timeLimit(.minutes(1)))
@@ -82,16 +83,77 @@ struct MediaDeliveryLargeFileTests {
         #expect(together >= 4)
     }
 
-    @Test("a segment's read asks the share for 2 MB at a time from its first request")
+    /// A segment's read asks for the 2 MB after the one it is reading as it starts on it, and no
+    /// more: a read dropped at a seek leaves at most that much behind. `v-2` is 16 MB of the file.
+    @Test("a segment's read asks the share for 2 MB at a time from its first request, in order, and has one request out at a time")
     func segmentIsReadTwoMegabytesAtATime() async throws {
         let reader = try PaddedRecording()
         let file = try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock())
-        let readsToOpen = reader.readLengths.count
+        let readsToOpen = reader.requests.count
         _ = try await file.bytes("v-2.m4s")
-        let lengths = reader.readLengths.dropFirst(readsToOpen)
+        let requests = reader.requests.dropFirst(readsToOpen)
+        await file.stop()
+        let asked = requests.map(\.asked)
+
+        #expect(asked.count > 4, "\(asked)")
+        #expect(asked.allSatisfy { $0.count == 2 << 20 }, "\(asked)")
+        #expect(zip(asked, asked.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound }, "\(asked)")
+        #expect(requests.allSatisfy { $0.besideOthers.isEmpty }, "\(requests)")
+    }
+
+    /// The session keeps the 64 MB of the file it read last. `v-2` is 16 MB of the file, and each
+    /// segment after it in the first half as much again. The first read can leave a read ahead
+    /// still on its way, so a read again at once is judged by the bytes it asks for, not a count.
+    @Test("a segment read again at once is not read from the share again, and one read again after 64 MB more of the file is")
+    func blocksReadLongAgoAreReadAgain() async throws {
+        let reader = try PaddedRecording()
+        let file = try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock())
+        let readsToOpen = reader.requests.count
+        let segment = try await file.bytes("v-2.m4s")
+        let afterFirst = reader.bytesRead
+        let firstAsked = reader.requests.dropFirst(readsToOpen).map(\.asked)
+
+        let readsBeforeAtOnce = reader.requests.count
+        let atOnce = try await file.bytes("v-2.m4s")
+        let askedAtOnce = reader.requests.dropFirst(readsBeforeAtOnce).map(\.asked)
+        var index = 3
+        while reader.bytesRead - afterFirst < 80 << 20 {
+            _ = try await file.bytes("v-\(index).m4s")
+            index += 1
+        }
+        let beforeAgain = reader.bytesRead
+        let later = try await file.bytes("v-2.m4s")
+        let readLater = reader.bytesRead - beforeAgain
         await file.stop()
 
-        #expect(lengths.first == 2 << 20, "\(lengths)")
+        #expect(atOnce == segment && later == segment)
+        #expect(askedAtOnce.allSatisfy { again in firstAsked.allSatisfy { $0.overlaps(again) == false } }, "\(askedAtOnce)")
+        #expect(readLater >= 8 << 20, "\(readLater >> 20) MB read for v-2 after \(index - 3) more segments")
+    }
+
+    /// A span's audio and its video are read from the same stretch of the file, each by a
+    /// demuxer of its own. The audio's read is held where it reaches the video's first bytes, and
+    /// the video's read then wants them too: a second request for them would be held as well.
+    @Test("a video and an audio segment read at once ask the share for each byte once, the second waiting on the first's request")
+    func segmentsReadAtOnceShareTheirRequests() async throws {
+        let videoStart = try await Self.firstRequest(fetching: "v-2.m4s", from: PaddedRecording()).lowerBound
+        let reader = try PaddedRecording()
+        let file = try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock())
+        let readsToOpen = reader.requests.count
+        reader.wedgeReads(reachingPast: videoStart)
+        let audio = Task { try await file.bytes("a0-2.m4s") }
+        await reader.awaitWedgedRead()
+        let video = Task { try await file.bytes("v-2.m4s") }
+        // The video's read waits without a sign. A request of its own would be held beside the audio's.
+        _ = try await pollUntil({ reader.wedgedReadCount > 1 }, timeout: .seconds(1))
+        reader.release()
+        _ = try await (audio.value, video.value)
+        await file.stop()
+        let requests = reader.requests.dropFirst(readsToOpen)
+
+        #expect(requests.contains { $0.asked.contains(videoStart) })
+        #expect(requests.allSatisfy { request in !request.besideOthers.contains { $0.overlaps(request.asked) } },
+                "\(requests)")
     }
 
     @Test("stopping a bridged delivery while a read is stuck returns within 2 s, and stopping it again does nothing")
@@ -150,6 +212,15 @@ struct MediaDeliveryLargeFileTests {
         let read = (reader.bytesRead - before, reader.takeFurthest())
         await file.stop()
         return read
+    }
+
+    /// What a fresh delivery of `reader` first asks the share for to serve `path`.
+    private static func firstRequest(fetching path: String, from reader: PaddedRecording) async throws -> Range<Int> {
+        let file = try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock())
+        let readsToOpen = reader.requests.count
+        _ = try await file.bytes(path)
+        await file.stop()
+        return try #require(reader.requests.dropFirst(readsToOpen).first).asked
     }
 
     /// A delivery of the padded recording whose reads past the last 4 MB of `v-2` wait, and a

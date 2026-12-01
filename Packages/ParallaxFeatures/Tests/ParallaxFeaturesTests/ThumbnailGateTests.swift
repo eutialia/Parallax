@@ -1,3 +1,4 @@
+// No end reaches: waiters queued at the gate in an order the case chooses. A generation reaches the gate only after a Keychain read and a link-class read, so actor scheduling sets the order waiters queue in, and growing or shrinking a host's window takes a run of finished grabs per step; the artwork scenarios prove what a user sees of the bands and the backlog.
 import Foundation
 import Testing
 import ParallaxFileBrowse
@@ -17,7 +18,7 @@ struct ThumbnailGateTests {
     private let testHost = "host"
 
     private func key(_ path: String) -> FileThumbnailKey {
-        SMBTestFixtures.thumbnailKey(path: path)
+        FileThumbnailKey(serverID: "smb-nas", share: "Media", path: path, size: 1234, modifiedAt: Date(timeIntervalSince1970: 1_000))
     }
 
     /// Order-of-admission recorder shared by the queued waiters.

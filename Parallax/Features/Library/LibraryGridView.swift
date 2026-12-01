@@ -21,7 +21,7 @@ struct LibraryGridView: View {
     let collection: MediaCollection
     /// The Jellyfin session backing this grid. The grid is Jellyfin-only — file-server shares route to
     /// `FileBrowseView` from the sidebar/list, never here — so the session drives both the repo
-    /// (`mediaRepoFactory(session)`) and per-tile detail pushes (via `ItemNavigator`).
+    /// (`jellyfinLibraryRepoFactory(session)`) and per-tile detail pushes (via `ItemNavigator`).
     let session: Session
 
     private var title: String { collection.name }
@@ -71,16 +71,15 @@ struct LibraryGridView: View {
     }
 
     /// `crossfadeStateSwap`'s discriminator for `body`'s Group. `.loaded` covers BOTH the real
-    /// grid and the "load more" strip beneath it — a background page fetch doesn't move this
-    /// (only `isInitialLoad`/failed/empty do), so it can't compound with the grid's own
-    /// `staleWhileRevalidate` dim on a sort/filter refetch (that keeps `vm.state == .loaded`
-    /// throughout).
+    /// grid and the "load more" strip beneath it — a background page fetch doesn't move this, so
+    /// it can't compound with the grid's own `staleWhileRevalidate` dim on a sort/filter refetch.
     private var contentPhase: LibraryContentPhase {
-        guard let vm = viewModel else { return .skeleton }
-        if isInitialLoad(vm) { return .skeleton }
-        if case .failed = vm.state, vm.items.isEmpty { return .failed }
-        if showsEmptyState(vm) { return .empty }
-        return .loaded
+        switch viewModel?.phase {
+        case nil, .placeholder: .skeleton
+        case .failed: .failed
+        case .empty: .empty
+        case .grid: .loaded
+        }
     }
 
     /// One-shot view-model construction for the `.task`: build the repo-backed model and
@@ -95,13 +94,19 @@ struct LibraryGridView: View {
 
     @ViewBuilder
     private func gridContent(vm: LibraryGridViewModel) -> some View {
-        if isInitialLoad(vm) {
+        switch vm.phase {
+        case .placeholder:
             LibraryGridLoadingPlaceholder(columns: columns)
-        } else if case .failed(let message) = vm.state, vm.items.isEmpty {
-            StatusStateView.failure("Couldn't load \(title)", message: message)
-        } else if showsEmptyState(vm) {
-            emptyState
-        } else {
+        case .failed(let title, let message):
+            StatusStateView.failure(title, message: message)
+        case .empty(let title, let message):
+            VStack(spacing: 0) {
+                if idiom == .tv, vm.showsControls {
+                    headerControls(vm: vm)
+                }
+                StatusStateView(title: title, systemImage: "rectangle.stack", message: message)
+            }
+        case .grid(let awaitingFirstPage):
             ScrollView {
                 VStack(spacing: 0) {
                     // tvOS: Genre + Sort scroll WITH the grid (in-content), side by side (Genre ⇄
@@ -109,13 +114,13 @@ struct LibraryGridView: View {
                     // scroll so the focus engine can climb back up to them after scrolling down — a
                     // pinned header sits outside that scroll and can't be refocused via the remote.
                     // iPhone/iPad carry the controls in the nav bar instead (see `body`'s toolbar).
-                    if idiom == .tv {
+                    if idiom == .tv, vm.showsControls {
                         headerControls(vm: vm)
                         if let message = vm.refreshErrorMessage {
                             refreshErrorBanner(message: message, vm: vm)
                         }
                     }
-                    gridScrollContent(vm: vm)
+                    gridScrollContent(vm: vm, awaitingFirstPage: awaitingFirstPage)
                 }
             }
             // tvOS hosts this grid only as a sidebar tab ROOT, so it always takes the root-chrome
@@ -132,25 +137,6 @@ struct LibraryGridView: View {
                 }
             }
         }
-    }
-
-    /// Loaded but nothing to show — a collection filtered down to nothing by the genre picker.
-    private func showsEmptyState(_ vm: LibraryGridViewModel) -> Bool {
-        vm.items.isEmpty && vm.state == .loaded && !vm.isRefreshing
-    }
-
-    private var emptyState: some View {
-        StatusStateView(
-            title: "No Items",
-            systemImage: "rectangle.stack",
-            message: "Nothing in \(title) matches the current genre."
-        )
-    }
-
-    /// Full-screen placeholder only on the very first load — while genres are still
-    /// in flight. Sort/filter/genre changes reload the grid but keep the header controls.
-    private func isInitialLoad(_ vm: LibraryGridViewModel) -> Bool {
-        vm.items.isEmpty && (vm.state == .idle || (vm.state == .loading && vm.isLoadingGenres))
     }
 
     private func refreshErrorBanner(message: String, vm: LibraryGridViewModel) -> some View {
@@ -176,14 +162,14 @@ struct LibraryGridView: View {
     }
 
     @ViewBuilder
-    private func gridScrollContent(vm: LibraryGridViewModel) -> some View {
-        if vm.items.isEmpty, vm.state == .loading {
+    private func gridScrollContent(vm: LibraryGridViewModel, awaitingFirstPage: Bool) -> some View {
+        if awaitingFirstPage {
             AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns)
         } else {
             MediaGrid(
                 items: vm.items,
                 fixedColumns: columns,
-                onAppearLast: { Task { await vm.loadMore() } }
+                onTileAppear: { item in Task { await vm.tileAppeared(item) } }
             ) { item in
                 // Jellyfin tiles browse-first: ItemNavigator pushes detail, wearing the
                 // `.tvPosterButton()` poster focus treatment.
@@ -204,11 +190,8 @@ struct LibraryGridView: View {
     /// which drives the identical controls from its own coordinator.
     private func headerControls(vm: LibraryGridViewModel) -> some View {
         LibraryHeaderControls(
-            sortField: vm.sortField,
-            sortDirection: vm.sortDirection,
-            selectedGenre: vm.selectedGenre,
-            availableGenres: vm.availableGenres,
-            isLoadingGenres: vm.isLoadingGenres,
+            sortMenu: vm.sortMenu,
+            genreMenu: vm.genreMenu,
             onSelectField: { vm.sortField = $0 },
             onSelectDirection: { vm.sortDirection = $0 },
             onSelectGenre: { vm.selectedGenre = $0 }
@@ -224,11 +207,8 @@ struct LibraryGridView: View {
     private var libraryControlsToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             LibrarySortMenuButton(
-                sortField: viewModel?.sortField ?? ItemSort.defaultForLibrary.field,
-                sortDirection: viewModel?.sortDirection ?? ItemSort.defaultForLibrary.direction,
-                selectedGenre: viewModel?.selectedGenre,
-                availableGenres: viewModel?.availableGenres ?? [],
-                isEnabled: viewModel != nil,
+                sortMenu: viewModel?.sortMenu ?? .placeholder,
+                genreMenu: viewModel?.genreMenu ?? GenreMenu(genres: [], selected: nil),
                 onSelectField: { viewModel?.sortField = $0 },
                 onSelectDirection: { viewModel?.sortDirection = $0 },
                 onSelectGenre: { viewModel?.selectedGenre = $0 }
@@ -240,21 +220,13 @@ struct LibraryGridView: View {
     @ViewBuilder
     private func jellyfinTile(for item: Item, session: Session) -> some View {
         MediaTile(
-            title: item.displayTitle,
-            imageRef: image(for: item),
+            text: item.gridText,
+            imageRef: item.gridImageRef,
             session: session,
             watched: .init(item),
             aspectRatio: MediaImage.poster,
             maxImageWidth: 600
         )
-    }
-
-    private func image(for item: Item) -> ImageRef? {
-        switch item {
-        case .movie(let m): return m.imageRef(.primary)
-        case .series(let s): return s.imageRef(.primary)
-        case .episode(let e): return e.imageRef(.primary)
-        }
     }
 
 }

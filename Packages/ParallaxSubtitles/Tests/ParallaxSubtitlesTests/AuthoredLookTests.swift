@@ -4,7 +4,7 @@ import ParallaxSubtitles
 import Testing
 
 /// An ASS file keeps the place and the colors its author gave it.
-@Suite("Authored look")
+@Suite("Authored look", .timeLimit(.minutes(1)))
 struct AuthoredLookTests {
     private static let probeCanvas = CGSize(width: 640, height: 360)
 

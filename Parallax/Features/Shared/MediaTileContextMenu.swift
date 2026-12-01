@@ -87,36 +87,8 @@ private struct MediaTileMenuContent: View {
                     Task { await app.perform(action, on: session) }
                 }
             } label: {
-                label(for: action)
+                Label(action.title, systemImage: action.systemImage)
             }
-        }
-    }
-
-    private func label(for action: MediaTileMenuAction) -> Label<Text, Image> {
-        switch action {
-        case .goToSeries:
-            Label("Go to Series", systemImage: "info.circle")
-        case .viewDetails:
-            Label("View Details", systemImage: "info.circle")
-        case .play(_, let resumes):
-            Label(resumes ? "Resume" : "Play", systemImage: "play.fill")
-        case .playFromBeginning:
-            Label("Play from Beginning", systemImage: "gobackward")
-        case .toggleFavorite(_, let isFavorite):
-            Label(
-                isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                systemImage: isFavorite ? "heart.slash" : "heart"
-            )
-        case .togglePlayed(_, let played):
-            Label(
-                played ? "Mark as Unwatched" : "Mark as Watched",
-                systemImage: played ? "minus.circle" : "checkmark.circle"
-            )
-        case .toggleSeriesPlayed(_, let played):
-            Label(
-                played ? "Mark All Unwatched" : "Mark All Watched",
-                systemImage: played ? "minus.circle" : "checkmark.circle"
-            )
         }
     }
 }

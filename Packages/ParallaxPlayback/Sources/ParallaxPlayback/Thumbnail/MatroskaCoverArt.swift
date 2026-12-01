@@ -158,7 +158,7 @@ enum MatroskaCoverArt {
         return data
     }
 
-    // MARK: - Candidate selection (pure, unit-testable via @testable)
+    // MARK: - Candidate selection
 
     /// One Attachments child the walk collected without materializing FileData bytes.
     struct AttachmentCandidate: Sendable, Equatable {

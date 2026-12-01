@@ -30,6 +30,8 @@ public final class FakePlaybackEngine: PlaybackEngine {
 
     public nonisolated let state: AsyncStream<PlaybackBeat>
 
+    public nonisolated var currentTime: CMTime { .zero }
+
     /// The session `load()` last opened, stamped onto every `push`. Mirrors the real engine:
     /// a fake is reloadable in place too, and a test that reloads it gets the same boundary the
     /// app relies on. `Mutex`-free because it is only written from `load()` and read from
@@ -43,6 +45,7 @@ public final class FakePlaybackEngine: PlaybackEngine {
         var selectedAudioTrackID: TrackID? = nil
         var selectedSubtitleTrackID: TrackID? = nil
         var isPlayingNow = false
+        var rate: Float = 1
         var hasLoaded = false
         var isTornDown = false
         /// The duration the current session's last duration-carrying beat reported.
@@ -84,6 +87,8 @@ public final class FakePlaybackEngine: PlaybackEngine {
     /// the last logged string instead is order-sensitive to whichever unstructured task happened
     /// to finish last.
     public var isPlayingNow: Bool { recordedState.read { $0.isPlayingNow } }
+    /// The rate `setRate` last set, 1 until then.
+    public var rate: Float { recordedState.read { $0.rate } }
 
     /// Lands every seek at once, as a fast engine does. Off by default, which is a slow engine the
     /// contract also allows: suites that script a seek's settle beat by beat need it silent.
@@ -302,6 +307,11 @@ public final class FakePlaybackEngine: PlaybackEngine {
         await gates[.subtitleTrack]!.park()
     }
 
+    public func debugSnapshot() async -> PlaybackDebugInfo { .empty }
+
+    public func setRate(_ rate: Float) async {
+        recordedState.withLock { $0.rate = rate }
+    }
 
     public func teardown() async {
         recordedState.withLock {

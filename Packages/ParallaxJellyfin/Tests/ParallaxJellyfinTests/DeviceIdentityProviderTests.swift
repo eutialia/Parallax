@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import ParallaxCore
-@testable import ParallaxJellyfin
+import ParallaxJellyfin
 
 @Suite("DeviceIdentityProvider")
 struct DeviceIdentityProviderTests {
@@ -19,7 +19,7 @@ struct DeviceIdentityProviderTests {
     /// the app as a new device on every launch (and breaks the deviceId-scoped transcode kill).
     @Test("A device id is minted once and read back by a later provider")
     func idIsStableAndPersisted() async {
-        let (settings, _) = JellyfinFixtures.settingsStore("DeviceIdentityProviderTests")
+        let (settings, _) = JellyfinFixtures.settingsStore()
 
         let first = provider(settings: settings)
         let minted = await first.current().deviceID
@@ -34,7 +34,7 @@ struct DeviceIdentityProviderTests {
     /// no cached value, both mint a UUID, and the in-process id disagrees with the persisted one.
     @Test("Concurrent first callers observe one id")
     func concurrentCallersAgree() async {
-        let (settings, _) = JellyfinFixtures.settingsStore("DeviceIdentityProviderTests-race")
+        let (settings, _) = JellyfinFixtures.settingsStore()
         let subject = provider(settings: settings)
 
         let ids = await withTaskGroup(of: String.self) { group in
@@ -55,7 +55,7 @@ struct DeviceIdentityProviderTests {
     /// device to every server the user has configured.
     @Test("An already-persisted id is adopted as-is")
     func adoptsPersistedID() async throws {
-        let (settings, _) = JellyfinFixtures.settingsStore("DeviceIdentityProviderTests-adopt")
+        let (settings, _) = JellyfinFixtures.settingsStore()
         let seeded = "seeded-device-id"
         try await settings.set(Optional(seeded), for: SettingKey<String?>(name: "ParallaxJellyfin.deviceID", defaultValue: nil))
 

@@ -1,8 +1,8 @@
 import Foundation
 
 /// One request a `LocalMediaServer` answered, as the request log keeps it.
-public struct RequestRecord: Sendable, CustomStringConvertible {
-    public enum Ending: Sendable, Equatable {
+struct RequestRecord: Sendable, CustomStringConvertible {
+    enum Ending: Sendable, Equatable {
         case complete
         /// The client left before the body ended.
         case dropped
@@ -18,17 +18,17 @@ public struct RequestRecord: Sendable, CustomStringConvertible {
 
     /// The resource by what it is to the player, never by file name: `file` for a direct
     /// file, the bridge's own name for its playlists and segments.
-    public let resource: String
-    public let status: Int
+    let resource: String
+    let status: Int
     /// From the request head to the first body byte sent. Nil when none was.
-    public let firstByte: Duration?
-    public let duration: Duration
-    public let bytesSent: Int
+    let firstByte: Duration?
+    let duration: Duration
+    let bytesSent: Int
     /// The file's bytes read from the source to answer it.
-    public let bytesFetched: Int
-    public let ending: Ending
+    let bytesFetched: Int
+    let ending: Ending
 
-    public var description: String {
+    var description: String {
         let first = firstByte.map { "first byte \(Self.milliseconds($0))" } ?? "no body"
         let ended = switch ending {
         case .complete: "complete"

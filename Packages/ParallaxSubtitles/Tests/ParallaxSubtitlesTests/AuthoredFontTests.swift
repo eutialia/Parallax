@@ -6,7 +6,7 @@ import Testing
 /// An authored ASS file names fonts the bundle does not ship. Each one is drawn from the
 /// bundled face that keeps the author's intent: the serif or sans design, the region of a
 /// CJK line, the script of a run.
-@Suite("Authored fonts")
+@Suite("Authored fonts", .timeLimit(.minutes(1)))
 struct AuthoredFontTests {
     /// Where a top-left-anchored authored line's first two CJK glyphs fall, short of the third, on a 1280x720 canvas.
     static let firstTwoGlyphs = 0..<140
@@ -109,6 +109,21 @@ struct AuthoredFontTests {
         let drawn = try await drawing(of: "authored-zh.ass", at: inTrack, languageHint: "zh-Hans")
 
         #expect(drawn == (try await drawing(of: "authored-latin.ass", at: alone)))
+    }
+
+    /// `authored-bilingual.ass`, bottom-left lines: in a YaHei style, a Chinese line over an
+    /// English one set in Arial inline; the English alone in an Arial style; then the Chinese
+    /// set in Arial inline, and the Chinese in the YaHei style. The English sits on the bottom
+    /// line in both drawings, so the rows from its top down are compared.
+    @Test("in an authored Chinese track, English set in a Latin font inline draws from the Latin face, and Chinese set in it from the Chinese face")
+    func inlineLatinFontInAChineseTrack() async throws {
+        let track = try await loaded("authored-bilingual.ass", languageHint: "zh-Hans")
+        let bilingual = try await track.drawing(at: 1.5)
+        let english = try await track.drawing(at: 2.5)
+        let englishRows = (Int(try #require(english.ink).minY) - 2)..<Int(hdCanvas.height)
+
+        #expect(bilingual.columns(0..<Int(hdCanvas.width), rows: englishRows) == english.columns(0..<Int(hdCanvas.width), rows: englishRows))
+        #expect(try await track.drawing(at: 3.5) == (try await track.drawing(at: 4.5)))
     }
 
     /// `authored-restore.ass`, a Mincho style: `English ภาษาไทย English` after a Times New

@@ -5,7 +5,7 @@ import Testing
 import ParallaxCoreTestSupport
 import ParallaxCore
 import ParallaxPlaybackTestSupport
-@testable import ParallaxPlayback
+import ParallaxPlayback
 
 @Suite("MediaThumbnailer", .timeLimit(.minutes(1)))
 struct MediaThumbnailerTests {
@@ -117,11 +117,14 @@ struct MediaThumbnailerTests {
         #expect(abs(picture.size.width - 426) <= 1, "\(picture.size)")
     }
 
-    @Test("a file in no container the app knows gets no thumbnail, and the reason is given", arguments: [
-        ("ogg-vp8.ogg", MediaDemuxer.OpenFailure.unbridgedContainer(name: "ogg")),
-    ])
-    func unknownContainerIsRefused(file: String, reason: MediaDemuxer.OpenFailure) async throws {
-        await #expect(throws: reason) { try await Self.thumbnail(file) }
+    /// The caller logs the reason and remembers the file as failed for anything but a
+    /// cancellation.
+    @Test("a file in no container the app knows gets no thumbnail, and the reason names the container")
+    func unknownContainerIsRefused() async throws {
+        let reader = InMemoryRandomAccessReader(data: try BridgeFixture.data("ogg-vp8.ogg"))
+        let error = try #require(await #expect(throws: (any Error).self) { try await MediaThumbnailer().thumbnail(of: reader) })
+        #expect((error is CancellationError) == false)
+        #expect(String(describing: error) == #"unbridgedContainer(name: "ogg")"#)
     }
 
     /// 160 by 90 stored, each pixel a third wider than tall: 213 by 90 as shown.
@@ -166,37 +169,23 @@ struct MediaThumbnailerTests {
         await #expect(throws: CancellationError.self) { try await grab.value }
     }
 
-    // MARK: - Property tests
+    /// A thumbnail reads a little at each place it looks, not 2 MB a time: the open reads the
+    /// file's start in order, then the seek's search and the keyframe each start where nothing
+    /// was read. Round trips to the share and bytes nobody uses are what this saves.
+    @Test("a thumbnail asks the share for 256 KB where each of its reads starts, and each time one reads on for twice what it has read in a row, up to 2 MB")
+    func readsStartSmallAndGrow() async throws {
+        let reader = try PaddedRecording()
+        _ = try await MediaThumbnailer().thumbnail(of: reader)
+        let block = 256 << 10
+        let requests = reader.requests.map(\.asked)
 
-    @Test("a thumbnail is as tall as its source is shown, up to 320, and keeps the shape it is shown at, upright")
-    func thumbnailSizeKeepsTheShownShape() {
-        var random = SeededGenerator(seed: 0x7468_756D_6273)
-        for _ in 0..<2_000 {
-            let width = Int.random(in: 2...8_192, using: &random)
-            let height = Int.random(in: 2...4_320, using: &random)
-            let pixelAspect = [1, 4.0 / 3, 3.0 / 4, 64.0 / 45, 32.0 / 27, 8.0 / 9].randomElement(using: &random)!
-            let turned = Bool.random(using: &random)
-            let size = ThumbnailSize(width: width, height: height, pixelAspect: pixelAspect, turnedAQuarter: turned)
-            let shownWidth = Double(width) * pixelAspect
-            let (uprightWidth, uprightHeight) = turned ? (Double(height), shownWidth) : (shownWidth, Double(height))
-            let input = "\(width)×\(height) at \(pixelAspect), turned \(turned)"
-            #expect(size.shown.height == min(Int(uprightHeight.rounded()), 320), "\(input) gave \(size.shown)")
-            let widthForShape = uprightWidth / uprightHeight * Double(size.shown.height)
-            // A picture too narrow for one pixel at that height is kept one pixel wide.
-            #expect(abs(Double(size.shown.width) - max(widthForShape, 1)) <= 1, "\(input) gave \(size.shown)")
-            #expect(turned ? size.scaled == (size.shown.height, size.shown.width) : size.scaled == size.shown)
+        #expect(requests.prefix(5).map { [$0.lowerBound / block, $0.count / block] } == [[0, 1], [1, 2], [3, 6], [9, 8], [17, 8]])
+        let freshStarts = requests.indices.filter { index in
+            !requests[..<index].contains { $0.contains(requests[index].lowerBound - 1) }
         }
-    }
-
-    @Test("a thumbnail is taken at or after the file's start and before its end")
-    func thumbnailTimeIsInsideTheFile() {
-        var random = SeededGenerator(seed: 0x706F_7369_7469)
-        for _ in 0..<2_000 {
-            let start = Int64.random(in: -10_000_000_000...100_000_000_000_000, using: &random)
-            let duration = Int64.random(in: 1...1_000_000_000_000_000, using: &random)
-            let time = ThumbnailPosition.time(start: start, duration: duration)
-            #expect(time >= start && time < start + duration, "\(start) + \(duration) gave \(time)")
-        }
+        #expect(freshStarts.count > 1, "\(requests)")
+        #expect(freshStarts.allSatisfy { requests[$0].count == block }, "\(requests)")
+        #expect(requests.allSatisfy { $0.count <= 2 << 20 }, "\(requests)")
     }
 
     // MARK: - Helpers

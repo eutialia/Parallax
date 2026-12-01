@@ -29,14 +29,11 @@ struct DetailHeroMetadataRow: View {
 
     @ViewBuilder
     private func metadataRow(axis: Axis) -> some View {
-        let text = metadata.textParts.joined(separator: " · ")
-        let badges = badgeRow
-
         switch axis {
         case .horizontal:
             HStack(spacing: Space.s8) {
-                if !metadata.textParts.isEmpty {
-                    Text(text)
+                if let line = metadata.line {
+                    Text(line)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         // Bare text on the bare wide band — same subtitle-style contour as the
@@ -44,31 +41,27 @@ struct DetailHeroMetadataRow: View {
                         // own backing.
                         .heroTypeContour(idiom: idiom)
                 }
-                badges
+                badgeRow
             }
         case .vertical:
             VStack(alignment: .leading, spacing: 6) {
-                if !metadata.textParts.isEmpty {
-                    Text(text)
+                if let line = metadata.line {
+                    Text(line)
                         .heroTypeContour(idiom: idiom)
                 }
-                badges
+                badgeRow
             }
         }
     }
 
+    /// Mounted only with badges in it, so an empty row takes no stack spacing.
     @ViewBuilder
     private var badgeRow: some View {
-        if !metadata.qualityLabels.isEmpty || metadata.hasSubtitles {
+        let badges = metadata.badges
+        if !badges.isEmpty {
             HStack(spacing: 6) {
-                ForEach(metadata.qualityLabels, id: \.self) { label in
-                    DetailMetadataBadge(label: label)
-                }
-                if metadata.hasSubtitles {
-                    DetailMetadataBadge(
-                        label: "CC",
-                        accessibilityLabel: "Subtitles available"
-                    )
+                ForEach(badges, id: \.self) { badge in
+                    DetailMetadataBadge(label: badge.label, accessibilityLabel: badge.accessibilityLabel)
                 }
             }
         }

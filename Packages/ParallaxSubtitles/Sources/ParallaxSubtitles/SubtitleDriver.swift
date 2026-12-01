@@ -41,7 +41,7 @@ public final class SubtitleDriver {
         }
     }
 
-    public static let tick: Duration = .milliseconds(66)
+    static let tick: Duration = .milliseconds(66)
 
     private(set) var frame: SubtitleFrame?
     /// While the engine clock can't be read the last frame is hidden, not discarded: the

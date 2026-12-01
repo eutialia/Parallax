@@ -47,7 +47,7 @@ private struct JellyfinSearchScreen: View {
             // exactly when the placeholder returns: one coordinated, symmetric motion.
             #if !os(tvOS)
             if scopesVisible {
-                Picker("Search scope", selection: $viewModel.scope) {
+                Picker(SearchScopeOption.groupLabel, selection: $viewModel.scope) {
                     scopeOptions
                 }
                 .pickerStyle(.segmented)
@@ -91,12 +91,12 @@ private struct JellyfinSearchScreen: View {
         // centered" on device) and the focus engine treated it as system chrome. tvOS now draws
         // `SearchScopeChips` inside the scrolling content; iOS keeps the segmented Picker above it.
         #if os(tvOS)
-        .searchable(text: $viewModel.query, prompt: Self.searchPrompt)
+        .searchable(text: $viewModel.query, prompt: JellyfinSearchViewModel.fieldPrompt)
         #else
         .searchable(
             text: $viewModel.query,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: Self.searchPrompt
+            prompt: JellyfinSearchViewModel.fieldPrompt
         )
         // Keep the stacked drawer field IN PLACE while editing. Without this, activating
         // search lets the toolbar "adapt to the search presentation" — on iPadOS 26 the
@@ -179,27 +179,21 @@ private struct JellyfinSearchScreen: View {
     /// state vocabulary exists once.
     @ViewBuilder
     private var stateBody: some View {
-        switch viewModel.state {
-        case .idle:
+        switch viewModel.screen {
+        case .prompt(let title, let message):
             // No scope row here: `hasActiveSearch` is false at idle, so iOS hides its Picker too.
-            StatusStateView(
-                title: "Find something to watch",
-                systemImage: "magnifyingglass",
-                message: "Movies, shows, and episodes from your library."
-            )
+            StatusStateView(title: title, systemImage: "magnifyingglass", message: message)
         case .loading:
             PosterGridLoadingSkeleton(columns: posterCols, rows: 2)
-        case .loaded(let results):
-            if results.isEmpty {
-                StatusStateView.searchNoResults
-            } else {
-                // `.equatable()` so a per-keystroke `query` change can't re-render the tiles
-                // (see JellyfinSearchResultsView). The refine overlay stays out in the shell,
-                // in the reactive parent.
-                JellyfinSearchResultsView(results: results).equatable()
-            }
-        case .failed(let message):
-                StatusStateView.failure("Couldn't search your library", message: message)
+        case .noResults:
+            StatusStateView.searchNoResults
+        case .results(let results):
+            // `.equatable()` so a per-keystroke `query` change can't re-render the tiles
+            // (see JellyfinSearchResultsView). The refine overlay stays out in the shell,
+            // in the reactive parent.
+            JellyfinSearchResultsView(results: results).equatable()
+        case .failed(let title, let message):
+            StatusStateView.failure(title, message: message)
         }
     }
 
@@ -208,7 +202,7 @@ private struct JellyfinSearchScreen: View {
     /// over a NON-EMPTY loaded grid: the loading skeleton is already its own progress signal.
     @ViewBuilder
     private var refiningIndicator: some View {
-        if viewModel.isSearching, case .loaded(let results) = viewModel.state, !results.isEmpty {
+        if viewModel.showsRefiningIndicator {
             SearchRefiningSkeleton()
                 // Passive status capsule, not a control — on tvOS it overlays the chip row
                 // region, and without this it would swallow focus/select from underneath.
@@ -219,10 +213,9 @@ private struct JellyfinSearchScreen: View {
     /// The states that render scrolling content on iPhone/iPad: the skeleton and a non-empty grid.
     /// The status states own the whole viewport and stay out of a scroll (see `content`).
     private var scrollsStateBody: Bool {
-        switch viewModel.state {
-        case .loading: return true
-        case .loaded(let results): return !results.isEmpty
-        case .idle, .failed: return false
+        switch viewModel.screen {
+        case .loading, .results: return true
+        case .prompt, .noResults, .failed: return false
         }
     }
 
@@ -238,18 +231,13 @@ private struct JellyfinSearchScreen: View {
     }
 
     #if !os(tvOS)
-    /// The iOS Picker's rows, rendered from `SearchScopeOption.allOptions` — the ONE scope
-    /// vocabulary, shared with the tvOS chip row so the two platforms' lists can't drift. The
-    /// vocabulary is a value list rather than this `@ViewBuilder` because the chips need
-    /// focusable Buttons, not `Text().tag()` rows.
+    /// The iOS Picker's rows, from `SearchScopeOption.all`: the tvOS chip row lists the same.
     @ViewBuilder private var scopeOptions: some View {
-        ForEach(SearchScopeOption.allOptions) { option in
+        ForEach(SearchScopeOption.all) { option in
             Text(option.title).tag(option.scope)
         }
     }
     #endif
-
-    private static let searchPrompt = "Search your library"
 
     private var posterCols: Int { AppLayout.searchPosterColumns(idiom: idiom) }
 }

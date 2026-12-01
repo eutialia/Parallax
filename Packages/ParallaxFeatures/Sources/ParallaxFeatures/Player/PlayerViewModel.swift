@@ -433,6 +433,25 @@ public final class PlayerViewModel {
             requested = .subtitle(target)
             self.fallback = fallback.map(TrackPick.subtitle)
         }
+
+        /// "Couldn't switch audio" / "…subtitles".
+        public var title: String { "Couldn't switch \(requested.kindLabel)" }
+
+        /// What happened and what kept playing. Off has no source of its own to blame, so
+        /// turning subtitles off is phrased as the user's intent. A subtitle switch with nothing
+        /// to fall back to left subtitles off, which is what it says.
+        public var message: String {
+            if case .subtitle(nil) = requested {
+                let kept = fallback.map(\.displayName) ?? "the previous track"
+                return "Couldn't turn subtitles off. Playback kept \(kept) — nothing was lost."
+            }
+            let stayed = switch (requested, fallback) {
+            case (_, let fallback?): "Playback stayed on \(fallback.displayName)"
+            case (.subtitle, nil): "Subtitles stayed off"
+            case (.audio, nil): "Playback continues on the previous track"
+            }
+            return "The \(requested.displayName) source didn't respond. \(stayed) — nothing was lost."
+        }
     }
     public private(set) var trackSwitchFailure: TrackSwitchFailure?
 
@@ -494,8 +513,6 @@ public final class PlayerViewModel {
     /// See `SessionDiagnostics`.
     private let diagnostics: SessionDiagnostics
     public var startupMillis: Int? { diagnostics.startupMillis }
-    /// The retained record of this session's open, once its first frame played.
-    public var lastOpen: OpenRecord? { diagnostics.lastOpen }
     public var transcodeDelivery: TranscodeDelivery? { diagnostics.transcodeDelivery }
     public var deliveryProbeExhausted: Bool { diagnostics.deliveryProbeExhausted }
 
@@ -503,7 +520,18 @@ public final class PlayerViewModel {
     /// pause/resume; re-applied to a fresh engine in `beginPlayback`.
     public func setPlaybackRate(_ rate: Float) async {
         playbackRate = rate
+        if phase == .playing, !isExiting {
+            showOnLockScreen(position: currentPosition, duration: currentDuration, playing: isPlaying)
+        }
         await engine?.setRate(rate)
+    }
+
+    /// The lock screen extrapolates its clock from the last write at the rate it was given, so
+    /// every write carries the picked speed.
+    private func showOnLockScreen(position: CMTime, duration: CMTime, playing: Bool) {
+        let speed = Double(playbackRate)
+        nowPlaying.update(position: position, duration: duration,
+                          rate: playing ? speed : 0, defaultRate: speed, title: itemTitle)
     }
 
     /// Chapter markers for the playing item (movie/episode only). Empty when the
@@ -558,12 +586,10 @@ public final class PlayerViewModel {
 
     /// The chapter containing `atSeconds`, formatted "Chapter N · Name" — the scrub
     /// bubble's caption on every platform. Nil when the item has no chapters.
-    public func chapterTitle(atSeconds: Double) -> String? {
+    func chapterTitle(atSeconds: Double) -> String? {
         guard let current = Self.chapter(in: chapters, atSeconds: atSeconds) else { return nil }
-        if let name = current.name, !name.isEmpty {
-            return "Chapter \(current.index + 1) · \(name)"
-        }
-        return "Chapter \(current.index + 1)"
+        let number = "Chapter \(current.index + 1)"
+        return PlayerMenu.shownName(of: current).map { "\(number) · \($0)" } ?? number
     }
 
     /// Seek to a chapter's start, at its full sub-second offset — a chapter with a
@@ -675,19 +701,6 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Await the transport channel's in-flight command, and any command that replaces it while
-    /// we wait. `commandTransport` is fire-and-forget on purpose — no caller holds a suspension
-    /// open across which a newer intent could interleave — which leaves "the engine has been
-    /// commanded" unobservable from the outside. This is the seam that makes it observable, for
-    /// tests that must assert the invariant AT QUIESCENCE: polling until engine and intent agree
-    /// passes vacuously the instant before a wrong command lands.
-    func awaitTransportQuiescence() async {
-        while let pending = transportTask {
-            await pending.value
-            if transportTask == pending { return }
-        }
-    }
-
     private let deviceProfileBuilder: DeviceProfileBuilder
     /// Every timer the player runs: the stall debounce, the keepalive, the delivery probe, the
     /// reload's resolve deadline, the seek-hold watchdog and the SMB resume throttle.
@@ -698,20 +711,13 @@ public final class PlayerViewModel {
     private let seekCommits: SeekCommitCoalescer
     /// The Jellyfin play session's reports, encode kill and keepalive. See `SessionReporter`.
     private let reporter: SessionReporter
-    private let resolve: ResolveCall
+    /// The server the session streams from; nil for a file, which reports to no one.
+    private let server: JellyfinPlayback?
     private let engineFactory: @MainActor @Sendable () -> any PlaybackEngine
     private let audioSession: AudioSessionLease
-    /// Fetches an item's full detail (`ItemDetail`) from its id — used by the
-    /// direct-play entry `start(itemID:)`. Defaulted so existing `start(item:)`
-    /// call sites/tests that already hold the detail don't have to provide it.
-    private let fetchDetail: @Sendable (ItemID) async throws -> ItemDetail
     /// The local resume store SMB progress beats persist into. Injectable so tests read/write
     /// an isolated suite-backed store instead of `UserDefaults.standard`.
     private let fileResumeStore: FileResumeStore
-    /// Persists a track pick into the user's server-side language preferences
-    /// (PlaybackInfoService.rememberTrackSelection in production). Defaulted to
-    /// a no-op so tests and previews don't need the wiring.
-    private let rememberTrackSelection: @Sendable (TrackSelectionUpdate) async -> Void
     private var stateTask: Task<Void, Never>?
     /// The in-flight play/pause command — retargeted on every toggle so a tap
     /// burst coalesces to the last intent (see `togglePlayPause`).
@@ -799,12 +805,7 @@ public final class PlayerViewModel {
     ///
     /// Read off the flight, which carries it (`SeekFlight.hold`): a committed or landing flight
     /// is one, and a preview may sit over one.
-    ///
-    /// Readable outside for the paths that DROP it — an abandoned reload, a failed phase, the
-    /// watchdog. Every one of those is invisible from the published positions (a hold and no
-    /// hold treat each provenance identically; only the window's END differs), so a test that
-    /// cannot read it can only assert the defect one window later, if at all.
-    var seekHold: SeekHold? { flight?.hold }
+    private var seekHold: SeekHold? { flight?.hold }
 
     /// Ends the standing hold. The flight is the hold's meaning, so it cannot outlive it: every
     /// path that ends a hold — the engine landing, a failed phase, an abandoned reload, the
@@ -817,6 +818,19 @@ public final class PlayerViewModel {
         case .previewing(.some): flight?.progress = .previewing(over: nil)
         case .previewing(.none), nil: break
         }
+    }
+
+    /// Ends a hold whose target no stream will play: the bar, the lock screen and the resume
+    /// point go back to where the picture stayed. A hold on a seek the engine already took
+    /// stands, landed or not: the old stream resumes on its way there, and its own beat ends it.
+    private func handBackSeekHold() {
+        if let hold = flight?.hold, hold.target == seekInEngine { return }
+        if let flight, flight.hold != nil, flight.stage != .landing {
+            lastPosition = flight.played
+            currentPosition = flight.played
+            showOnLockScreen(position: flight.played, duration: currentDuration, playing: engineShouldPlay)
+        }
+        releaseSeekHold()
     }
 
     /// The standing hold's silence budget — see `SeekHold.watchdog`. Nil whenever no hold
@@ -849,9 +863,13 @@ public final class PlayerViewModel {
             if flight?.hold == nil {
                 seekHoldWatchdogTask?.cancel()
                 seekHoldWatchdogTask = nil
+                seekInEngine = nil
             }
         }
     }
+    /// The target of the last seek handed to the engine, while a hold stands. A hold on it is
+    /// the engine's to end, even when a reload that was meant to replace the stream is refused.
+    private var seekInEngine: CMTime?
     /// Monotonic flight ids. Never reset: identity has to survive a reload, a track switch
     /// and a `retry()` within one view model, or the bar could key an animation on a number it
     /// has already used.
@@ -919,55 +937,50 @@ public final class PlayerViewModel {
     /// previous item's stream, picks and sidecar into the session that replaced it.
     private var sessionGeneration = 0
 
-    /// The resolve surface, narrowed so the integration test can inject a stub
-    /// without standing up a full PlaybackInfoService. Mirrors
-    /// PlaybackInfoService.resolve(item:capabilities:startTime:selection:).
-    /// The selection is nil on first play (server default) and carries the user's
-    /// explicit picks when a track is switched on the transcode path.
-    public typealias ResolveCall = @Sendable (ItemID, DeviceCapabilities, CMTime?, StreamSelection?) async throws -> ResolvedPlayback
-
     /// Deadline for the re-resolve inside an engine-reusing reload (a track switch). That
     /// span shows the loading scrim with NO watchdog armed yet —
     /// the engine's load and stall deadlines only arm from `engine.play()` — so an unbounded
     /// resolve left the scrim up forever (tvOS field report, 2026-07-20).
-    static let reloadResolveDeadline: Duration = .seconds(15)
+    private static let reloadResolveDeadline: Duration = .seconds(15)
 
-    public init(
+    init(
         deviceProfileBuilder: DeviceProfileBuilder,
         clock: any Clock<Duration>,
-        playbackInfo: any PlaybackReporting,
-        resolve: @escaping ResolveCall,
+        server: JellyfinPlayback?,
         engineFactory: @escaping @MainActor @Sendable () -> any PlaybackEngine,
         audioSession: any AudioSessionControlling,
         nowPlaying: any NowPlayingUpdating,
-        fetchDetail: @escaping @Sendable (ItemID) async throws -> ItemDetail = { _ in
-            throw AppError.playback(.unsupportedFormat(reason: nil))
-        },
         subtitleFetch: @escaping @Sendable (URL) async -> SubtitleFetchOutcome,
-        rememberTrackSelection: @escaping @Sendable (TrackSelectionUpdate) async -> Void = { _ in },
-        fetchSegments: @escaping @Sendable (ItemID) async -> [MediaSegment] = { _ in [] },
-        fetchAdjacent: @escaping @Sendable (ItemID, ItemID) async -> AdjacentEpisodes = { _, _ in .none },
-        fetchDelivery: @escaping @Sendable (String) async -> TranscodeDelivery? = { _ in nil },
         fileResumeStore: FileResumeStore,
-        fetchArtwork: @escaping @Sendable (ItemDetail) async -> Data? = { _ in nil }
+        openLog: DiagnosticsChannel
     ) {
         self.deviceProfileBuilder = deviceProfileBuilder
         self.clock = clock
         self.elapsed = clock.stopwatch()
         self.seekCommits = SeekCommitCoalescer(clock: clock)
         self.stall = StallDebounce(clock: clock)
-        self.resolve = resolve
+        self.server = server
         self.engineFactory = engineFactory
         self.audioSession = AudioSessionLease(audioSession)
         self.nowPlaying = nowPlaying
-        self.fetchDetail = fetchDetail
         self.subtitleDisplay = SubtitleDisplay(fetch: subtitleFetch)
-        self.rememberTrackSelection = rememberTrackSelection
-        self.succession = EpisodeSuccession(fetchSegments: fetchSegments, fetchAdjacent: fetchAdjacent)
-        self.reporter = SessionReporter(playbackInfo: playbackInfo, clock: clock)
-        self.diagnostics = SessionDiagnostics(clock: clock, fetchDelivery: fetchDelivery)
+        let library = server?.library
+        self.succession = EpisodeSuccession(
+            fetchSegments: { (try? await library?.mediaSegments(for: $0)) ?? [] },
+            fetchAdjacent: { (try? await library?.adjacentEpisodes(seriesID: $0, episodeID: $1)) ?? AdjacentEpisodes.none }
+        )
+        self.reporter = SessionReporter(playbackInfo: server?.info, clock: clock)
+        self.diagnostics = SessionDiagnostics(clock: clock, openLog: openLog, fetchDelivery: { [info = server?.info] in
+            await info?.transcodingDelivery(playSessionID: $0)
+        })
         self.fileResumeStore = fileResumeStore
-        self.accent = PlayerAccent(fetchArtwork: fetchArtwork)
+        // Through the session's own image pipeline: the image endpoints reject anonymous reads on
+        // an auth-required server, and the pipeline carries the token. `maxWidth` is part of the
+        // cache key, so the thumbnail an accent needs shares the store but no poster's entry.
+        self.accent = PlayerAccent(fetchArtwork: { [server] item in
+            guard let server, let ref = item.accentImageRef else { return nil }
+            return await server.images.imageData(for: ref, session: server.session, maxWidth: ArtworkAccent.thumbnailMaxPixel)
+        })
         subtitleDisplay.onFailed = { [weak self] document in
             self?.sidecarFailed(document)
         }
@@ -1140,7 +1153,8 @@ public final class PlayerViewModel {
         pendingItemID = itemID
         pendingFromBeginning = fromBeginning
         do {
-            let detail = try await fetchDetail(itemID)
+            guard let server else { throw AppError.playback(.unsupportedFormat(reason: nil)) }
+            let detail = try await server.library.detail(for: itemID)
             try checkStillActive(generation: generation)
             await start(item: detail, fromBeginning: fromBeginning, generation: generation)
         } catch is CancellationError {
@@ -1433,8 +1447,8 @@ public final class PlayerViewModel {
             // negotiation becomes the ordinary fallback (old stream resumes, the
             // failure is loud, the next scrub retries) instead of a stuck scrim.
             let resolveStart = elapsed()
-            resolved = try await Self.withDeadline(Self.reloadResolveDeadline, on: clock) { [resolve] in
-                try await resolve(item.id, caps, startTime, selection)
+            resolved = try await Self.withDeadline(Self.reloadResolveDeadline, on: clock) { [server] in
+                try await Self.resolve(item.id, on: server, caps, startTime, selection)
             }
             // The second leg of the boundary trail (see `performTranscodeReload`): how long the
             // server took to hand back a replacement stream, and which play session it opened.
@@ -1445,8 +1459,8 @@ public final class PlayerViewModel {
                 """
             )
         } else {
-            resolved = try await diagnostics.timingResolve(route: { .jellyfin($0.method) }) {
-                try await resolve(item.id, caps, startTime, selection)
+            resolved = try await diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server] in
+                try await Self.resolve(item.id, on: server, caps, startTime, selection)
             }
         }
         // The critical fence: resolve is the long network call, so this is where an
@@ -2177,8 +2191,17 @@ public final class PlayerViewModel {
     /// Remember-Selections flags and swallows failures, so this can ride every
     /// successful pick without touching playback.
     private func persistTrackSelection(_ update: TrackSelectionUpdate) {
-        let remember = rememberTrackSelection
-        Task { await remember(update) }
+        guard let info = server?.info else { return }
+        Task { await info.rememberTrackSelection(update) }
+    }
+
+    /// The server's negotiation for `id`. The selection is nil on first play (the server's
+    /// default) and carries the user's picks when a track is switched on a transcode.
+    private nonisolated static func resolve(
+        _ id: ItemID, on server: JellyfinPlayback?, _ caps: DeviceCapabilities, _ startTime: CMTime?, _ selection: StreamSelection?
+    ) async throws -> ResolvedPlayback {
+        guard let server else { throw AppError.playback(.unsupportedFormat(reason: nil)) }
+        return try await server.info.resolve(item: id, capabilities: caps, startTime: startTime, selection: selection)
     }
 
     // MARK: - Server language preferences (initial tracks)
@@ -2326,6 +2349,7 @@ public final class PlayerViewModel {
             pendingReload.merge(position: target)
             return true
         }
+        seekInEngine = target
         await engine.seek(to: target)
         return false
     }
@@ -2411,8 +2435,7 @@ public final class PlayerViewModel {
         // Now Playing extrapolates its clock from the last write, and a commit merged into a
         // reload drops every engine beat for seconds — so without this the lock screen counts
         // on from the PRE-scrub position while the in-app bar sits on the target.
-        nowPlaying.update(position: target, duration: currentDuration,
-                          isPlaying: desiredPlaying, title: itemTitle)
+        showOnLockScreen(position: target, duration: currentDuration, playing: desiredPlaying)
         let holdOwner = scrubHoldOwner
         let mergedIntoReload = await seek(to: target)
         // The head of the trail. Everything downstream (the session transition, that session's
@@ -2497,7 +2520,10 @@ public final class PlayerViewModel {
         }
         if let target = pendingReload.position {
             pendingReload = PendingReload()
-            await engine?.seek(to: target)
+            if let engine {
+                seekInEngine = target
+                await engine.seek(to: target)
+            }
             guard generation == sessionGeneration else { return }
         }
         // The flush the mid-reload transport guard promises. `reloadInFlight` stays set
@@ -2694,9 +2720,8 @@ public final class PlayerViewModel {
         guard let item = playingItem else {
             // The reload is not happening, and `drainPendingReloads` drops the intent on any
             // non-`.completed` outcome — so a hold armed at it now points at a place nothing
-            // will play. Same reasoning (and same fix) as `fallBackAfterFailedSwitch`: hand the
-            // bar and the resume point back to whatever stream is actually running.
-            releaseSeekHold()
+            // will play: hand the bar and the resume point back to whatever stream is running.
+            handBackSeekHold()
             return .abandoned
         }
 
@@ -2846,13 +2871,13 @@ public final class PlayerViewModel {
             await audioSession.deactivate()
             return .failed
         }
-        // The reload never happened: this resumes the OLD stream at the OLD position, so
-        // a hold armed at the seek target now points at a place nothing will play. Left
-        // standing it pins the bar there until the resumed stream's first beat, and leaves
-        // `lastPosition` (the resume/PlaybackStopped point) on the target in the meantime —
-        // so a dismissal in that window records a place nothing ever played. Dropping it
-        // here hands both back to the resumed stream at once.
-        releaseSeekHold()
+        // The reload never happened, so the OLD stream resumes, and it takes the seek merged
+        // into the reload: the user asked for that place, not for the track that was refused.
+        // A hold on a seek the engine already took is already the engine's.
+        if let target = flight?.hold?.target, target != seekInEngine {
+            seekInEngine = target
+            await engine.seek(to: target)
+        }
         surface = .playing
         // Resume from the STANDING intent, not from a hardcoded play: the failed reload's
         // window is long enough for the user to have paused inside it (lock screen, the
@@ -3112,7 +3137,7 @@ public final class PlayerViewModel {
             publish(position: position, provenance: provenance)
             applyDuration(duration)
             bufferedTo = buffered
-            nowPlaying.update(position: currentPosition, duration: duration, isPlaying: true, title: itemTitle)
+            showOnLockScreen(position: currentPosition, duration: duration, playing: true)
             // Jellyfin: report to the server session. SMB: persist the position locally —
             // same beat, same ~10s throttle discipline as the progress report.
             await reportLiveBeat(position: position, isPaused: false, opensSession: true)
@@ -3128,7 +3153,7 @@ public final class PlayerViewModel {
             publish(position: position, provenance: provenance)
             applyDuration(duration)
             bufferedTo = buffered
-            nowPlaying.update(position: currentPosition, duration: duration, isPlaying: false, title: itemTitle)
+            showOnLockScreen(position: currentPosition, duration: duration, playing: false)
             await reportLiveBeat(position: position, isPaused: true, opensSession: firstAfterReload)
         case .buffering(let position, let duration, let buffered, let provenance):
             // Phase and isPlaying are untouched: the surface stays up and the
@@ -3175,6 +3200,7 @@ public final class PlayerViewModel {
             // advances"). The veil then rides continuously through `resetForReplay`/`start`
             // into the next episode: one cover, no pause scrim, and (on the floor) no HUD.
             let advanceTarget = canAutoAdvance ? adjacentEpisodes.next?.id : nil
+            let endedSession = sessionGeneration
             if advanceTarget != nil {
                 coverLoading()
             } else if !isExiting {
@@ -3196,8 +3222,10 @@ public final class PlayerViewModel {
             }
             await reporter.reportStoppedIfNeeded(at: lastPosition)
             // Deferred onto a fresh task so the in-flight `.ended` beat unwinds the engine's
-            // state loop before the swap tears it down.
-            if let advanceTarget {
+            // state loop before the swap tears it down. Only while this episode's session still
+            // stands: a Next pressed during the stop report has already swapped it out, and
+            // advancing again would reopen the episode it is playing.
+            if let advanceTarget, endedSession == sessionGeneration {
                 Task { [weak self] in await self?.replacePlayback(with: advanceTarget) }
             }
         case .failed(let error):
@@ -3279,13 +3307,6 @@ extension PlayerViewModel {
     /// Debug HUD only — exposes the otherwise-private `resolved`.
     public var debugResolved: ResolvedPlayback? { resolved }
 
-    /// Awaits the best-effort segments + adjacent-episode fetch (`EpisodeSuccession`) that the
-    /// `start` path deliberately detaches, so a test can assert `segments`/`adjacentEpisodes`
-    /// without sleeping past its hop. No-op when none is in flight.
-    func debugAwaitSegmentsLoad() async {
-        await succession.awaitLoad()
-    }
-
     /// The engine's live decode snapshot (actual dimensions, bitrates, the true
     /// audio/subtitle selection). Polled by the HUD.
     public func currentDebugSnapshot() async -> PlaybackDebugInfo {
@@ -3305,13 +3326,13 @@ extension PlayerViewModel {
         let vm = PlayerViewModel(
             deviceProfileBuilder: DeviceProfileBuilder(probe: PreviewCapabilityProbe()),
             clock: ContinuousClock(),
-            playbackInfo: NoOpPlaybackReporting(),
-            resolve: { _, _, _, _ in throw AppError.playback(.unsupportedFormat(reason: nil)) },
+            server: nil,
             engineFactory: { fatalError("preview VM never starts playback") },
             audioSession: PreviewAudioSession(),
             nowPlaying: PreviewNowPlaying(),
             subtitleFetch: { _ in .rejected },
-            fileResumeStore: FileResumeStore(defaults: .standard)
+            fileResumeStore: FileResumeStore(defaults: .standard, now: Date.init),
+            openLog: Log.retained(category: "PlayerOpen")
         )
         vm.itemTitle = "The Grand Budapest Hotel"
         vm.surface = .playing
@@ -3370,7 +3391,7 @@ private final class PreviewNowPlaying: NowPlayingUpdating {
         onPause: @escaping @MainActor () -> Void,
         onToggle: @escaping @MainActor () -> Void
     ) {}
-    func update(position: CMTime, duration: CMTime, isPlaying: Bool, title: String) {}
+    func update(position: CMTime, duration: CMTime, rate: Double, defaultRate: Double, title: String) {}
     func clear() {}
 }
 #endif

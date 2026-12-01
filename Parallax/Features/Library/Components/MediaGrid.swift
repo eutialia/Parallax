@@ -13,19 +13,19 @@ struct MediaGrid<Item: Identifiable & Hashable, Content: View>: View {
     let items: [Item]
     let fixedColumns: Int
     @ViewBuilder let content: (Item) -> Content
-    let onAppearLast: (() -> Void)?
+    let onTileAppear: ((Item) -> Void)?
 
     @Environment(\.appIdiom) private var idiom
 
     init(
         items: [Item],
         fixedColumns: Int,
-        onAppearLast: (() -> Void)? = nil,
+        onTileAppear: ((Item) -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) {
         self.items = items
         self.fixedColumns = fixedColumns
-        self.onAppearLast = onAppearLast
+        self.onTileAppear = onTileAppear
         self.content = content
     }
 
@@ -37,9 +37,7 @@ struct MediaGrid<Item: Identifiable & Hashable, Content: View>: View {
         LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
             ForEach(items) { item in
                 content(item)
-                    .onAppear {
-                        if item == items.last { onAppearLast?() }
-                    }
+                    .onAppear { onTileAppear?(item) }
             }
         }
         // The grid is one tvOS focus section so entering from outside diverts to the NEAREST

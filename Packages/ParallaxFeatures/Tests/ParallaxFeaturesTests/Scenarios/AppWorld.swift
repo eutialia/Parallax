@@ -1,7 +1,7 @@
 import Foundation
 import ParallaxCore
 import ParallaxCoreTestSupport
-@testable import ParallaxFeatures
+import ParallaxFeatures
 import ParallaxFileBrowse
 import ParallaxFileBrowseTestSupport
 import ParallaxJellyfin
@@ -15,70 +15,82 @@ import Testing
 /// The real `AppModel` on fake edges. Scenarios drive it through the methods the views call and
 /// assert on the state the views render.
 ///
-/// Faked: the Keychain, `UserDefaults` (a private suite), the storage and caches directories (a
+/// Faked: the Keychain, `UserDefaults` (in memory), the storage and caches directories (a
 /// scratch directory), the Jellyfin transport (`FakeJellyfinServer`s), the LAN discovery broadcast,
-/// the SMB connections under the real pool (`nas`), Bonjour browsing, the clock, reachability
+/// the SMB server under the app's own pool (`nas`), Bonjour browsing, the clock, reachability
 /// (scripted, online until told otherwise), the display's HDR support and its eligibility changes,
-/// what AVPlayer plays, the audio session, the frame thumbnailer, the playback engines
-/// (`engines`), Now Playing, the display and the retained diagnostics log (empty, with no network
-/// to hand it off over).
+/// what AVPlayer plays, the audio session, the playback engines
+/// (`engines`), Now Playing, the display and the diagnostics handoff's listener (`diagnostics`). The
+/// retained diagnostics log is the real one, on the scratch directory and the test clock.
 @MainActor
 final class AppWorld {
     private(set) var app: AppModel
     let clock: TestClock
     /// Every SMB host the app connects to; scenarios script one NAS.
     let nas: InMemorySMBServer
-    let thumbnailer: RecordingThumbnailer
     /// Every playback engine the app built, in build order. The last one is playing.
     let engines: EngineLedger
     /// The shared audio session every player activates and deactivates.
     let audioSession: RecordingAudioSession
+    /// Every Now Playing the app built, one per player.
+    let nowPlayings: NowPlayingLedger
     private let keychain: FakeKeychain
     private let lan: ScriptedLAN
     private let bonjour: ScriptedBonjour
     private let reachability: ScriptedReachability
     private let display: ScriptedDisplay
+    /// The diagnostics handoff's network listener.
+    let diagnostics: ScriptedDiagnosticsHandoff
 
     private let environment: AppEnvironment
     /// The servers live as long as the world: their stub hosts route only while they exist.
     private let servers: [FakeJellyfinServer]
-    private let suiteName: String
     private let storageDirectory: URL
     private var thumbnailCacheDirectory: URL {
         storageDirectory.appending(path: "Caches/SMBThumbnails", directoryHint: .isDirectory)
     }
-    /// A second handle on the app's thumbnail cache, stamping with the world's wall time as the
-    /// app's own does.
-    func thumbnailCache() -> FileThumbnailCache {
-        FileThumbnailCache(directory: thumbnailCacheDirectory, now: environment.now)
+    /// A file on a saved server, as the thumbnail cache names its files: by server, share, path,
+    /// size and modification time.
+    struct ListedFile {
+        let ref: FileServerRef
+        var share = "Media"
+        let path: String
+        let size: Int64
+        var modifiedAt: Date?
     }
-    /// Leaves for `key` the failure marker builds that grabbed frames through AVFoundation wrote: a
-    /// `.fail` beside the thumbnails, named as the cache names the key's files, holding nine
+
+    /// The cache's name for `file`'s thumbnail before names carried their server, without extension.
+    private func unprefixedThumbnailBase(of file: ListedFile) -> URL {
+        let hash = Data("\(file.ref.id.rawValue)\u{0}\(file.share)\u{0}\(file.path)".utf8).sha256Hex
+        let mtime = file.modifiedAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? "na"
+        return thumbnailCacheDirectory.appending(path: "\(hash)-\(file.size)-\(mtime)")
+    }
+
+    /// Leaves for `file` the failure marker builds that grabbed frames through AVFoundation wrote: a
+    /// `.fail` beside the thumbnails, named as the cache names the file's thumbnails, holding nine
     /// attempts with the last one just now, which those builds backed off for a day.
-    func leaveOldRouteFailureMarker(for key: FileThumbnailKey) throws -> URL {
-        let hash = Data("\(key.serverID)\u{0}\(key.share)\u{0}\(key.path)".utf8).sha256Hex
-        let mtime = key.modifiedAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? "na"
-        let marker = thumbnailCacheDirectory.appending(path: "\(hash)-\(key.size)-\(mtime).fail")
+    func leaveOldRouteFailureMarker(for file: ListedFile) throws -> URL {
+        let marker = unprefixedThumbnailBase(of: file).appendingPathExtension("fail")
         try FileManager.default.createDirectory(at: thumbnailCacheDirectory, withIntermediateDirectories: true)
         try Data("9\n\(Int64(environment.now().timeIntervalSince1970))".utf8).write(to: marker)
         return marker
     }
-    /// Leaves for `key` the thumbnail builds before names carried their server wrote: `frame` as a
-    /// `.heic` and a 42-second duration, under the name without the server's prefix.
-    func leaveThumbnailFromBeforeServerNames(for key: FileThumbnailKey, frame: Data) throws {
-        let hash = Data("\(key.serverID)\u{0}\(key.share)\u{0}\(key.path)".utf8).sha256Hex
-        let mtime = key.modifiedAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? "na"
-        let base = thumbnailCacheDirectory.appending(path: "\(hash)-\(key.size)-\(mtime)")
+    /// Leaves for `file` the thumbnail builds before names carried their server wrote: `frame` as a
+    /// `.heic`, or as a `.png` from the builds before that, and a 42-second duration, under the name
+    /// without the server's prefix.
+    func leaveThumbnailFromBeforeServerNames(for file: ListedFile, frame: Data, as pathExtension: String = "heic") throws {
+        let base = unprefixedThumbnailBase(of: file)
         try FileManager.default.createDirectory(at: thumbnailCacheDirectory, withIntermediateDirectories: true)
-        try frame.write(to: base.appendingPathExtension("heic"))
+        try frame.write(to: base.appendingPathExtension(pathExtension))
         try Data("42000".utf8).write(to: base.appendingPathExtension("dur"))
     }
 
     /// Where the world's wall time (`AppEnvironment.now`) starts; the test clock moves it on.
     nonisolated static let wallClockOrigin = Date(timeIntervalSince1970: 1_800_000_000)
     private var lifetime: Task<Void, Never>
-    /// The open player, as the player view holds it.
-    private(set) var player: PlayerViewModel?
+    /// The open player, as the player view holds it. Observable, so `until` wakes when it arrives.
+    var player: PlayerViewModel? { shownPlayer.player }
+    private let shownPlayer = ShownPlayer()
     /// The player view's `.task`, which runs the player's session.
     private var playerSession: Task<Void, Never>?
     /// The `.task`s of the screens on display (see `mount`).
@@ -88,7 +100,8 @@ final class AppWorld {
     /// tasks call them. `signedIn` accounts and `savedSMB` servers (with their passwords) were saved
     /// by an earlier launch; `discovering` are the servers that answer a LAN discovery broadcast.
     /// `avPlayer` is what the device's AVPlayer plays. `savedSettings` are settings blobs an
-    /// earlier build wrote, by key, and `savedDefaults` the user defaults it wrote.
+    /// earlier build wrote, by key, and `savedDefaults` the user defaults it wrote. `savedRuns` are
+    /// the diagnostics files earlier runs left, by file name.
     static func launch(
         signedIn accounts: [(server: FakeJellyfinServer, user: String)] = [],
         savedSMB: [(server: SMBServerData, password: String)] = [],
@@ -97,23 +110,33 @@ final class AppWorld {
         savedDefaults: [String: Any] = [:],
         discovering lanServers: [FakeJellyfinServer] = [],
         launchReveal: LaunchRevealCoverage = .home,
-        avPlayer: AVPlayerSupport = .baseline
+        avPlayer: AVPlayerSupport = .baseline,
+        savedRuns: [String: String] = [:]
     ) async throws -> AppWorld {
-        let suiteName = "AppWorld-\(UUID().uuidString)"
-        let storageDirectory = URL.temporaryDirectory.appending(path: suiteName, directoryHint: .isDirectory)
+        let storageDirectory = URL.temporaryDirectory.appending(path: "AppWorld-\(UUID().uuidString)", directoryHint: .isDirectory)
         let clock = TestClock()
         let origin = clock.now
         let lan = try ScriptedLAN(lanServers)
         let keychain = FakeKeychain()
         let nas = InMemorySMBServer(clock: clock)
         let bonjour = ScriptedBonjour()
-        let thumbnailer = RecordingThumbnailer()
         let engines = EngineLedger()
         let audioSession = RecordingAudioSession()
+        let nowPlayings = NowPlayingLedger()
         let reachability = ScriptedReachability()
         let display = ScriptedDisplay(avPlayer: avPlayer)
-        let defaults = UserDefaults(suiteName: suiteName)!
-        savedDefaults.forEach { defaults.set($1, forKey: $0) }
+        let diagnostics = ScriptedDiagnosticsHandoff()
+        let defaults = InMemoryDefaults(savedDefaults)
+        // The test clock's run, read as wall time: one time line across a relaunch.
+        let now: @Sendable () -> Date = { Self.wallClockOrigin.addingTimeInterval(origin.duration(to: clock.now).fractionalSeconds) }
+        let runs = storageDirectory.appending(path: "Caches/Diagnostics", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: runs, withIntermediateDirectories: true)
+        try savedRuns.forEach { try Data($1.utf8).write(to: runs.appending(path: $0)) }
+        let diagnosticsLog = DiagnosticsLog(
+            directory: runs, exportDirectory: storageDirectory.appending(path: "tmp", directoryHint: .isDirectory),
+            defaults: defaults, clock: clock, now: now
+        )
+        diagnosticsLog.start()
         let environment = AppEnvironment(
             keychain: keychain,
             defaults: defaults,
@@ -121,8 +144,7 @@ final class AppWorld {
             cachesDirectory: storageDirectory.appending(path: "Caches", directoryHint: .isDirectory),
             urlSessionConfiguration: StubHTTPTransport.configuration,
             clock: clock,
-            // The test clock's run, read as wall time: one time line across a relaunch.
-            now: { Self.wallClockOrigin.addingTimeInterval(origin.duration(to: clock.now).fractionalSeconds) },
+            now: now,
             reachability: reachability,
             capabilityProbe: display,
             lanBroadcaster: { _ in lan.broadcast() },
@@ -130,18 +152,20 @@ final class AppWorld {
             smbConnections: nas.connections(),
             browseSMBServices: { bonjour.browse() },
             hdrEligibilityChanges: { display.eligibilityChanges },
-            thumbnailer: thumbnailer,
+            thumbnailer: MediaThumbnailer(),
             makePlaybackEngine: {
                 let engine = engines.make()
                 engine.landsSeeks = true
                 return engine
             },
-            makeNowPlaying: { SpyNowPlaying() },
+            makeNowPlaying: { nowPlayings.make() },
             clientName: "Parallax",
             deviceName: "Scenario Device",
             appVersion: "1.0",
+            appBuild: "1",
             launchReveal: launchReveal,
-            diagnostics: .offline
+            diagnosticsLog: diagnosticsLog,
+            makeDiagnosticsHandoff: diagnostics.listener
         )
 
         savedSettings.forEach { environment.defaults.set($1, forKey: $0) }
@@ -158,11 +182,11 @@ final class AppWorld {
 
         let world = AppWorld(
             environment: environment, servers: accounts.map(\.server) + lanServers, clock: clock,
-            nas: nas, thumbnailer: thumbnailer, engines: engines,
-            audioSession: audioSession, keychain: keychain,
+            nas: nas, engines: engines,
+            audioSession: audioSession, nowPlayings: nowPlayings, keychain: keychain,
             lan: lan, bonjour: bonjour,
-            reachability: reachability, display: display,
-            suiteName: suiteName, storageDirectory: storageDirectory
+            reachability: reachability, display: display, diagnostics: diagnostics,
+            storageDirectory: storageDirectory
         )
         await world.app.bootstrap()
         return world
@@ -170,10 +194,10 @@ final class AppWorld {
 
     private init(
         environment: AppEnvironment, servers: [FakeJellyfinServer], clock: TestClock,
-        nas: InMemorySMBServer, thumbnailer: RecordingThumbnailer,
-        engines: EngineLedger, audioSession: RecordingAudioSession, keychain: FakeKeychain,
+        nas: InMemorySMBServer,
+        engines: EngineLedger, audioSession: RecordingAudioSession, nowPlayings: NowPlayingLedger, keychain: FakeKeychain,
         lan: ScriptedLAN, bonjour: ScriptedBonjour, reachability: ScriptedReachability, display: ScriptedDisplay,
-        suiteName: String,
+        diagnostics: ScriptedDiagnosticsHandoff,
         storageDirectory: URL
     ) {
         let app = AppModel(environment: environment)
@@ -182,20 +206,21 @@ final class AppWorld {
         self.servers = servers
         self.clock = clock
         self.nas = nas
-        self.thumbnailer = thumbnailer
         self.engines = engines
         self.audioSession = audioSession
+        self.nowPlayings = nowPlayings
         self.keychain = keychain
         self.lan = lan
         self.bonjour = bonjour
         self.reachability = reachability
         self.display = display
-        self.suiteName = suiteName
+        self.diagnostics = diagnostics
         self.storageDirectory = storageDirectory
         lifetime = Task { await app.run() }
     }
 
-    /// Quits and cold-launches the app: a new `AppModel` on the same Keychain, defaults and disk.
+    /// Quits and cold-launches the app: a new `AppModel` on the same Keychain, defaults and disk. The
+    /// world is one process, so the retained log stays on the run it started.
     func relaunch() async {
         lifetime.cancel()
         let app = AppModel(environment: environment)
@@ -214,7 +239,6 @@ final class AppWorld {
         lifetime.cancel()
         playerSession?.cancel()
         mounted.forEach { $0.cancel() }
-        UserDefaults().removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: storageDirectory)
     }
 
@@ -261,12 +285,18 @@ final class AppWorld {
     // MARK: - Steps
 
     /// Waits until Home's feed and the library list are on screen. The app loads them by itself
-    /// whenever the sources change; a scenario that changes them waits for its own visible
-    /// difference instead, since this state also holds before the new pass starts.
+    /// whenever the sources change; a scenario that changes them, or relaunches onto a cached feed,
+    /// waits for its own visible difference instead, since this state also holds before the new
+    /// pass lands.
     func openHome(sourceLocation: SourceLocation = #_sourceLocation) async throws {
         try await until({
             self.app.isContentReady && !self.app.libraries.isResolving
-                && !(self.app.home?.needsNetworkLoad ?? false)
+                && self.app.home.map { home in
+                    switch home.state {
+                    case .loaded, .failed: true
+                    case .idle, .loading: false
+                    }
+                } ?? true
         }, sourceLocation: sourceLocation)
     }
 
@@ -289,10 +319,15 @@ final class AppWorld {
         try #require(await app.services.serverStore.sessions.first { $0.id.rawValue == server.id })
     }
 
-    /// Opens one level of an SMB share, as `FileBrowseView` does when it appears.
+    /// Puts one level of a file share on display, as `FileBrowseView` does, and waits for it to open.
     func openFileFolder(_ ref: FileServerRef, share: String, path: String = "") async -> FileBrowseViewModel {
-        let level = app.makeFileBrowse(FileBrowsePath(ref: ref, share: share, path: path))
-        level.isOnScreen = true
+        await openFileFolder(FileBrowsePath(ref: ref, share: share, path: path))
+    }
+
+    /// Puts the level at `path` on display, as a folder tap pushes it, and waits for it to open.
+    func openFileFolder(_ path: FileBrowsePath) async -> FileBrowseViewModel {
+        let level = app.makeFileBrowse(path)
+        mount { await level.appear() }
         await level.open()
         return level
     }
@@ -363,9 +398,8 @@ final class AppWorld {
     private func mountPlayer(sourceLocation: SourceLocation) throws {
         let request = try #require(app.playback.request, "nothing asked the player to open", sourceLocation: sourceLocation)
         let app = app
-        let session = Task { [weak self] in
-            await app.runPlayer(for: request) { self?.player = $0 }
-        }
+        let shownPlayer = shownPlayer
+        let session = Task { await app.runPlayer(for: request) { shownPlayer.player = $0 } }
         playerSession = session
         mount {
             for await shown in Observations({ app.playback.request?.id == request.id }) where !shown {
@@ -441,7 +475,7 @@ final class AppWorld {
         app.playback.dismiss()
         let session = playerSession ?? Task {}
         playerSession = nil
-        player = nil
+        shownPlayer.player = nil
         return session
     }
 
@@ -462,6 +496,17 @@ final class AppWorld {
     func comeOnline() async throws {
         reachability.set(isSatisfied: true)
         try await until { self.app.connectivity.isOnline }
+    }
+
+    /// The network stays up and Low Data Mode turns on or off. Returns once the app has seen it.
+    func lowDataMode(_ on: Bool) async throws {
+        reachability.set(isSatisfied: true, isConstrained: on)
+        try await until { await self.app.services.deviceProfileBuilder.build().maxBitrate == Self.bitrateCeiling(lowData: on) }
+    }
+
+    /// The most the app asks a server to stream, on Low Data Mode or not.
+    nonisolated static func bitrateCeiling(lowData: Bool) -> Bitrate {
+        lowData ? DeviceProfileBuilder.lowDataBitrateCeiling : DeviceProfileBuilder.lanBitrateCeiling
     }
 
     /// The first activation of a cold launch, after the first screens are up.
@@ -502,13 +547,66 @@ final class AppWorld {
         bonjour.fail()
     }
 
+    /// How many Bonjour browses for SMB servers the device is running.
+    var smbBrowses: Int { bonjour.running }
+
+    /// How many Bonjour browses for SMB servers the device was ever asked to start.
+    var smbBrowsesStarted: Int { bonjour.started }
+
     /// The Keychain lost the saved SMB server's password (a device migration, an access-group
     /// change). The account is `ServerStore`'s slot for that server.
     func loseSMBPassword(of ref: FileServerRef) {
         keychain.setAbsent(account: "token-\(ref.id.rawValue)")
     }
 
+    /// The Keychain refuses to delete a server's saved secret (a locked device), so removing the
+    /// server cannot take effect.
+    func keychainRefusesToForget(_ id: ServerID) {
+        keychain.setDeleteError(account: "token-\(id.rawValue)", error: CocoaError(.fileWriteNoPermission))
+    }
+
+    /// The Keychain refuses to save anything (a locked device), until `keychainAcceptsSaves()`.
+    func keychainRefusesSaves() {
+        keychain.setStoreError(CocoaError(.fileWriteNoPermission))
+    }
+
+    func keychainAcceptsSaves() {
+        keychain.setStoreError(nil)
+    }
+
+    /// The Keychain is slow to unlock for the next read of `ref`'s password, until `keychainUnlocks()`.
+    func keychainIsSlowToUnlock(for ref: FileServerRef) {
+        keychainIsSlowToUnlock(for: ref.id)
+    }
+
+    /// The Keychain is slow to unlock for the next read of server `id`'s saved secret, until
+    /// `keychainUnlocks()`.
+    func keychainIsSlowToUnlock(for id: ServerID) {
+        keychain.holdNextRead(account: "token-\(id.rawValue)")
+    }
+
+    func keychainUnlocks() {
+        keychain.releaseHeldRead()
+    }
+
+    /// Whether a Keychain read is waiting for the unlock.
+    var keychainIsUnlocking: Bool { keychain.isHoldingARead }
+
+    /// How many times the saved file server's password has been read.
+    func passwordReads(of ref: FileServerRef) -> Int {
+        keychain.readCalls.filter { $0 == "token-\(ref.id.rawValue)" }.count
+    }
+
     // MARK: - Readable state
+
+    /// The file-server film positions on disk in seconds, by share and path, which a relaunch reads
+    /// back.
+    var savedFilmPositions: [String: Double] {
+        let saved = environment.defaults.dictionary(forKey: "file.resume.v2") as? [String: [String: Double]] ?? [:]
+        return Dictionary(saved.compactMap { key, entry in
+            entry["pos"].map { (String(key.split(separator: "\n").last ?? ""), $0) }
+        }, uniquingKeysWith: { first, _ in first })
+    }
 
     /// The subtitle style on disk, which a relaunch reads back.
     var persistedSubtitleStyle: SubtitleStyle? {
@@ -547,12 +645,12 @@ final class AppWorld {
     /// What the player was asked to open.
     var playRequest: PlayRequest? {
         switch app.playback.request?.target {
-        case .detail(let detail, let session, let fromBeginning):
+        case .detail(let detail, let session):
             guard case .movie(let movie) = detail else { return nil }
             return PlayRequest(
                 item: movie.movie.id.rawValue,
                 server: session.serverName,
-                fromBeginning: fromBeginning,
+                fromBeginning: false,
                 resumeMinutes: Int(movie.movie.userData.playbackPositionTicks / 600_000_000)
             )
         case .itemID(let itemID, let session, let fromBeginning):
@@ -594,55 +692,38 @@ final class AppWorld {
     }
 }
 
-/// A thumbnailer that asks the share for each file's size, as the real one's first read does, so
-/// the share records the file and a refused file fails here as it would there. It counts the grabs
-/// that got that far, fails the first `failingDecodes` of them, and hands back `frame` after that.
-@MainActor
-final class RecordingThumbnailer: Thumbnailing {
-    static let frame = ThumbnailFrame(data: TestFrames.scene, duration: .seconds(42))
-    var failingDecodes = 0
-    /// Set and close it to park every grab after it has been counted. Left nil it adds no
-    /// suspension, which the timing-sensitive scenarios rely on. A grab cancelled while parked
-    /// throws `CancellationError` once released, as the real thumbnailer does.
-    var hold: AsyncGate?
-    private(set) var grabs = 0
-
-    nonisolated func thumbnail(of reader: any RandomAccessReading) async throws -> ThumbnailFrame {
-        _ = try await reader.fileSize
-        return try await grab()
-    }
-
-    private func grab() async throws -> ThumbnailFrame {
-        grabs += 1
-        await hold?.pass()
-        try Task.checkCancellation()
-        if failingDecodes > 0 {
-            failingDecodes -= 1
-            throw UndecodableFrame()
-        }
-        return Self.frame
-    }
-}
-
-/// A decode that failed on the file's content, not on the link.
-struct UndecodableFrame: Error {}
-
 /// Bonjour browsing the scenario drives: every browse starts from what is advertised, then follows
 /// `advertise`.
 private final class ScriptedBonjour: Sendable {
     private struct State {
         var advertised: [String] = []
         var latest: AsyncStream<[String]>.Continuation?
+        var running = 0
+        var started = 0
     }
 
     private let state = Mutex(State())
 
+    /// How many browses are running on the network: started, and not yet ended by their consumer
+    /// or by a failure.
+    var running: Int { state.withLock { $0.running } }
+
+    /// How many browses were ever started.
+    var started: Int { state.withLock { $0.started } }
+
     func browse() -> AsyncStream<[String]> {
         let (stream, continuation) = AsyncStream<[String]>.makeStream()
-        state.withLock {
-            $0.latest = continuation
+        continuation.onTermination = { _ in self.state.withLock { $0.running -= 1 } }
+        // Released outside the lock: a continuation's last release can finish its stream, which
+        // runs the termination handler above.
+        let replaced = state.withLock {
+            defer { $0.latest = continuation }
+            $0.running += 1
+            $0.started += 1
             continuation.yield($0.advertised)
+            return $0.latest
         }
+        _ = replaced
         return stream
     }
 
@@ -654,10 +735,12 @@ private final class ScriptedBonjour: Sendable {
     }
 
     func fail() {
-        state.withLock {
-            $0.latest?.finish()
-            $0.latest = nil
+        let failing = state.withLock {
+            defer { $0.latest = nil }
+            return $0.latest
         }
+        // Outside the lock: finishing runs the stream's termination handler, which takes it.
+        failing?.finish()
     }
 }
 
@@ -687,7 +770,7 @@ private final class ScriptedLAN: Sendable {
 /// `set`.
 private final class ScriptedReachability: ReachabilityMonitoring, Sendable {
     private struct State {
-        var isSatisfied = true
+        var path = ReachabilityState(isSatisfied: true, isConstrained: false)
         var latest: AsyncStream<ReachabilityState>.Continuation?
     }
 
@@ -697,15 +780,17 @@ private final class ScriptedReachability: ReachabilityMonitoring, Sendable {
         let (stream, continuation) = AsyncStream<ReachabilityState>.makeStream()
         state.withLock {
             $0.latest = continuation
-            continuation.yield(ReachabilityState(isSatisfied: $0.isSatisfied, isConstrained: false))
+            continuation.yield($0.path)
         }
         return stream
     }
 
-    func set(isSatisfied: Bool) {
+    /// A path that is up or down, and on Low Data Mode or not. An unsatisfied path reports whatever
+    /// constraint it is given, as the system's does.
+    func set(isSatisfied: Bool, isConstrained: Bool = false) {
         state.withLock {
-            $0.isSatisfied = isSatisfied
-            _ = $0.latest?.yield(ReachabilityState(isSatisfied: isSatisfied, isConstrained: false))
+            $0.path = ReachabilityState(isSatisfied: isSatisfied, isConstrained: isConstrained)
+            _ = $0.latest?.yield($0.path)
         }
     }
 }
@@ -751,31 +836,69 @@ final class RecordingAudioSession: AudioSessionControlling {
 
     /// Armed, parks every `activate()` until opened; the call is logged once it lands.
     let activation = ResolveGate()
+    /// Armed, parks every `deactivate()` until opened; the call is logged once it lands.
+    let deactivation = ResolveGate()
+    private let refuses = Mutex(false)
+
+    /// From now on the system refuses to activate the session, as it does while a call holds it.
+    func refuseActivation() { refuses.withLock { $0 = true } }
 
     func activate() async throws {
         await activation.wait()
+        if refuses.withLock({ $0 }) { throw NSError(domain: NSOSStatusErrorDomain, code: -50) }
         log.withLock { $0.append(.activate) }
     }
-    func deactivate() async { log.withLock { $0.append(.deactivate) } }
-}
-
-private extension DiagnosticsEdge {
-    static let offline = DiagnosticsEdge(
-        sessions: { [] },
-        isEnabled: { true },
-        setEnabled: { _ in },
-        clear: {},
-        export: { DiagnosticsExportFile(fileName: "diagnostics.txt", payload: Data()) },
-        makeHandoffServer: { _ in OfflineHandoffServer() }
-    )
-}
-
-private struct OfflineHandoffServer: DiagnosticsHandoffServing {
-    func start() async throws -> DiagnosticsHandoffServer.Endpoint {
-        throw DiagnosticsHandoffServer.HandoffError.offNetwork
+    func deactivate() async {
+        await deactivation.wait()
+        log.withLock { $0.append(.deactivate) }
     }
-    func waitUntilStopped() async {}
-    func stop() async {}
+}
+
+/// The diagnostics handoff's network listener, as the scenario drives it: a listener binds once it
+/// passes `binding`, whether or not it was stopped first. The gate starts open.
+final class ScriptedDiagnosticsHandoff: Sendable {
+    let binding = AsyncGate()
+    /// Opens once a bound listener is stopped.
+    private let stopped = AsyncGate(open: false)
+    private let listening = Mutex(false)
+    private let served = Mutex<[DiagnosticsExportFile]>([])
+
+    /// Whether a handoff listener is bound to the network.
+    var isListening: Bool { listening.withLock { $0 } }
+    /// Every export a listener was built to serve, in order.
+    var exports: [DiagnosticsExportFile] { served.withLock { $0 } }
+
+    var listener: @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing {
+        { export in
+            self.served.withLock { $0.append(export) }
+            return Listener(handoff: self)
+        }
+    }
+
+    /// The bound listener dies, as one does when the device leaves the network.
+    func loseNetwork() async {
+        listen(false)
+        await stopped.open()
+    }
+
+    fileprivate func listen(_ on: Bool) {
+        listening.withLock { $0 = on }
+    }
+
+    private struct Listener: DiagnosticsHandoffServing {
+        let handoff: ScriptedDiagnosticsHandoff
+
+        func start() async throws -> DiagnosticsHandoffServer.Endpoint {
+            await handoff.binding.pass()
+            handoff.listen(true)
+            return DiagnosticsHandoffServer.Endpoint(url: URL(filePath: "/handoff"), hostAndPort: "phone.local:1/token")
+        }
+        func waitUntilStopped() async { await handoff.stopped.pass() }
+        func stop() async {
+            handoff.listen(false)
+            await handoff.stopped.open()
+        }
+    }
 }
 
 extension AppWorld {
@@ -787,6 +910,11 @@ extension AppWorld {
         FileServerRef(id: ServerStore.webDAVServerID(address: data.address), data: .webdav(data))
     }
     nonisolated static let mkvBytes = Data([0x1A, 0x45, 0xDF, 0xA3] + Array(repeating: 0, count: 60))
+    /// An 11-second h264/aac MKV with a picture to grab.
+    nonisolated static func film() throws -> Data {
+        try Data(contentsOf: try #require(Bundle.module.url(forResource: "Fixtures/text-subtitles-short", withExtension: "mkv")))
+    }
+    nonisolated static let filmLength = Duration.seconds(11)
     /// A complete h264/aac MP4: the shape AVPlayer plays directly.
     nonisolated static let mp4Bytes = ISOBMFFFixtures.mp4(traks: [
         ISOBMFFFixtures.trak(stsdEntries: ["avc1"], handler: "vide"),

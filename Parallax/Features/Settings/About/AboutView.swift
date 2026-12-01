@@ -1,4 +1,5 @@
 import SwiftUI
+import ParallaxFeatures
 
 /// The About screen — a normal pushed settings sub-screen carrying everything the licenses require
 /// the shipped binary itself to say: the GPLv3 identity + source pointer for Parallax, the
@@ -7,6 +8,8 @@ import SwiftUI
 /// URLs are plain text on purpose — tvOS has no browser, and the same rows must read identically
 /// on both platforms.
 struct AboutView: View {
+    let versionText: String
+
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             aboutGroup
@@ -29,7 +32,7 @@ struct AboutView: View {
             SettingsRowLabel(
                 systemImage: "app.badge.checkmark",
                 title: "Version",
-                value: AppInfo.versionText
+                value: versionText
             )
             NavigationLink(value: SettingsView.Route.license(.parallax)) {
                 SettingsRowLabel(
@@ -71,12 +74,12 @@ struct AboutView: View {
                 + "the repository with standard tooling, which satisfies the LGPL relink requirement."
         ) {
             ForEach(Acknowledgement.all) { entry in
-                if entry.license != nil {
+                if entry.opensLicense {
                     NavigationLink(value: SettingsView.Route.license(entry)) {
                         row(for: entry)
                     }
                     .tvListRowButton()
-                    .accessibilityHint("Shows the full license text")
+                    .accessibilityHint(Acknowledgement.opensLicenseHint)
                 } else {
                     row(for: entry)
                 }
@@ -87,8 +90,8 @@ struct AboutView: View {
     private func row(for entry: Acknowledgement) -> some View {
         SettingsRowLabel(
             title: entry.name,
-            subtitle: "\(entry.licenseName) · \(entry.url)",
-            accessory: entry.license == nil ? .none : .chevron
+            subtitle: entry.rowSubtitle,
+            accessory: entry.opensLicense ? .chevron : .none
         )
     }
 }
@@ -119,10 +122,10 @@ struct LicenseTextView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            Text("\(entry.name) · \(entry.role)")
+            Text(entry.licenseHeading)
                 .font(.rowTitle)
                 .foregroundStyle(Color.label)
-            Text("\(entry.url) · \(entry.license?.displayName ?? entry.licenseName)")
+            Text(entry.licenseSource)
                 .font(.rowSubtitle)
                 .foregroundStyle(Color.secondaryLabel)
         }
@@ -163,11 +166,11 @@ struct LicenseTextView: View {
 #if DEBUG
 #if os(tvOS)
 #Preview("About (tvOS)", traits: .fixedLayout(width: 1920, height: 1080)) {
-    NavigationStack { AboutView() }.screenFloor()
+    NavigationStack { AboutView(versionText: "Parallax 1.0 (1)") }.screenFloor()
 }
 #else
 #Preview("About (iOS)", traits: .fixedLayout(width: 540, height: 980)) {
-    NavigationStack { AboutView() }.screenFloor()
+    NavigationStack { AboutView(versionText: "Parallax 1.0 (1)") }.screenFloor()
 }
 #endif
 

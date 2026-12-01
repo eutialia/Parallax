@@ -51,4 +51,15 @@ public struct SourceReading: Sendable {
         self.sessions = sessions
         self.servers = servers
     }
+
+    /// Jellyfin servers with a saved row but no live session: the token couldn't be rebuilt at
+    /// launch (its Keychain slot lost or unreadable) or the server rejected it (`invalidateSession`).
+    /// Settings lists them as signed out; signing in again heals the row in place, since the server
+    /// id is deterministic and `add` replaces it.
+    public var signedOutJellyfinServers: [PersistedServer] {
+        servers.filter { server in
+            guard case .jellyfin = server.kind else { return false }
+            return !sessions.contains { $0.id == server.id }
+        }
+    }
 }

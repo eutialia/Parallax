@@ -43,6 +43,7 @@ struct MinimumServerVersionScenarios {
         await quickConnect.consume(serverURLInput: login.serverURLInput)
 
         #expect(quickConnect.uiState == .failure(Self.refusal))
+        #expect(quickConnect.statusText == Self.refusal)
         #expect(await world.serverRows() == [])
     }
 }

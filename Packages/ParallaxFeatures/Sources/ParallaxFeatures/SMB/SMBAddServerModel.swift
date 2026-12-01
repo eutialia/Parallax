@@ -32,7 +32,34 @@ public final class SMBAddServerModel {
 
     /// Host is required; the account is optional (blank = guest, per the handoff footer).
     public var canConnect: Bool {
-        !host.trimmingCharacters(in: .whitespaces).isEmpty && !isConnecting
+        !Self.host(from: host).isEmpty && !isConnecting
+    }
+
+    /// The form's one button: Connect, or Cancel while connecting.
+    public var primaryTitle: String { isConnecting ? "Cancel" : "Connect" }
+    /// Off only while idle with no host: never while connecting, where it is the way out.
+    public var isPrimaryEnabled: Bool { isConnecting || canConnect }
+
+    public func primaryAction() {
+        if isConnecting { cancelConnect() } else { connect() }
+    }
+
+    /// The return key on the last field: connects when the form is complete.
+    public func submitIfReady() {
+        guard canConnect else { return }
+        connect()
+    }
+
+    public var shareRows: [ShareRow] { ShareRow.rows(live: discoveredShares, picked: selectedShares) }
+    public var addButtonTitle: String { ShareRow.addTitle(picked: selectedShares.count, noun: "share") }
+    public var canSave: Bool { !selectedShares.isEmpty && !isSaving }
+
+    /// The host as typed, without the spaces around it, an `smb://` scheme or a trailing slash.
+    nonisolated static func host(from text: String) -> String {
+        var host = text.trimmingCharacters(in: .whitespaces)
+        if host.lowercased().hasPrefix("smb://") { host = String(host.dropFirst("smb://".count)) }
+        while host.hasSuffix("/") { host.removeLast() }
+        return host
     }
 
     private let listShares: @Sendable (SMBCredentials) async throws -> [OfferedShare]
@@ -75,20 +102,30 @@ public final class SMBAddServerModel {
     /// The SMB hosts Bonjour sees, for the form's picker rows.
     public var discoveredServers: [SMBDiscoveredServer] { discovery.discovered }
 
-    /// Browses while the form is up; ending the calling task stops the browse. A browse that ended
-    /// while the scene was away (the browser failed) starts again on the next activation.
+    /// The hosts Bonjour sees, offered above the form's fields.
+    public var discoveredGroup: RowGroup<SMBDiscoveredServer>? {
+        RowGroup(title: "Discovered", rows: discoveredServers)
+    }
+
+    /// Fills the form with a host Bonjour found.
+    public func pick(_ server: SMBDiscoveredServer) {
+        host = server.host
+    }
+
+    /// Browses while the form is up; ending the calling task stops the browse. Each activation
+    /// starts the browse afresh, so one that failed while the scene was away runs again.
     public func discoverServers() async {
         var seen = lifecycle.activations
         discovery.start()
         defer { discovery.stop() }
         for await count in Observations({ self.lifecycle.activations }) where count != seen {
             seen = count
-            discovery.start()
+            discovery.restart()
         }
     }
 
     public func connect() {
-        let trimHost = host.trimmingCharacters(in: .whitespaces)
+        let trimHost = Self.host(from: host)
         let trimUser = username.trimmingCharacters(in: .whitespaces)
 
         connectionError = nil
@@ -120,7 +157,7 @@ public final class SMBAddServerModel {
                 // Password + domain are left as typed: those are exactly what the connection used.
                 host = trimHost
                 username = trimUser
-                discoveredShares = shares
+                discoveredShares = ShareRow.byName(shares)
                 selectedShares = []
                 saveError = nil
                 showShareSelector = true
@@ -165,7 +202,7 @@ public final class SMBAddServerModel {
     /// Saves the server with the chosen shares and re-routes: a first source saved while logged
     /// out moves the app onto SMB-only home. Returns whether it saved.
     public func save() async -> Bool {
-        guard !selectedShares.isEmpty, !isSaving else { return false }
+        guard canSave else { return false }
         isSaving = true
         saveError = nil
         do {

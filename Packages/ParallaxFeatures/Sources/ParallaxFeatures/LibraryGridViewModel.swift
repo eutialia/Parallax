@@ -33,14 +33,55 @@ public final class LibraryGridViewModel {
     private var refresh = Refresh.idle
     /// True while a sort/filter change is in flight but stale items are still shown.
     public var isRefreshing: Bool { if case .reloading = refresh { true } else { false } }
-    /// Bumped only after a successful reset fetch — drives grid crossfade without O(n) ID scans.
-    private(set) var refreshGeneration: UInt = 0
     /// Non-blocking error when a sort/filter refresh fails but stale items remain visible.
     public var refreshErrorMessage: String? { if case .failed(let message) = refresh { message } else { nil } }
     public private(set) var availableGenres: [String] = []
     /// True while the genre list is in flight on first load — drives the placeholder
     /// row so the grid below doesn't shift when genres arrive.
     public private(set) var isLoadingGenres: Bool = false
+
+    /// What the grid's screen shows.
+    public enum Phase: Equatable {
+        /// The full-screen placeholder of the very first load, while the genres are still in
+        /// flight. A later sort or genre change keeps the controls on screen instead.
+        case placeholder
+        case failed(title: String, message: String)
+        /// Loaded, and nothing in it.
+        case empty(title: String, message: String)
+        /// The grid. `awaitingFirstPage` while a reload with no items to keep is in flight.
+        case grid(awaitingFirstPage: Bool)
+    }
+
+    public var phase: Phase {
+        guard items.isEmpty else { return .grid(awaitingFirstPage: false) }
+        switch state {
+        case .idle:
+            return .placeholder
+        case .loading:
+            return isLoadingGenres ? .placeholder : .grid(awaitingFirstPage: true)
+        case .failed(let message):
+            return .failed(title: "Couldn't load \(title)", message: message)
+        case .loaded:
+            if isRefreshing { return .grid(awaitingFirstPage: false) }
+            let message = selectedGenre == nil
+                ? "There's nothing in \(title) yet."
+                : "Nothing in \(title) matches the current genre."
+            return .empty(title: "No Items", message: message)
+        }
+    }
+
+    /// Whether the sort and genre controls show in the content, where Apple TV keeps them. A grid
+    /// a genre emptied keeps them, or nothing on screen could clear the genre.
+    public var showsControls: Bool {
+        switch phase {
+        case .grid: true
+        case .empty: selectedGenre != nil
+        case .placeholder, .failed: false
+        }
+    }
+
+    /// The library's name, or the server's for a Favorites section.
+    public let title: String
 
     /// Showing the blocking full-screen failure with no items — the state an offline→online
     /// recovery should re-`load()`. The refresh-error *banner* (`refreshErrorMessage`, stale
@@ -79,6 +120,10 @@ public final class LibraryGridViewModel {
     // (`vm.selectedGenre`, `vm.sortField`, `vm.sortDirection`) instead of hand-rolling
     // `Binding(get:set:)` per call site. Each setter writes back through `setSort`/`setFilter`, so
     // the refetch happens; each getter reads the stored value, so `@Observable` tracks it.
+    public var genreMenu: GenreMenu { GenreMenu(genres: availableGenres, selected: selectedGenre, isLoading: isLoadingGenres) }
+
+    public var sortMenu: LibrarySortMenu { LibrarySortMenu(library: sort) }
+
     public var selectedGenre: String? {
         // One genre at a time — a title can carry several, so this is "show me everything tagged X",
         // not a mutually-exclusive bucket. nil clears the filter.
@@ -107,7 +152,7 @@ public final class LibraryGridViewModel {
     private var genreTask: Task<Void, Never>?
     /// Monotonic token so only the latest reset fetch may mutate refresh UI state.
     private var fetchGeneration: UInt = 0
-    private let repo: any MediaRepository
+    private let repo: LibraryRepository
     /// Which source this grid is browsing. A grid is always single-server, so it ignores user-data
     /// broadcasts from any other source — matching on `itemID` alone would let a favorite toggled on
     /// one server repaint (or, in a Favorites scope, REMOVE) a same-id row from another. Jellyfin
@@ -122,7 +167,8 @@ public final class LibraryGridViewModel {
     ///     coordinator that opens several grids on an already-chosen sort (the Favorites wall)
     ///     gets exactly one fetch per grid, on that sort.
     init(
-        repo: any MediaRepository,
+        repo: LibraryRepository,
+        title: String,
         source: MediaSourceID,
         scope: LibraryScope,
         userDataActions: UserDataActions,
@@ -130,6 +176,7 @@ public final class LibraryGridViewModel {
         filter: ItemFilter = ItemFilter()
     ) {
         self.repo = repo
+        self.title = title
         self.source = source
         self.scope = scope
         self.sort = sort
@@ -204,7 +251,13 @@ public final class LibraryGridViewModel {
         }
     }
 
-    public func loadMore() async {
+    /// A tile came on screen. The last one fetches the next page, so the grid pages as it scrolls.
+    public func tileAppeared(_ item: Item) async {
+        guard item.id == items.last?.id else { return }
+        await loadMore()
+    }
+
+    private func loadMore() async {
         guard !isLoadingMore, !isRefreshing, cursor != nil, state == .loaded else { return }
         isLoadingMore = true
         await fetchPage(reset: false)
@@ -272,7 +325,6 @@ public final class LibraryGridViewModel {
 
                 if reset {
                     items = page.items
-                    refreshGeneration &+= 1
                 } else {
                     items.append(contentsOf: page.items)
                 }

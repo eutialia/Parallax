@@ -7,8 +7,7 @@ public protocol JellyfinLibraryClientFactory: Sendable {
 public actor DefaultJellyfinLibraryClientFactory: JellyfinLibraryClientFactory {
     private let identityProvider: DeviceIdentityProvider
     private let onTokenRejected: @Sendable (Session) -> Void
-    /// The transport clients built here run on. Defaulted to `.default` so production is
-    /// unchanged; tests hand in a configuration carrying a stub `URLProtocol`.
+    /// The transport clients built here run on.
     private let sessionConfiguration: URLSessionConfiguration
 
     /// - Parameter onTokenRejected: invoked with the session whose access token the server

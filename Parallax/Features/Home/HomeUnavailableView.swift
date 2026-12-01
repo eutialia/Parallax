@@ -1,4 +1,5 @@
 import SwiftUI
+import ParallaxFeatures
 
 /// Home's no-Jellyfin state. The Home feed — hero, Continue Watching, Next Up,
 /// recommendations — is a Jellyfin feature, so a config with only SMB / local /
@@ -12,9 +13,9 @@ import SwiftUI
 struct HomeUnavailableView: View {
     var body: some View {
         StatusStateView(
-            title: "No Home Feed",
+            title: HomeScreen.unavailableTitle,
             systemImage: "house",
-            message: "Home highlights like Continue Watching and Next Up come from a Jellyfin server. Browse your other libraries from the Library section."
+            message: HomeScreen.unavailableMessage
         )
     }
 }
