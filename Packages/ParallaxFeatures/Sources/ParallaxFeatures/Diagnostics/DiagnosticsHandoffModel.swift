@@ -7,21 +7,16 @@ import ParallaxCore
 @Observable
 @MainActor
 public final class DiagnosticsHandoffModel {
-    public enum Phase {
+    public enum Phase: Equatable {
         case starting
-        case serving(DiagnosticsHandoffServer.Endpoint)
+        /// `address` is what to type into a browser. The `http://` stays: a bare `host:port` typed
+        /// into Safari's unified address bar can be taken for a search term, and a search result is
+        /// a much worse dead end than seven extra characters.
+        case serving(address: String)
         case failed(String)
     }
 
     public private(set) var phase = Phase.starting
-
-    /// The address to type into a browser while serving. The `http://` stays: a bare `host:port`
-    /// typed into Safari's unified address bar can be taken for a search term, and a search result
-    /// is a much worse dead end than seven extra characters.
-    public var address: String? {
-        guard case .serving(let endpoint) = phase else { return nil }
-        return "http://\(endpoint.hostAndPort)"
-    }
 
     public var footer: String {
         guard case .serving = phase else { return "Both devices must be on the same network." }
@@ -56,7 +51,7 @@ public final class DiagnosticsHandoffModel {
             try await withTaskCancellationHandler {
                 let endpoint = try await server.start()
                 guard !Task.isCancelled else { return }
-                phase = .serving(endpoint)
+                phase = .serving(address: "http://\(endpoint.hostAndPort)")
                 await server.waitUntilStopped()
                 // Only a stop with the screen still up means the listener died and the address
                 // on screen leads nowhere.

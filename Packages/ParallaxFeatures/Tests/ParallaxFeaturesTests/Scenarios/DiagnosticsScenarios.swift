@@ -229,22 +229,19 @@ struct DiagnosticsScenarios {
         await screen.value
 
         #expect(!world.diagnostics.isListening)
-        guard case .starting = handoff.phase else {
-            Issue.record("the screen left mid-start but shows \(handoff.phase)")
-            return
-        }
+        #expect(handoff.phase == .starting)
     }
 
     @Test("While it serves, the handoff screen shows the address to type and says leaving stops it")
     func handoffShowsItsAddress() async throws {
         let world = try await AppWorld.launch()
         let handoff = world.app.makeDiagnosticsHandoff()
-        #expect(handoff.address == nil)
+        #expect(handoff.phase == .starting)
         #expect(handoff.footer == "Both devices must be on the same network.")
 
         world.mount { await handoff.run() }
 
-        try await world.until { handoff.address == "http://phone.local:1/token" }
+        try await world.until { handoff.phase == .serving(address: "http://phone.local:1/token") }
         #expect(handoff.footer == "Both devices must be on the same network. This stops as soon as you leave this screen.")
     }
 
@@ -257,8 +254,7 @@ struct DiagnosticsScenarios {
 
         await world.diagnostics.loseNetwork()
 
-        try await world.until { if case .failed("Lost the network connection") = handoff.phase { true } else { false } }
-        #expect(handoff.address == nil)
+        try await world.until { handoff.phase == .failed("Lost the network connection") }
         #expect(handoff.footer == "Both devices must be on the same network.")
     }
 
@@ -268,7 +264,7 @@ struct DiagnosticsScenarios {
         let handoff = world.app.makeDiagnosticsHandoff()
 
         world.mount { await handoff.run() }
-        try await world.until { handoff.address != nil }
+        try await world.until { if case .serving = handoff.phase { true } else { false } }
 
         let served = try #require(world.diagnostics.exports.first)
         #expect(served.fileName == "Parallax-Diagnostics-20270115-080000.txt")
