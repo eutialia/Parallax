@@ -61,21 +61,46 @@ struct SMBArtworkScenarios {
         #expect(world.requestedFiles == ["Heat.mp4"])
     }
 
-    @Test("a grab whose reads stall gives up at its deadline, and its file is remembered as failed, so the next visit reads nothing")
-    func stalledGrabGivesUpAtItsDeadline() async throws {
+    @Test("a grab whose share stops answering fails at the share's 20-second deadline as the link's fault, so its file is not remembered as failed and the next visit grabs it")
+    func silentShareGrabIsNotBlamed() async throws {
         let (world, provider, heat, ref) = try await Self.openHeat()
-        // The pool sweeps its idle connections 30 s after the folder's sign-in: a second later, the
-        // grab's own 30 s deadline is the one due then.
-        world.clock.advance(by: .seconds(1))
         let listed = await world.nas.operationGate.arrivalCount
         await world.nas.operationGate.close()
 
-        let tile = Task { await provider.artwork(for: heat, ref: ref, sidecar: nil) }
+        async let tile = provider.artwork(for: heat, ref: ref, sidecar: nil)
         await world.nas.operationGate.awaitArrivals(listed + 1)
-        try await world.clock.waitForSleep(dueIn: .seconds(30))
-        world.clock.advance(by: .seconds(30))
-        let artwork = await tile.value
+        try await world.clock.waitForSleep(dueIn: .seconds(20))
+        #expect(world.clock.pendingSleeps.first == .seconds(20), "something can end the grab before the share's deadline")
+        world.clock.advance(by: .seconds(20))
+        let artwork = await tile
         await world.nas.operationGate.open()
+        let nextVisit = await provider.artwork(for: heat, ref: ref, sidecar: nil)
+
+        #expect(Self.frame(of: artwork) == "none")
+        #expect(Self.frame(of: nextVisit) == "picture")
+    }
+
+    @Test("a grab whose reads each answer in time but which is still going at its 30-second ceiling gives up there, and its file is remembered as failed, so the next visit reads nothing")
+    func slowGrabGivesUpAtItsCeiling() async throws {
+        let (world, provider, heat, ref) = try await Self.openHeat()
+        // The pool sweeps its idle connections 30 s after the folder's sign-in: a second later, the
+        // grab's own 30 s ceiling is the one due then.
+        world.clock.advance(by: .seconds(1))
+        let read = await world.nas.fileGate.arrivalCount
+        await world.nas.fileGate.close()
+
+        let tile = Task { await provider.artwork(for: heat, ref: ref, sidecar: nil) }
+        await world.nas.fileGate.awaitArrivals(read + 1)
+        try await world.clock.waitForSleep(dueIn: .seconds(30))
+        world.clock.advance(by: .seconds(15))
+        let asked = await world.nas.operationGate.arrivalCount
+        await world.nas.operationGate.close()
+        await world.nas.fileGate.open()
+        await world.nas.operationGate.awaitArrivals(asked + 1)
+        try await world.clock.waitForSleep(dueIn: .seconds(15))
+        world.clock.advance(by: .seconds(15))
+        await world.nas.operationGate.open()
+        let artwork = await tile.value
         let reads = world.nas.readPaths.count
         let nextVisit = await provider.artwork(for: heat, ref: ref, sidecar: nil)
 

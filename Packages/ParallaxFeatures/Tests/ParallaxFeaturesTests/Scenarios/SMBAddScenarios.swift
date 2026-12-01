@@ -127,7 +127,7 @@ struct SMBAddScenarios {
         #expect(world.app.router.destination == .login)
     }
 
-    @Test("a host that never answers ends the connect at the 30-second watchdog with a timeout error")
+    @Test("a host that never answers ends the connect at the sign-in's 20-second deadline, saying it couldn't connect")
     func silentHostTimesOut() async throws {
         let world = try await AppWorld.launch()
         let add = world.app.makeSMBAddServer()
@@ -136,13 +136,13 @@ struct SMBAddScenarios {
         add.host = "nas.local"
         add.connect()
         await world.nas.connectGate.awaitArrivals()
-        try await world.clock.waitForSleep(dueIn: .seconds(30))
-        #expect(world.clock.pendingSleeps.first == .seconds(30), "something can end the connect before the watchdog")
+        try await world.clock.waitForSleep(dueIn: .seconds(20))
+        #expect(world.clock.pendingSleeps.first == .seconds(20), "something can end the connect before the sign-in's deadline")
         #expect(add.isConnecting)
-        world.clock.advance(by: .seconds(30))
+        world.clock.advance(by: .seconds(20))
         try await world.until { !add.isConnecting }
 
-        #expect(add.connectionError == "Timed out after 30 s (stage: listing-shares).")
+        #expect(add.connectionError == "Couldn't connect to nas.local. Check the host and credentials.")
         #expect(!add.showShareSelector)
         await world.nas.connectGate.open()
     }

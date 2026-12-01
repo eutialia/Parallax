@@ -10,10 +10,14 @@ import ParallaxFileBrowse
 ///
 /// A scenario scripts what its folders list and its files hold, makes a request fail, or holds
 /// requests at a gate, and reads back what was asked of it: sign-ins, the connections the app
-/// keeps open, and every listing, open and read.
+/// keeps open, and every listing, open and read. A request held at a gate meets the real
+/// connection's deadline on `clock`: `smbRequestDeadline` after it was asked, a sign-in fails as
+/// `timedOut`, and any other request closes its connection, failing every request on it as
+/// `timedOut`. That deadline outlives a caller who stopped waiting, except a sign-in's, whose
+/// connection closes with the caller.
 public final class InMemorySMBServer: SMBServer, Sendable {
 
-    /// The clock a sign-in's latency is counted on.
+    /// The clock a sign-in's latency and every request's deadline are counted on.
     public let clock: TestClock
 
     public init(clock: TestClock) {
@@ -45,7 +49,7 @@ public final class InMemorySMBServer: SMBServer, Sendable {
     /// Every listing, size and read passes here once signed in. Closed, it is a server that
     /// stopped answering, except that a file still opens. A file's requests waiting here fail as
     /// cancelled when it is released, and every request on a connection fails as `connectionLost`
-    /// when the connection closes.
+    /// when the connection closes, or as `timedOut` at a held request's deadline.
     public let operationGate = AsyncGate()
     /// Every size request and read of a file passes here after `operationGate`. Closed, files stop
     /// answering while folders still list.
@@ -146,7 +150,12 @@ public final class InMemorySMBServer: SMBServer, Sendable {
     package func signIn(_ credentials: SMBCredentials, share: String) async throws -> any SMBServerConnection {
         state.withLock { $0.signInsWaiting += 1 }
         defer { state.withLock { $0.signInsWaiting -= 1 } }
-        try await pass(connectGate)
+        let waiter = InMemoryWaiter()
+        let deadline = InMemoryDeadline(at: clock.now.advanced(by: smbRequestDeadline), on: clock) {
+            waiter.finish(.failure(FileShareError.timedOut))
+        }
+        defer { deadline.stop() }
+        try await pass(connectGate, into: waiter, deadline: deadline)
         let (accepted, latency): (Bool, Duration) = state.withLock { state in
             state.signIns += 1
             return (state.password.map { $0 == credentials.password } ?? true, state.latencyByHost[credentials.host] ?? .zero)
@@ -168,10 +177,12 @@ public final class InMemorySMBServer: SMBServer, Sendable {
         state.withLock { $0.openFiles += change }
     }
 
-    /// Passes `gate`, or throws when the caller is cancelled while it waits there.
-    func pass(_ gate: AsyncGate, into waiter: InMemoryWaiter = InMemoryWaiter()) async throws {
+    /// Passes `gate`, or throws when the caller is cancelled while it waits there. Held at the
+    /// gate, the request starts `deadline`, which the gate opening stops.
+    func pass(_ gate: AsyncGate, into waiter: InMemoryWaiter, deadline: InMemoryDeadline) async throws {
         Task {
-            await gate.pass()
+            await gate.pass { deadline.start() }
+            deadline.stop()
             waiter.finish(.success(()))
         }
         try await waiter.value()
@@ -277,10 +288,12 @@ private final class InMemoryConnection: SMBServerConnection {
         return counted
     }
 
-    /// Waits at each gate in turn, then answers. `file`'s release ends the wait as cancelled.
+    /// Waits at each gate in turn, then answers. `file`'s release ends the wait as cancelled, and
+    /// the request's deadline, `smbRequestDeadline` after it was asked, ends the connection.
     func answer<Value: Sendable>(
         through gates: [AsyncGate], for file: InMemoryRequests? = nil, _ body: @Sendable () throws -> Value
     ) async throws -> Value {
+        let due = server.clock.now.advanced(by: smbRequestDeadline)
         do {
             for gate in gates {
                 let waiter = InMemoryWaiter()
@@ -288,7 +301,8 @@ private final class InMemoryConnection: SMBServerConnection {
                 defer { requests.leave(onConnection) }
                 let onFile = try file?.enter(waiter)
                 defer { onFile.map { file?.leave($0) } }
-                try await server.pass(gate, into: waiter)
+                let deadline = InMemoryDeadline(at: due, on: server.clock) { self.end(.timedOut) }
+                try await server.pass(gate, into: waiter, deadline: deadline)
             }
             guard isOpen else { throw FileShareError.connectionLost }
             return try body()
@@ -415,6 +429,43 @@ final class InMemoryWaiter: Sendable {
         } onCancel: {
             finish(.failure(CancellationError()))
         }
+    }
+}
+
+/// What happens to a request held at a gate at its deadline. Started when the request is held and
+/// stopped when it is answered or dropped, whichever comes first.
+final class InMemoryDeadline: Sendable {
+    private struct State {
+        var timer: Task<Void, Never>?
+        var stopped = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let due: TestClock.Instant
+    private let clock: TestClock
+    private let expired: @Sendable () -> Void
+
+    init(at due: TestClock.Instant, on clock: TestClock, expired: @escaping @Sendable () -> Void) {
+        self.due = due
+        self.clock = clock
+        self.expired = expired
+    }
+
+    func start() {
+        state.withLock { state in
+            guard !state.stopped, state.timer == nil else { return }
+            state.timer = Task { [due, clock, expired] in
+                guard (try? await clock.sleep(until: due)) != nil else { return }
+                expired()
+            }
+        }
+    }
+
+    func stop() {
+        state.withLock { state in
+            state.stopped = true
+            return state.timer
+        }?.cancel()
     }
 }
 
