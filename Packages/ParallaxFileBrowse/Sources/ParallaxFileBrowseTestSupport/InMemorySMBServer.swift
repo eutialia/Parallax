@@ -55,6 +55,7 @@ public final class InMemorySMBServer: SMBServer, Sendable {
 
     private struct State {
         var signIns = 0
+        var signInsWaiting = 0
         var openConnections = 0
         var openFiles = 0
         var latencyByHost: [String: Duration] = [:]
@@ -76,6 +77,9 @@ public final class InMemorySMBServer: SMBServer, Sendable {
 
     /// Sign-ins attempted, refused ones included. A request served by a kept connection adds none.
     public var signIns: Int { state.withLock { $0.signIns } }
+    /// Sign-ins held at `connectGate` whose caller still waits. A caller that stops waiting
+    /// closes its connection, so the server sees it go.
+    public var signInsWaiting: Int { state.withLock { $0.signInsWaiting } }
     /// Connections signed in and not yet closed, from either end.
     public var openConnections: Int { state.withLock { $0.openConnections } }
     /// Files open and not yet released, on connections still open.
@@ -140,6 +144,8 @@ public final class InMemorySMBServer: SMBServer, Sendable {
     }
 
     package func signIn(_ credentials: SMBCredentials, share: String) async throws -> any SMBServerConnection {
+        state.withLock { $0.signInsWaiting += 1 }
+        defer { state.withLock { $0.signInsWaiting -= 1 } }
         try await pass(connectGate)
         let (accepted, latency): (Bool, Duration) = state.withLock { state in
             state.signIns += 1
