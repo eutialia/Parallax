@@ -9,8 +9,8 @@ This file holds only what you would get wrong without being told. Workflow lives
 ## Repository notes
 
 - `Parallax/` is the only place `#if os(...)` is allowed.
-- After a clone, recreate the gitignored `Config/Signing.local.xcconfig`, which holds the real team, and run `git config core.hooksPath .githooks`.
-- `DESIGN.md` is the design system. Code comments cite it as law; read it before touching visuals.
+- After a clone, recreate the gitignored `Config/Signing.local.xcconfig`, which holds the real team, and run `git config core.hooksPath .githooks`. A new worktree needs the file copied in too, or the app won't build.
+- `DESIGN.md` is behind the code. Code comments still cite it; where it and the code disagree, the code wins, and Eutialia settles what the code doesn't.
 
 ## Invariants
 
@@ -19,7 +19,7 @@ This file holds only what you would get wrong without being told. Workflow lives
 - **Logic leaves the views.** A view's `.task`, `.onChange` or button calls one method on `AppModel` or a feature model; the flow itself lives in `ParallaxFeatures`. Anything that touches the network, disk, keychain, clock or hardware reaches the package only through `AppEnvironment`, so `AppWorld` can fake it. `scripts/check-edges-through-environment.sh` rejects a direct read of the wall clock, `UserDefaults.standard`, a shared session, the process or the locale.
 - **Navigation shape.** iPad is a `TabView` with `.sidebarAdaptable` and `TabSection`. iPhone is a bottom `TabView`. Drill-downs use `NavigationStack`. Never a `NavigationSplitView` at the root.
 - **Tab structure keys on `userInterfaceIdiom`; content layout keys on the screen.** A phone-idiom `TabView` draws a tab bar even on the iPhone Duo's regular × regular inner display, so the sidebar branch stays on idiom. Content forms (`appIdiom`) go regular only when both size classes are regular: large iPhones report regular width in landscape, and a width-only branch turns them into an iPad. Player control sizes stay on idiom so they hold steady across a fold.
-- **Every package is tested at its ends.** An end is a call the app or ParallaxFeatures makes into a package. A behavior is one case that enters at an end and fakes only what lies outside the repo: a server, a share, the clock, the disk, and what the device reports. A pure decision gets a property test, internal or not, in a file named `…Properties.swift`. An example test of an internal is allowed only for a real input no case at an end can produce; its file opens with `// No end reaches:` and names that input. `scripts/check-tests-at-the-ends.sh` enforces this for the packages it lists, in pre-commit and CI; a package joins the list once it passes.
+- **Every package is tested at its ends.** An end is a call the app or ParallaxFeatures makes into a package. A behavior is one case that enters at an end and fakes only what lies outside the repo: a server, a share, the clock, the disk, and what the device reports. A pure decision gets a property test, internal or not, in a file named `…Properties.swift`. An example test of an internal is allowed only for a real input no case at an end can produce; its file opens with `// No end reaches:` and names that input. `scripts/check-tests-at-the-ends.sh` enforces this for every package and `ParallaxTests`, in pre-commit and CI. A fake is held to the real thing by contract cases that run against both: Samba for the SMB fake, a real Jellyfin for the Jellyfin fake. Anything a fake starts doing, a limit included, gets a contract case, or a scenario can assert what no user sees.
 - **Views decide nothing a user reads.** What a control says, its fallback, its accessibility label, and whether it shows or is enabled come from a model in `ParallaxFeatures`, so a scenario asserts them. A view keeps layout, motion, and focus. `scripts/view-reads.sh` lists, by the compiler's index, every package value and method the app reads that no test reaches; a read not in `scripts/view-reads-baseline.txt` fails it, and so does a listed one a test now reaches.
 - **Subtitles render what the author wrote.** App styling is an opt-in override, default off. Colors and positions are kept; fonts are the acceptable loss. Noto is the only font source, bundled; never a system-font fallback.
 
@@ -30,7 +30,7 @@ Before writing or reviewing code in an area, read its skill. In review, scope ea
 - SwiftUI views and modifiers: `swiftui-pro`.
 - async/await, actors, `Sendable`, `AsyncStream`: `swift-concurrency-pro`.
 - tvOS focus, `tvFocusSection`, focus state: `swift-focusengine-pro`.
-- Glass, materials, toolbar chrome: `swiftui-liquid-glass`. `DESIGN.md` wins on conflict.
+- Glass, materials, toolbar chrome: `swiftui-liquid-glass`.
 - Swift Testing suites and scenarios: `swift-testing-pro`, with `test-audit`.
 - An Apple API you are not sure of: `apple-platform-references`, or the Xcode MCP's `DocumentationSearch`. Swift 6.4 and iOS 27 moved past training data, so check before writing.
 
@@ -39,7 +39,7 @@ Before writing or reviewing code in an area, read its skill. In review, scope ea
 1. **Headless builds against Xcode's DerivedData.** Without `-derivedDataPath`, `xcodebuild` poisons Xcode's module cache; the symptom is a fake compile error on unchanged lines. Always pass `-derivedDataPath /tmp/dd-<scheme>`.
 2. **Parallel heavy jobs.** Run every shell build, test and simulator job through `scripts/heavy.sh`. Xcode MCP previews and device sessions are tool calls it cannot wrap: before one, hold the lock with a background `scripts/heavy.sh sleep <seconds>` and kill it when the session ends. Keep at most one simulator booted and shut down the ones you boot. Run suites sequentially under a shell `timeout`. If any MCP call stalls, stop waiting and go headless.
 3. **Her working tree and simulators are live.** She edits alongside you. Never `reset --hard`, `checkout --`, `worktree remove --force`, or `simctl erase` on her checkout or her simulators; if you need a clean state, make a worktree. Never `stash` across diverged branches. Destructive git needs Eutialia to run it or name it.
-4. **Git that leaves the machine.** Push feature branches, `main`, and tags; never `--all` or `--mirror`. `main` is PR-only and rebase-merge only, with no admin bypass. Third-party forks get no force-push at all.
+4. **Git that leaves the machine.** Push feature branches, `main`, and tags; never `--all` or `--mirror`. `main` is PR-only and rebase-merge only, with no admin bypass, so every commit on a PR lands on `main` and has to build and pass on its own. Third-party forks get no force-push at all.
 5. **Leaking private infrastructure.** No real hostnames, LAN addresses, or team identifiers in anything tracked. Debug launch arguments added for a screenshot pass are reverted, never committed. Plans, research notes, scratch scripts, and lab results stay outside the tree or in the gitignored tool directories.
 
 ## Build and test
@@ -53,6 +53,9 @@ Headless `xcodebuild` is the default. Reach for the Xcode MCP only for what head
 - The SMB cases sign in to Samba in a container and need OrbStack running.
 - `-only-testing:` and the `verify.sh` filter take the Swift type name. The `@Suite` display name matches nothing and fakes a pass.
 - Real-keychain suites self-skip on unentitled simulator hosts. A skip is expected, a failure is real.
+- A full `scripts/verify.sh` can run past ten minutes, most of it Playback; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
+- A case that advances the `TestClock` first waits for the sleep it means to fire, with `waitForSleep(dueIn:)`. Advancing before the sleep is parked passes alone and flakes under load.
+- A new case proves it can fail: break the code it covers, by hand or with `scripts/mutate.py`, watch the case fail, and restore the code.
 - Run the tests for what you changed, and before a PR, `scripts/verify.sh`, the iOS and tvOS builds, and `scripts/heavy.sh scripts/view-reads.sh`. CI runs only the drift checks; the builds and tests are local.
 
 ### Xcode MCP
@@ -71,7 +74,7 @@ UI work is done when it holds on every surface it touches, not on the one you re
 - **iPhone, iPad, Apple TV.** The floating sidebar only appears at iPad regular width in landscape; portrait renders a top tab bar and hides sidebar bugs.
 - **tvOS focus.** Every horizontal band is a `tvFocusSection`, every pushed page applies `tvHidesTabSidebar`, every empty state has a focusable surface. Miss one and the Menu button exits the app or focus dies on a sparse row.
 - **Both sources.** Jellyfin and SMB. AVPlayer is the only engine; how a file reaches it is invisible to the user by decision.
-- **Debug and Release.** They diverge in either direction. Confirm which one reproduces a glitch before chasing it.
+- **Debug and Release.** They diverge in either direction. Confirm which one reproduces a glitch before chasing it. Package code never changes what a user reads under `#if DEBUG`: scenarios run Debug, so they would assert words Release never shows.
 
 ## Standing decisions
 
