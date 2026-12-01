@@ -41,10 +41,7 @@ final class LibassLibrary: @unchecked Sendable {
     /// is a few hundred microseconds of critical section against at most two live
     /// renderers (player overlay + settings preview), which is not a contention
     /// problem worth a finer scheme.
-    ///
-    /// Recursive because a renderer is built inside `perform` and reads
-    /// `currentFontGeneration`, which takes the lock again.
-    private let lock = NSRecursiveLock()
+    private let lock = NSLock()
 
     private var handle: OpaquePointer?
     private var initFailed = false
@@ -53,11 +50,6 @@ final class LibassLibrary: @unchecked Sendable {
     /// cannot be called on a shared library (its precondition is that every
     /// track and renderer is gone), so a registration is permanent.
     private var registeredFiles: Set<String> = []
-
-    /// Bumped by every registration. A renderer built before the bump has a
-    /// `fontselect` that snapshotted the old set — `ass_set_fonts` is what
-    /// re-reads the library's font data — so this is how one knows to re-run it.
-    private var fontGeneration = 0
 
     private init() {}
 
@@ -70,32 +62,24 @@ final class LibassLibrary: @unchecked Sendable {
         return try body(library)
     }
 
-    /// Registers any of `files` libass has not been given yet, and returns the
-    /// resulting font generation.
+    /// Registers any of `files` libass has not been given yet.
     ///
-    /// Called from `SubtitleRenderer.load` once the track's routing is known and
-    /// BEFORE the renderer's `ass_set_fonts`, which is where `fontselect`
-    /// snapshots the library's font data. Registering is permanent and costs a
-    /// memcpy of the file (the pan-CJK collections are 19 and 26 MB), so it is
-    /// deliberately driven by what a real track asks for rather than by what the
-    /// bundle contains.
-    @discardableResult
-    func ensureRegistered(files: [URL]) -> Int {
+    /// Called from `SubtitleRenderer.load` once the track's routing is known, and
+    /// before the track's first frame. A renderer built earlier still draws the
+    /// new faces: libass 0.17.5's `ass_start_frame` (`ass_render.c`) hands every
+    /// font the library gained since the renderer's `fontselect` was built to
+    /// `ass_update_embedded_fonts`, which indexes it into that renderer's embedded
+    /// provider. Registering is permanent and costs a memcpy of the file (the
+    /// pan-CJK collections are 19 and 26 MB), so it is deliberately driven by what
+    /// a real track asks for rather than by what the bundle contains.
+    func ensureRegistered(files: [URL]) {
         lock.lock()
         defer { lock.unlock() }
-        guard let library = bootstrappedHandle() else { return fontGeneration }
+        guard let library = bootstrappedHandle() else { return }
         let wanted = files.filter { !registeredFiles.contains($0.lastPathComponent) }
-        guard !wanted.isEmpty else { return fontGeneration }
+        guard !wanted.isEmpty else { return }
 
         register(SubtitleFontBundle.registrations(for: wanted), into: library)
-        return fontGeneration
-    }
-
-    /// The current font generation, read under the lock.
-    var currentFontGeneration: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return fontGeneration
     }
 
     /// `perform` for a body that is itself optional. The library's "could not
@@ -145,7 +129,6 @@ final class LibassLibrary: @unchecked Sendable {
                     base.assumingMemoryBound(to: CChar.self), Int32(bytes.count)
                 )
             }
-            fontGeneration += 1
         }
     }
 }
@@ -179,12 +162,6 @@ final class LibassEngine {
     /// header implies is safe, would leave libass holding a dangling pointer.
     let overrideStyleName: UnsafeMutablePointer<CChar>
 
-    private let defaultFontFamily: String
-    /// The library font generation this renderer's `fontselect` was built
-    /// against. Fonts registered after it are invisible until `ass_set_fonts`
-    /// runs again.
-    private var fontGeneration: Int
-
     init?(defaultFontFamily: String) {
         // Allocated first so a failure here needs no libass teardown.
         guard let overrideStyleName = strdup("Default") else { return nil }
@@ -193,9 +170,7 @@ final class LibassEngine {
             return nil
         }
         self.overrideStyleName = overrideStyleName
-        self.renderer = built.renderer
-        self.fontGeneration = built.generation
-        self.defaultFontFamily = defaultFontFamily
+        self.renderer = built
     }
 
     deinit {
@@ -250,15 +225,13 @@ final class LibassEngine {
     /// `fontselect` is per RENDERER, so `ass_set_fonts` still has to run for each
     /// one — but it now only indexes font data the library already owns instead
     /// of copying ~50 MB, which is what makes a second renderer cheap.
-    private static func makeRenderer(
-        defaultFontFamily: String
-    ) -> (renderer: OpaquePointer, generation: Int)? {
-        return LibassLibrary.shared.performOptional { library in
+    private static func makeRenderer(defaultFontFamily: String) -> OpaquePointer? {
+        LibassLibrary.shared.performOptional { library in
             guard let renderer = ass_renderer_init(library) else { return nil }
             setFonts(on: renderer, defaultFontFamily: defaultFontFamily)
             // Hinting fights smooth scaling and breaks positioned scripts.
             ass_set_hinting(renderer, ASS_HINTING_NONE)
-            return (renderer, LibassLibrary.shared.currentFontGeneration)
+            return renderer
         }
     }
 
@@ -279,19 +252,6 @@ final class LibassEngine {
                 )
             }
         }
-    }
-
-    /// Re-runs `ass_set_fonts` when the library has gained fonts since this
-    /// renderer's `fontselect` was built — otherwise a face registered for the
-    /// track about to load would be invisible to it, which is the same tofu the
-    /// bundle exists to prevent.
-    func refreshFontsIfNeeded() {
-        let generation = LibassLibrary.shared.currentFontGeneration
-        guard generation != fontGeneration else { return }
-        _ = LibassLibrary.shared.perform { _ in
-            Self.setFonts(on: renderer, defaultFontFamily: defaultFontFamily)
-        }
-        fontGeneration = generation
     }
 
     /// Runs `body` on this engine's renderer under the shared library lock. The renderer's existence

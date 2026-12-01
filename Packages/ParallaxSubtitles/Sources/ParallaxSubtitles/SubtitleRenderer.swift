@@ -71,7 +71,7 @@ public actor SubtitleRenderer {
     private func install(_ script: [UInt8], format: SubtitleSourceFormat) throws {
         let engine = try activeEngine()
         var bytes = script
-        registerFonts(for: bytes, format: format, engine: engine)
+        registerFonts(for: bytes, format: format)
         try engine.loadTrack(bytes: &bytes)
         hasEmittedFrame = false
     }
@@ -137,19 +137,15 @@ public actor SubtitleRenderer {
         return bytes
     }
 
-    /// Registers the bundled files this script's families live in, and re-runs
-    /// `ass_set_fonts` if that added any.
+    /// Registers the bundled files this script's families live in.
     ///
-    /// Both halves have to happen BEFORE `ass_read_memory`-then-render: the
-    /// library only copies a font when it is registered, and a renderer's
-    /// `fontselect` only sees what the library held when `ass_set_fonts` last
-    /// ran. The families are read back off the script we are about to hand
-    /// libass, so the set is exactly what `fontselect` will ask for — except on
-    /// the raw-bytes path, where nothing parsed and the whole bundle has to be
-    /// available.
-    private func registerFonts(
-        for bytes: [UInt8], format: SubtitleSourceFormat, engine: LibassEngine
-    ) {
+    /// This has to happen BEFORE the track's first frame: libass draws only the
+    /// fonts its library holds, and a family it was asked for before its file
+    /// arrived stays in the renderer's font cache drawn from the wrong face. The
+    /// families are read back off the script we are about to hand libass, so the
+    /// set is exactly what `fontselect` will ask for — except on the raw-bytes
+    /// path, where nothing parsed and the whole bundle has to be available.
+    private func registerFonts(for bytes: [UInt8], format: SubtitleSourceFormat) {
         let files: [URL]
         if let script = String(data: Data(bytes), encoding: .utf8) {
             var families = ASSScriptScan.requestedFamilies(in: script)
@@ -160,7 +156,6 @@ public actor SubtitleRenderer {
             files = SubtitleFontBundle.fileURLs
         }
         LibassLibrary.shared.ensureRegistered(files: files)
-        engine.refreshFontsIfNeeded()
     }
 
     // MARK: - Canvas
@@ -242,7 +237,6 @@ public actor SubtitleRenderer {
             LibassLibrary.shared.ensureRegistered(
                 files: SubtitleFontBundle.files(forFamilies: [family])
             )
-            engine.refreshFontsIfNeeded()
         }
 
         // libass DOES copy FontName, so ours is ours to release. It does not copy
