@@ -3,14 +3,15 @@ import os
 import ParallaxCoreTestSupport
 import ParallaxFileBrowse
 
-/// An SMB server that exists only in memory, behind the same `SMBConnections` face the app uses.
+/// An SMB server that exists only in memory. The app reaches it through its own `SMBConnections`:
+/// the real pool signs in here, keeps or closes what it signed in, and measures the link, and the
+/// real reader opens and reads files here. This answers each connection as a server would.
 /// Its shares pass the cases every share passes (`FileShareContractCases`).
 ///
 /// A scenario scripts what its folders list and its files hold, makes a request fail, or holds
-/// requests at a gate, and reads back what was asked of it. Sign-ins are kept and reused the way
-/// the real pool keeps them, so a scenario can tell a file that gave its connection back from
-/// one that did not.
-public final class InMemorySMBServer: @unchecked Sendable {
+/// requests at a gate, and reads back what was asked of it: sign-ins, the connections the app
+/// keeps open, and every listing, open and read.
+public final class InMemorySMBServer: SMBServer, Sendable {
 
     /// The clock a sign-in's latency is counted on.
     public let clock: TestClock
@@ -42,17 +43,20 @@ public final class InMemorySMBServer: @unchecked Sendable {
     /// Every sign-in passes here first. Closed, it is a host that never answers.
     public let connectGate = AsyncGate()
     /// Every listing, size and read passes here once signed in. Closed, it is a server that
-    /// stopped answering. A file's requests waiting here fail as cancelled when it is closed.
+    /// stopped answering, except that a file still opens. A file's requests waiting here fail as
+    /// cancelled when it is released, and every request on a connection fails as `connectionLost`
+    /// when the connection closes.
     public let operationGate = AsyncGate()
+    /// Every size request and read of a file passes here after `operationGate`. Closed, files stop
+    /// answering while folders still list.
+    public let fileGate = AsyncGate()
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     private struct State {
         var signIns = 0
-        var flushes = 0
-        /// Unused signed-in connections, by what they were signed in as.
-        var idle: [String: Int] = [:]
-        var linkClasses: [String: LinkClass] = [:]
+        var openConnections = 0
+        var openFiles = 0
         var latencyByHost: [String: Duration] = [:]
         var password: String?
         var contents: Data?
@@ -65,23 +69,28 @@ public final class InMemorySMBServer: @unchecked Sendable {
         var readRanges: [Range<UInt64>] = []
         var readPaths: [String] = []
         var listedPaths: [String] = []
+        var openedPaths: [String] = []
     }
 
     // MARK: - What was asked
 
     /// Sign-ins attempted, refused ones included. A request served by a kept connection adds none.
     public var signIns: Int { state.withLock { $0.signIns } }
-    /// Times the app closed its unused connections.
-    public var flushes: Int { state.withLock { $0.flushes } }
+    /// Connections signed in and not yet closed, from either end.
+    public var openConnections: Int { state.withLock { $0.openConnections } }
+    /// Files open and not yet released, on connections still open.
+    public var openFiles: Int { state.withLock { $0.openFiles } }
     public var readRanges: [Range<UInt64>] { state.withLock { $0.readRanges } }
     /// The file of every size request and read, in order.
     public var readPaths: [String] { state.withLock { $0.readPaths } }
     /// The folder of every listing, in order. A share's root is `/`.
     public var listedPaths: [String] { state.withLock { $0.listedPaths } }
+    /// The file of every open, in order.
+    public var openedPaths: [String] { state.withLock { $0.openedPaths } }
 
     // MARK: - Scripting
 
-    /// How long signing in to `host` takes. 300 ms or more makes the host wan.
+    /// How long signing in to `host` takes, counted on `clock`.
     public func setLatency(_ duration: Duration, host: String) {
         state.withLock { $0.latencyByHost[host] = duration }
     }
@@ -125,70 +134,32 @@ public final class InMemorySMBServer: @unchecked Sendable {
         state.withLock { $0.password = password }
     }
 
-    /// The face the app is given.
+    /// The app's SMB connections, over a pool of their own, to this server.
     public func connections() -> SMBConnections {
-        SMBConnections(
-            shares: { credentials in
-                try await self.signIn(Target(credentials: credentials, share: "IPC$"))
-                try await self.pass(self.operationGate)
-                return try self.shares()
-            },
-            share: { InMemoryShare(world: self, target: Target(credentials: $0, share: $1)) },
-            flushIdle: {
-                self.state.withLock {
-                    $0.flushes += 1
-                    $0.idle = [:]
-                }
-            }
-        )
+        SMBConnections(server: self, clock: clock)
     }
 
-    // MARK: - Connections
-
-    /// What one connection is signed in as.
-    struct Target: Sendable {
-        let credentials: SMBCredentials
-        let share: String
-        var host: String { credentials.host }
-    }
-
-    func linkClass(host: String) -> LinkClass? {
-        state.withLock { $0.linkClasses[host] }
-    }
-
-    /// Takes an unused connection signed in as `target`, or signs in.
-    func borrow(_ target: Target) async throws {
-        let key = Self.key(target)
-        let kept = state.withLock { state in
-            guard let count = state.idle[key], count > 0 else { return false }
-            state.idle[key] = count - 1
-            return true
-        }
-        if kept { return }
-        let latency = try await signIn(target)
-        state.withLock { $0.linkClasses[target.host] = latency < .milliseconds(300) ? .lan : .wan }
-    }
-
-    func giveBack(_ target: Target) {
-        state.withLock { $0.idle[Self.key(target), default: 0] += 1 }
-    }
-
-    /// One sign-in, and how long it took.
-    @discardableResult
-    func signIn(_ target: Target) async throws -> Duration {
+    package func signIn(_ credentials: SMBCredentials, share: String) async throws -> any SMBServerConnection {
         try await pass(connectGate)
         let (accepted, latency): (Bool, Duration) = state.withLock { state in
             state.signIns += 1
-            return (state.password.map { $0 == target.credentials.password } ?? true, state.latencyByHost[target.host] ?? .zero)
+            return (state.password.map { $0 == credentials.password } ?? true, state.latencyByHost[credentials.host] ?? .zero)
         }
         guard accepted else { throw FileShareError.signInRefused }
         if latency > .zero { clock.advance(by: latency) }
-        return latency
+        state.withLock { $0.openConnections += 1 }
+        return InMemoryConnection(server: self, share: share)
     }
 
-    private static func key(_ target: Target) -> String {
-        let account = target.credentials
-        return [account.host, account.domain, account.username, target.share, account.password].joined(separator: "\u{0}")
+    fileprivate func connectionClosed(withOpenFiles files: Int) {
+        state.withLock {
+            $0.openConnections -= 1
+            $0.openFiles -= files
+        }
+    }
+
+    fileprivate func filesOpened(_ change: Int) {
+        state.withLock { $0.openFiles += change }
     }
 
     /// Passes `gate`, or throws when the caller is cancelled while it waits there.
@@ -201,6 +172,10 @@ public final class InMemorySMBServer: @unchecked Sendable {
     }
 
     // MARK: - Requests
+
+    func recordOpen(_ path: String) {
+        state.withLock { $0.openedPaths.append(path) }
+    }
 
     func fileSize(atPath path: String) throws -> UInt64 {
         let outcome = state.withLock { state in
@@ -248,102 +223,156 @@ public final class InMemorySMBServer: @unchecked Sendable {
     }
 }
 
-private struct InMemoryShare: FileShare {
-    let world: InMemorySMBServer
-    let target: InMemorySMBServer.Target
+/// One signed-in connection to the server. Like a real one, it closes itself on a transport
+/// failure or a refusal, and its requests waiting at a gate then fail.
+private final class InMemoryConnection: SMBServerConnection {
+    let server: InMemorySMBServer
+    let share: String
+    private let requests = InMemoryRequests(closedWith: FileShareError.connectionLost)
+    /// Files open on this connection, nil once it closed.
+    private let openFiles = OSAllocatedUnfairLock<Int?>(initialState: 0)
 
-    var name: String { target.share }
+    init(server: InMemorySMBServer, share: String) {
+        self.server = server
+        self.share = share
+    }
+
+    var isOpen: Bool { !requests.isEnded }
+
+    func close() {
+        end(FileShareError.connectionLost)
+    }
 
     func list(_ path: String) async throws -> [FileEntry] {
-        try await world.borrow(target)
-        defer { world.giveBack(target) }
-        try await world.pass(world.operationGate)
-        return try world.list(share: target.share, path: path)
+        try await answer(through: [server.operationGate]) { try self.server.list(share: self.share, path: path) }
     }
 
-    func open(_ path: String) -> any RemoteFile {
-        InMemoryFile(world: world, target: target, path: path)
+    func shares() async throws -> [OfferedShare] {
+        try await answer(through: [server.operationGate]) { try self.server.shares() }
     }
 
-    var linkClass: LinkClass? {
-        get async { world.linkClass(host: target.host) }
+    func open(_ path: String) async throws -> any SMBServerFile {
+        server.recordOpen(path)
+        return try await answer(through: []) {
+            guard self.fileCount(by: 1) else { throw FileShareError.connectionLost }
+            return InMemoryFile(connection: self, path: path)
+        }
     }
 
-    func measureLinkClass() async -> LinkClass? {
-        if let known = world.linkClass(host: target.host) { return known }
-        guard (try? await world.borrow(target)) != nil else { return nil }
-        world.giveBack(target)
-        return world.linkClass(host: target.host)
+    /// Changes the count of open files. False once the connection closed, which closed them all.
+    @discardableResult
+    func fileCount(by change: Int) -> Bool {
+        let counted = openFiles.withLock { count in
+            guard let open = count else { return false }
+            count = open + change
+            return true
+        }
+        if counted { server.filesOpened(change) }
+        return counted
+    }
+
+    /// Waits at each gate in turn, then answers. `file`'s release ends the wait as cancelled.
+    func answer<Value: Sendable>(
+        through gates: [AsyncGate], for file: InMemoryRequests? = nil, _ body: @Sendable () throws -> Value
+    ) async throws -> Value {
+        do {
+            for gate in gates {
+                let waiter = InMemoryWaiter()
+                let onConnection = try requests.enter(waiter)
+                defer { requests.leave(onConnection) }
+                let onFile = try file?.enter(waiter)
+                defer { onFile.map { file?.leave($0) } }
+                try await server.pass(gate, into: waiter)
+            }
+            guard isOpen else { throw FileShareError.connectionLost }
+            return try body()
+        } catch let failure as FileShareError {
+            if failure.isTransport { end(failure) }
+            if case .refused = failure { end(.connectionLost) }
+            throw failure
+        }
+    }
+
+    private func end(_ reason: FileShareError) {
+        guard requests.end(reason) else { return }
+        let files = openFiles.withLock { count in
+            defer { count = nil }
+            return count ?? 0
+        }
+        server.connectionClosed(withOpenFiles: files)
     }
 }
 
-private actor InMemoryFile: RemoteFile {
-    private let world: InMemorySMBServer
-    private let target: InMemorySMBServer.Target
-    private let path: String
-    private var holdsConnection = false
-    private var isClosed = false
-    private var isUnreusable = false
-    private var transportFaulted = false
-    private var waiting: [Int: InMemoryWaiter] = [:]
-    private var nextRequest = 0
+private struct InMemoryFile: SMBServerFile {
+    let connection: InMemoryConnection
+    let path: String
+    let requests = InMemoryRequests(closedWith: CancellationError())
 
-    init(world: InMemorySMBServer, target: InMemorySMBServer.Target, path: String) {
-        self.world = world
-        self.target = target
-        self.path = path
-    }
-
-    var hadTransportFault: Bool { transportFaulted }
-
-    var fileSize: UInt64 {
-        get async throws {
-            try await request { try self.world.fileSize(atPath: self.path) }
-        }
+    func size() async throws -> UInt64 {
+        try await connection.answer(through: gates, for: requests) { try connection.server.fileSize(atPath: path) }
     }
 
     func read(offset: UInt64, length: Int) async throws -> Data {
-        guard length > 0 else { return Data() }
         let end = offset.addingReportingOverflow(UInt64(length))
-        return try await request {
-            try self.world.read(atPath: self.path, range: offset..<(end.overflow ? .max : end.partialValue))
+        return try await connection.answer(through: gates, for: requests) {
+            try connection.server.read(atPath: path, range: offset..<(end.overflow ? .max : end.partialValue))
         }
     }
 
-    func markUnreusable() {
-        isUnreusable = true
+    func release() {
+        guard requests.end(CancellationError()) else { return }
+        connection.fileCount(by: -1)
     }
 
-    func close() {
-        guard !isClosed else { return }
-        isClosed = true
-        for waiter in waiting.values { waiter.finish(.failure(CancellationError())) }
-        if holdsConnection, !isUnreusable, !transportFaulted { world.giveBack(target) }
-        holdsConnection = false
+    private var gates: [AsyncGate] { [connection.server.operationGate, connection.server.fileGate] }
+}
+
+/// The requests waiting on a connection or a file, which all fail when it ends.
+final class InMemoryRequests: Sendable {
+    private struct State {
+        var ended: (any Error)?
+        var waiting: [Int: InMemoryWaiter] = [:]
+        var next = 0
     }
 
-    private func request<Value: Sendable>(_ answer: @Sendable () throws -> Value) async throws -> Value {
-        do {
-            guard !isClosed else { throw CancellationError() }
-            if !holdsConnection {
-                try await world.borrow(target)
-                guard !isClosed else {
-                    world.giveBack(target)
-                    throw CancellationError()
-                }
-                holdsConnection = true
-            }
-            let waiter = InMemoryWaiter()
-            let id = nextRequest
-            nextRequest += 1
-            waiting[id] = waiter
-            defer { waiting[id] = nil }
-            try await world.pass(world.operationGate, into: waiter)
-            return try answer()
-        } catch {
-            if let failure = error as? FileShareError, failure.isTransport { transportFaulted = true }
-            throw error
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    /// What a request made after the end fails with.
+    private let closedWith: any Error
+
+    init(closedWith: any Error) {
+        self.closedWith = closedWith
+    }
+
+    var isEnded: Bool { state.withLock { $0.ended != nil } }
+
+    /// Registers a wait, or throws when this has ended.
+    func enter(_ waiter: InMemoryWaiter) throws -> Int {
+        let entered: Int? = state.withLock { state in
+            guard state.ended == nil else { return nil }
+            defer { state.next += 1 }
+            state.waiting[state.next] = waiter
+            return state.next
         }
+        guard let entered else { throw closedWith }
+        return entered
+    }
+
+    func leave(_ id: Int) {
+        state.withLock { _ = $0.waiting.removeValue(forKey: id) }
+    }
+
+    /// Fails every waiting request with `reason`. False when it had ended already.
+    @discardableResult
+    func end(_ reason: any Error) -> Bool {
+        let waiting: [InMemoryWaiter]? = state.withLock { state in
+            guard state.ended == nil else { return nil }
+            state.ended = reason
+            defer { state.waiting = [:] }
+            return Array(state.waiting.values)
+        }
+        waiting?.forEach { $0.finish(.failure(reason)) }
+        return waiting != nil
     }
 }
 

@@ -12,7 +12,7 @@ import SMB2.Raw
 /// Requests overlap: each resumes its caller when its own reply arrives. A caller that stops
 /// waiting leaves its request on the wire, and the reply is dropped when it comes. A request with
 /// no reply at its deadline closes the connection, which fails every other request on it.
-final class SMBConnection: Sendable {
+final class SMBConnection: SMBServerConnection {
     /// How long any request, the sign-in included, may go without its reply.
     static let requestDeadline: Duration = .seconds(20)
 
@@ -130,16 +130,17 @@ final class SMBConnection: Sendable {
 
     /// Opens `path` for reading. The file stays open on the server until `release`, so the caller
     /// waits for the reply: a caller that left would leave the file open.
-    func open(_ path: String) async throws -> SMBOpenFile {
+    func open(_ path: String) async throws -> any SMBServerFile {
         let path = Self.shareRelative(path)
-        return try await request { context, box in
+        let file = try await request { context, box in
             smb2_open_async(context, path, O_RDONLY, smbReplyArrived, box)
         } finish: { _, data in
             SMBOpenFile(handle: data.map { OpaquePointer($0) })
         }
+        return SMBConnectionFile(connection: self, file: file)
     }
 
-    func size(of file: SMBOpenFile) async throws -> UInt64 {
+    fileprivate func size(of file: SMBOpenFile) async throws -> UInt64 {
         let stat = SMBAllocation(byteCount: MemoryLayout<smb2_stat_64>.size)
         return try await request(using: file) { context, handle, box in
             smb2_fstat_async(context, handle, stat.bytes?.assumingMemoryBound(to: smb2_stat_64.self), smbReplyArrived, box)
@@ -150,7 +151,7 @@ final class SMBConnection: Sendable {
 
     /// Up to `length` bytes at `offset`, `readChunk` at most, and fewer only at the end of the
     /// file. Reads of one file may overlap.
-    func read(_ file: SMBOpenFile, offset: UInt64, length: Int) async throws -> Data {
+    fileprivate func read(_ file: SMBOpenFile, offset: UInt64, length: Int) async throws -> Data {
         let length = min(length, Self.readChunk)
         let buffer = SMBAllocation(byteCount: length)
         return try await request(using: file) { context, handle, box in
@@ -164,7 +165,7 @@ final class SMBConnection: Sendable {
 
     /// Ends the caller's use of `file`. Reads still waiting on it fail as cancelled at once, and
     /// the file is closed on the server once their replies are in. Nothing waits for that.
-    func release(_ file: SMBOpenFile) {
+    fileprivate func release(_ file: SMBOpenFile) {
         channel.submit(SMBWork(
             run: { [channel] context in
                 file.isReleased = true
@@ -257,8 +258,26 @@ final class SMBConnection: Sendable {
     }
 }
 
+/// A file open on a connection, as the reader holds it.
+private struct SMBConnectionFile: SMBServerFile {
+    let connection: SMBConnection
+    let file: SMBOpenFile
+
+    func size() async throws -> UInt64 {
+        try await connection.size(of: file)
+    }
+
+    func read(offset: UInt64, length: Int) async throws -> Data {
+        try await connection.read(file, offset: offset, length: length)
+    }
+
+    func release() {
+        connection.release(file)
+    }
+}
+
 /// A file open on a connection. Its state is read and written only on that connection's thread.
-final class SMBOpenFile: @unchecked Sendable {
+private final class SMBOpenFile: @unchecked Sendable {
     /// libsmb2's handle, nil once the close was sent.
     fileprivate var handle: OpaquePointer?
     fileprivate var isReleased = false

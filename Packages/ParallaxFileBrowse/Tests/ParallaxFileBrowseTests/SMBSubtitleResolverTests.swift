@@ -42,7 +42,7 @@ struct SMBSubtitleResolverTests {
     /// The count that switches the fallback on is per media-typed entry, and it deliberately counts
     /// zero-byte stubs too: a stub beside one real video reads as two videos, keeping the loose
     /// cross-attach OFF rather than letting a grid concern flip subtitle matching.
-    @Test("the lonely-video fallback keys off the video count, stubs included")
+    @Test("the lonely-video fallback keys off the video count, stubs included and folders not")
     func lonelyVideoFallbackCountsStubs() async throws {
         let lonely = try await makeSubtitleResolver([
             SMBEntry.file("Standalone.Film.1080p.mkv"),
@@ -56,6 +56,13 @@ struct SMBSubtitleResolverTests {
             SMBEntry.file("some_random_subs.srt"),
         ]).subtitles(for: "Standalone.Film.1080p.mkv", in: "Movies")
         #expect(withStub.isEmpty, "a zero-byte stub still counts as a video — no loose attach")
+
+        let besideAFolder = try await makeSubtitleResolver([
+            SMBEntry.file("Standalone.Film.1080p.mkv"),
+            SMBEntry.dir("Behind the Scenes.mkv"),
+            SMBEntry.file("some_random_subs.srt"),
+        ]).subtitles(for: "Standalone.Film.1080p.mkv", in: "Movies")
+        #expect(besideAFolder.map(\.label) == ["Default"], "a folder named like a video is not a video")
     }
 
     @Test("a season folder returns only the requested episode's subtitle")

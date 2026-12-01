@@ -13,7 +13,7 @@ actor SMBRandomAccessReader: RemoteFile {
 
     private struct Opened {
         let borrowed: SMBConnectionPool.Borrowed
-        let file: SMBOpenFile
+        let file: any SMBServerFile
     }
 
     private enum Access {
@@ -50,7 +50,7 @@ actor SMBRandomAccessReader: RemoteFile {
             if let cachedFileSize { return cachedFileSize }
             let opened = try await openedFile()
             do {
-                let size = try await opened.borrowed.connection.size(of: opened.file)
+                let size = try await opened.file.size()
                 cachedFileSize = size
                 return size
             } catch {
@@ -118,7 +118,7 @@ actor SMBRandomAccessReader: RemoteFile {
         defer { giveReadSlot() }
         try Task.checkCancellation()
         do {
-            return try await opened.borrowed.connection.read(opened.file, offset: offset, length: length)
+            return try await opened.file.read(offset: offset, length: length)
         } catch {
             note(error)
             throw error
@@ -135,7 +135,7 @@ actor SMBRandomAccessReader: RemoteFile {
             return
         }
         access = .closed
-        opened.borrowed.connection.release(opened.file)
+        opened.file.release()
         if unreusable { opened.borrowed.connection.close() }
         await pool.checkin(opened.borrowed)
     }
@@ -166,7 +166,7 @@ actor SMBRandomAccessReader: RemoteFile {
 
     private func open() async throws -> Opened {
         let borrowed: SMBConnectionPool.Borrowed
-        let file: SMBOpenFile
+        let file: any SMBServerFile
         do {
             borrowed = try await pool.checkout(target)
             do {
@@ -182,7 +182,7 @@ actor SMBRandomAccessReader: RemoteFile {
         }
         guard case .opening = access else {
             // `close` ran while the file was opening and had nothing to give back.
-            borrowed.connection.release(file)
+            file.release()
             await pool.checkin(borrowed)
             throw CancellationError()
         }
