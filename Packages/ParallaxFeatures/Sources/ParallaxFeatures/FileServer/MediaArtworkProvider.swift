@@ -86,10 +86,10 @@ public actor MediaArtworkProvider {
     /// removes its own entry when it finishes; the last release removes it and cancels the task.
     private var pending: [FileThumbnailKey: (task: Task<MediaArtwork, Never>, claims: Int)] = [:]
 
-    /// Hard ceiling on the thumbnailer. 30s: over VPN a *successful* fetch measured 11.1s and
-    /// several legitimate files timed out at 20s. On LAN a fetch takes 1–3s, so only genuinely
-    /// broken files ever pay this — and they're then backed off anyway.
-    private static let generationTimeout: TimeInterval = 30
+    /// Hard ceiling on the thumbnailer. A fetch takes 1–3 s on LAN and measured 11.1 s over VPN, so
+    /// 15 s keeps the slowest seen success and fails fast past it. Below the share's 20 s request
+    /// deadline, so a silent share ends here too; reaching it never blames the file.
+    private static let generationTimeout: TimeInterval = 15
 
     /// Sidecar reads are bounded tighter: a poster is small, and a sidecar that can't stream in ~10s
     /// is a wedge worth abandoning to the thumbnailer.
@@ -118,7 +118,7 @@ public actor MediaArtworkProvider {
     private static let failureBackoff: Duration = .seconds(180)
     /// Backoff ceiling — deliberately NOT permanent: a decodable-but-slow file (one that times
     /// out over VPN but grabs in 1–3s on LAN) must get another chance when circumstances
-    /// change. 24h means a chronically-failing key costs at most one 30s attempt per day, while a
+    /// change. 24h means a chronically-failing key costs at most one 15s attempt per day, while a
     /// genuinely broken file stays effectively silenced.
     private static let maxBackoff: Duration = .seconds(24 * 3600)
 
@@ -523,14 +523,15 @@ public actor MediaArtworkProvider {
     /// Whether a failed thumbnail should POISON the key (record a persistent failure marker).
     ///
     /// Only a content-level failure earns one. A transport-class fault means the FILE may be
-    /// perfectly fine — the network blipped — and a cancellation means nobody ever found out, so
-    /// neither may blacklist a file for hours. INDEPENDENT of the AIMD window outcome: poison and admission are
+    /// perfectly fine — the network blipped — a cancellation means nobody ever found out, and a
+    /// grab still going at its ceiling can't tell a slow link from a slow file, so none of them may
+    /// blacklist a file for hours. INDEPENDENT of the AIMD window outcome: poison and admission are
     /// separate axes (a content miss leaves the window alone but does poison; a blip is the
     /// reverse).
     ///
     /// `nonisolated static` and pure so the rule is testable without a share, a bridge, or a decode.
     nonisolated static func shouldRecordFailure(error: any Error, hadTransportFault: Bool) -> Bool {
-        if error is CancellationError { return false }
+        if error is CancellationError || error is CeilingReached { return false }
         if hadTransportFault { return false }
         return true
     }

@@ -33,8 +33,10 @@ struct ThumbnailFailurePolicyProperties {
               error: CancellationError(), hadTransportFault: false, records: false),
         .init("cancellation during a transport fault still doesn't",
               error: CancellationError(), hadTransportFault: true, records: false),
-        // One content case is enough: the rule reads the error only for `CancellationError`, so
-        // every other type, timeout or no picture, lands on the same branch.
+        .init("a grab still going at its ceiling never blames the file",
+              error: MediaArtworkProvider.CeilingReached(), hadTransportFault: false, records: false),
+        // One content case is enough: the rule reads the error only for `CancellationError` and
+        // the ceiling, so every other type lands on the same branch.
         .init("a content-level failure on a healthy link is the file's fault",
               error: MediaThumbnailer.Failure.noPicture, hadTransportFault: false, records: true),
     ]
