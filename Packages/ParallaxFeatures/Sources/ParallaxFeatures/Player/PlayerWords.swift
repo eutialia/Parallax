@@ -72,7 +72,7 @@ extension PlayerViewModel {
     }
 
     /// What VoiceOver hears each time a subtitle pick fails and its chip shakes.
-    public var subtitleFailureAnnouncement: String { "Subtitle isn't ready yet. Try again shortly." }
+    var subtitleFailureAnnouncement: String { "Subtitle isn't ready yet. Try again shortly." }
 
     /// The scrim over a player that stopped.
     public var stoppedScrim: PlayerFailureScrim? {

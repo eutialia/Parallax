@@ -70,10 +70,11 @@ struct PlayerView: View {
         .animation(.playerCoverFade, value: viewModel?.showsLoadingScrim ?? true)
         .animation(.playerCoverFade, value: viewModel?.trackSwitchScrim != nil)
         // The chip's wiggle is silent and may be off screen; VoiceOver hears it here.
-        .onChange(of: viewModel?.subtitleFetchFailureTick) { old, new in
-            // Only a bump: a player arriving (nil → 0) or replacing another (n → 0) failed nothing.
-            guard let old, let new, new > old, let viewModel else { return }
-            AccessibilityNotification.Announcement(viewModel.subtitleFailureAnnouncement).post()
+        .task(id: viewModel.map(ObjectIdentifier.init)) {
+            guard let viewModel else { return }
+            for await words in viewModel.announcements() {
+                AccessibilityNotification.Announcement(words).post()
+            }
         }
         // The debug panel presents from the HUD's chip row (PlayerControlsView)
         // like the track menus — a corner overlay was unreachable (and its
