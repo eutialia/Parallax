@@ -15,7 +15,9 @@ jobs:
         run: ./scripts/check-no-platform-drift.sh
       - name: Run no-dismiss-in-nav-owner check
         run: ./scripts/check-no-dismiss-in-nav-owner.sh
-      - name: Run no-testable-import check
-        run: ./scripts/check-no-testable-in-filebrowse.sh
+      - name: Check that tests enter at the ends
+        run: ./scripts/check-tests-at-the-ends.sh
+      - name: Check that packages reach the clock, defaults and device through what they are handed
+        run: ./scripts/check-edges-through-environment.sh
       - name: Run acknowledgements drift check
         run: ./scripts/check-acknowledgements.sh

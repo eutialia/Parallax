@@ -1,0 +1,41 @@
+# Package reads the app makes that no test reaches, each with the reason it stays that way.
+# scripts/view-reads.sh fails on a read missing from here and on a line here a test now reaches.
+# A new line needs a reason as strong as these; a decision a user can notice gets a scenario.
+
+# Process-wide diagnostics started at launch: the log, its crash handler and the stall monitor
+# are one per process, and a test owning them would arm signal handlers under the parallel runner.
+Packages/ParallaxCore/Sources/ParallaxCore/Diagnostics/DiagnosticsChannel.swift Log.retained(category:)
+Packages/ParallaxCore/Sources/ParallaxCore/Diagnostics/DiagnosticsLog.swift DiagnosticsLog.becomeProcessLog()
+Packages/ParallaxCore/Sources/ParallaxCore/Diagnostics/DiagnosticsLog.swift DiagnosticsLog.recordCrashHandlerState()
+Packages/ParallaxCore/Sources/ParallaxCore/Diagnostics/DiagnosticsVitals.swift StallMonitor.noteForegroundChanged(isForeground:)
+Packages/ParallaxCore/Sources/ParallaxCore/Diagnostics/DiagnosticsVitals.swift StallMonitor.start()
+Packages/ParallaxFeatures/Sources/ParallaxFeatures/AppEnvironment.swift AppEnvironment.diagnosticsLog
+Packages/ParallaxFeatures/Sources/ParallaxFeatures/AppServices.swift AppServices.diagnosticsLog
+Packages/ParallaxCore/Sources/ParallaxCore/Logging/Log.swift Log.playback
+
+# Launch animation sizes and opacity: motion, which the view keeps and Eutialia judges on screen.
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchFrame.haloOpacity
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.flashDiameter
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.ghostStrokeWidth
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.ghostWobbleFactor
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.haloDiameter
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.homeSettleScale
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.mainStrokeWidth
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.mergedWobbleFactor
+Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.ringRadius
+
+# The live outside edges AppEnvironment.live() hands in, which AppWorld fakes: a test of them
+# would depend on what is on the LAN.
+Packages/ParallaxFeatures/Sources/ParallaxFeatures/SMB/SMBBonjourDiscovery.swift SMBBonjourDiscovery.liveServiceNames()
+Packages/ParallaxJellyfin/Sources/ParallaxJellyfin/Services/LANServerDiscovery.swift LANServerDiscovery.broadcast(timeout:)
+
+# Wiring with nothing to decide: a handle passed to a UIKit or SwiftUI host, a cache warmed, a
+# placeholder's constant.
+Packages/ParallaxPlayback/Sources/ParallaxPlayback/Engine/AVPlayerHosting.swift AVPlayerHosting.avPlayer
+Packages/ParallaxFeatures/Sources/ParallaxFeatures/AppServices.swift AppServices.imagePipelineFactory
+Packages/ParallaxSubtitles/Sources/ParallaxSubtitles/SubtitleFontBundle.swift SubtitleFontBundle.warmUp()
+Packages/ParallaxCore/Sources/ParallaxCore/Library/ArtworkSource.swift ArtworkSource.none
+
+# A phase no end can observe: the player is handed to its view only as it starts, which leaves
+# idle before the first suspension. The view's case exists so its switch is exhaustive.
+Packages/ParallaxFeatures/Sources/ParallaxFeatures/Player/PlayerViewModel.swift Phase.idle

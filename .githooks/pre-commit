@@ -4,4 +4,5 @@ set -e
 REPO_ROOT=$(git rev-parse --show-toplevel)
 "$REPO_ROOT/scripts/check-no-platform-drift.sh"
 "$REPO_ROOT/scripts/check-no-dismiss-in-nav-owner.sh"
-"$REPO_ROOT/scripts/check-no-testable-in-filebrowse.sh"
+"$REPO_ROOT/scripts/check-tests-at-the-ends.sh"
+"$REPO_ROOT/scripts/check-edges-through-environment.sh"
