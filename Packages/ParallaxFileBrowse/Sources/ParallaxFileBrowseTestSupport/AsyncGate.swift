@@ -16,13 +16,14 @@ public actor AsyncGate {
     }
 
     /// Called from the code under test. Records the arrival, then returns immediately while open
-    /// or suspends until `open()` while closed.
-    public func pass() async {
+    /// or, while closed, calls `held` and suspends until `open()`.
+    public func pass(held: @Sendable () -> Void = {}) async {
         arrivals += 1
         let waiting = arrivalWaiters
         arrivalWaiters = []
         for waiter in waiting { waiter.resume() }
         guard isOpen == false else { return }
+        held()
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             passWaiters.append(continuation)
         }

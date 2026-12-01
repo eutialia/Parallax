@@ -11,6 +11,10 @@ package protocol SMBServer: Sendable {
     func signIn(_ credentials: SMBCredentials, share: String) async throws -> any SMBServerConnection
 }
 
+/// How long any request, the sign-in included, may go without its reply. A request still
+/// unanswered then closes its connection, and every request on it fails as `timedOut`.
+package let smbRequestDeadline: Duration = .seconds(20)
+
 /// One signed-in connection. A transport failure, a request with no reply at its deadline, or a
 /// refusal the connection cannot recover from closes it.
 package protocol SMBServerConnection: Sendable {

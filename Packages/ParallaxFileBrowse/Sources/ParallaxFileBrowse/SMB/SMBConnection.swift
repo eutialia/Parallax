@@ -13,9 +13,6 @@ import SMB2.Raw
 /// waiting leaves its request on the wire, and the reply is dropped when it comes. A request with
 /// no reply at its deadline closes the connection, which fails every other request on it.
 final class SMBConnection: SMBServerConnection {
-    /// How long any request, the sign-in included, may go without its reply.
-    static let requestDeadline: Duration = .seconds(20)
-
     /// The largest read sent as one request. A read costs one credit per 64 KiB and the server
     /// grants a few hundred per connection, so eight overlapping reads of this size stay inside
     /// the grant. libsmb2 shortens a read it has no credits for, down to nothing.
@@ -48,7 +45,7 @@ final class SMBConnection: SMBServerConnection {
     /// address: its own lookup blocks the thread and no deadline reaches it. One deadline covers
     /// the lookup and the sign-in.
     static func connect(to target: SMBConnectionTarget, clock: any Clock<Duration>) async throws -> SMBConnection {
-        let deadline = SMBDeadline(after: requestDeadline, on: clock)
+        let deadline = SMBDeadline(after: smbRequestDeadline, on: clock)
         let addresses = try await SMBHost.addresses(of: target.host, before: deadline)
         var failure: any Error = FileShareError.connectionLost
         for address in addresses {
@@ -192,7 +189,7 @@ final class SMBConnection: SMBServerConnection {
         finish: @escaping (_ context: UnsafeMutablePointer<smb2_context>, _ data: UnsafeMutableRawPointer?) -> Value
     ) async throws -> Value {
         let reply = SMBReply<Value>()
-        let deadline = deadline ?? SMBDeadline(after: Self.requestDeadline, on: clock)
+        let deadline = deadline ?? SMBDeadline(after: smbRequestDeadline, on: clock)
         channel.submit(SMBWork(
             run: { [channel] context in
                 SMBLoop.send(
@@ -214,7 +211,7 @@ final class SMBConnection: SMBServerConnection {
         finish: @escaping (_ status: Int32, _ data: UnsafeMutableRawPointer?) -> Value
     ) async throws -> Value {
         let reply = SMBReply<Value>()
-        let deadline = SMBDeadline(after: Self.requestDeadline, on: clock)
+        let deadline = SMBDeadline(after: smbRequestDeadline, on: clock)
         channel.submit(SMBWork(
             run: { [channel] context in
                 guard let handle = file.handle, !file.isReleased else {
