@@ -13,30 +13,49 @@ struct QuickConnectView: View {
 
     /// Body only — the brand mark + scaffold are supplied by the host (`LoginView` in settings, the
     /// source picker when logged out), so the shared "Parallax" mark stays put across the password
-    /// ↔ Quick Connect swap. The subtitle, code/status, and switch button sit directly on the floor.
+    /// ↔ Quick Connect swap.
     var body: some View {
+        #if os(tvOS)
+        // Two rows of the settings list: the code, then the way back. The task rides the first,
+        // because a modifier on a section runs once for each of its rows. The stack keeps that row
+        // one view while its state changes: on the bare content the task would restart with it.
+        Section {
+            VStack(spacing: 0) { content }
+                .frame(maxWidth: .infinity)
+                .task(id: retryToken) { await consume() }
+            switchToPasswordButton
+        } header: {
+            Text("Approve this device from a Jellyfin session that's already signed in")
+        }
+        #else
         VStack(spacing: Space.s22) {
             AuthSubtitle("Approve this device from a Jellyfin session that's already signed in")
             content
-            // Switch back to password — occupies the exact slot the sign-in body's "Use
-            // Quick Connect" button does, so toggling between the two happens in one place.
-            Button {
-                withAnimation(reduceMotion ? nil : .smooth) { login.switchToPassword() }
-            } label: {
-                Label("Use password instead", systemImage: "person.fill")
-                    .formActionLabel()
-            }
-            .formActionButton(.glass)
+            switchToPasswordButton
         }
-        .task(id: retryToken) {
-            // .task(id:) cancels the previous Task and starts a new one each time the
-            // id changes, so the stream lifetime is bound to view identity — no manual
-            // cancel() or onDisappear plumbing needed.
-            if viewModel == nil {
-                viewModel = login.makeQuickConnectModel()
-            }
-            await viewModel?.consume(serverURLInput: login.serverURLInput)
+        .task(id: retryToken) { await consume() }
+        #endif
+    }
+
+    /// Switch back to password — occupies the exact slot the sign-in body's "Use Quick Connect"
+    /// button does, so toggling between the two happens in one place.
+    private var switchToPasswordButton: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .smooth) { login.switchToPassword() }
+        } label: {
+            Label("Use password instead", systemImage: "person.fill")
+                .formActionLabel()
         }
+        .formActionButton(.glass)
+    }
+
+    /// Runs under `.task(id:)`, which cancels the previous run and starts a new one each time the
+    /// id changes, so the stream lives as long as the view does.
+    private func consume() async {
+        if viewModel == nil {
+            viewModel = login.makeQuickConnectModel()
+        }
+        await viewModel?.consume(serverURLInput: login.serverURLInput)
     }
 
     @ViewBuilder

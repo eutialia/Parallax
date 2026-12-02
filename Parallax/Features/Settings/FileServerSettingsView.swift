@@ -57,16 +57,6 @@ struct FileServerSettingsView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            ServerIdentityHero(
-                systemImage: ref.data.systemImage,
-                name: model.title,
-                meta: model.heroMeta,
-                pills: [
-                    connectionPill,
-                    StatusPillData(lead: .symbol("person"), text: model.accountText),
-                ]
-            )
-
             SettingsGroup(title: "Connection") {
                 SettingsRowLabel(
                     systemImage: ref.data.systemImage,
@@ -82,9 +72,26 @@ struct FileServerSettingsView: View {
                     isConfirmingRemove = true
                 }
             }
+        } header: {
+            ServerIdentityHero(
+                systemImage: ref.data.systemImage,
+                name: model.title,
+                meta: model.heroMeta,
+                pills: [
+                    connectionPill,
+                    StatusPillData(lead: .symbol("person"), text: model.accountText),
+                ]
+            )
         }
         .navigationTitle(model.title)
-        #if !os(tvOS)
+        #if os(tvOS)
+        // A load that lands replaces the row that held focus. This runs on the rendered side,
+        // once SwiftUI has committed the new rows: a `@FocusState` write with no bound view yet
+        // is dropped.
+        .onChange(of: model.loadState) {
+            relocateFocus(to: model.focusTarget)
+        }
+        #else
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task {
@@ -136,25 +143,6 @@ struct FileServerSettingsView: View {
                 loadedShares
             }
         }
-        // One traversal unit, so a vertical walk crosses the share rows in order and leaves the group
-        // at its edges instead of the focus engine picking a geometric neighbour mid-list.
-        .tvFocusSection()
-        #if os(tvOS)
-        // RENDERED side, not the load path: `loadShares()` used to call `relocateFocus` itself, in
-        // the same main-actor turn that assigns `loadState` — before SwiftUI has committed the rows
-        // that the write targets, so a `@FocusState` write with no matching bound view is dropped
-        // silently. `.onChange` fires off the state SwiftUI itself just applied to this rendered
-        // subtree, so the target rows are guaranteed to exist by the time it runs. (A `.task(id:)`
-        // here would work too, but it's the wrong tool: this isn't async work keyed to an identity,
-        // it's a plain "state changed, react once" hook — `.onChange` is what `HomeHeroCarousel` uses
-        // for the same shape, e.g. its `entries.map(\.id)` reset.) tvOS-ONLY, and compiled out
-        // everywhere else: unlike `focus`'s bindings (already no-ops off tvOS via `tvFocused`), this
-        // block is the thing that WRITES it — iPhone/iPad never run the write at all, since there's
-        // no reason to fire an inert relocation on every load.
-        .onChange(of: model.loadState) {
-            relocateFocus(to: model.focusTarget)
-        }
-        #endif
     }
 
     /// The live shares, then any enabled-but-absent share (removed or renamed server-side) as an
@@ -179,7 +167,7 @@ struct FileServerSettingsView: View {
     /// reachable by pressing UP. A declarative `prefersDefaultFocus`/`resetFocus` can't fix that (both
     /// only re-resolve WITHIN a scope that already holds focus), so the move is explicit. Deferred a
     /// runloop for the same reason as `HomeHeroCarousel`'s hero grab: even triggered from `.onChange`
-    /// (the rendered side — see `sharesSection`), the write still needs to land AFTER SwiftUI finishes
+    /// (the rendered side), the write still needs to land AFTER SwiftUI finishes
     /// committing this transaction's view updates, not synchronously inside the callback.
     private func relocateFocus(to target: FileServerSettingsModel.ShareFocusTarget?) {
         guard let target else { return }

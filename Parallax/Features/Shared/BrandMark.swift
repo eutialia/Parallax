@@ -70,16 +70,16 @@ struct BrandTile: View, Equatable {
             Color.label
                 .overlay {
                     Image(systemName: name)
-                        .scaledFont(30, relativeTo: .title, weight: .semibold)
+                        .scaledFont(size * 30 / 64, relativeTo: .title, weight: .semibold)
                         .foregroundStyle(Color.background)
                 }
         case .templateImage(let name):
             // Same inverted treatment as `.symbol`, for a template asset (e.g. `JellyfinGlyph`). A light
             // template mark must out-size a symbol to read equal, so the symbol case's `scaledFont(30)`
-            // becomes a `TemplateGlyph` at size 30 (which applies the optical upsize).
+            // becomes a `TemplateGlyph` at the same size (which applies the optical upsize).
             Color.label
                 .overlay {
-                    TemplateGlyph(name: name, size: 30)
+                    TemplateGlyph(name: name, size: size * 30 / 64)
                         .foregroundStyle(Color.background)
                 }
         }

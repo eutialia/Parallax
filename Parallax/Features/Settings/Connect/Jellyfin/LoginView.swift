@@ -32,7 +32,18 @@ struct LoginView: View {
         // No brand on the sign-in form itself: it's always PUSHED from a choose-type screen (first-run's
         // ConnectSourceView or Settings' AddServerChooseView) which owns the brand/intro, so it reads
         // under its "Jellyfin" nav title — re-showing the lockup here would double-brand the flow.
-        SettingsScaffold(showsBrand: false) { signInBody }
+        SettingsScaffold(showsBrand: false) {
+            signInBody
+        } header: {
+            // iOS names the task in its bar.
+            #if os(tvOS)
+            FormIntroHeader(
+                glyph: .templateImage("JellyfinGlyph"),
+                title: "Sign in to Jellyfin",
+                subtitle: "Enter your server address and account. Or use Quick Connect to approve from your phone, with no typing on the remote."
+            )
+            #endif
+        }
         .task {
             if viewModel == nil {
                 viewModel = LoginViewModel(app: app, prefilledServerURL: prefilledServerURL, onSignedIn: onSignedIn)
@@ -68,18 +79,7 @@ struct LoginView: View {
     @ViewBuilder
     private func passwordBody(vm: LoginViewModel) -> some View {
         @Bindable var vm = vm
-        VStack(spacing: Space.s18) {
-            #if os(tvOS)
-            // tvOS has no nav bar (the native pill only reads "Settings"), so the form carries its own
-            // identity inline (handoff `.fhead`). iOS shows the "Jellyfin" nav title instead.
-            FormIntroHeader(
-                glyph: .templateImage("JellyfinGlyph"),
-                title: "Sign in to Jellyfin",
-                subtitle: "Enter your server address and account. Or use Quick Connect to approve from your phone — no typing on the remote."
-            )
-            .padding(.bottom, Space.s8)
-            #endif
-
+        SettingsFormStack {
             // LAN-discovered servers as a grouped section: tap to quick-fill the URL.
             if let group = vm.discoveredGroup {
                 SettingsGroup(title: group.title) {
@@ -95,24 +95,27 @@ struct LoginView: View {
                 }
             }
 
-            // Field stack — tvOS uses the Settings-style row list (rows → single-field keyboard screen);
-            // iOS uses the inset-grouped fields. See `CredentialRowList` for why the inline tvOS field is avoided.
-            #if os(tvOS)
-            CredentialRowList(rows: [
-                CredentialRow(id: "server", title: "Server", placeholder: "https://jellyfin.example.com", text: $vm.serverURLInput, keyboard: .URL, textContentType: .URL),
-                CredentialRow(id: "username", title: "Username", placeholder: "Username", text: $vm.username, textContentType: .username),
-                CredentialRow(id: "password", title: "Password", placeholder: "Password", text: $vm.password, isSecure: true, textContentType: .password),
-            ])
-            #else
             SettingsGroup(title: "Server") {
+                #if os(tvOS)
+                CredentialRowList(rows: [
+                    CredentialRow(id: "server", title: "Address", placeholder: "https://jellyfin.example.com", text: $vm.serverURLInput, keyboard: .URL, textContentType: .URL),
+                ])
+                #else
                 CredentialFieldRow(icon: "globe") {
                     TextField("", text: $vm.serverURLInput, prompt: Self.urlPrompt)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.URL)
                         .submitChain(.server, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
                 }
+                #endif
             }
             SettingsGroup(title: "Account") {
+                #if os(tvOS)
+                CredentialRowList(rows: [
+                    CredentialRow(id: "username", title: "Username", placeholder: "Username", text: $vm.username, textContentType: .username),
+                    CredentialRow(id: "password", title: "Password", placeholder: "Password", text: $vm.password, isSecure: true, textContentType: .password),
+                ])
+                #else
                 CredentialFieldRow(icon: "person") {
                     TextField("Username", text: $vm.username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -135,13 +138,11 @@ struct LoginView: View {
                         PasswordRevealToggle(isRevealed: $showPassword)
                     }
                 }
+                #endif
             }
-            #endif
 
             if let error = vm.errorMessage {
-                Text(error).font(.footnote).foregroundStyle(Color.destructive)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, SettingsMetrics.headerInset)
+                SettingsFormError(error)
             }
 
             // Connect (solid primary) — needs a server and a username; passwordless Jellyfin
@@ -155,12 +156,13 @@ struct LoginView: View {
             .disabled(!vm.canConnect)
             .padding(.top, Space.s3)
 
-            // OR divider
+            #if !os(tvOS)
             HStack(spacing: Space.s12) {
                 Rectangle().fill(Color.separator).frame(height: 1)
                 Text("or").textCase(.uppercase).font(.caption.weight(.semibold)).foregroundStyle(Color.tertiaryLabel)
                 Rectangle().fill(Color.separator).frame(height: 1)
             }
+            #endif
 
             // Quick Connect (glass) — needs a server URL to pair against.
             Button {
@@ -172,17 +174,17 @@ struct LoginView: View {
             .formActionButton(.glass)
             .disabled(!vm.canUseQuickConnect)
 
-            // Quick Connect explainer footer (parity with the other forms' grouped footers).
+            // tvOS says this beside the list.
+            #if !os(tvOS)
             Text("Quick Connect signs you in with a code from your server — no password needed.")
                 .font(.rowSubtitle)
                 .foregroundStyle(Color.secondaryLabel)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.top, Space.s3)
+            #endif
         }
     }
-
-    // MARK: - iOS inline field helpers (tvOS uses CredentialRowList)
 
     #if !os(tvOS)
     /// URL-shaped placeholders get auto-styled as blue links, which ignores `.tint` and

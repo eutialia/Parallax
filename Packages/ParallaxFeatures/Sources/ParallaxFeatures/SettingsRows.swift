@@ -12,6 +12,8 @@ public nonisolated struct JellyfinServerRow: Identifiable, Hashable, Sendable {
     public var id: ServerID { session.id }
     public var title: String { session.serverName }
     public var subtitle: String { "Jellyfin · \(session.displayHost)" }
+    /// The subtitle for a row with one line, which has no room for the address.
+    public var shortSubtitle: String { "Jellyfin" }
 }
 
 /// A Jellyfin server Parallax still has on file but cannot sign requests for: its token was lost
@@ -34,6 +36,8 @@ public nonisolated struct SignedOutServerRow: Identifiable, Hashable, Sendable {
     }
 
     public var subtitle: String { "Jellyfin · \(host) · Signed out" }
+    /// The subtitle for a row with one line, which has no room for the address.
+    public var shortSubtitle: String { "Jellyfin · Signed out" }
     public var promptTitle: String { "Signed out of \(title)" }
     /// Names no cause: a lost Keychain slot and a revoked token look the same to the user, and
     /// the way back is the same.

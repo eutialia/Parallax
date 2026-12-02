@@ -134,8 +134,9 @@ struct ServerIdentityHero: View {
     var body: some View {
         VStack(spacing: heroSpacing) {
             #if os(tvOS)
-            IconTile(systemImage: systemImage, image: image, size: 76, cornerRadius: 20,
-                     glyphSize: 40, fill: Color.surface, foreground: Color.label)
+            IconTile(systemImage: systemImage, image: image, size: SettingsLockup.tileSize,
+                     cornerRadius: SettingsLockup.tileSize * 0.225, glyphSize: SettingsLockup.tileSize * 0.5,
+                     fill: Color.surface, foreground: Color.label)
             #else
             if let image {
                 TemplateGlyph(name: image, size: 32)
@@ -148,11 +149,19 @@ struct ServerIdentityHero: View {
             #endif
             VStack(spacing: Space.s3) {
                 Text(name)
+                    #if os(tvOS)
+                    .font(.title3.bold())
+                    #else
                     .font(.cardHeaderTitle)
+                    #endif
                     .foregroundStyle(Color.label)
                     .lineLimit(1)
                 Text(meta)
+                    #if os(tvOS)
+                    .font(.body)
+                    #else
                     .font(.cardHeaderSubtitle)
+                    #endif
                     .foregroundStyle(Color.secondaryLabel)
                     .lineLimit(1)
             }
@@ -171,9 +180,21 @@ struct ServerIdentityHero: View {
 
     private var heroSpacing: CGFloat {
         #if os(tvOS)
-        Space.s14
+        Space.s26
         #else
         Space.s8
+        #endif
+    }
+}
+
+/// A page's picture tile. Beside a tvOS settings list it is the size the system's Settings app
+/// draws the picture in its left half.
+enum SettingsLockup {
+    static var tileSize: CGFloat {
+        #if os(tvOS)
+        320
+        #else
+        64
         #endif
     }
 }
@@ -188,25 +209,31 @@ struct FormIntroHeader: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    /// The intro title's base size. iOS keeps the handoff's 24pt; tvOS floors at 38 — `scaledFont`
-    /// preserves its base magnitude (it only rides the text style's Dynamic-Type ramp, not a platform
-    /// step-up), so without an explicit tvOS size this full-screen hero title rendered ~24pt at 10 feet,
-    /// dwarfed by the 34pt `cardHeaderTitle` used on sibling identity headers.
-    private var introTitleSize: CGFloat {
-        #if os(tvOS)
-        38
-        #else
-        24
-        #endif
-    }
-
     var body: some View {
+        #if os(tvOS)
+        VStack(spacing: Space.s26) {
+            BrandTile(glyph: glyph, size: SettingsLockup.tileSize, colorScheme: colorScheme)
+                .equatable()
+            VStack(spacing: Space.s8) {
+                Text(title)
+                    .font(.title3.bold())
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 640)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        #else
         VStack(spacing: Space.s14) {
-            BrandTile(glyph: glyph, size: 64, colorScheme: colorScheme)
+            BrandTile(glyph: glyph, size: SettingsLockup.tileSize, colorScheme: colorScheme)
                 .equatable()
             VStack(spacing: Space.s3) {
                 Text(title)
-                    .scaledFont(introTitleSize, relativeTo: .title2, weight: .bold)
+                    .scaledFont(24, relativeTo: .title2, weight: .bold)
                     .foregroundStyle(Color.label)
                 if let subtitle {
                     Text(subtitle)
@@ -217,6 +244,7 @@ struct FormIntroHeader: View {
             }
         }
         .frame(maxWidth: .infinity)
+        #endif
     }
 }
 

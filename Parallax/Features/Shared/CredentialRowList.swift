@@ -17,110 +17,69 @@ struct CredentialRow: Identifiable {
     var textContentType: UITextContentType?
 }
 
-/// tvOS credential entry — the Apple-Settings idiom, and the one shape Apple's own guidance sanctions
-/// for the 10-foot UI. Apple's HIG is explicit that "text input in tvOS is minimal by design": text
-/// fields get no multi-field treatment ("no additional considerations for tvOS"), the system presents
-/// one full-screen keyboard per field, and the prescription for anything beyond a little data is to
-/// minimize entry or let people use another device. There is no "advance to the next field" pattern to
-/// build because Apple doesn't ship one — typing on the remote is meant to be rare. (Jellyfin's
-/// no-typing path is Quick Connect; this is the file servers' minimal-entry path.)
-///
-/// Each field is a display-only PILL (label + current value + chevron). Selecting a pill raises the
-/// system keyboard for THAT field: a hidden `UITextField` per row lives behind the pills and we call
-/// `becomeFirstResponder()` on it — Apple's documented way to "force a text field to become first
-/// responder when you require the user to enter some information," which opens the keyboard on the FIRST
-/// press with no intermediate screen. Typing commits back to the pill; Done returns to the form; the
-/// user selects the next pill. The always-present Connect button submits.
-///
-/// See [[tvos-textfield-becomefirstresponder-keyboard]] (the device-proven dead ends — UIKit's archival
-/// Next/Previous auto-walk and SwiftUI `@FocusState` both fail to raise the tvOS keyboard, so we don't
-/// fake an advance) and [[tvos-textfield-pill-removal]] (why the field hides behind a pill: a native
-/// focused field's giant lift breaks the flat settings design).
+/// tvOS credential entry: each field is a row of the settings list showing its value, and
+/// selecting it raises the system keyboard for that field. A system `TextField` is not used
+/// because it draws its own platter inside the list row's and lifts on focus, and neither can be
+/// turned off. A hidden `UITextField` behind each row takes `becomeFirstResponder()`, which is
+/// the one call that opens the tvOS keyboard on the first press; SwiftUI's `@FocusState` does not.
 struct CredentialRowList: View {
     let rows: [CredentialRow]
 
-    /// Index of the field a pill tap wants to edit. The host consumes it (raises that field's keyboard)
-    /// and clears it.
-    @State private var focusRequest: Int?
+    var body: some View {
+        ForEach(rows) { CredentialRowButton(row: $0) }
+    }
+}
+
+private struct CredentialRowButton: View {
+    let row: CredentialRow
+    /// Set when the row is selected. The host raises the keyboard and clears it.
+    @State private var wantsKeyboard = false
 
     var body: some View {
-        VStack(spacing: Space.s8) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                // The pill is the focus target (its flat white-fill platter via `settingsPillLayout`);
-                // the real field is hidden in the host below — selecting the pill raises its keyboard.
-                Button { focusRequest = index } label: { rowLabel(row) }
-                    .tvListRowButton()
-                    .focused($focusedRow, equals: row.id)
-                    // Float the focused pill above its siblings: the focus platter's shadow
-                    // (radius 11, y 6) reaches into the 8pt row gap, and a later sibling's opaque
-                    // fill painted OVER it sliced the shadow flat at the neighbour's edge — the
-                    // "blocky, cut-off" look. Same reason native lockups float above grid siblings.
-                    .zIndex(focusedRow == row.id ? 1 : 0)
-            }
+        SettingsListRow(
+            title: row.title,
+            value: FormFields.shown(row.text.wrappedValue, placeholder: row.placeholder, isSecure: row.isSecure),
+            valueIsPlaceholder: row.text.wrappedValue.isEmpty,
+            accessory: .chevron
+        ) {
+            wantsKeyboard = true
         }
-        // The hidden field host sits behind the pills so its text fields are in the window's responder
-        // hierarchy (becomeFirstResponder needs that) without taking remote focus or layout space. The
-        // full-screen keyboard covers the form while editing, so the host is never seen — and there's
-        // no intermediate "fields page": selecting a pill goes straight to the keyboard.
+        // In the window so it can become first responder. One point square, because the row
+        // over it is translucent and the field's platter and placeholder read through it.
         .background {
-            CredentialKeyboardHost(rows: rows, focusRequest: $focusRequest)
+            CredentialKeyboardHost(row: row, wantsKeyboard: $wantsKeyboard)
+                .frame(width: 1, height: 1)
+                .clipped()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-    }
-
-    @FocusState private var focusedRow: String?
-
-    private func rowLabel(_ row: CredentialRow) -> some View {
-        HStack(spacing: Space.s14) {
-            Text(row.title)
-                .font(.rowBody)
-                .foregroundStyle(Color.label)
-            Spacer(minLength: Space.s14)
-            Text(displayValue(row))
-                .font(.rowBody)
-                .foregroundStyle(row.text.wrappedValue.isEmpty ? Color.tertiaryLabel : Color.secondaryLabel)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Image(systemName: "chevron.right")
-                .font(.rowSubtitle.weight(.semibold))
-                .foregroundStyle(Color.tertiaryLabel)
-        }
-        .settingsPillLayout()
-    }
-
-    private func displayValue(_ row: CredentialRow) -> String {
-        FormFields.shown(row.text.wrappedValue, placeholder: row.placeholder, isSecure: row.isSecure)
     }
 }
 
 // MARK: - tvOS keyboard host
 
-/// Hosts one hidden `UITextField` per credential, behind the pills. Selecting a pill calls
-/// `becomeFirstResponder()` on that field, which raises tvOS's full-screen keyboard for it; typing
+/// Hosts the hidden `UITextField` behind a credential's row. Selecting the row calls
+/// `becomeFirstResponder()` on the field, which raises tvOS's full-screen keyboard for it; typing
 /// syncs back to the row's binding; the keyboard's Done commits and returns to the form.
 ///
 /// NOT unit-tested: keyboard presentation depends on the focus engine and the physical remote, which
 /// the simulator doesn't reproduce — verified on device, like `TVRemoteInputView`.
 private struct CredentialKeyboardHost: UIViewControllerRepresentable {
-    let rows: [CredentialRow]
-    @Binding var focusRequest: Int?
+    let row: CredentialRow
+    @Binding var wantsKeyboard: Bool
 
     func makeUIViewController(context: Context) -> CredentialKeyboardController {
-        let controller = CredentialKeyboardController()
-        controller.coordinator = context.coordinator
-        controller.rows = rows
-        return controller
+        CredentialKeyboardController(row: row, coordinator: context.coordinator)
     }
 
     func updateUIViewController(_ controller: CredentialKeyboardController, context: Context) {
         context.coordinator.parent = self
-        controller.loadViewIfNeeded()   // ensure the fields are built before we sync / focus
-        controller.syncText(rows: rows)
-        if let index = focusRequest {
-            controller.beginEditing(at: index)
+        controller.loadViewIfNeeded()
+        controller.syncText(row.text.wrappedValue)
+        if wantsKeyboard {
+            controller.beginEditing()
             // Clear AFTER this update cycle — never mutate observed state mid-update.
-            DispatchQueue.main.async { focusRequest = nil }
+            DispatchQueue.main.async { wantsKeyboard = false }
         }
     }
 
@@ -130,103 +89,78 @@ private struct CredentialKeyboardHost: UIViewControllerRepresentable {
         var parent: CredentialKeyboardHost
         init(_ parent: CredentialKeyboardHost) { self.parent = parent }
 
-        /// Live-sync each keystroke back to the row's binding so the pill reflects the value.
+        /// Live-sync each keystroke back to the row's binding so the row shows the value.
         @objc func editingChanged(_ field: UITextField) {
             write(field)
         }
 
         /// Commit (Done) re-syncs as a safety net; `editingChanged` already wrote each keystroke live, so
         /// the binding is current either way — a Menu `.cancelled` does NOT revert (the typed text stays,
-        /// which is the pill-reflects-live-value contract). No advance/dismiss to manage.
+        /// and the row keeps showing it). No advance/dismiss to manage.
         func textFieldDidEndEditing(_ field: UITextField, reason: UITextField.DidEndEditingReason) {
             if reason == .committed { write(field) }
         }
 
         private func write(_ field: UITextField) {
-            let index = field.tag
-            guard parent.rows.indices.contains(index) else { return }
-            parent.rows[index].text.wrappedValue = field.text ?? ""
+            parent.row.text.wrappedValue = field.text ?? ""
         }
     }
 }
 
 private final class CredentialKeyboardController: UIViewController {
-    weak var coordinator: CredentialKeyboardHost.Coordinator?
-    var rows: [CredentialRow] = []
+    private let field = CredentialHiddenTextField()
 
-    private var fields: [UITextField] = []
-    private let stack = UIStackView()
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-
-        // A vertical stack lays the hidden fields behind the pills (near-transparent, not remote-
-        // focusable). They only need to exist in the hierarchy so becomeFirstResponder can raise each.
-        stack.axis = .vertical
-        stack.distribution = .fillEqually
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
-
-        fields = rows.enumerated().map { index, row in
-            let field = CredentialHiddenTextField()
-            field.tag = index
-            field.delegate = coordinator
-            field.addTarget(
-                coordinator,
-                action: #selector(CredentialKeyboardHost.Coordinator.editingChanged(_:)),
-                for: .editingChanged
-            )
-            configure(field, with: row)
-            stack.addArrangedSubview(field)
-            return field
-        }
-    }
-
-    /// Keep field text in step with the bindings (e.g. re-opening a filled field shows its value).
-    /// Skip the field currently being edited: it's the source of truth while first responder, so a
-    /// binding that lags a keystroke can't clobber the user's latest input.
-    func syncText(rows: [CredentialRow]) {
-        for (index, row) in rows.enumerated() where fields.indices.contains(index) {
-            let field = fields[index]
-            if field.isFirstResponder { continue }
-            if field.text != row.text.wrappedValue { field.text = row.text.wrappedValue }
-        }
-    }
-
-    /// Raise the full-screen keyboard for `index`. One hop to the main queue so the field is settled in
-    /// the window first (tvOS drops a first-responder set made mid-update); becomeFirstResponder is the
-    /// one mechanism that reliably opens the tvOS keyboard.
-    func beginEditing(at index: Int) {
-        guard fields.indices.contains(index) else { return }
-        let field = fields[index]
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.view.window != nil else { return }
-            // If the field is still first responder from a prior edit (tvOS can keep it across the
-            // keyboard scene's commit/dismiss), a bare becomeFirstResponder() no-ops and the editor
-            // never re-presents — resign first so re-selecting the SAME pill re-opens the keyboard.
-            if field.isFirstResponder { field.resignFirstResponder() }
-            _ = field.becomeFirstResponder()
-        }
-    }
-
-    private func configure(_ field: UITextField, with row: CredentialRow) {
+    init(row: CredentialRow, coordinator: CredentialKeyboardHost.Coordinator) {
+        super.init(nibName: nil, bundle: nil)
+        field.delegate = coordinator
+        field.addTarget(
+            coordinator,
+            action: #selector(CredentialKeyboardHost.Coordinator.editingChanged(_:)),
+            for: .editingChanged
+        )
         field.isSecureTextEntry = row.isSecure
         field.keyboardType = row.keyboard
         field.textContentType = row.textContentType
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         field.text = row.text.wrappedValue
-        // tvOS shows the placeholder as the prompt atop the keyboard, so it carries the human title
-        // ("Server", "Username"); the pill keeps `row.placeholder` for its own empty-state hint.
+        // tvOS shows the placeholder as the prompt atop the keyboard, so it carries the row's title;
+        // the row keeps `row.placeholder` for its own empty-state hint.
         field.placeholder = row.title
         field.accessibilityLabel = row.title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        // The field only has to be in the hierarchy so `becomeFirstResponder` can raise the keyboard.
+        field.frame = view.bounds
+        field.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(field)
+    }
+
+    /// Keep the field in step with the binding (re-opening a filled field shows its value). Not
+    /// while it is being edited: the field is the source of truth then, so a binding that lags a
+    /// keystroke can't clobber the user's latest input.
+    func syncText(_ text: String) {
+        if !field.isFirstResponder, field.text != text { field.text = text }
+    }
+
+    /// Raise the full-screen keyboard. One hop to the main queue so the field is settled in the
+    /// window first (tvOS drops a first-responder set made mid-update); becomeFirstResponder is the
+    /// one mechanism that reliably opens the tvOS keyboard.
+    func beginEditing() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            // If the field is still first responder from a prior edit (tvOS can keep it across the
+            // keyboard scene's commit/dismiss), a bare becomeFirstResponder() no-ops and the editor
+            // never re-presents — resign first so re-selecting the SAME row re-opens the keyboard.
+            if self.field.isFirstResponder { self.field.resignFirstResponder() }
+            _ = self.field.becomeFirstResponder()
+        }
     }
 }
 
@@ -248,25 +182,4 @@ private final class CredentialHiddenTextField: UITextField {
     override var canBecomeFocused: Bool { false }
 }
 
-#if DEBUG
-/// Resting appearance: filled, empty, and secure values as standalone pills. Render on the tvOS
-/// destination; selecting a pill on a device raises the system keyboard for that field.
-#Preview("Credential rows", traits: .fixedLayout(width: 1000, height: 620)) {
-    @Previewable @State var host = "192.168.1.10"
-    @Previewable @State var share = ""
-    @Previewable @State var user = "alice"
-    @Previewable @State var pass = "hunter2"
-    CredentialRowList(rows: [
-        CredentialRow(id: "host", title: "Host", placeholder: "e.g. 192.168.1.10", text: $host, keyboard: .URL),
-        CredentialRow(id: "share", title: "Share name", placeholder: "Share name", text: $share),
-        CredentialRow(id: "username", title: "Username", placeholder: "Username", text: $user),
-        CredentialRow(id: "password", title: "Password", placeholder: "Password", text: $pass, isSecure: true),
-    ])
-    .frame(maxWidth: 760)
-    .padding(60)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color.background)
-    .preferredColorScheme(.dark)
-}
-#endif
 #endif

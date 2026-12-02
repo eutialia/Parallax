@@ -9,13 +9,22 @@ enum SettingsRowAccessory: Equatable {
     /// A trailing checkmark — a selected/included row (the Visible Libraries toggles).
     case checkmark
     case none
+
+    /// For the label of a `NavigationLink`. A tvOS list draws the link's chevron itself.
+    static var link: SettingsRowAccessory {
+        #if os(tvOS)
+        .none
+        #else
+        .chevron
+        #endif
+    }
 }
 
 /// One row of the inset-grouped settings/connect surface, drawn FLAT — the rounded card and the
 /// inter-row hairlines come from the enclosing `SettingsGroup`, so a row paints no background of its
 /// own (the previous standalone-pill idiom is gone). Leading glyph column + title (optional 2-line
-/// subtitle) + optional trailing value + accessory. On tvOS the row lifts into the white focus platter
-/// via `tvFocusListRow()` (content inverts to ink); iOS is the flat rest row.
+/// subtitle) + optional trailing value + accessory. On tvOS it is the label of a system list row, so
+/// the focus platter and its inversion are the system's.
 struct SettingsRowLabel: View {
     var systemImage: String? = nil
     /// A custom template asset for the leading glyph (e.g. the Jellyfin mark), used in place of an
@@ -26,6 +35,8 @@ struct SettingsRowLabel: View {
     var title: String
     var subtitle: String? = nil
     var value: String? = nil
+    /// The value is a hint for an empty field, drawn dimmer than something the user entered.
+    var valueIsPlaceholder: Bool = false
     var accessory: SettingsRowAccessory = .none
     var isDestructive: Bool = false
     /// Accent label (the "Add Server" row): the primary ink, emphasised — not a separate hue (the app's
@@ -40,7 +51,35 @@ struct SettingsRowLabel: View {
         return Color.label
     }
 
+    #if os(tvOS)
+    private var tvTitleStyle: AnyShapeStyle {
+        if isDestructive { return AnyShapeStyle(Color.destructive) }
+        return accessory == .soon ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
+    }
+    #endif
+
     var body: some View {
+        #if os(tvOS)
+        // A system list row: the list owns the height, insets, platter and focused colors.
+        // One line, as in the system's Settings: what iOS writes under the title sits at the
+        // trailing edge.
+        HStack(spacing: Space.s14) {
+            Text(title)
+                .foregroundStyle(tvTitleStyle)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Spacer(minLength: Space.s14)
+            if let trailing = value ?? subtitle {
+                Text(trailing)
+                    .foregroundStyle(valueIsPlaceholder ? .tertiary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            accessoryView
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(accessory == .checkmark ? .isSelected : [])
+        #else
         HStack(spacing: Space.s12) {
             leadingGlyph
             VStack(alignment: .leading, spacing: 1) {
@@ -71,13 +110,14 @@ struct SettingsRowLabel: View {
         .frame(minHeight: SettingsListRow.rowMinHeight, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
-        .tvFocusListRow()
         // Read title + subtitle + value + accessory as ONE VoiceOver element rather than separate stops.
         .accessibilityElement(children: .combine)
         // The checkmark is only a glyph; the trait is what tells VoiceOver the row is the chosen one.
         .accessibilityAddTraits(accessory == .checkmark ? .isSelected : [])
+        #endif
     }
 
+    #if !os(tvOS)
     @ViewBuilder
     private var leadingGlyph: some View {
         // `iconSize` is the iOS point size; `glyphSize` applies the tvOS 10-foot step-up so the
@@ -94,19 +134,30 @@ struct SettingsRowLabel: View {
         .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
     }
 
+    #endif
+
     @ViewBuilder
     private var accessoryView: some View {
         switch accessory {
         case .chevron:
             Image(systemName: "chevron.right")
+                #if os(tvOS)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                #else
                 .font(.rowSubtitle.weight(.semibold))
                 .foregroundStyle(Color.tertiaryLabel)
+                #endif
         case .soon:
             SoonBadge()
         case .checkmark:
             Image(systemName: "checkmark")
+                #if os(tvOS)
+                .fontWeight(.semibold)
+                #else
                 .font(.rowBody.weight(.semibold))
                 .foregroundStyle(Color.label)
+                #endif
         case .none:
             EmptyView()
         }
@@ -138,6 +189,7 @@ struct SettingsListRow: View {
     var title: String
     var subtitle: String? = nil
     var value: String? = nil
+    var valueIsPlaceholder: Bool = false
     var accessory: SettingsRowAccessory = .none
     var isAccent: Bool = false
     var role: ButtonRole? = nil
@@ -160,10 +212,22 @@ struct SettingsListRow: View {
             title: title,
             subtitle: subtitle,
             value: value,
+            valueIsPlaceholder: valueIsPlaceholder,
             accessory: accessory,
             isDestructive: role == .destructive,
             isAccent: isAccent
         )
+    }
+}
+
+extension SettingsRowLabel {
+    /// tvOS rows are one line, with no room for a server's address.
+    static func serverSubtitle(full: String, short: String) -> String {
+        #if os(tvOS)
+        short
+        #else
+        full
+        #endif
     }
 }
 
@@ -175,57 +239,6 @@ extension Font {
         .system(size: 25, weight: .regular)
         #else
         .subheadline
-        #endif
-    }
-}
-
-// MARK: - tvOS credential-row pill (legacy contract)
-//
-// The tvOS `CredentialRowList` still draws each field as a standalone capsule pill via these modifiers.
-// Kept verbatim while the Add-Server forms are restyled (P2); the grouped-card rows above no longer use
-// them. Once the credential rows move onto the grouped-card idiom these can be deleted.
-
-extension View {
-    /// The FULL credential pill: inset + min height + capsule hit-shape + the `settingsPill()` platter.
-    func settingsPillLayout() -> some View {
-        self
-            .padding(.horizontal, Space.s26)
-            .padding(.vertical, Space.s8)
-            .frame(minHeight: 58)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.capsule)
-            .settingsPill()
-    }
-
-    /// Just the platter (flat fill at rest, tvOS white focus platter on focus).
-    func settingsPill() -> some View { modifier(SettingsPill()) }
-}
-
-/// Paints the credential pill: a flat rounded fill at rest, brightening to the opaque-white tvOS focus
-/// platter on focus (content inverts to ink via the `colorScheme` flip) with a gentle lift. iOS gets
-/// only the flat rest fill.
-private struct SettingsPill: ViewModifier {
-    private let shape = Capsule(style: .continuous)
-    #if os(tvOS)
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// See `TVFocusListRowModifier`: focused forces `.light` (ink on the white platter); at rest keep
-    /// the ambient appearance so the credential pill's label doesn't wash out on the Paper face.
-    @Environment(\.colorScheme) private var ambient
-    #endif
-
-    func body(content: Content) -> some View {
-        #if os(tvOS)
-        TVFocusReader { focused in
-            content
-                .background(shape.fill(Color.fill).opacity(focused ? 0 : 1))
-                .background(shape.fill(Color.white).opacity(focused ? 1 : 0))
-                .environment(\.colorScheme, focused ? .light : ambient)
-                .scaleEffect(focused && !reduceMotion ? 1.03 : 1)
-                .shadow(color: .black.opacity(focused ? 0.22 : 0), radius: focused ? 11 : 0, y: focused ? 6 : 0)
-                .animation(.tvFocusChrome, value: focused)
-        }
-        #else
-        content.background(shape.fill(Color.fill))
         #endif
     }
 }

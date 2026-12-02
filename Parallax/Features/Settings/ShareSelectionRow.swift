@@ -1,30 +1,32 @@
 import SwiftUI
 import ParallaxFeatures
 
-/// One share row in a share picker list: a leading `SelectionCircle` + drive glyph + name + optional
-/// comment. Shared by the connect-flow share selector (`SMBShareSelectionView`) and the per-server
-/// settings toggle list (`FileServerSettingsView`) — both are share-name pickers with an identical
-/// visual + interaction contract, so they render through ONE component instead of drifting copies
-/// (they previously diverged on hit-shape, focus treatment, and accessibility).
+/// One share row in a share picker list. Shared by the connect-flow share selector
+/// (`SMBShareSelectionView`) and the per-server settings toggle list (`FileServerSettingsView`):
+/// both are share-name pickers with an identical visual + interaction contract, so they render
+/// through ONE component instead of drifting copies (they previously diverged on hit-shape, focus
+/// treatment, and accessibility).
 ///
-/// Follows the canonical grouped-settings-row focus recipe: `tvFocusListRow()` on the label (the
-/// contained white focus platter, content inverts to ink) paired with `tvListRowButton()` on the
-/// button — the SAME pairing `SettingsListRow`/`SettingsRowLabel` use. A separate `.buttonStyle(.plain)`
-/// is deliberately omitted: an inner `.plain` defeats `tvListRowButton()`'s tvOS style, so on Apple TV
-/// the row would focus with the bare system box instead of the platter.
+/// iOS and iPadOS lead the row with a `SelectionCircle` and a drive glyph. tvOS marks a chosen
+/// share the way its own Settings does, with a trailing checkmark.
 struct ShareSelectionRow: View {
     let row: ShareRow
     let onToggle: () -> Void
 
     var body: some View {
         Button(action: onToggle) {
+            #if os(tvOS)
+            SettingsRowLabel(
+                title: row.name,
+                subtitle: row.subtitle,
+                accessory: row.isSelected ? .checkmark : .none
+            )
+            #else
             HStack(spacing: Space.s12) {
                 SelectionCircle(state: row.isSelected ? .on : .off)
 
                 HStack(spacing: Space.s12) {
                     Image(systemName: row.isUnavailable ? "externaldrive.badge.xmark" : "externaldrive")
-                        // 18 is the iOS size; `glyphSize` steps it up to the 10-foot scale on tvOS
-                        // so the drive glyph keeps pace with the platform-scaled row text.
                         .font(.system(size: SettingsMetrics.glyphSize(18), weight: .medium))
                         .foregroundStyle(Color.secondaryLabel)
                         .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
@@ -49,7 +51,7 @@ struct ShareSelectionRow: View {
             .frame(minHeight: SettingsListRow.rowMinHeight, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-            .tvFocusListRow()
+            #endif
         }
         .tvListRowButton()
         .accessibilityValue(row.accessibilityValue)

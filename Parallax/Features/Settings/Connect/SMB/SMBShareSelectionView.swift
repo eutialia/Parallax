@@ -16,18 +16,7 @@ struct SMBShareSelectionView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            VStack(spacing: Space.s18) {
-                #if os(tvOS)
-                // tvOS has no nav bar (the native pill only reads "Settings"), so the picker carries
-                // its own "Choose Shares" identity inline. iOS shows the nav title instead.
-                FormIntroHeader(
-                    glyph: .symbol("externaldrive.badge.wifi"),
-                    title: "Choose Shares",
-                    subtitle: "Select one or more shares to add as libraries."
-                )
-                .padding(.bottom, Space.s8)
-                #endif
-
+            SettingsFormStack {
                 SettingsGroup(title: "Shares") {
                     ForEach(model.shareRows) { row in
                         ShareSelectionRow(row: row) { model.toggleShare(row.name) }
@@ -35,11 +24,7 @@ struct SMBShareSelectionView: View {
                 }
 
                 if let saveError = model.saveError {
-                    Text(saveError)
-                        .font(.footnote)
-                        .foregroundStyle(Color.destructive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, SettingsMetrics.headerInset)
+                    SettingsFormError(saveError)
                 }
 
                 Button {
@@ -51,6 +36,15 @@ struct SMBShareSelectionView: View {
                 .disabled(!model.canSave)
                 .padding(.top, Space.s3)
             }
+        } header: {
+            // iOS names the task in its bar.
+            #if os(tvOS)
+            FormIntroHeader(
+                glyph: .symbol("externaldrive.badge.wifi"),
+                title: "Choose Shares",
+                subtitle: "Select one or more shares to add as libraries."
+            )
+            #endif
         }
         .navigationTitle("Choose Shares")
         #if !os(tvOS)

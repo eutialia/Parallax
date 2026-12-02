@@ -25,29 +25,24 @@ struct WebDAVLoginView: View {
     var body: some View {
         @Bindable var model = model
         SettingsScaffold(showsBrand: false) {
-            VStack(spacing: Space.s18) {
-                #if os(tvOS)
-                // tvOS has no nav bar, so the form carries its own identity inline, as SMB's does.
-                FormIntroHeader(
-                    glyph: .symbol(FileServerData.webDAVSystemImage),
-                    title: "WebDAV",
-                    subtitle: "Connect to a folder on a web server."
-                )
-                .padding(.bottom, Space.s8)
-                #endif
-
-                fieldsSection
+            SettingsFormStack {
+                connectionFieldsSection
 
                 if let error = model.connectionError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.destructive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, SettingsMetrics.headerInset)
+                    SettingsFormError(error)
                 }
 
                 connectButton
             }
+        } header: {
+            // iOS names the task in its bar.
+            #if os(tvOS)
+            FormIntroHeader(
+                glyph: .symbol(FileServerData.webDAVSystemImage),
+                title: "WebDAV",
+                subtitle: "Connect to a folder on a web server."
+            )
+            #endif
         }
         // A full reset on leaving, for the latched-spinner reason `SMBLoginView` gives.
         .onDisappear { model.cancelConnect() }
@@ -60,33 +55,15 @@ struct WebDAVLoginView: View {
     // MARK: - Fields
 
     @ViewBuilder
-    private var fieldsSection: some View {
-        #if os(tvOS)
-        VStack(alignment: .leading, spacing: 7) {
-            CredentialRowList(rows: credentialRows)
-            SettingsSectionFooter(model.serverFooter)
-        }
-        #else
-        connectionFieldsSection
-        #endif
-    }
-
-    #if os(tvOS)
-    private var credentialRows: [CredentialRow] {
-        @Bindable var model = model
-        return [
-            CredentialRow(id: "address", title: "Address", placeholder: "https://example.com/dav", text: $model.address, keyboard: .URL),
-            CredentialRow(id: "username", title: "Username", placeholder: "Optional", text: $model.username),
-            CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
-        ]
-    }
-    #endif
-
-    #if !os(tvOS)
     private var connectionFieldsSection: some View {
         @Bindable var model = model
-        return VStack(spacing: Space.s18) {
+        SettingsFormStack {
             SettingsGroup(title: "Server", footer: model.serverFooter) {
+                #if os(tvOS)
+                CredentialRowList(rows: [
+                    CredentialRow(id: "address", title: "Address", placeholder: "https://example.com/dav", text: $model.address, keyboard: .URL),
+                ])
+                #else
                 CredentialFieldRow(icon: FileServerData.webDAVSystemImage) {
                     TextField("https://example.com/dav", text: $model.address)
                         .keyboardType(.URL)
@@ -95,8 +72,15 @@ struct WebDAVLoginView: View {
                         .autocorrectionDisabled()
                         .submitChain(.address, focus: $focusedField) { model.submitIfReady() }
                 }
+                #endif
             }
             SettingsGroup(title: "Sign In") {
+                #if os(tvOS)
+                CredentialRowList(rows: [
+                    CredentialRow(id: "username", title: "Username", placeholder: "Optional", text: $model.username),
+                    CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
+                ])
+                #else
                 CredentialFieldRow(icon: "person") {
                     TextField("Username", text: $model.username)
                         .textInputAutocapitalization(.never)
@@ -115,10 +99,10 @@ struct WebDAVLoginView: View {
                         PasswordRevealToggle(isRevealed: $showPassword)
                     }
                 }
+                #endif
             }
         }
     }
-    #endif
 
     // MARK: - Connect button
 

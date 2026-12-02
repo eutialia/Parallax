@@ -12,16 +12,7 @@ struct WebDAVFolderSelectionView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            VStack(spacing: Space.s18) {
-                #if os(tvOS)
-                FormIntroHeader(
-                    glyph: .symbol(FileServerData.webDAVSystemImage),
-                    title: "Choose Folders",
-                    subtitle: "Select one or more folders to add as libraries."
-                )
-                .padding(.bottom, Space.s8)
-                #endif
-
+            SettingsFormStack {
                 SettingsGroup(title: "Folders") {
                     ForEach(model.folderRows) { row in
                         ShareSelectionRow(row: row) { model.toggleFolder(row.name) }
@@ -29,11 +20,7 @@ struct WebDAVFolderSelectionView: View {
                 }
 
                 if let saveError = model.saveError {
-                    Text(saveError)
-                        .font(.footnote)
-                        .foregroundStyle(Color.destructive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, SettingsMetrics.headerInset)
+                    SettingsFormError(saveError)
                 }
 
                 Button {
@@ -45,6 +32,15 @@ struct WebDAVFolderSelectionView: View {
                 .disabled(!model.canSave)
                 .padding(.top, Space.s3)
             }
+        } header: {
+            // iOS names the task in its bar.
+            #if os(tvOS)
+            FormIntroHeader(
+                glyph: .symbol(FileServerData.webDAVSystemImage),
+                title: "Choose Folders",
+                subtitle: "Select one or more folders to add as libraries."
+            )
+            #endif
         }
         .navigationTitle("Choose Folders")
         #if !os(tvOS)

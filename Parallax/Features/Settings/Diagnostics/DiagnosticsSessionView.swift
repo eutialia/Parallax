@@ -31,8 +31,8 @@ struct DiagnosticsSessionView: View {
                 logBody
             }
         }
-        #if !os(tvOS)
         .navigationTitle(model.title)
+        #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await model.load() }

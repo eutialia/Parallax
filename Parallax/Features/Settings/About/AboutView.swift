@@ -39,7 +39,7 @@ struct AboutView: View {
                     systemImage: "doc.text",
                     title: "License",
                     value: "GPLv3",
-                    accessory: .chevron
+                    accessory: .link
                 )
             }
             .tvListRowButton()
@@ -91,7 +91,7 @@ struct AboutView: View {
         SettingsRowLabel(
             title: entry.name,
             subtitle: entry.rowSubtitle,
-            accessory: entry.opensLicense ? .chevron : .none
+            accessory: entry.opensLicense ? .link : .none
         )
     }
 }
@@ -100,12 +100,11 @@ struct AboutView: View {
 /// per-entry facts the row can't fit (role, © line, upstream address) — for the CC-BY-SA glyph that
 /// header IS the required attribution.
 ///
-/// On tvOS the body is NOT plain `Text` inside the scaffold's `ScrollView` — a single focus stop
-/// taller than the screen (a bare `.focusable()`) has exactly one valid scroll offset, so tvOS
-/// (which scrolls only by moving focus) can never scroll it. Instead the body is a
-/// `FocusableScrollText` (bridged, focusable `UITextView`), and the scaffold itself is told
-/// `scrolls: false` so the region gets a bounded height straight from the screen instead of an
-/// infinite proposal from a nested `ScrollView` — see `SettingsScaffold.tvColumn`.
+/// On tvOS the body is NOT plain `Text` in the scaffold's list — a single focus stop taller than
+/// the screen (a bare `.focusable()`) has exactly one valid scroll offset, so tvOS (which scrolls
+/// only by moving focus) can never scroll it. Instead the body is a `FocusableScrollText` (bridged,
+/// focusable `UITextView`), and the scaffold itself is told `scrolls: false` so the region gets a
+/// bounded height straight from the screen instead of an infinite proposal from a scrolling parent.
 struct LicenseTextView: View {
     let entry: Acknowledgement
 

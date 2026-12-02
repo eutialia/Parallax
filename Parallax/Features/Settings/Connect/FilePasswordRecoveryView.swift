@@ -18,7 +18,6 @@ struct FilePasswordRecoveryView: View {
     @State private var model: FilePasswordRecoveryModel
     #if !os(tvOS)
     @State private var showPassword = false
-    /// Single-field chain: return is "go" and submits (see `submitChain`).
     @FocusState private var focusedField: Field?
     private enum Field: CaseIterable { case password }
     #endif
@@ -31,18 +30,7 @@ struct FilePasswordRecoveryView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            VStack(spacing: Space.s18) {
-                #if os(tvOS)
-                // tvOS has no nav bar (the native pill only reads "Settings"), so the form carries
-                // its own identity inline — same rule as the add-server form.
-                FormIntroHeader(
-                    glyph: .symbol("key"),
-                    title: "Enter Password",
-                    subtitle: "Parallax couldn’t use the saved password for this server."
-                )
-                .padding(.bottom, Space.s8)
-                #endif
-
+            SettingsFormStack {
                 SettingsGroup(title: "Server") {
                     SettingsRowLabel(
                         systemImage: model.data.systemImage,
@@ -55,15 +43,20 @@ struct FilePasswordRecoveryView: View {
                 passwordSection
 
                 if let errorMessage = model.errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(Color.destructive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, SettingsMetrics.headerInset)
+                    SettingsFormError(errorMessage)
                 }
 
                 submitButton
             }
+        } header: {
+            // iOS names the task in its bar.
+            #if os(tvOS)
+            FormIntroHeader(
+                glyph: .symbol("key"),
+                title: "Enter Password",
+                subtitle: "Parallax couldn’t use the saved password for this server."
+            )
+            #endif
         }
         .navigationTitle("Enter Password")
         #if !os(tvOS)
@@ -81,20 +74,12 @@ struct FilePasswordRecoveryView: View {
     @ViewBuilder
     private var passwordSection: some View {
         @Bindable var model = model
-        #if os(tvOS)
-        CredentialRowList(
-            rows: [
-                CredentialRow(
-                    id: "password",
-                    title: "Password",
-                    placeholder: "Optional",
-                    text: $model.password,
-                    isSecure: true
-                ),
-            ]
-        )
-        #else
         SettingsGroup(title: "Password", footer: model.passwordFooter) {
+            #if os(tvOS)
+            CredentialRowList(rows: [
+                CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
+            ])
+            #else
             CredentialFieldRow(icon: "lock") {
                 HStack {
                     Group {
@@ -107,8 +92,8 @@ struct FilePasswordRecoveryView: View {
                     PasswordRevealToggle(isRevealed: $showPassword)
                 }
             }
+            #endif
         }
-        #endif
     }
 
     // MARK: - Submit button
