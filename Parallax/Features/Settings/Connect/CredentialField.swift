@@ -5,7 +5,7 @@ import SwiftUI
 /// FLAT so the rounded `Color.surface` card and the inter-field hairlines come from the enclosing
 /// `SettingsGroup` (the same grouped-card idiom as the settings rows, replacing the old standalone
 /// capsule pill). Shared by `LoginView` and `SMBLoginView` so the two sign-in forms can't drift apart.
-/// tvOS uses `CredentialRowList` instead — single-field editor screens, not inline fields.
+/// tvOS collects the same fields with `CredentialRowList`.
 struct CredentialFieldRow<Content: View>: View {
     let icon: String
     @ViewBuilder var content: Content

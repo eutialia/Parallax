@@ -51,7 +51,6 @@ struct DiagnosticsHandoffView: View {
                     .textCase(.lowercase)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(SettingsMetrics.rowHInset)
         case .failed(let message):
             SettingsListRow(systemImage: "exclamationmark.triangle", title: message, role: .destructive)
         }

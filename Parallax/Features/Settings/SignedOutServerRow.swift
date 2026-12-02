@@ -33,7 +33,7 @@ struct SignedOutServerButton: View {
                 image: "JellyfinGlyph",
                 iconSize: 22,
                 title: server.title,
-                subtitle: server.subtitle
+                subtitle: SettingsRowLabel.serverSubtitle(full: server.subtitle, short: server.shortSubtitle)
             )
         }
         .tvListRowButton()

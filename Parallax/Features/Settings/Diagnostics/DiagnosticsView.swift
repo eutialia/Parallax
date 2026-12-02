@@ -41,8 +41,8 @@ struct DiagnosticsView: View {
             onFlushSMBConnections: flushSMBConnections,
             onTriggerTestCrash: triggerTestCrash
         )
-        #if !os(tvOS)
         .navigationTitle("Diagnostics")
+        #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await model.reload() }
@@ -150,7 +150,7 @@ struct DiagnosticsContentView: View {
                 SettingsRowLabel(
                     systemImage: "wifi",
                     title: "Send to Another Device",
-                    accessory: .chevron
+                    accessory: .link
                 )
             }
             .tvListRowButton()
@@ -188,7 +188,7 @@ struct DiagnosticsContentView: View {
                             systemImage: row.endedInCrash ? "exclamationmark.triangle" : "doc.text",
                             title: row.title,
                             subtitle: row.subtitle,
-                            accessory: .chevron,
+                            accessory: .link,
                             isDestructive: row.endedInCrash
                         )
                     }

@@ -68,24 +68,12 @@ enum AppLayout {
     /// the surfaces can't drift apart. The logged-out Connect flow now shares this same scaffold.
     #if os(tvOS)
     static let settingsContentWidth: CGFloat = 680
-    /// The centered settings/connect column on tvOS — the handoff's `.tv-col` (792px on its 1280 canvas
-    /// = 61.9% of width → 1188pt on the 1920 screen). The native `.sidebarAdaptable` tab collapses into
-    /// the "Settings" pill in the left gutter and the build tag sits in the right gutter, both flanking
-    /// this column. Shared by `SettingsScaffold` (lays the rows out at this width). Was a cramped 560 —
-    /// the "squashed into the center" bug — back when a pinned left brand rail stole half the screen.
-    static let tvSettingsColumnWidth: CGFloat = 1188
-    /// Horizontal slack INSIDE the scroll clip on each side of the column so a focused row's platter +
-    /// shadow isn't shaved flat by the ScrollView's clip. The column stays `tvSettingsColumnWidth` wide —
-    /// only the scroll frame grows.
-    static let tvSettingsColumnBleed: CGFloat = 24
-    /// Top inset above the first settings section, ON TOP of the hand-rebuilt title-safe band
-    /// (`tvTitleSafeVInset` — the scaffold ignores the container's top inset so the tab-root's
-    /// sidebar chrome can't sag it 60pt below pushed pages). 60 + 150 = the handoff's
-    /// `.tv-col top:140px` (×1.5 = 210pt absolute) on every scaffold host.
-    static let tvSettingsColumnTopInset: CGFloat = 150
-    /// Bottom inset below the last pill: overscan clearance plus room for its focus lift before the
-    /// scroll edge. Shared with the focus-clip-guard preview alongside `tvSettingsColumnTopInset`.
-    static let tvSettingsColumnBottomInset: CGFloat = 80
+    /// The settings list on a page with nothing beside it.
+    static let tvSettingsListWidth: CGFloat = 1000
+    /// The first settings row's distance below the title-safe top.
+    static let tvSettingsListTopInset: CGFloat = 90
+    /// The picture beside a settings list, below the title-safe top.
+    static let tvSettingsLockupTopInset: CGFloat = 150
     #else
     static let settingsContentWidth: CGFloat = 560
     #endif

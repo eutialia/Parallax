@@ -34,10 +34,12 @@ struct SettingsListScenarios {
 
         #expect(settings.jellyfinRows.map(\.title) == ["Den"])
         #expect(settings.jellyfinRows.map(\.subtitle) == ["Jellyfin · \(den.url.host()!)"])
+        #expect(settings.jellyfinRows.map(\.shortSubtitle) == ["Jellyfin"])
         let signedOut = try #require(settings.signedOutRows.first)
         #expect(settings.signedOutRows.count == 1)
         #expect(signedOut.title == "Attic")
         #expect(signedOut.subtitle == "Jellyfin · \(attic.url.host()!) · Signed out")
+        #expect(signedOut.shortSubtitle == "Jellyfin · Signed out")
         #expect(signedOut.signInAddress == attic.url.absoluteString)
         #expect(signedOut.promptTitle == "Signed out of Attic")
         #expect(signedOut.promptMessage == "Parallax is signed out of \(attic.url.host()!). Sign in again to restore this server, or remove it.")

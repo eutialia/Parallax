@@ -91,16 +91,6 @@ struct ServerSettingsContentView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            ServerIdentityHero(
-                image: "JellyfinGlyph",
-                name: title,
-                meta: meta,
-                pills: [
-                    StatusPillData(lead: .led(statusLed), text: statusText),
-                    StatusPillData(lead: .symbol("info.circle"), text: versionText),
-                ]
-            )
-
             SettingsGroup(title: "Connection") {
                 SettingsRowLabel(systemImage: "globe", title: "Address", value: host)
             }
@@ -123,12 +113,18 @@ struct ServerSettingsContentView: View {
             }
 
             if let removeError {
-                Text(removeError)
-                    .font(.footnote)
-                    .foregroundStyle(Color.destructive)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, SettingsMetrics.headerInset)
+                SettingsFormError(removeError)
             }
+        } header: {
+            ServerIdentityHero(
+                image: "JellyfinGlyph",
+                name: title,
+                meta: meta,
+                pills: [
+                    StatusPillData(lead: .led(statusLed), text: statusText),
+                    StatusPillData(lead: .symbol("info.circle"), text: versionText),
+                ]
+            )
         }
         .navigationTitle(title)
         #if !os(tvOS)

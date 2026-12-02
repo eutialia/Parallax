@@ -86,9 +86,7 @@ struct SettingsSectionFooter: View {
 /// - **iOS / iPadOS:** an inset-grouped card — an optional uppercase header, a rounded `Color.surface`
 ///   card whose rows are divided by leading-inset hairlines, then an optional explanatory footer. The
 ///   classic Settings.app inset-grouped list.
-/// - **tvOS:** the same header / rows / footer, but the card is TRANSPARENT and the hairlines divide
-///   rows that sit directly on the screen; only the FOCUSED row lifts into a white platter (the row's
-///   own `tvFocusListRow()`), floating clear of the hairlines.
+/// - **tvOS:** a `Section` of the system `List` that `SettingsScaffold` hosts.
 ///
 /// Rows are supplied as a plain `@ViewBuilder`; `Group(subviews:)` (the public iOS 18 container-subview
 /// API) interleaves the hairline separators, so call sites stay a bare list of rows with no separator
@@ -103,6 +101,15 @@ struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
+        #if os(tvOS)
+        Section {
+            content
+        } header: {
+            if let title { Text(title) }
+        } footer: {
+            if let footer { Text(footer) }
+        }
+        #else
         VStack(alignment: .leading, spacing: 7) {
             if let title {
                 Text(title)
@@ -116,8 +123,10 @@ struct SettingsGroup<Content: View>: View {
                 SettingsSectionFooter(footer)
             }
         }
+        #endif
     }
 
+    #if !os(tvOS)
     private var card: some View {
         Group(subviews: content) { subviews in
             VStack(spacing: 0) {
@@ -136,18 +145,15 @@ struct SettingsGroup<Content: View>: View {
         }
         .modifier(SettingsCardSurface())
     }
+    #endif
 }
 
-/// Paints the grouped card's surface: an opaque `Color.surface` rounded card on iOS/iPadOS; nothing on
-/// tvOS, where the rows sit transparent on the screen and only the focused one lifts a platter.
+#if !os(tvOS)
 private struct SettingsCardSurface: ViewModifier {
     func body(content: Content) -> some View {
-        #if os(tvOS)
-        content
-        #else
         content
             .background(Color.surface)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        #endif
     }
 }
+#endif

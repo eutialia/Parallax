@@ -17,11 +17,6 @@ struct SMBLoginView: View {
     @State private var model: SMBAddServerModel
     #if !os(tvOS)
     @State private var showPassword = false
-    #endif
-
-    #if !os(tvOS)
-    /// Return-key field walk: return advances to the next field, "go" on the last (password) connects.
-    /// `allCases` order is the field sequence `submitChain` reads.
     @FocusState private var focusedField: Field?
     private enum Field: CaseIterable { case host, username, password }
     #endif
@@ -34,32 +29,26 @@ struct SMBLoginView: View {
     var body: some View {
         @Bindable var model = model
         SettingsScaffold(showsBrand: false) {
-            VStack(spacing: Space.s18) {
-                #if os(tvOS)
-                // tvOS has no nav bar (the native pill only reads "Settings"), so the form carries its
-                // own identity inline (handoff `.fhead`). iOS shows the "Network Share" nav title instead.
-                FormIntroHeader(
-                    glyph: .symbol("externaldrive.badge.wifi"),
-                    title: "Network Share",
-                    subtitle: "Connect over SMB. Leave the account blank to join as a guest."
-                )
-                .padding(.bottom, Space.s8)
-                #endif
-
+            SettingsFormStack {
                 discoveredServersSection
 
-                fieldsSection
+                connectionFieldsSection
 
                 if let error = model.connectionError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Color.destructive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, SettingsMetrics.headerInset)
+                    SettingsFormError(error)
                 }
 
                 connectButton
             }
+        } header: {
+            // iOS names the task in its bar.
+            #if os(tvOS)
+            FormIntroHeader(
+                glyph: .symbol("externaldrive.badge.wifi"),
+                title: "Network Share",
+                subtitle: "Connect over SMB. Leave the account blank to join as a guest."
+            )
+            #endif
         }
         .task { await model.discoverServers() }
         // Tear down any in-flight connection test when leaving the form (Menu/Back, or a tab
@@ -94,35 +83,16 @@ struct SMBLoginView: View {
 
     // MARK: - Fields
 
-    /// tvOS uses the Settings-style row list (rows → single-field keyboard screen, no inline field
-    /// pill); iOS keeps the inline grouped fields. See `CredentialRowList` for why.
     @ViewBuilder
-    private var fieldsSection: some View {
-        #if os(tvOS)
-        // No last-field auto-connect: tvOS's system keyboard Done returns to the form, and the
-        // always-present Connect button submits (gated to a complete form).
-        CredentialRowList(rows: credentialRows)
-        #else
-        connectionFieldsSection
-        #endif
-    }
-
-    #if os(tvOS)
-    private var credentialRows: [CredentialRow] {
-        @Bindable var model = model
-        return [
-            CredentialRow(id: "host", title: "Server", placeholder: "e.g. 192.168.1.10", text: $model.host, keyboard: .URL),
-            CredentialRow(id: "username", title: "Username", placeholder: "Optional", text: $model.username),
-            CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
-        ]
-    }
-    #endif
-
-    #if !os(tvOS)
     private var connectionFieldsSection: some View {
         @Bindable var model = model
-        return VStack(spacing: Space.s18) {
+        SettingsFormStack {
             SettingsGroup(title: "Server") {
+                #if os(tvOS)
+                CredentialRowList(rows: [
+                    CredentialRow(id: "host", title: "Address", placeholder: "e.g. 192.168.1.10", text: $model.host, keyboard: .URL),
+                ])
+                #else
                 CredentialFieldRow(icon: "externaldrive.badge.wifi") {
                     HStack(spacing: 0) {
                         Text("smb://").foregroundStyle(Color.tertiaryLabel)
@@ -135,8 +105,15 @@ struct SMBLoginView: View {
                             .submitChain(.host, focus: $focusedField) { model.submitIfReady() }
                     }
                 }
+                #endif
             }
             SettingsGroup(title: "Sign In", footer: "Leave blank to connect as a guest.") {
+                #if os(tvOS)
+                CredentialRowList(rows: [
+                    CredentialRow(id: "username", title: "Username", placeholder: "Optional", text: $model.username),
+                    CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
+                ])
+                #else
                 CredentialFieldRow(icon: "person") {
                     TextField("Username", text: $model.username)
                         .textInputAutocapitalization(.never)
@@ -155,10 +132,10 @@ struct SMBLoginView: View {
                         PasswordRevealToggle(isRevealed: $showPassword)
                     }
                 }
+                #endif
             }
         }
     }
-    #endif
 
     // MARK: - Connect button
 

@@ -33,39 +33,46 @@ struct SubtitleSettingsView: View {
 /// The subtitle selection lists — Size, Color, Font, Background, Position, each
 /// captioned with what it does — plus the closing footnote, which says who the
 /// lists reach. A pure view (the groups in, the pick out) so it renders in a
-/// `#Preview`. Each control is the grouped-row idiom
-/// (`Button + SettingsRowLabel(accessory: .checkmark)`), the one tappable-selection
-/// pattern that's tvOS-focus-safe here (no native Form/Picker).
+/// `#Preview`.
 struct SubtitleControlsList: View {
     let groups: [SubtitleOptionGroup]
     let onPick: (SubtitleOption) -> Void
 
     var body: some View {
         #if os(tvOS)
-        let spacing = Space.s26
+        ForEach(groups) { group in
+            SettingsGroup(title: group.title, footer: group.caption) { rows(of: group) }
+        }
+        Section {
+        } footer: {
+            Text(Self.footnoteText)
+        }
         #else
-        let spacing = Space.s22
-        #endif
-        VStack(spacing: spacing) {
+        VStack(spacing: Space.s22) {
             ForEach(groups) { group in
                 VStack(spacing: Space.s8) {
-                    SettingsGroup(title: group.title) {
-                        ForEach(group.options) { option in
-                            if let swatch = option.swatch {
-                                colorRow(option, swatch: swatch)
-                            } else {
-                                SettingsListRow(
-                                    title: option.title,
-                                    accessory: option.isSelected ? .checkmark : .none,
-                                    action: { onPick(option) }
-                                )
-                            }
-                        }
-                    }
+                    SettingsGroup(title: group.title) { rows(of: group) }
                     caption(group.caption)
                 }
             }
-            footnote
+            caption(Self.footnoteText)
+                .padding(.top, Space.s8)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private func rows(of group: SubtitleOptionGroup) -> some View {
+        ForEach(group.options) { option in
+            if let swatch = option.swatch {
+                colorRow(option, swatch: swatch)
+            } else {
+                SettingsListRow(
+                    title: option.title,
+                    accessory: option.isSelected ? .checkmark : .none,
+                    action: { onPick(option) }
+                )
+            }
         }
     }
 
@@ -77,11 +84,9 @@ struct SubtitleControlsList: View {
     /// travel. A plain subtitle inside a network-share file is drawn by the engine,
     /// which takes size, colour, typeface and background from here but has no
     /// placement knob.
-    private var footnote: some View {
-        caption("These settings style plain subtitles. Subtitles that come with their own styling keep it: the colors, sizes and placement stay the creator's, and only the typeface is swapped for one that ships with Parallax. Image subtitles keep their original look. Position applies only where Parallax draws the subtitle itself.")
-            .padding(.top, Space.s8)
-    }
+    private static let footnoteText = "These settings style plain subtitles. Subtitles that come with their own styling keep it: the colors, sizes and placement stay the creator's, and only the typeface is swapped for one that ships with Parallax. Image subtitles keep their original look. Position applies only where Parallax draws the subtitle itself."
 
+    #if !os(tvOS)
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.rowSubtitle)
@@ -89,10 +94,11 @@ struct SubtitleControlsList: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.headerInset)
     }
+    #endif
 
     /// Color row: a filled swatch in the glyph column (the only control that needs an arbitrary
     /// fill, so it can't go through `SettingsRowLabel`'s tinted glyph), otherwise the exact
-    /// grouped-row layout + tvOS focus platter.
+    /// grouped-row layout.
     private func colorRow(_ option: SubtitleOption, swatch: SubtitleStyle.RGBA) -> some View {
         Button {
             onPick(option)
@@ -102,24 +108,33 @@ struct SubtitleControlsList: View {
                     .fill(Color(swatch))
                     .frame(width: 20, height: 20)
                     .overlay(Circle().strokeBorder(Color.separator, lineWidth: 1))
+                    #if !os(tvOS)
                     .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
+                    #endif
                 Text(option.title)
+                    #if !os(tvOS)
                     .font(.rowBody)
                     .foregroundStyle(Color.label)
+                    #endif
                     .lineLimit(1)
                 Spacer(minLength: Space.s12)
                 if option.isSelected {
                     Image(systemName: "checkmark")
+                        #if os(tvOS)
+                        .fontWeight(.semibold)
+                        #else
                         .font(.rowBody.weight(.semibold))
                         .foregroundStyle(Color.label)
+                        #endif
                 }
             }
+            #if !os(tvOS)
             .padding(.horizontal, SettingsMetrics.rowHInset)
             .padding(.vertical, Space.s12)
             .frame(minHeight: SettingsListRow.rowMinHeight, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-            .tvFocusListRow()
+            #endif
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(option.isSelected ? .isSelected : [])
         }

@@ -54,10 +54,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             root
-                // tvOS omits the in-content title — the sidebar's "Settings" tab label already names the
-                // screen, so a title at the top of the content just duplicates it.
-                #if !os(tvOS)
                 .navigationTitle("Settings")
+                #if !os(tvOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .toolbar {
@@ -328,7 +326,7 @@ struct SettingsContentView<Storage: View>: View {
                         image: "JellyfinGlyph",
                         iconSize: 22,
                         title: server.title,
-                        subtitle: server.subtitle,
+                        subtitle: SettingsRowLabel.serverSubtitle(full: server.subtitle, short: server.shortSubtitle),
                         accessory: .chevron
                     )
                 }

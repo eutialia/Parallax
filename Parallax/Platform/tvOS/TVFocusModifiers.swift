@@ -141,35 +141,14 @@ extension View {
         #endif
     }
 
-    /// Button style for a row in a grouped settings/picker list (the per-server cards' siblings:
-    /// the "Sign Out" / "Make Active" rows, the source picker, the credential rows, the SMB folder
-    /// browser). The quiet, no-chrome style avoids the `.plain` focus platter (a bright box that
-    /// OVERFLOWS the row over its neighbours) and the `.borderless` content lockup (which lifts a
-    /// leading SF Symbol into its own scaled, platter-backed glyph) — the row's own focus affordance
-    /// comes from `tvFocusListRow()` on its LABEL. Same primitive as `tvMenuRowButton()` (the player
-    /// track-menu rows); kept under this name for the settings-row call sites. Owns the button style.
+    /// Button style for a row of a settings card. `.plain` on iOS and iPadOS, where the card
+    /// draws the row. On tvOS the row belongs to the system list, which styles and focuses it.
     @ViewBuilder
     func tvListRowButton() -> some View {
-        tvMenuRowButton()
-    }
-
-    /// tvOS focus affordance for a grouped-list row: paint the HIG focus platter CONTAINED to the
-    /// row (an opaque white rounded fill that fades in on focus) and flip the row's `colorScheme`
-    /// to `.light` so every semantic token inside (label / secondaryLabel / fill / red) resolves to
-    /// its ink-on-white value for free — no per-view branch. Apply to the LABEL of a Button that
-    /// uses `tvListRowButton()` (the label is a descendant of the focusable Button, so the reader's
-    /// `\.isFocused` reports the Button's focus). Same recipe as the player track menu's `MenuRow`,
-    /// minus the selection fill. No-op on iOS, where focus doesn't exist.
-    ///
-    /// Radius is `Radius.card` (not the smaller tile radius): on a tall 10-foot settings/credential
-    /// row a 12pt corner barely curves and the platter read as a plain white rectangle — a card-sized
-    /// radius makes the selection read as clearly rounded.
-    @ViewBuilder
-    func tvFocusListRow(cornerRadius: CGFloat = Radius.card) -> some View {
         #if os(tvOS)
-        modifier(TVFocusListRowModifier(cornerRadius: cornerRadius))
-        #else
         self
+        #else
+        self.buttonStyle(.plain)
         #endif
     }
 
@@ -331,7 +310,7 @@ struct TVQuietButtonStyle: ButtonStyle {
 
 /// The quiet READING-surface focus platter (detail overview block and its no-prose fallback):
 /// `Color.fill` + an inset 1pt `Color.separator` hairline crossfading on the shared
-/// `.tvFocusChrome` curve — NO lift/scale and NO white inversion (contrast `TVFocusListRowModifier`),
+/// `.tvFocusChrome` curve — NO lift/scale and NO white inversion,
 /// so a focused text region reads as gently lit, not a jumping control. Inner padding breathes the
 /// platter past the content; the matching negative outer padding keeps the text column on the page
 /// edge. Lives here with the other focus chrome so a timing/geometry revisit can't miss it.
@@ -353,40 +332,6 @@ struct TVQuietReadingPlatter: ViewModifier {
             }
             .padding(.vertical, -Space.s16)
             .padding(.horizontal, -Space.s18)
-    }
-}
-
-/// Paints a grouped-list row's focus platter (see `tvFocusListRow()`). Reads the enclosing Button's
-/// focus via `TVFocusReader`, fades in an opaque white rounded fill BEHIND the row content, and
-/// flips `colorScheme` to `.light` on focus so the content inverts to ink-on-white. The platter is
-/// a fading layer (not a style swap, which would snap) on the same `.tvFocusChrome` curve as the
-/// other focus chrome.
-private struct TVFocusListRowModifier: ViewModifier {
-    let cornerRadius: CGFloat
-    /// The screen's real appearance. The focus platter is always white, so a FOCUSED row forces
-    /// `.light` (ink on white). At REST the row must keep the ambient appearance — NOT force `.dark`:
-    /// the redesign's Paper face renders the screen light, and forcing dark made `Color.label` resolve
-    /// to its dark-face white, washing every unfocused row out on the tan floor. Ambient-at-rest is
-    /// correct both ways: ink-on-Paper in light, white-on-graphite in dark.
-    @Environment(\.colorScheme) private var ambient
-
-    func body(content: Content) -> some View {
-        TVFocusReader { focused in
-            content
-                .background(
-                    // Inset so the platter FLOATS clear of the enclosing card's rounded corners.
-                    // Edge-to-edge, the platter's corner radius mismatched the card's and left a dark
-                    // crescent at the first/last row's corners (the visible "seam between two borders").
-                    // A few points of margin makes it read as a deliberate floating selection instead.
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.white)
-                        .padding(.horizontal, Space.s8)
-                        .padding(.vertical, Space.s3)
-                        .opacity(focused ? 1 : 0)
-                )
-                .environment(\.colorScheme, focused ? .light : ambient)
-                .animation(.tvFocusChrome, value: focused)
-        }
     }
 }
 

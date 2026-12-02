@@ -12,10 +12,11 @@ struct AddServerChooseView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            FormIntroHeader(title: "Add a Server", subtitle: "Choose how Parallax connects to your media.")
-                .padding(.bottom, Space.s8)
             ServerTypeChoiceGroup(
                 onChooseJellyfin: onChooseJellyfin, onChooseSMB: onChooseSMB, onChooseWebDAV: onChooseWebDAV)
+        } header: {
+            FormIntroHeader(title: "Add a Server", subtitle: "Choose how Parallax connects to your media.")
+                .padding(.bottom, Space.s8)
         }
         .navigationTitle("Add Server")
         #if !os(tvOS)
