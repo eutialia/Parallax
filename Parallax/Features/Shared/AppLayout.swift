@@ -12,14 +12,6 @@ import CoreGraphics
 /// the raw screen edge. If the on-device gap still needs tuning, this is the
 /// single knob.
 enum AppLayout {
-    /// Leading inset for custom chrome inside the iPadOS sidebar — today the settings
-    /// bottom bar. The `.tabViewSidebarBottomBar` closure is handed the full sidebar width with
-    /// no row-pill inset, and the system never exposes the inset it gives its own tab rows,
-    /// so custom content can't inherit it. This is the single knob that lines such content
-    /// up under the row glyphs: matched to the system rows by eye, tune here if the
-    /// on-device gap drifts. Any future sidebar header/footer should use this same value.
-    static let sidebarLeadingInset: CGFloat = 30
-
     /// tvOS title-safe horizontal inset. Hero screens drop the system horizontal safe area via
     /// `heroScreenSafeArea()` so artwork bleeds to the physical edges, then re-add THIS to
     /// non-hero content via `tvContentInset()`. It stacks with each component's own
