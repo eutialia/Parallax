@@ -124,10 +124,6 @@ private struct JellyfinSearchScreen: View {
         // otherwise paint the system bar material — an off-tone band that doesn't blend
         // with the daylight floor. Background only; the bar itself stays (zoom rule above).
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        // Soft top edge: the HIG-recommended style on iPadOS ("hard" is primarily macOS).
-        // Over the flat floor it reads as no edge at all while still fading results that
-        // scroll up under the drawer field.
-        .scrollEdgeEffectStyle(.soft, for: .top)
         #endif
         .screenFloor()
         .itemDetailNavigation()
