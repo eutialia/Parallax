@@ -130,7 +130,7 @@ public final class FilePasswordRecoveryModel {
         case .auth:
             return "\(host) rejected that password. Check it and try again."
         case .source(.permissionDenied):
-            return "\(host) accepted the sign-in but denied access for this account. The password may be right — check the account's permissions on the server."
+            return "\(host) accepted the sign-in but denied access for this account. The password may be right. Check the account's permissions on the server."
         default:
             return "Couldn't reach \(host). Check that it's on, then try again."
         }

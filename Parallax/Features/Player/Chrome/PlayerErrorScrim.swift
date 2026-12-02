@@ -130,7 +130,7 @@ struct PlayerErrorScrim<Buttons: View>: View {
         PlayerScrimStyle.previewBackdrop.ignoresSafeArea()
         PlayerErrorScrim(
             title: "Couldn't switch audio",
-            message: "The English · 5.1 source didn't respond. Playback stayed on English · Stereo — nothing was lost.",
+            message: "The English · 5.1 source didn't respond. Playback stayed on English · Stereo. Nothing was lost.",
             announcement: "Couldn't switch audio. The English · 5.1 source didn't respond.",
             metrics: PlayerMetrics(width: 1280)
         ) {

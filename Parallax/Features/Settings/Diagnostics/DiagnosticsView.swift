@@ -120,7 +120,7 @@ struct DiagnosticsContentView: View {
         if onFlushSMBConnections != nil || onTriggerTestCrash != nil {
             SettingsGroup(
                 title: "Probes",
-                footer: "Flush runs the same connection teardown the app performs when it returns to the foreground, and records how long each disconnect takes. Test Crash faults on purpose to verify crash capture — the saved logs survive it, which is the point."
+                footer: "Flush runs the connection teardown the app performs when it returns to the foreground, and records how long each disconnect takes. Test Crash faults on purpose to check crash capture. The saved logs survive it."
             ) {
                 if let onFlushSMBConnections {
                     SettingsListRow(
@@ -206,7 +206,7 @@ struct DiagnosticsContentView: View {
     private var settingsSection: some View {
         SettingsGroup(
             title: "Settings",
-            footer: "Logging records what the app was doing — connections, screens, and errors — so a crash can be explained afterwards."
+            footer: "Logging records the app's connections, screens and errors, so a crash can be explained afterwards."
         ) {
             SettingsListRow(
                 systemImage: "text.append",
