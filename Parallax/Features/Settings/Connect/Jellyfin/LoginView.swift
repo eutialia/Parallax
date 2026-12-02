@@ -176,7 +176,7 @@ struct LoginView: View {
 
             // tvOS says this beside the list.
             #if !os(tvOS)
-            Text("Quick Connect signs you in with a code from your server — no password needed.")
+            Text("Quick Connect signs you in with a code from your server, without a password.")
                 .font(.rowSubtitle)
                 .foregroundStyle(Color.secondaryLabel)
                 .multilineTextAlignment(.center)

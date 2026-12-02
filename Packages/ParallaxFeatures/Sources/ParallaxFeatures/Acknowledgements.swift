@@ -140,7 +140,7 @@ public nonisolated struct Acknowledgement: Identifiable, Hashable, Sendable {
             // One entry and one license text: every Noto release is under the same
             // OFL, and the covered families are named inside that text.
             packageIdentities: [],
-            role: "Subtitle typefaces — Noto Sans/Serif, Noto Sans/Serif CJK (© Adobe), and per-script faces for 16 more writing systems",
+            role: "Subtitle typefaces: Noto Sans/Serif, Noto Sans/Serif CJK (© Adobe), and per-script faces for 16 more writing systems",
             licenseName: "SIL OFL 1.1",
             license: .oflNoto,
             url: "notofonts.github.io"

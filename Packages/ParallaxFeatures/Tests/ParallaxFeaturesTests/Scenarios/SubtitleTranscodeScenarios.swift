@@ -154,7 +154,7 @@ struct SubtitleTranscodeScenarios {
         try await world.until { player.trackSwitchFailure != nil }
         let failure = try #require(player.trackSwitchFailure)
         #expect(failure.title == "Couldn't switch subtitles")
-        #expect(failure.message == "The English source didn't respond. Subtitles stayed off — nothing was lost.")
+        #expect(failure.message == "The English source didn't respond. Subtitles stayed off. Nothing was lost.")
     }
 
     @Test("turning a burned-in subtitle off reloads the stream asking for no subtitle, not for the server's default")

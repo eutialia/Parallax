@@ -444,14 +444,14 @@ public final class PlayerViewModel {
         public var message: String {
             if case .subtitle(nil) = requested {
                 let kept = fallback.map(\.displayName) ?? "the previous track"
-                return "Couldn't turn subtitles off. Playback kept \(kept) — nothing was lost."
+                return "Couldn't turn subtitles off. Playback kept \(kept). Nothing was lost."
             }
             let stayed = switch (requested, fallback) {
             case (_, let fallback?): "Playback stayed on \(fallback.displayName)"
             case (.subtitle, nil): "Subtitles stayed off"
             case (.audio, nil): "Playback continues on the previous track"
             }
-            return "The \(requested.displayName) source didn't respond. \(stayed) — nothing was lost."
+            return "The \(requested.displayName) source didn't respond. \(stayed). Nothing was lost."
         }
     }
     public private(set) var trackSwitchFailure: TrackSwitchFailure?
