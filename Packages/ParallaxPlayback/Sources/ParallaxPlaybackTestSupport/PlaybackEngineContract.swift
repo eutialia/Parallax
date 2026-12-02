@@ -31,6 +31,7 @@ public enum PlaybackEngineClause: String, CaseIterable, Sendable, CustomTestStri
     case seekWhilePlaying
     case loadThrows
     case subtitleNumbering
+    case debugSnapshot
 
     public var testDescription: String { rawValue }
 }
@@ -80,6 +81,7 @@ public enum PlaybackEngineContract {
             try await supersededLoadIsCancelled(staging(), by: .teardown)
             try await supersededLoadIsCancelled(staging(), by: .load)
         case .subtitleNumbering: try await subtitleNumbering(staging())
+        case .debugSnapshot: try await debugSnapshot(staging())
         }
     }
 
@@ -176,6 +178,30 @@ public enum PlaybackEngineContract {
             let opened = try await second.value
             #expect(opened != .none)
         }
+        await stage.tearDown()
+    }
+
+    /// An engine says nothing of itself before a load. Once its stream plays it reports a ready
+    /// item, a playhead, the picture's size, what it has buffered, and every option of the
+    /// legible group, the forced-only one included. AVPlayer adds the translations the system
+    /// offers, so the count is a floor.
+    private static func debugSnapshot(_ stage: some PlaybackEngineStage) async throws {
+        #expect(await stage.engine.debugSnapshot() == .empty)
+        let record = BeatRecord(stage.engine)
+        let asset = try await stage.subtitledStream()
+        let opened = try await stage.engine.load(asset)
+        await stage.engine.play()
+        try await stage.mediaActs(on: asset)
+        try await requireEventually({ record.positions(of: opened).contains { $0.provenance == .observed && !$0.isBuffering } },
+                                    "the stream never played", timeout: .seconds(15))
+
+        let info = await stage.engine.debugSnapshot()
+        #expect(info.itemStatus == "ready")
+        #expect(info.playheadSeconds != nil)
+        #expect(info.presentationWidth != nil && info.presentationHeight != nil, "\(info)")
+        #expect(!info.loadedRanges.isEmpty)
+        #expect(info.legibleOptions.count >= 3, "\(info.legibleOptions)")
+        record.stop()
         await stage.tearDown()
     }
 

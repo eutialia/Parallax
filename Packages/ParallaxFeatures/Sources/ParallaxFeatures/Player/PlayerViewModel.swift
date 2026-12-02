@@ -909,6 +909,9 @@ public final class PlayerViewModel {
     /// LAN-reachable file URL, so it must die with the session: `tearDownSMBBridge()` runs
     /// and clears it.
     private var fileCleanup: (@Sendable () async -> Void)?
+    /// What the current file's delivery says of itself, for the debug panel. Nil on every
+    /// Jellyfin session.
+    private var fileDelivery: (facts: DeliveryFacts?, activity: @Sendable () async -> BridgeActivity?)?
     /// The active SMB/local session's resume-tracking state, folded into one value so the
     /// "reset the trust bit wherever the item id clears" invariant is STRUCTURAL: clearing
     /// the session (`clearSMBSession()`) drops the id, the trust bit, and the throttle clock
@@ -1343,6 +1346,7 @@ public final class PlayerViewModel {
         // itself — must be able to tear it down. `stop()` is the backstop (`runPlayer` always
         // calls it); the `.failed` catches below clean up explicitly for the no-exit failures.
         fileCleanup = fileItem.cleanup
+        fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
         // The local-resume session: progress beats + stop()'s final write persist positions
         // under `itemID` (exactly where the resolver's startTime came from).
         fileSession = FileSessionState(resumeKey: fileItem.resumeKey)
@@ -1385,6 +1389,7 @@ public final class PlayerViewModel {
     /// Invokes + clears the SMB bridge cleanup exactly once. Nil'ing before the await makes it
     /// idempotent against the racing `stop()`/`tearDownEngine()` sites; a no-op on Jellyfin.
     private func tearDownSMBBridge() async {
+        fileDelivery = nil
         if let cleanup = fileCleanup {
             fileCleanup = nil
             await cleanup()
@@ -3321,14 +3326,23 @@ public final class PlayerViewModel {
 
 #if DEBUG
 extension PlayerViewModel {
-    /// The resolved server-side playback metadata for the playing item.
-    /// Debug HUD only — exposes the otherwise-private `resolved`.
-    public var debugResolved: ResolvedPlayback? { resolved }
-
-    /// The engine's live decode snapshot (actual dimensions, bitrates, the true
-    /// audio/subtitle selection). Polled by the HUD.
-    public func currentDebugSnapshot() async -> PlaybackDebugInfo {
-        await engine?.debugSnapshot() ?? .empty
+    /// What the debug panel shows now. The panel asks again every 750 ms while it is open.
+    public func debugPanel() async -> PlaybackDebugPanel {
+        let engine = await engine?.debugSnapshot() ?? .empty
+        let bridge = await fileDelivery?.activity()
+        let source: PlaybackDebugPanel.Source = if let resolved {
+            .jellyfin(resolved, diagnostics.transcodeDelivery, probeExhausted: diagnostics.deliveryProbeExhausted)
+        } else if let fileDelivery {
+            .file(fileDelivery.facts)
+        } else {
+            .opening
+        }
+        let burnsIn = selectedSubtitleTrack?.id.jellyfinStreamIndex.map(serverBurnsInSubtitle(at:)) ?? false
+        return PlaybackDebugPanel(.init(
+            source: source, open: diagnostics.lastOpen, startupMillis: diagnostics.startupMillis,
+            engine: engine, bridge: bridge, audio: selectedAudioTrack, subtitle: selectedSubtitleTrack,
+            serverBurnsInSubtitle: burnsIn, drawsSubtitlesItself: subtitleRenderer != nil,
+            sidecar: sidecarSubtitleInfo))
     }
 }
 

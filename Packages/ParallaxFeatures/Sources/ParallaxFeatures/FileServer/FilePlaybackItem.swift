@@ -1,6 +1,7 @@
 import Foundation
 import CoreMedia
 import ParallaxCore
+import ParallaxPlayback
 import ParallaxSubtitles
 
 /// A text subtitle stored in the played file, which the app draws from the lines the bridge
@@ -49,6 +50,10 @@ public nonisolated struct FilePlaybackItem: Sendable {
     public let subtitleLabels: [Int: String]
     /// The text subtitles stored in the file itself, in file order.
     public let fileSubtitles: [FileSubtitle]
+    /// What became of each of the file's streams on its way to AVPlayer. Nil when not known.
+    public let delivery: DeliveryFacts?
+    /// What a bridged delivery has cost so far. Nil for a file AVPlayer reads as stored.
+    public let bridgeActivity: @Sendable () async -> BridgeActivity?
     /// Stops the local media server and releases its reader when the session ends.
     public let cleanup: @Sendable () async -> Void
 
@@ -60,6 +65,8 @@ public nonisolated struct FilePlaybackItem: Sendable {
         subtitleURLs: [Int: URL] = [:],
         subtitleLabels: [Int: String] = [:],
         fileSubtitles: [FileSubtitle] = [],
+        delivery: DeliveryFacts? = nil,
+        bridgeActivity: @escaping @Sendable () async -> BridgeActivity? = { nil },
         cleanup: @escaping @Sendable () async -> Void = {}
     ) {
         self.resumeKey = resumeKey
@@ -69,6 +76,8 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.subtitleURLs = subtitleURLs
         self.subtitleLabels = subtitleLabels
         self.fileSubtitles = fileSubtitles
+        self.delivery = delivery
+        self.bridgeActivity = bridgeActivity
         self.cleanup = cleanup
     }
 }

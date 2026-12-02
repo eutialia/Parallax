@@ -22,7 +22,7 @@ struct FakePlaybackEngineContractTests {
         await PlaybackEngineContract.teardownFinishesStream(makeEngine())
     }
 
-    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, and subtitle options are numbered the same",
+    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, subtitle options are numbered the same, and it reports the same of itself",
           arguments: PlaybackEngineClause.allCases)
     func matchesTheOtherEngine(clause: PlaybackEngineClause) async throws {
         try await PlaybackEngineContract.holds(clause) { FakeStage() }
@@ -54,6 +54,9 @@ final class FakeStage: PlaybackEngineStage {
             LegibleRendition(displayName: "German", languageCode: "de"),
         ])))
         fake.push(.playing(position: .zero, duration: duration, buffered: nil, provenance: .observed))
+        fake.reports(PlaybackDebugInfo(
+            presentationWidth: 320, presentationHeight: 180, playheadSeconds: 0, loadedRanges: ["0.0–8.0"],
+            itemStatus: "ready", legibleOptions: ["English", "French Forced", "German"]))
     }
 
     func holdLoads() { fake.hold(.load) }

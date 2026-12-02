@@ -12,6 +12,9 @@ nonisolated struct FileDelivery: Sendable {
     private let delivery: MediaDelivery
 
     var url: URL { delivery.url }
+    var facts: DeliveryFacts { delivery.facts }
+
+    func bridgeActivity() async -> BridgeActivity? { await delivery.bridgeActivity() }
 
     /// The text subtitles stored in the file, each with the lines the delivery reads out of it.
     var subtitles: [FileSubtitle] {

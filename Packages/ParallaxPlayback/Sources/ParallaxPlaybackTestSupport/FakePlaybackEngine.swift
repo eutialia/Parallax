@@ -50,6 +50,7 @@ public final class FakePlaybackEngine: PlaybackEngine {
         var isTornDown = false
         /// The duration the current session's last duration-carrying beat reported.
         var duration: CMTime?
+        var debugInfo = PlaybackDebugInfo.empty
     }
     private let recordedState = ObservedRecord()
 
@@ -307,7 +308,12 @@ public final class FakePlaybackEngine: PlaybackEngine {
         await gates[.subtitleTrack]!.park()
     }
 
-    public func debugSnapshot() async -> PlaybackDebugInfo { .empty }
+    public func debugSnapshot() async -> PlaybackDebugInfo { recordedState.read { $0.debugInfo } }
+
+    /// What the engine says of itself from now on, as AVPlayer's logs and item would.
+    public func reports(_ info: PlaybackDebugInfo) {
+        recordedState.withLock { $0.debugInfo = info }
+    }
 
     public func setRate(_ rate: Float) async {
         recordedState.withLock { $0.rate = rate }

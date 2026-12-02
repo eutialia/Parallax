@@ -5,6 +5,7 @@ import Synchronization
 /// A file on its way to AVPlayer: the URL to load, and the server behind it.
 public struct MediaDelivery: Sendable {
     public let url: URL
+    public let facts: DeliveryFacts
     private let server: LocalMediaServer
     private let bridge: BridgeSession?
     private let clock: any Clock<Duration>
@@ -22,6 +23,12 @@ public struct MediaDelivery: Sendable {
     public func lines(of subtitle: EmbeddedSubtitle.ID) -> AsyncStream<[EmbeddedSubtitleLine]> {
         guard let bridge else { return AsyncStream { $0.finish() } }
         return bridge.subtitleLines.lines(of: subtitle, from: bridge.plan.start)
+    }
+
+    /// Nil for a file AVPlayer reads as stored.
+    public func bridgeActivity() async -> BridgeActivity? {
+        guard let bridge else { return nil }
+        return BridgeActivity(bridge.report(of: await server.records))
     }
 
     /// Reading the file produced no verdict, so nothing is known about its format.
@@ -57,8 +64,9 @@ public struct MediaDelivery: Sendable {
         }
         guard let routed else { throw ProbeFailure.timedOut }
         let responder: any MediaResponder
+        let facts: DeliveryFacts
         do {
-            responder = try routed.get()
+            (responder, facts) = try routed.get()
         } catch let reason as Unplayable {
             throw reason
         } catch {
@@ -67,7 +75,7 @@ public struct MediaDelivery: Sendable {
         let server = LocalMediaServer(responder: responder, clock: clock)
         do {
             return MediaDelivery(
-                url: try await server.start(), server: server, bridge: responder as? BridgeSession,
+                url: try await server.start(), facts: facts, server: server, bridge: responder as? BridgeSession,
                 clock: clock)
         } catch {
             await server.stop()
@@ -106,7 +114,7 @@ public struct MediaDelivery: Sendable {
     private static func responder(
         reading file: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
         progress: ListingProgress, clock: some Clock<Duration>
-    ) async throws -> any MediaResponder {
+    ) async throws -> (any MediaResponder, DeliveryFacts) {
         let reader = ProbedReader(file)
         let probe = try await MediaProbe.probe(reader)
         reader.stopKeeping()
@@ -126,16 +134,18 @@ public struct MediaDelivery: Sendable {
                 BridgeReport.log.notice(
                     "bridge: opened in \(milliseconds) ms, \(session.keyframes.count) keyframes, "
                         + "\(session.report(of: []).bytesFetched >> 10) KB read")
-                return session
+                return (session, DeliveryFacts(bridging: session.plan, because: reason))
             } catch let refusal as BridgeRefusal {
                 throw Unplayable.refused(refusal)
             }
         case .unplayable(let reason):
             throw reason
         case .direct(let container):
-            return FileRangeResponder(
-                reader: reader, fileName: fileName,
-                contentType: container == .mov ? "video/quicktime" : "video/mp4")
+            return (
+                FileRangeResponder(
+                    reader: reader, fileName: fileName,
+                    contentType: container == .mov ? "video/quicktime" : "video/mp4"),
+                DeliveryFacts(served: probe))
         }
     }
 
