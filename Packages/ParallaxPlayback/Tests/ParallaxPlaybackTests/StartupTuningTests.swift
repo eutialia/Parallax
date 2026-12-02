@@ -38,7 +38,7 @@ struct StartupTuningReleaseTests {
             directory: AVKitFixtures.longGOPStream, withholding: [], until: ResponseGate()
         )
         defer { server.stop() }
-        let engine = AVKitEngine(tuning: StartupTuning(preferredForwardBufferSeconds: 3), clock: TestClock())
+        let engine = AVKitEngine(tuning: .fastStart, clock: TestClock())
         try await engine.load(.fixture(url: try await server.baseURL().appending(path: "main.m3u8")))
         await engine.play()
 

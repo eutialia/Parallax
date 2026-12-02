@@ -12,7 +12,6 @@ extension AppEnvironment {
     /// through it, and the app's tests enter here as `AppModel` does. Its retained log is not
     /// started: the app starts it, once, at launch.
     public static func live() -> AppEnvironment {
-        let startupTuningStore = StartupTuningStore(defaults: .standard)
         let clock = ContinuousClock()
         return AppEnvironment(
             keychain: Keychain(service: "com.lhdev.parallax"),
@@ -47,9 +46,9 @@ extension AppEnvironment {
             makePlaybackEngine: {
                 #if os(tvOS)
                 AVKitEngine(
-                    tuning: startupTuningStore.selected.tuning, clock: clock, prepareDisplay: DisplayCriteriaMatcher.prepare(for:))
+                    tuning: .fastStart, clock: clock, prepareDisplay: DisplayCriteriaMatcher.prepare(for:))
                 #else
-                AVKitEngine(tuning: startupTuningStore.selected.tuning, clock: clock)
+                AVKitEngine(tuning: .fastStart, clock: clock)
                 #endif
             },
             makeNowPlaying: { NowPlayingController() },

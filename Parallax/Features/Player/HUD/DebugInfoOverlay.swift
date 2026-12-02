@@ -20,13 +20,7 @@ struct DebugInfoOverlay: View {
     let vm: PlayerViewModel
     let onClose: () -> Void
 
-    /// A picker write and a label read must hit the same store.
-    private let startupTuningStore = StartupTuningStore(defaults: .standard)
-
     @State private var snapshot: PlaybackDebugInfo = .empty
-    /// The picker below is the store's only writer and updates this alongside it, so the
-    /// label needs no polling. Seeded from the store so frame 0 shows the real profile.
-    @State private var startupProfile: StartupProfile = StartupTuningStore(defaults: .standard).selected
 
     /// Readable at couch distance on the tvOS canvas; dense on touch screens.
     private var fontSize: CGFloat {
@@ -89,45 +83,10 @@ struct DebugInfoOverlay: View {
         .padding(.bottom, 4)
     }
 
-    /// Plan C (AVKit startup tuning): the play()→first-`.playing` wall-clock metric next
-    /// to a picker for the DEBUG-selected buffering profile driving it.
     @ViewBuilder
     private var startupSection: some View {
         sectionHeader("STARTUP")
-        row("time", startupMetricLabel)
-        startupProfilePicker
-    }
-
-    private var startupMetricLabel: String {
-        let ms = vm.startupMillis.map { "\($0) ms" } ?? "—"
-        return "\(ms) (\(startupProfile.displayName))"
-    }
-
-    /// Writing the store has no live effect on the running session — `AppEnvironment.live()`'s
-    /// engine factory reads it only at engine-construction time, so a pick here takes
-    /// effect on the NEXT playback session, not this one (caption says so). The label
-    /// updates immediately (not waiting on the next poll tick) since the pick happens
-    /// right here.
-    private var startupProfilePicker: some View {
-        HStack(spacing: 8) {
-            Text("profile")
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(width: 78, alignment: .leading)
-            Menu {
-                ForEach(StartupProfile.allCases, id: \.self) { profile in
-                    Button(profile.displayName) {
-                        startupTuningStore.selected = profile
-                        startupProfile = profile
-                    }
-                }
-            } label: {
-                Text(startupProfile.displayName)
-            }
-            .tint(.white)
-            Text("· applies next session")
-                .foregroundStyle(.white.opacity(0.4))
-        }
-        .padding(.bottom, 2)
+        row("time", vm.startupMillis.map { "\($0) ms" } ?? "—")
     }
 
     @ViewBuilder
