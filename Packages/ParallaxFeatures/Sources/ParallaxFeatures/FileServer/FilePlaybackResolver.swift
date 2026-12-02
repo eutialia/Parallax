@@ -78,6 +78,8 @@ public struct FilePlaybackResolver {
             subtitleURLs: subtitleURLs,
             subtitleLabels: subtitleLabels,
             fileSubtitles: delivery.subtitles,
+            delivery: delivery.facts,
+            bridgeActivity: { await delivery.bridgeActivity() },
             cleanup: { await delivery.stop(discardingConnection: true) }
         )
     }

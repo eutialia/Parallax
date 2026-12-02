@@ -818,13 +818,14 @@ struct PlayerControlsView: View {
     #if DEBUG
     /// The live debug panel — the one chip still presented as a sheet/popover
     /// (`trackPresentation`); the track menus moved to `inlineTrackPanel`. Brings
-    /// its own glass: DebugInfoOverlay owns a ScrollView, so `TrackMenuPanel`'s
+    /// its own glass: DebugInfoOverlay is a List, so `TrackMenuPanel`'s
     /// outer ScrollView would nest-scroll.
     @ViewBuilder
     private var debugMenuList: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
         DebugInfoOverlay(vm: vm) { controls.debugSheetChanged(open: false) }
-            .frame(idealWidth: 440)
+            // A List has no height of its own, and the popover takes the ideal size.
+            .frame(idealWidth: 440, idealHeight: 560)
             .frame(maxHeight: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .glassEffect(.regular, in: shape)

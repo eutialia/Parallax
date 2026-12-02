@@ -4,17 +4,20 @@ import ParallaxCore
 import ParallaxJellyfin
 import ParallaxPlayback
 
-/// What the player measures about its own session: the startup stopwatch (the debug overlay's
-/// `Startup:` row, and one retained `OpenRecord` per open that reached its first frame, shipped
+/// What the player measures about its own session: the startup stopwatch (the debug panel's
+/// Open section, and one retained `OpenRecord` per open that reached its first frame, shipped
 /// in Release), and what the transcode job is doing to the video.
 @Observable
 @MainActor
 final class SessionDiagnostics {
     /// Milliseconds on the player's clock from `engine.play()` dispatch to this session's FIRST
-    /// `.playing` beat — the debug overlay's `Startup:` row (Plan C, AVKit startup
-    /// tuning A/B). `nil` before the first beat lands and reset per session/reload
+    /// `.playing` beat, for the debug panel. `nil` before the first beat lands and reset per session/reload
     /// (see `reset()`).
     private(set) var startupMillis: Int?
+
+    /// The last open that reached its first frame. Kept through a reload, which has no open of
+    /// its own, and dropped when the next open starts.
+    private(set) var lastOpen: OpenRecord?
 
     /// What the live transcode job is ACTUALLY doing to the video (copy/remux vs
     /// re-encode) — the copy-vs-reencode signal `PlaybackInfo` can't give (the server
@@ -25,8 +28,8 @@ final class SessionDiagnostics {
     /// row. Cleared with the session; re-fetched after a track-switch rebuild, since a
     /// burn-in subtitle flips `isVideoDirect` false.
     private(set) var transcodeDelivery: TranscodeDelivery?
-    /// True once the delivery probe's schedule ran out with no result — the debug row
-    /// can say so instead of reading "probing…" forever. Reset on each new probe.
+    /// True once the delivery probe's schedule ran out with no result — the debug panel
+    /// can say so instead of reading as still asking forever. Reset on each new probe.
     private(set) var deliveryProbeExhausted = false
     /// The one-shot delivery probe for the current session — stored so session
     /// teardown cancels it (like `keepaliveTask`). Re-armed on each session's first
@@ -102,7 +105,9 @@ final class SessionDiagnostics {
     /// keeps the earlier anchor.
     func armOpen(origin: OpenOrigin = .tap) {
         switch stopwatch {
-        case .idle: stopwatch = .armed(start: elapsed(), origin: origin)
+        case .idle:
+            stopwatch = .armed(start: elapsed(), origin: origin)
+            lastOpen = nil
         case .reloading, .armed, .resolved, .dispatched: break
         }
     }
@@ -145,14 +150,15 @@ final class SessionDiagnostics {
                 route: route, origin: origin
             )
             openLog.notice(record.logLine)
+            lastOpen = record
         }
         stopwatch = .idle
     }
 
     /// The session is over, or a reload opened a fresh one: the outgoing metric and delivery
-    /// verdict must not linger, and a stale "exhausted" must not either — the debug row gates on
-    /// it while `transcodeDelivery` is nil, and would read "no delivery info" for the whole
-    /// window instead of "probing…" until the next session's first `.playing` beat re-probes.
+    /// verdict must not linger, and a stale "exhausted" must not either — the debug panel gates on
+    /// it while `transcodeDelivery` is nil, and would say the server did not answer for the whole
+    /// window instead of that it is still asking, until the next session's first `.playing` beat re-probes.
     func reset() {
         switch stopwatch {
         case .reloading: stopwatch = .idle
@@ -172,11 +178,11 @@ final class SessionDiagnostics {
     /// `TranscodingInfo` once it's encoding, so the probe walks `deliveryProbeSchedule`
     /// (≈2s then +5s in production) waiting then fetching at each step; a nil result
     /// (session/`TranscodingInfo` not up yet) moves to the next entry, and running out
-    /// of the schedule gives up silently — the row just reads "no delivery info".
+    /// of the schedule gives up silently — the panel says the server did not say.
     /// Direct play has no job to probe. Clears any stale delivery up front so the
     /// window (and a re-probe after a track switch, where burn-in can flip the answer)
-    /// reads "probing…" until the fresh result lands. DEBUG-only: the `#if DEBUG`
-    /// `DebugInfoOverlay` row is the sole consumer — a Release build must not spend
+    /// reads as still asking until the fresh result lands. DEBUG-only: the `#if DEBUG`
+    /// debug panel is the sole consumer — a Release build must not spend
     /// per-session network fetches on it.
     func startDeliveryProbe(for resolved: ResolvedPlayback) {
         #if DEBUG
@@ -213,7 +219,7 @@ final class SessionDiagnostics {
 }
 
 /// Why a player started opening a stream.
-public enum OpenOrigin: String, Equatable, Sendable {
+public nonisolated enum OpenOrigin: String, Equatable, Sendable {
     /// The user asked to play.
     case tap
     /// The player moved to another episode.
@@ -222,7 +228,7 @@ public enum OpenOrigin: String, Equatable, Sendable {
     case retry
 }
 
-public enum OpenRoute: Equatable, Sendable {
+public nonisolated enum OpenRoute: Equatable, Sendable {
     case smb
     case jellyfin(PlaybackMethod)
 
@@ -237,7 +243,7 @@ public enum OpenRoute: Equatable, Sendable {
 
 /// One open that reached its first frame: `total` runs from the player's start, `resolve` is the
 /// network/probe wait before any engine exists, `load` is `engine.play()` to the first frame.
-public struct OpenRecord: Equatable, Sendable {
+public nonisolated struct OpenRecord: Equatable, Sendable {
     public let total: Duration
     public let resolve: Duration
     public let load: Duration

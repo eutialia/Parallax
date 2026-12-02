@@ -105,7 +105,7 @@ struct PlaybackEngineStreamContractTests {
         await PlaybackEngineContract.teardownFinishesStream(AVKitEngine(clock: TestClock()))
     }
 
-    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, and subtitle options are numbered the same",
+    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, subtitle options are numbered the same, and it reports the same of itself",
           arguments: PlaybackEngineClause.allCases)
     func matchesTheOtherEngine(clause: PlaybackEngineClause) async throws {
         try await PlaybackEngineContract.holds(clause) { AVKitStage() }
