@@ -197,21 +197,27 @@ struct RootTabView: View {
 
     // MARK: - Sidebar chrome
 
-    /// Pinned settings row at the bottom of the iPad sidebar — separate from the tab
-    /// list above. Dark mode uses hierarchical styles to match native rows on glass; light
+    /// The settings button pinned at the bottom of the iPad sidebar. The system gives the bar no
+    /// row style, so it is a badge and a title on the bar's own margin, not an imitation of a
+    /// tab row. Dark mode uses hierarchical styles to match native rows on glass; light
     /// mode uses the light-face tokens because hierarchical `.primary` washes out on the light
     /// sidebar material.
     private var settingsFooter: some View {
         Button(action: openSettings) {
-            Label(RootTabs.settingsTitle, systemImage: "gearshape")
-                .font(.body)
-                .foregroundStyle(sidebarChromeLabel)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Aligns under the sidebar tab-row glyphs — see AppLayout.
-                .padding(.leading, AppLayout.sidebarLeadingInset)
-                .padding(.trailing, Space.s12)
-                .padding(.vertical, Space.s8)
-                .contentShape(.rect)
+            HStack(spacing: Space.s12) {
+                Image(systemName: "gearshape.fill")
+                    .font(.body)
+                    .frame(width: 36, height: 36)
+                    .background(Color.fill, in: .circle)
+                    .accessibilityHidden(true)
+                Text(RootTabs.settingsTitle)
+                    .font(.body)
+            }
+            .foregroundStyle(sidebarChromeLabel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.s16)
+            .padding(.vertical, Space.s8)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens settings")
