@@ -54,6 +54,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
     public let delivery: DeliveryFacts?
     /// What a bridged delivery has cost so far. Nil for a file AVPlayer reads as stored.
     public let bridgeActivity: @Sendable () async -> BridgeActivity?
+    /// The stretches of the video the file holds no pictures for, all of them each time the
+    /// delivery finds one more. Never yields for a file AVPlayer reads as stored.
+    public let emptyStretches: @Sendable () -> AsyncStream<[EmptyStretch]>
     /// Stops the local media server and releases its reader when the session ends.
     public let cleanup: @Sendable () async -> Void
 
@@ -67,6 +70,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         fileSubtitles: [FileSubtitle] = [],
         delivery: DeliveryFacts? = nil,
         bridgeActivity: @escaping @Sendable () async -> BridgeActivity? = { nil },
+        emptyStretches: @escaping @Sendable () -> AsyncStream<[EmptyStretch]> = { AsyncStream { $0.finish() } },
         cleanup: @escaping @Sendable () async -> Void = {}
     ) {
         self.resumeKey = resumeKey
@@ -78,6 +82,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.fileSubtitles = fileSubtitles
         self.delivery = delivery
         self.bridgeActivity = bridgeActivity
+        self.emptyStretches = emptyStretches
         self.cleanup = cleanup
     }
 }

@@ -16,6 +16,8 @@ nonisolated struct FileDelivery: Sendable {
 
     func bridgeActivity() async -> BridgeActivity? { await delivery.bridgeActivity() }
 
+    var emptyStretches: AsyncStream<[EmptyStretch]> { delivery.emptyStretches }
+
     /// The text subtitles stored in the file, each with the lines the delivery reads out of it.
     var subtitles: [FileSubtitle] {
         delivery.subtitles.map { subtitle in

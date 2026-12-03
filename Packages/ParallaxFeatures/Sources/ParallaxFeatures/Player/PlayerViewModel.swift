@@ -224,6 +224,17 @@ public final class PlayerViewModel {
         return (end / dur).unitClamped
     }
 
+    /// The stretches of a bridged file's video that hold no pictures, as its delivery has
+    /// found them so far.
+    private var emptyStretches: [EmptyStretch] = []
+    private var emptyStretchWatch: Task<Void, Never>?
+
+    /// The part of the seek bar each empty stretch covers, as 0...1 of the duration: the
+    /// bar's marks for where the file has nothing to show.
+    public var emptyStretchFractions: [ClosedRange<Double>] {
+        EmptyStretchLanding.fractions(of: emptyStretches, duration: CMTimeGetSeconds(currentDuration))
+    }
+
     /// Where playback HONESTLY is, as opposed to where the bar is currently promising it will
     /// be. The two come apart for exactly one window: `currentPosition` is overwritten with the
     /// seek target on the beat a commit arms its flight, so from that instant until the engine
@@ -1347,6 +1358,9 @@ public final class PlayerViewModel {
         // calls it); the `.failed` catches below clean up explicitly for the no-exit failures.
         fileCleanup = fileItem.cleanup
         fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
+        emptyStretchWatch = Task { [weak self] in
+            for await stretches in fileItem.emptyStretches() { self?.emptyStretches = stretches }
+        }
         // The local-resume session: progress beats + stop()'s final write persist positions
         // under `itemID` (exactly where the resolver's startTime came from).
         fileSession = FileSessionState(resumeKey: fileItem.resumeKey)
@@ -1390,6 +1404,9 @@ public final class PlayerViewModel {
     /// idempotent against the racing `stop()`/`tearDownEngine()` sites; a no-op on Jellyfin.
     private func tearDownSMBBridge() async {
         fileDelivery = nil
+        emptyStretchWatch?.cancel()
+        emptyStretchWatch = nil
+        emptyStretches = []
         if let cleanup = fileCleanup {
             fileCleanup = nil
             await cleanup()
@@ -2436,6 +2453,7 @@ public final class PlayerViewModel {
         // unmuting and restarting the audio the exit just ended. The engine's own latch
         // refuses that play; this refuses to issue it at all.
         guard !isExiting else { return }
+        let target = outsideEmptyStretches(target)
         // Publish the destination BEFORE the seek. A commit merged into a reload waits behind
         // `performTranscodeReload`, which raises the `.loading` scrim and drops every engine
         // beat for its whole duration, and an in-stream seek re-buffers on stale beats — so
@@ -2486,6 +2504,27 @@ public final class PlayerViewModel {
         // the command goes out exactly once.
         isHoldingStillFrame = false
         commandTransport(engineShouldPlay)
+    }
+
+    /// `target`, or where a seek to it lands when it falls in an empty stretch: a seek into
+    /// one would hold the picture before it until the stretch had played.
+    private func outsideEmptyStretches(_ target: CMTime) -> CMTime {
+        EmptyStretchLanding.landing(
+            seekingTo: CMTimeGetSeconds(target), from: CMTimeGetSeconds(concretePosition),
+            in: emptyStretches, duration: CMTimeGetSeconds(currentDuration)
+        ).map { CMTime(seconds: $0, preferredTimescale: 600) } ?? target
+    }
+
+    /// Playback at `position` has run into an empty stretch, which AVPlayer plays through on
+    /// the picture before it: seek to the stretch's end instead. `position` is one the engine
+    /// observed: its clock still reads the stretch while the seek out of it is landing.
+    private func skipEmptyStretch(at position: CMTime) {
+        guard let end = EmptyStretchLanding.landing(
+            seekingTo: CMTimeGetSeconds(position), from: CMTimeGetSeconds(position),
+            in: emptyStretches, duration: CMTimeGetSeconds(currentDuration))
+        else { return }
+        // The engine's seek returns when it has landed, and its beats are how it lands.
+        Task { await commitSeek(to: CMTime(seconds: end, preferredTimescale: 600)) }
     }
 
     /// Single-flight drain of `pendingReload`, and the ONLY caller of `reloadTranscode`:
@@ -3160,6 +3199,7 @@ public final class PlayerViewModel {
             publish(position: position, provenance: provenance)
             applyDuration(duration)
             bufferedTo = buffered
+            if provenance == .observed { skipEmptyStretch(at: position) }
             showOnLockScreen(position: currentPosition, duration: duration, playing: true)
             // Jellyfin: report to the server session. SMB: persist the position locally —
             // same beat, same ~10s throttle discipline as the progress report.

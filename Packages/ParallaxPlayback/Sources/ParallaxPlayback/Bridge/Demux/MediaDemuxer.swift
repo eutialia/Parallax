@@ -190,6 +190,10 @@ actor MediaDemuxer {
     /// Where the lines of `textSubtitles` go as any read passes them.
     private let subtitleLines: EmbeddedSubtitleLines?
     private let textSubtitles: Set<Int>
+    /// Where a stretch of video with no pictures goes as any read passes into it.
+    private let emptyStretches: EmptyStretches?
+    /// How many video packets the reads have left out.
+    private(set) var picturesLeftOut = 0
     /// Where the last packet read from each stream ends, in the stream's ticks, since the last
     /// seek.
     private var packetEnds: [Int32: Int64] = [:]
@@ -216,7 +220,7 @@ actor MediaDemuxer {
     static func open(
         _ cache: SessionBlockCache, keyframes: [IndexedKeyframe]? = nil, listing: KeyframeListing = .init(),
         skippingAttachments: Bool = false, decodeOrderShowTimes: DecodeOrderShowTimes? = nil,
-        subtitleLines: EmbeddedSubtitleLines?
+        subtitleLines: EmbeddedSubtitleLines?, emptyStretches: EmptyStretches? = nil
     ) async throws -> MediaDemuxer {
         let queue = DispatchSerialQueue(label: "parallax.media-demuxer", qos: .userInitiated)
         let opened = try await withCheckedThrowingContinuation { continuation in
@@ -230,12 +234,14 @@ actor MediaDemuxer {
         }
         return MediaDemuxer(
             opened, cache: cache, keyframes: keyframes, listing: listing,
-            decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines, queue: queue)
+            decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines,
+            emptyStretches: emptyStretches, queue: queue)
     }
 
     private init(
         _ opened: sending Opened, cache: SessionBlockCache, keyframes: [IndexedKeyframe]?, listing: KeyframeListing,
-        decodeOrderShowTimes: DecodeOrderShowTimes?, subtitleLines: EmbeddedSubtitleLines?, queue: DispatchSerialQueue
+        decodeOrderShowTimes: DecodeOrderShowTimes?, subtitleLines: EmbeddedSubtitleLines?,
+        emptyStretches: EmptyStretches?, queue: DispatchSerialQueue
     ) {
         self.queue = queue
         self.cache = cache
@@ -256,6 +262,7 @@ actor MediaDemuxer {
         listed = keyframes
         listedPositions = Self.indexPositions(of: keyframes, in: opened.container)
         self.subtitleLines = subtitleLines
+        self.emptyStretches = emptyStretches
         textSubtitles = Set(opened.streams.compactMap { EmbeddedSubtitle($0)?.id })
     }
 
@@ -361,7 +368,7 @@ actor MediaDemuxer {
             while demuxers.count < ranges.count {
                 demuxers.append(try await MediaDemuxer.open(
                     cache, listing: listing, decodeOrderShowTimes: decodeOrderShowTimes,
-                    subtitleLines: subtitleLines))
+                    subtitleLines: subtitleLines, emptyStretches: emptyStretches))
             }
             samples += try await withThrowingTaskGroup(of: KeyframeSampler.Sample.self) { group in
                 for (demuxer, range) in zip(demuxers, ranges) {
@@ -564,6 +571,7 @@ actor MediaDemuxer {
         let showTimes = videoShowTimes()
         var started = false
         var startTime: Int64?
+        var followsEmptyPicture = false
         while let packet = try nextPacket() {
             defer { av_packet_unref(packet) }
             if sink.isCancelled { throw CancellationError() }
@@ -576,7 +584,7 @@ actor MediaDemuxer {
                 }
                 if !started { (started, startTime) = (true, time) }
             }
-            guard started else { continue }
+            guard started, !leavesOut(packet, followsEmptyPicture: &followsEmptyPicture) else { continue }
             for timed in timed(packet, by: showTimes) {
                 try sink.accept(timed)
                 if sink.isSatisfied { return }
@@ -588,6 +596,7 @@ actor MediaDemuxer {
     private func readVideo(from lowerTime: Int64, to upperTime: Int64, into sink: some PacketSink) throws {
         var span = VideoSpanRead(from: lowerTime, to: upperTime)
         let showTimes = videoShowTimes()
+        var followsEmptyPicture = false
         while let packet = try nextPacket() {
             defer { av_packet_unref(packet) }
             if sink.isCancelled { throw CancellationError() }
@@ -601,7 +610,11 @@ actor MediaDemuxer {
                 if isKeyframe { for timed in showTimes?.finish() ?? [] { try sink.accept(timed) } }
                 return
             case .skip: continue
-            case .take: for timed in timed(packet, by: showTimes) { try sink.accept(timed) }
+            case .take:
+                // The span above is cut by every keyframe read, an empty one too: a read
+                // ends where its segment does, however far the stretch runs on.
+                if leavesOut(packet, followsEmptyPicture: &followsEmptyPicture) { continue }
+                for timed in timed(packet, by: showTimes) { try sink.accept(timed) }
             }
         }
         for timed in showTimes?.finish() ?? [] { try sink.accept(timed) }
@@ -611,12 +624,17 @@ actor MediaDemuxer {
     /// order. A read starts at a keyframe, where the numbering can be read from nothing before.
     private func videoShowTimes() -> PictureOrderShowTimes? {
         guard timesVideoByPictureOrder else { return nil }
-        // The rate the pictures are spaced at where they are spaced evenly. The average is no
-        // such rate in a file whose times stall.
-        let rate = context.pointee.streams[videoStream]?.pointee.r_frame_rate
-        return PictureOrderShowTimes(
-            streams[videoStream].parameters,
-            spacing: rate.flatMap { $0.num > 0 && $0.den > 0 ? 1_000_000_000 * Int64($0.den) / Int64($0.num) : nil } ?? 1)
+        return PictureOrderShowTimes(streams[videoStream].parameters, spacing: pictureLength ?? 1)
+    }
+
+    /// A picture's length in nanoseconds, at the rate the pictures are spaced at where they
+    /// are spaced evenly. The average is no such rate in a file whose times stall. Nil where
+    /// the stream gives no rate.
+    private var pictureLength: Int64? {
+        guard let rate = context.pointee.streams[videoStream]?.pointee.r_frame_rate, rate.num > 0, rate.den > 0 else {
+            return nil
+        }
+        return 1_000_000_000 * Int64(rate.den) / Int64(rate.num)
     }
 
     /// The video packets ready for a sink once `packet` is read: itself, when it carries its
@@ -841,6 +859,46 @@ actor MediaDemuxer {
         }
     }
 
+    /// Whether a video packet a read would take is left out of it: one whose bytes are all
+    /// zero, where the file was never filled in, and each one stored after it up to the next
+    /// keyframe, which is built on pictures that are missing. `followsEmptyPicture` is the
+    /// read's own, false at its first keyframe.
+    ///
+    /// AVPlayer stops for good at an empty picture and no seek lands after it. With them left
+    /// out it holds the picture before the stretch until the stretch has played.
+    private func leavesOut(_ packet: UnsafeMutablePointer<AVPacket>, followsEmptyPicture: inout Bool) -> Bool {
+        let isEmpty = packet.pointee.size > 0 && packet.pointee.data.map {
+            UnsafeBufferPointer(start: $0, count: Int(packet.pointee.size)).allSatisfy { $0 == 0 }
+        } ?? false
+        if isEmpty, !followsEmptyPicture { reportEmptyStretch(from: packet) }
+        followsEmptyPicture = isEmpty || followsEmptyPicture && !isKeyframe(packet)
+        if followsEmptyPicture { picturesLeftOut += 1 }
+        return followsEmptyPicture
+    }
+
+    /// The stretch runs into the second picture from the first keyframe listed after `packet`
+    /// that has bytes where it is stored, a picture and a half past that keyframe. Each
+    /// keyframe looked at is a block read, so a stretch another read has reported is not
+    /// looked through again.
+    ///
+    /// The keyframe's own picture is no place to resume: once AVPlayer has buffered past a
+    /// stretch, a seek that lands on the first picture after it shows that picture and one
+    /// more, then none until the next keyframe, ten seconds on in the files measured. A seek
+    /// that lands on any later picture shows them all (macOS 27, three stretches of two real
+    /// files; no generated file does it).
+    private func reportEmptyStretch(from packet: UnsafeMutablePointer<AVPacket>) {
+        guard let emptyStretches, let listed, let start = time(of: packet), !emptyStretches.holds(start) else { return }
+        var end: Int64?
+        for keyframe in listed where keyframe.time > start {
+            guard let stored = try? bytes(at: keyframe.position, length: Self.emptyProbeLength) else { return }
+            if stored.contains(where: { $0 != 0 }) {
+                end = keyframe.time + (pictureLength ?? 0) * 3 / 2
+                break
+            }
+        }
+        emptyStretches.take(from: start, to: end)
+    }
+
     /// libavformat gives no time to the second H.264 packet it reads after a seek in an ASF
     /// (each of 4 seeks in a synthetic file; a read with no seek before it timed all 288). In
     /// a container that stores decode times, that packet starts where the one before it ends.
@@ -967,6 +1025,8 @@ actor MediaDemuxer {
     /// 2^32 ticks, and a count of ticks made from it overflows. A subtitle line can last longer.
     private static let longestPicture: Int64 = 3_600_000_000_000
     private static let audioSearchLimit = 4 << 20
+    /// Enough of a keyframe to tell one stored from one never written.
+    private static let emptyProbeLength = 16
     /// Nanoseconds. Muxers store a stream's packets within a cluster of the video they play
     /// with, and a cluster holds five seconds at most.
     private static let interleaveLimit: Int64 = 5_000_000_000
