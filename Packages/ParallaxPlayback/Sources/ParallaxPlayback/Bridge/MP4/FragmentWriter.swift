@@ -56,6 +56,10 @@ final class FragmentWriter {
     /// Presentation times not yet given out as decode times, smallest first.
     private var unassigned: [Int64] = []
     private var lastAssigned = Int64.min
+    /// The presentation times given out as decode times so far: the first, and the last
+    /// `reorderDepth` of them.
+    private var firstAssigned: Int64?
+    private var lastAssignedTimes: [Int64] = []
     /// The decode time the fragment's first sample took, before the lead is taken off.
     private var fragmentStart: Int64?
     private var fragmentBytes = 0
@@ -160,8 +164,11 @@ final class FragmentWriter {
     private func writeFirstWaiting() throws(SegmentWriter.Failure) -> Data? {
         let sample = waiting.removeFirst()
         let presentation = sample.presentation
-        let decode = unassigned.removeFirst()
-        lastAssigned = decode
+        let rank = unassigned.removeFirst()
+        let decode = decodeTime(of: rank, written: framesWritten)
+        lastAssigned = rank
+        firstAssigned = firstAssigned ?? rank
+        lastAssignedTimes = Array((lastAssignedTimes + [rank]).suffix(rendition.parameters.reorderDepth))
         fragmentStart = fragmentStart ?? decode
 
         // A sample lasts until the next decodes, whatever rate the stream declares: the muxer
@@ -169,7 +176,7 @@ final class FragmentWriter {
         // drops its presentation time.
         let duration: Int64
         if let next = unassigned.first {
-            duration = next - decode
+            duration = decodeTime(of: next, written: framesWritten + 1) - decode
         } else {
             let step = rendition.clock.grid?.step ?? sample.length ?? 0
             // Samples of neighboring segments meet within one sample's length. A gap of a
@@ -204,6 +211,21 @@ final class FragmentWriter {
         framesWritten += 1
         let full = fragmentBytes >= byteLimit || Double(fragmentTicks) >= tickLimit
         return full && framesWritten % framesPerSample == 0 ? try closeFragment() : nil
+    }
+
+    /// The decode time of the sample written after `written` others, plus the rendition's decode
+    /// lead: `rank`, the earliest presentation time not given out before it. Where pictures are
+    /// spaced unevenly that may leave less than the lead between it and the time the sample
+    /// shows, which is no earlier than the presentation time `reorderDepth` places back. So the
+    /// decode time is never more than the lead past that one, and the first `reorderDepth` come
+    /// up to it evenly.
+    private func decodeTime(of rank: Int64, written: Int) -> Int64 {
+        let depth = rendition.parameters.reorderDepth
+        let lead = rendition.decodeLead
+        guard depth > 0, lead > 0, let firstAssigned else { return rank }
+        return written < depth
+            ? min(rank, firstAssigned + lead * Int64(written) / Int64(depth))
+            : min(rank, lastAssignedTimes[0] + lead)
     }
 
     private func closeFragment() throws(SegmentWriter.Failure) -> Data {

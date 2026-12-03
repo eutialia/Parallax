@@ -333,18 +333,17 @@ struct MediaDeliveryProbeTests {
 
     // MARK: - Decode-order show times
 
-    /// One file of 64 H.264 samples a second apart: a ctts shape, the sample that is a B slice,
-    /// and the sample entry's tag.
+    /// One file of 64 H.264 samples a second apart: a ctts shape, and the sample that is a B slice.
     struct DecodeOrderCase: Sendable, CustomTestStringConvertible {
         let name: String
         let ctts: ISOBMFFFixtures.CttsFixture
         let bSliceIndex: Int?
-        var tag = "avc1"
         let hazard: Bool
         var testDescription: String { name }
     }
 
-    @Test("an H.264 MP4 whose B-pictures would show in decode order fails with that hazard, and one with real show times is served",
+    /// These files hold slice headers and no pictures, so the bridge opens them and refuses.
+    @Test("an H.264 MP4 whose B-pictures would show in decode order goes to the bridge, and one with real show times is served",
           arguments: [
             DecodeOrderCase(
                 name: "piecewise-constant ctts and a B slice",
@@ -355,8 +354,6 @@ struct MediaDeliveryProbeTests {
                 name: "slowly drifting ctts and a B slice",
                 ctts: .entries((0..<16).map { (count: UInt32(4), offset: Int32($0)) }), bSliceIndex: 5, hazard: true),
             DecodeOrderCase(name: "no ctts and a B slice", ctts: .absent, bSliceIndex: 5, hazard: true),
-            // The bridge carries this hazard too, so the in-band parameter sets change nothing.
-            DecodeOrderCase(name: "no ctts and a B slice, under avc3", ctts: .absent, bSliceIndex: 5, tag: "avc3", hazard: true),
             DecodeOrderCase(
                 name: "degenerate ctts and only P slices",
                 ctts: .entries([(count: 32, offset: 0), (count: 32, offset: 1)]), bSliceIndex: nil, hazard: false),
@@ -369,23 +366,19 @@ struct MediaDeliveryProbeTests {
     func decodeOrderShowTimes(_ row: DecodeOrderCase) async throws {
         let samples = (0..<64).map { Fixture.h264Sample(nalLengthSize: 4, sliceType: $0 == row.bSliceIndex ? 1 : 2) }
         let file = Fixture.h264HazardMp4(sttsEntries: [(count: 64, delta: 1000)], ctts: row.ctts, sampleData: samples)
-            .replacing(Data("avc1".utf8), with: Data(row.tag.utf8))
 
-        let route = try await Self.route(of: file)
-        let expected = row.hazard ? Route.unplayable(.directHazards([.decodeOrderTimestamps])) : row.tag == "avc1"
-            ? .served("video/mp4") : .refusedByTheBridge
-        #expect(route == expected)
+        #expect(try await Self.route(of: file) == (row.hazard ? .refusedByTheBridge : .served("video/mp4")))
     }
 
     /// A fragmented MP4's moov holds no samples: each fragment's `trun` times its own.
-    @Test("a fragmented MP4 whose show times follow decode order fails with that hazard, as an unfragmented one does",
+    @Test("a fragmented MP4 whose show times follow decode order is bridged, as an unfragmented one is",
           arguments: [
-            ("numbered-h264-fragmented-no-show-times.mp4", Route.unplayable(.directHazards([.decodeOrderTimestamps]))),
+            ("numbered-h264-fragmented-no-show-times.mp4", Route.bridged),
             // Its fragments' data counted from an explicit base offset, not from the moof.
-            ("numbered-h264-fragmented-base-offset-no-show-times.mp4", .unplayable(.directHazards([.decodeOrderTimestamps]))),
+            ("numbered-h264-fragmented-base-offset-no-show-times.mp4", .bridged),
             // Its samples' durations given only by the moov's `trex`.
-            ("numbered-h264-fragmented-trex-durations-no-show-times.mp4", .unplayable(.directHazards([.decodeOrderTimestamps]))),
-            ("numbered-h264-no-show-times.mp4", .unplayable(.directHazards([.decodeOrderTimestamps]))),
+            ("numbered-h264-fragmented-trex-durations-no-show-times.mp4", .bridged),
+            ("numbered-h264-no-show-times.mp4", .bridged),
             ("numbered-h264-fragmented.mp4", .served("video/mp4")),
           ])
     func fragmentedDecodeOrderShowTimes(file: String, route: Route) async throws {
@@ -465,21 +458,30 @@ struct MediaDeliveryProbeTests {
         #expect(try await Self.route(of: cut) == .unplayable(.incompleteFile))
     }
 
-    @Test("a decode-order hazard is found in the B slice behind it", arguments: [
-        // 32 samples of 20 KB in one chunk, more than the 256 KiB read for B slices takes at once.
-        ("samples past the read budget", (0..<32).map { index -> Data in
-            let sample = Fixture.h264Sample(nalLengthSize: 4, sliceType: index == 5 ? 1 : 2)
-            return sample + Data(count: 20_000 - sample.count)
-        }, Fixture.StszEncoding.table, nil as Int?),
-        ("a fixed-size stsz", (0..<64).map { Fixture.h264Sample(nalLengthSize: 4, sliceType: $0 == 5 ? 1 : 2) }, .fixed, nil),
+    /// 32 samples of 20 KB, the sixth a B slice.
+    private static let largeSamples: [Data] = (0..<32).map { index in
+        let sample: Data = Fixture.h264Sample(nalLengthSize: 4, sliceType: index == 5 ? 1 : 2)
+        return sample + Data(count: 20_000 - sample.count)
+    }
+
+    /// `count` samples, the one at `bSlice` a B slice.
+    private static func samples(_ count: Int, bSlice: Int) -> [Data] {
+        (0..<count).map { Fixture.h264Sample(nalLengthSize: 4, sliceType: $0 == bSlice ? 1 : 2) }
+    }
+
+    /// These files hold slice headers and no pictures, so the bridge opens them and refuses.
+    @Test("an MP4 whose show times follow decode order goes to the bridge wherever its B slice is stored", arguments: [
+        // In one chunk, more than the 256 KiB read for B slices takes at once.
+        ("samples past the read budget", largeSamples, Fixture.StszEncoding.table, nil as Int?),
+        ("a fixed-size stsz", samples(64, bSlice: 5), .fixed, nil),
         // The B slice is sample 20, in the second of two chunks of 16.
-        ("a second chunk", (0..<32).map { Fixture.h264Sample(nalLengthSize: 4, sliceType: $0 == 20 ? 1 : 2) }, .table, 16),
+        ("a second chunk", samples(32, bSlice: 20), .table, 16),
     ])
     func decodeOrderHazardIsFound(input: String, samples: [Data], stsz: Fixture.StszEncoding, samplesPerChunk: Int?) async throws {
         let file = Fixture.h264HazardMp4(
             sttsEntries: [(count: UInt32(samples.count), delta: 1000)], ctts: .absent, sampleData: samples,
             stszEncoding: stsz, samplesPerChunk: samplesPerChunk)
-        #expect(try await Self.route(of: file) == .unplayable(.directHazards([.decodeOrderTimestamps])), "\(input)")
+        #expect(try await Self.route(of: file) == .refusedByTheBridge, "\(input)")
     }
 
     /// Serves `data`, recording the range of each read.
@@ -725,14 +727,14 @@ struct MediaDeliveryProbeTests {
         #expect(try await Self.route(of: file) == route)
     }
 
-    /// The bridge mends interlacing but carries decode-order show times to AVPlayer.
-    @Test("an interlaced H.264 MP4 whose B-pictures would show in decode order fails with that hazard alone")
-    func interlacedWithDecodeOrderShowTimesFails() async throws {
+    /// The file holds slice headers and no pictures, so the bridge opens it and refuses.
+    @Test("an interlaced H.264 MP4 whose B-pictures would show in decode order goes to the bridge")
+    func interlacedWithDecodeOrderShowTimesIsBridged() async throws {
         let samples = (0..<64).map { Fixture.h264Sample(nalLengthSize: 4, sliceType: $0 == 5 ? 1 : 2) }
         let file = Fixture.h264HazardMp4(
             sttsEntries: [(count: 64, delta: 1000)], ctts: .absent, sampleData: samples,
             spsNALs: [Fixture.h264SPS(profileIdc: 77, frameMbsOnlyFlag: 0)])
-        #expect(try await Self.route(of: file) == .unplayable(.directHazards([.decodeOrderTimestamps])))
+        #expect(try await Self.route(of: file) == .refusedByTheBridge)
     }
 
     // MARK: - Sample descriptions

@@ -95,16 +95,18 @@ struct MediaDeliveryTests {
         #expect(master.contains(#"CODECS="\#(codecs)",RESOLUTION=160x90"#))
     }
 
-    @Test("an MP4 the bridge cannot mend fails with what AVPlayer would do wrong", arguments: [
+    @Test("an MP4 the bridge cannot mend fails with what AVPlayer would do wrong, named in one line", arguments: [
         ([ISOBMFFFixtures.avcVideoSampleEntry(spsNALs: [])], AVPlayerHazard.missingParameterSets),
         ([ISOBMFFFixtures.avcVideoSampleEntry(), ISOBMFFFixtures.avcVideoSampleEntry()], .multipleSampleDescriptions),
     ])
     func unmendedMP4ThrowsItsHazard(entries: [Data], hazard: AVPlayerHazard) async throws {
         let bytes = ISOBMFFFixtures.mp4(traks: [ISOBMFFFixtures.trakRaw(stsdEntries: entries, handler: "vide")])
-        await #expect(throws: Unplayable.directHazards([hazard])) {
+        await #expect {
             _ = try await MediaDelivery.start(
                 reading: InMemoryRandomAccessReader(data: bytes), fileName: "clip.mp4",
                 support: .baseline, clock: TestClock())
+        } throws: {
+            $0 as? Unplayable == .directHazards([hazard]) && "\($0)" == "hazards: \(hazard)"
         }
     }
 
@@ -112,7 +114,6 @@ struct MediaDeliveryTests {
         ("refused-tta-audio", BridgeRefusal.noDeliverableAudio(names: ["tta"])),
         ("refused-dolby-vision-5", .videoCodec(name: "hevc Main 10, Dolby Vision profile 5")),
         ("refused-one-keyframe", .noCues), ("refused-no-duration", .noDuration),
-        ("refused-avi-b-frames.avi", .untimedVideo),
     ])
     func refusedFileThrowsTheBridgesReason(name: String, reason: BridgeRefusal) async throws {
         let reader = try Self.fixture(name)
@@ -139,11 +140,6 @@ struct MediaDeliveryTests {
         ("refused-dolby-vision-5", "video: hevc Main 10, Dolby Vision profile 5"),
         ("refused-tta-audio", "audio: tta"),
         ("refused-one-keyframe", "no keyframe index"),
-        ("refused-avi-b-frames.avi", "video: no presentation times"),
-        // B-pictures whose show times were written as their decode times, and as a constant
-        // offset from them in an MP4 whose audio alone the bridge would convert.
-        ("numbered-h264-no-show-times.mp4", "hazards: decodeOrderTimestamps"),
-        ("numbered-h264-dts-flat-show-times.mp4", "hazards: decodeOrderTimestamps"),
     ])
     func refusalReadsAsOneLine(name: String, line: String) async throws {
         let reader = try Self.fixture(name)

@@ -22,15 +22,18 @@ struct BridgeSession: MediaResponder {
     let subtitleLines: EmbeddedSubtitleLines
 
     /// Reads the file's headers, keyframe list and opening. Throws a `BridgeRefusal` for a file the
-    /// bridge cannot deliver, and the reader's own error when a read fails.
+    /// bridge cannot deliver, and the reader's own error when a read fails. With
+    /// `decodeOrderShowTimes`, the file stores its video's show times in the order it is decoded in.
     static func open(
         _ reader: any RandomAccessReading, support: AVPlayerSupport, showsHDR: Bool, listing: KeyframeListing,
-        clock: any Clock<Duration>
+        decodeOrderShowTimes: DecodeOrderShowTimes?, clock: any Clock<Duration>
     ) async throws -> BridgeSession {
         do {
             let cache = SessionBlockCache(reader: reader, size: try await reader.fileSize)
             let subtitleLines = EmbeddedSubtitleLines()
-            let demuxer = try await MediaDemuxer.open(cache, listing: listing, subtitleLines: subtitleLines)
+            let demuxer = try await MediaDemuxer.open(
+                cache, listing: listing, decodeOrderShowTimes: decodeOrderShowTimes,
+                subtitleLines: subtitleLines)
             let plan = try await BridgePlan(reading: demuxer, support: support, showsHDR: showsHDR)
             if !plan.omittedAudio.isEmpty {
                 Log.playback.info("bridge: audio left out: \(plan.omittedAudio.joined(separator: ", "), privacy: .public)")
@@ -38,7 +41,9 @@ struct BridgeSession: MediaResponder {
             let keyframes = try await demuxer.keyframes()
             return BridgeSession(
                 plan: plan, keyframes: keyframes, stopwatch: LocalMediaServer.stopwatch(on: clock), cache: cache,
-                demuxers: DemuxerPool(first: demuxer, cache: cache, keyframes: keyframes, subtitleLines: subtitleLines),
+                demuxers: DemuxerPool(
+                    first: demuxer, cache: cache, keyframes: keyframes,
+                    decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines),
                 subtitles: demuxer.streams.compactMap(EmbeddedSubtitle.init), subtitleLines: subtitleLines)
         } catch let failure
             where failure is MediaDemuxer.OpenFailure || failure is MediaDemuxer.ReadFailure

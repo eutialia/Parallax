@@ -544,10 +544,7 @@ packet_list asf-h264 asf
 # from those, and an edit list that starts the picture at zero, as ffmpeg writes them.
 ffmpeg -v error -y "${noisy_pair[@]}" -bf 2 -c:a aac -b:a 32k -ac 2 "$OUT/mp4-h264.mp4"
 packet_list mp4-h264 mp4
-# Files the bridge opens to say what stops them. With B-frames an AVI's pictures have no
-# times to show at.
 short=(-f lavfi -i "testsrc2=size=160x90:rate=24" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 2 -map 0:v -map 1:a)
-ffmpeg -v error -y "${short[@]}" "${x264[@]}" -bf 2 -c:a ac3 -b:a 64k -bitexact -fflags +bitexact "$OUT/refused-avi-b-frames.avi"
 # Ogg, a container the bridge has no rules for, with video it could otherwise convert.
 ffmpeg -v error -y "${short[@]}" -c:v libvpx -b:v 100k -deadline realtime -c:a vorbis -strict experimental -ac 2 \
     -bitexact -fflags +bitexact "$OUT/ogg-vp8.ogg"
@@ -589,8 +586,19 @@ numbered numbered-h264.mpg 12 -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_
 # AC-3 in a program stream, a minute long, for a seek past what a player buffered. 9 of its
 # 1,876 frames start in one PES packet and end in the next, and libavformat gives each the next
 # one's time. At a constant rate each picture has a time, down to 100 kbit/s.
-numbered numbered-h264-ac3.mpg 60 -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p -b:v 100k -minrate 100k -maxrate 100k -bufsize 50k -x264-params nal-hrd=cbr -c:a ac3 -b:a 64k -ac 2 -f vob
+h264_ac3=(-c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p -b:v 100k -minrate 100k -maxrate 100k -bufsize 50k -x264-params nal-hrd=cbr -c:a ac3 -b:a 64k -ac 2)
+numbered numbered-h264-ac3.mpg 60 "${h264_ac3[@]}" -f vob
 packet_list numbered-h264-ac3 mpg
+# The same clip in the other containers that hold H.264 and AC-3. An AVI and an ASF give each
+# packet only the time it is decoded, and its B-frames are stored out of the order they show in.
+numbered numbered-h264-ac3.mkv 60 "${h264_ac3[@]}"
+numbered numbered-h264-ac3.ts 60 "${h264_ac3[@]}" -muxrate 0 -f mpegts
+numbered numbered-h264-ac3.avi 60 "${h264_ac3[@]}"
+numbered numbered-h264-ac3.asf 60 "${h264_ac3[@]}"
+# HEVC with B-frames in an AVI, under the tag other muxers give it: ffmpeg's own writes none.
+# Closed groups of pictures: an AVI's index gives a keyframe the time it is decoded, and where
+# pictures stored after a keyframe show before it, that is not the time it shows.
+numbered numbered-hevc-b.avi 12 -c:v libx265 -preset veryfast -x265-params "keyint=48:min-keyint=48:scenecut=0:bframes=2:open-gop=0:log-level=error" -pix_fmt yuv420p -tag:v HEVC -c:a ac3 -b:a 64k -ac 2
 # A program stream whose second audio stream plays from 20 s to 24 s only, so libavformat finds
 # it neither at open nor at the end, as a DVD's subtitles are. Three files joined byte for byte,
 # as a DVD's VOBs are. The first is delayed 0.583 s and the others are moved by as much, so the
@@ -640,8 +648,98 @@ numbered numbered-h264-422.mp4 12 -c:v libx264 -preset veryfast -bf 2 -g 48 -key
 numbered numbered-hevc-422.mp4 12 -c:v libx265 -preset veryfast -x265-params "keyint=48:min-keyint=48:scenecut=0:log-level=error" -pix_fmt yuv422p10le -tag:v hvc1
 numbered numbered-hevc-hev1.mp4 12 -c:v libx265 -preset veryfast -x265-params "keyint=48:min-keyint=48:scenecut=0:log-level=error" -pix_fmt yuv420p -tag:v hev1
 # B-frames whose show times were written as their decode times, so they show in the order
-# they decode, as a real file's do.
-numbered numbered-h264-no-show-times.mp4 12 -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p -bsf:v "setts=ts=DTS-STARTDTS"
+# they decode, as a real file's do. A minute, for a seek past what a player buffered.
+numbered numbered-h264-no-show-times.mp4 60 -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p -bsf:v "setts=ts=DTS-STARTDTS"
+# The same fault with pictures spaced unevenly, as a real file's are: the first lasts 3,749 ticks
+# of 90,000 and the others 3,750, so the next one lasts longer than the first. One B-frame
+# between references: each is stored one place after where it shows, the whole reorder depth.
+numbered numbered-h264-even-ticks.mp4 12 -c:v libx264 -preset veryfast -bf 1 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p -video_track_timescale 90000
+ffmpeg -v error -y -i "$OUT/numbered-h264-even-ticks.mp4" -c copy -bsf:v "setts=ts=N*3750-gt(N\,0)" -video_track_timescale 90000 \
+    -bitexact -fflags +bitexact "$OUT/numbered-h264-uneven-no-show-times.mp4"
+rm "$OUT/numbered-h264-even-ticks.mp4"
+# A real file's damage, in one MP4 with a keyframe every four seconds. The decode times stall in
+# the first two seconds, where no picture after the first has a length, and three show times
+# there are the one before's. From there on the show times follow the decode order, two seconds
+# after the decode times: further than the next keyframe is. And the index lists as a keyframe the P-picture two seconds in,
+# which libavformat reads as none.
+numbered numbered-h264-timed.mp4 12 -c:v libx264 -preset veryfast -bf 2 -g 96 -keyint_min 96 -sc_threshold 0 -pix_fmt yuv420p -video_track_timescale 90000
+python3 - "$OUT/numbered-h264-timed.mp4" "$OUT/numbered-h264-stalled-decode-times.mp4" <<'PYTHON'
+import struct, sys
+source, target = sys.argv[1], sys.argv[2]
+data = open(source, "rb").read()
+CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl"}
+
+def boxes(blob):
+    at = 0
+    while at < len(blob):
+        size, kind = struct.unpack(">I4s", blob[at:at + 8])
+        yield kind, blob[at + 8:at + size]
+        at += size
+
+def box(kind, body):
+    return struct.pack(">I4s", len(body) + 8, kind) + body
+
+def runs(values, form):
+    packed = []
+    for value in values:
+        if packed and packed[-1][1] == value:
+            packed[-1][0] += 1
+        else:
+            packed.append([1, value])
+    return struct.pack(">II", 0, len(packed)) + b"".join(struct.pack(form, count, value) for count, value in packed)
+
+def unpacked(body, form):
+    count = struct.unpack(">I", body[4:8])[0]
+    return [value for at in range(count) for run, value in [struct.unpack(form, body[8 + 8 * at:16 + 8 * at])] for _ in range(run)]
+
+def video(tables):
+    lengths, offsets = unpacked(tables[b"stts"], ">II"), unpacked(tables[b"ctts"], ">Ii")
+    decodes = [sum(lengths[:at]) for at in range(len(lengths))]
+    shows = [decode + offset for decode, offset in zip(decodes, offsets)]
+    length, first = lengths[0], 49
+    order = sorted(range(first), key=lambda at: shows[at])
+    stored = list(shows)
+    # The picture that shows 8th is stored with the 7th's time, and the 21st and 22nd with the
+    # 20th's and 21st's: a time twice, then none where the next belongs.
+    for rank in (7, 20, 21):
+        stored[order[rank]] = shows[order[rank - 1]]
+    for at in range(first, len(shows)):
+        stored[at] = min(shows[first:]) + (at - first) * length
+    lengths = [0 if 0 < at < first else length for at in range(len(lengths))]
+    decodes = [sum(lengths[:at]) for at in range(len(lengths))]
+    assert all(show >= decode for show, decode in zip(stored, decodes))
+    count = struct.unpack(">I", tables[b"stss"][4:8])[0]
+    sync = sorted(set(struct.unpack(">%dI" % count, tables[b"stss"][8:8 + 4 * count])) | {50})
+    return {
+        b"stts": runs(lengths, ">II"),
+        b"ctts": runs([show - decode for show, decode in zip(stored, decodes)], ">Ii"),
+        b"stss": struct.pack(">II%dI" % len(sync), 0, len(sync), *sync),
+    }
+
+def rebuilt(blob, changed=None, isVideo=False):
+    out = b""
+    children = list(boxes(blob))
+    if any(kind == b"mdia" for kind, _ in children):
+        isVideo = b"vide" in next(body for kind, body in children if kind == b"mdia")[:200]
+    if any(kind == b"stts" for kind, _ in children) and isVideo:
+        changed = video(dict(children))
+    for kind, body in children:
+        if kind == b"edts" and isVideo:
+            continue
+        if changed and kind in changed:
+            out += box(kind, changed[kind])
+        elif kind in CONTAINERS:
+            out += box(kind, rebuilt(body, changed, isVideo))
+        else:
+            out += box(kind, body)
+    return out
+
+out = b""
+for kind, body in boxes(data):
+    out += box(kind, rebuilt(body) if kind == b"moov" else body)
+open(target, "wb").write(out)
+PYTHON
+rm "$OUT/numbered-h264-timed.mp4"
 # Fragmented, as a live recorder writes it: a moov with empty sample tables, then a fragment
 # for each keyframe's group of pictures, its samples' times in its own `trun`. Then the same with
 # the show times written as decode times, and again with each fragment's data counted from an

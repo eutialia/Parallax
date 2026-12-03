@@ -117,10 +117,6 @@ public enum BridgeRefusal: Error, Equatable, Sendable {
     /// does, with nowhere to start a segment. `after` is that entry, in whole seconds from the
     /// first keyframe.
     case indexGap(after: Int)
-    /// Video whose packets carry no presentation time and are stored out of the order they
-    /// show in, in a codec whose decoder holds back more than one picture, as H.264 with
-    /// B-frames is in an AVI.
-    case untimedVideo
     /// The file's times go back part way through, as in two recordings joined into one file.
     /// `after` is the last keyframe before that, in whole seconds from the first.
     case timestampsRestart(after: Int)
@@ -141,7 +137,6 @@ extension BridgeRefusal: CustomStringConvertible {
         case .noDeliverableAudio(let names): "audio: \(names.joined(separator: ", "))"
         case .indexGap(let after):
             "no keyframe index after \(Self.clockTime(after))"
-        case .untimedVideo: "video: no presentation times"
         case .timestampsRestart(let after): "timestamps restart after \(Self.clockTime(after))"
         case .unreadable(let detail): "unreadable: \(detail)"
         }
@@ -383,10 +378,7 @@ enum VideoDecision {
            let codec = stream.parameters.playlistCodec, stream.parameters.profile.map(support.decodes) != false {
             self = .copy(codec: codec)
         } else if VideoDecoder.decodes(stream.parameters) {
-            // A decoder that holds back one picture times the pictures of a stream that
-            // carries decode times only (`VideoDecoder`).
-            self = stream.packetTimes == .decodeOnly && !stream.parameters.holdsBackOnePicture
-                ? .refuse(.untimedVideo) : .convert
+            self = .convert
         } else {
             self = .refuse(.videoCodec(name: stream.parameters.displayName))
         }

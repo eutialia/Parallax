@@ -35,7 +35,8 @@ final class VideoDecoder {
     }
 
     /// With `timedByDecodeOrder`, the packets' times are decode times and no packet says when
-    /// its picture shows. A decoder that holds back one picture (`holdsBackOnePicture`) gives
+    /// its picture shows. Such a stream is MPEG-1, MPEG-2, MPEG-4, VC-1 or WMV3, whose
+    /// B-pictures no picture is predicted from, so its decoder holds back one picture and gives
     /// each picture as it is handed the packet stored after the last one shown before it, so
     /// a picture shows at the decode time of the packet before the one that brought it out.
     init(_ parameters: CodecParameters, timedByDecodeOrder: Bool) throws(Failure) {

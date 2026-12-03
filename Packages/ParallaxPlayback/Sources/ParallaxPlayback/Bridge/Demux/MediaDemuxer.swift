@@ -55,13 +55,19 @@ struct MediaPacket: Sendable, Equatable {
     /// Nanoseconds. Nil when the container gives the sample no decode time, and in a container
     /// whose keyframes are known by their presentation time.
     let decodeTime: Int64?
-    /// Nanoseconds. Nil when the container gives the sample no length.
+    /// Nanoseconds. Nil when the container gives the sample no length, or one past an hour.
     let duration: Int64?
     let isKeyframe: Bool
     let data: Data
     /// Sample frames at the start of what the packet decodes to that the container marks as
     /// the codec's priming. Zero for video, and for every audio packet but a stream's first.
     let primingSamples: Int
+
+    func shown(at time: Int64?) -> MediaPacket {
+        MediaPacket(
+            stream: stream, presentationTime: time, decodeTime: decodeTime, duration: duration,
+            isKeyframe: isKeyframe, data: data, primingSamples: primingSamples)
+    }
 }
 
 /// A video keyframe a read can start at.
@@ -70,7 +76,8 @@ struct IndexedKeyframe: Sendable, Equatable {
     let time: Int64
     /// Where in the file a read for this keyframe starts.
     let position: Int64
-    /// Nanoseconds. Set in a container whose keyframes are known by it.
+    /// Nanoseconds. Set in a container whose keyframes are known by it, and where the index
+    /// finds a keyframe by it and it is no fixed time before `time`.
     let decodeTime: Int64?
 
     init(time: Int64, position: Int64, decodeTime: Int64? = nil) {
@@ -162,10 +169,24 @@ actor MediaDemuxer {
     nonisolated let start: Int64
     nonisolated var isMatroska: Bool { container == .matroska }
     /// In the video's ticks: how long after the time the index gives a keyframe its picture
-    /// shows.
-    private let keyframeShowDelay: Int64
+    /// shows. For video timed by picture order from its decode times, how long after the n-th
+    /// packet is decoded the picture that shows n-th shows.
+    private let showDelay: Int64
+    /// The video's packets do not say when their own pictures show, and its pictures say what
+    /// order they show in: each read works out the show times (`ShowTimesByPictureOrder`).
+    private let timesVideoByPictureOrder: Bool
+    /// The times the pictures show at are the ones the packets store as show times, in another
+    /// order. Otherwise they are the times the packets are decoded at.
+    private let showsVideoAtStoredShowTimes: Bool
+    private let decodeOrderShowTimes: DecodeOrderShowTimes?
     private let listing: KeyframeListing
-    private var listed: [IndexedKeyframe]?
+    private var listed: [IndexedKeyframe]? {
+        didSet { listedPositions = Self.indexPositions(of: listed, in: container) }
+    }
+    /// Where the index's keyframes are stored. An MP4's sample table lists as keyframes
+    /// pictures libavformat does not mark as it reads them: an I-picture that is no IDR and
+    /// comes with no recovery point. The spans are cut by the index, so a read takes its word.
+    private var listedPositions: Set<Int64> = []
     /// Where the lines of `textSubtitles` go as any read passes them.
     private let subtitleLines: EmbeddedSubtitleLines?
     private let textSubtitles: Set<Int>
@@ -189,24 +210,32 @@ actor MediaDemuxer {
     /// A demuxer over blocks other demuxers of the file share. With `keyframes`, the list one
     /// of them made, it makes none of its own. With `skippingAttachments`, a Matroska file's
     /// attachments are passed over unread, its cover art among them. Every read hands the text
-    /// subtitle lines it passes to `subtitleLines`.
+    /// subtitle lines it passes to `subtitleLines`. With `decodeOrderShowTimes`, the show
+    /// times the file stores for its video follow the order it is decoded in, which only the
+    /// file's own sample table shows.
     static func open(
         _ cache: SessionBlockCache, keyframes: [IndexedKeyframe]? = nil, listing: KeyframeListing = .init(),
-        skippingAttachments: Bool = false, subtitleLines: EmbeddedSubtitleLines?
+        skippingAttachments: Bool = false, decodeOrderShowTimes: DecodeOrderShowTimes? = nil,
+        subtitleLines: EmbeddedSubtitleLines?
     ) async throws -> MediaDemuxer {
         let queue = DispatchSerialQueue(label: "parallax.media-demuxer", qos: .userInitiated)
         let opened = try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                continuation.resume(with: Result { try Opened(cache: cache, skippingAttachments: skippingAttachments) })
+                continuation.resume(with: Result {
+                    try Opened(
+                        cache: cache, skippingAttachments: skippingAttachments,
+                        decodeOrderShowTimes: decodeOrderShowTimes)
+                })
             }
         }
         return MediaDemuxer(
-            opened, cache: cache, keyframes: keyframes, listing: listing, subtitleLines: subtitleLines, queue: queue)
+            opened, cache: cache, keyframes: keyframes, listing: listing,
+            decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines, queue: queue)
     }
 
     private init(
         _ opened: sending Opened, cache: SessionBlockCache, keyframes: [IndexedKeyframe]?, listing: KeyframeListing,
-        subtitleLines: EmbeddedSubtitleLines?, queue: DispatchSerialQueue
+        decodeOrderShowTimes: DecodeOrderShowTimes?, subtitleLines: EmbeddedSubtitleLines?, queue: DispatchSerialQueue
     ) {
         self.queue = queue
         self.cache = cache
@@ -219,9 +248,13 @@ actor MediaDemuxer {
         duration = opened.duration
         fileSize = opened.fileSize
         start = opened.start
-        keyframeShowDelay = opened.keyframeShowDelay
+        showDelay = opened.showDelay
+        timesVideoByPictureOrder = opened.timesVideoByPictureOrder
+        showsVideoAtStoredShowTimes = opened.showsVideoAtStoredShowTimes
+        self.decodeOrderShowTimes = decodeOrderShowTimes
         self.listing = listing
         listed = keyframes
+        listedPositions = Self.indexPositions(of: keyframes, in: opened.container)
         self.subtitleLines = subtitleLines
         textSubtitles = Set(opened.streams.compactMap { EmbeddedSubtitle($0)?.id })
     }
@@ -270,6 +303,16 @@ actor MediaDemuxer {
         return made
     }
 
+    private static func indexPositions(of keyframes: [IndexedKeyframe]?, in container: BridgedContainer) -> Set<Int64> {
+        guard case .indexEntry = container.spanStart else { return [] }
+        return Set(keyframes?.map(\.position) ?? [])
+    }
+
+    private func isKeyframe(_ packet: UnsafeMutablePointer<AVPacket>) -> Bool {
+        packet.pointee.flags & AV_PKT_FLAG_KEY != 0
+            || Int(packet.pointee.stream_index) == videoStream && listedPositions.contains(packet.pointee.pos)
+    }
+
     /// The keyframes of the video stream's index as the container stores it. Matroska loads
     /// its Cues on the first seek.
     private func indexedKeyframes() throws -> [IndexedKeyframe] {
@@ -278,13 +321,17 @@ actor MediaDemuxer {
         // short or empty.
         if let failure = source.takeFailure() { throw failure }
         let stream = context.pointee.streams[videoStream]
-        return (0..<avformat_index_get_entries_count(stream)).compactMap { index in
-            avformat_index_get_entry(stream, index).flatMap {
-                $0.pointee.flags & AVINDEX_KEYFRAME == 0 ? nil : IndexedKeyframe(
-                    time: nanoseconds(
-                        $0.pointee.timestamp.addingReportingOverflow(keyframeShowDelay).partialValue, of: videoStream),
-                    position: $0.pointee.pos)
-            }
+        let entries = (0..<avformat_index_get_entries_count(stream)).compactMap { index in
+            avformat_index_get_entry(stream, index).flatMap { $0.pointee.flags & AVINDEX_KEYFRAME == 0 ? nil : $0.pointee }
+        }
+        // The sample table's keyframes are the index's, one for one.
+        let offsets = (showsVideoAtStoredShowTimes ? decodeOrderShowTimes?.keyframeOffsets : nil)
+            .flatMap { $0.count == entries.count ? $0 : nil }
+        return entries.enumerated().map { place, entry in
+            let delay = offsets.map { showDelay &+ $0[place] &- $0[0] } ?? showDelay
+            return IndexedKeyframe(
+                time: nanoseconds(entry.timestamp &+ delay, of: videoStream), position: entry.pos,
+                decodeTime: offsets == nil ? nil : nanoseconds(entry.timestamp, of: videoStream))
         }
     }
 
@@ -312,7 +359,9 @@ actor MediaDemuxer {
             let ranges = sampler.nextRanges(after: samples, timeIsUp: listing.timeIsUp(), atMost: Self.samplesAtOnce)
             guard !ranges.isEmpty else { break }
             while demuxers.count < ranges.count {
-                demuxers.append(try await MediaDemuxer.open(cache, listing: listing, subtitleLines: subtitleLines))
+                demuxers.append(try await MediaDemuxer.open(
+                    cache, listing: listing, decodeOrderShowTimes: decodeOrderShowTimes,
+                    subtitleLines: subtitleLines))
             }
             samples += try await withThrowingTaskGroup(of: KeyframeSampler.Sample.self) { group in
                 for (demuxer, range) in zip(demuxers, ranges) {
@@ -457,8 +506,8 @@ actor MediaDemuxer {
         return collected.packets
     }
 
-    /// The first span's video and audio packets, in file order, up to the first of: `videoPackets`
-    /// video packets, `audioPackets` of each stream in `audio` and `audioSpan` nanoseconds of
+    /// The first span's video and audio packets, each stream's in file order, up to the first of:
+    /// `videoPackets` video packets whose show times are known, `audioPackets` of each stream in `audio` and `audioSpan` nanoseconds of
     /// each stream in `spanned`; `byteLimit` bytes from the first keyframe; keyframe `upper`.
     /// What a plan needs to describe the streams and place them in time, without reading a
     /// first span that may be hundreds of megabytes.
@@ -476,7 +525,7 @@ actor MediaDemuxer {
         while let packet = try nextPacket() {
             defer { av_packet_unref(packet) }
             let stream = Int(packet.pointee.stream_index)
-            let isKeyframe = packet.pointee.flags & AV_PKT_FLAG_KEY != 0
+            let isKeyframe = isKeyframe(packet)
             if stream == videoStream, isKeyframe, let time = time(of: packet), time >= upperTime { break }
             let started = counts[videoStream] != nil || stream == videoStream && isKeyframe
             guard stream == videoStream ? started : streams[stream].kind == .audio,
@@ -512,36 +561,69 @@ actor MediaDemuxer {
     /// after the one the read starts at.
     func readVideo(fromKeyframeNear time: Int64, into sink: some PacketSink) throws {
         try seek(toVideoTick: av_rescale_q(time, Self.nanoseconds, timeBase(of: videoStream)))
+        let showTimes = videoShowTimes()
         var started = false
         var startTime: Int64?
         while let packet = try nextPacket() {
             defer { av_packet_unref(packet) }
             if sink.isCancelled { throw CancellationError() }
             guard Int(packet.pointee.stream_index) == videoStream else { continue }
-            if packet.pointee.flags & AV_PKT_FLAG_KEY != 0 {
+            if isKeyframe(packet) {
                 let time = spanTime(of: packet)
-                if started, let startTime, let time, time - startTime >= VideoSpanRead.runOn { return }
+                if started, let startTime, let time, time - startTime >= VideoSpanRead.runOn {
+                    for timed in showTimes?.finish() ?? [] { try sink.accept(timed) }
+                    return
+                }
                 if !started { (started, startTime) = (true, time) }
             }
-            guard started, let demuxed = demuxed(packet) else { continue }
-            try sink.accept(demuxed)
-            if sink.isSatisfied { return }
+            guard started else { continue }
+            for timed in timed(packet, by: showTimes) {
+                try sink.accept(timed)
+                if sink.isSatisfied { return }
+            }
         }
+        for timed in showTimes?.finish() ?? [] { try sink.accept(timed) }
     }
 
     private func readVideo(from lowerTime: Int64, to upperTime: Int64, into sink: some PacketSink) throws {
         var span = VideoSpanRead(from: lowerTime, to: upperTime)
+        let showTimes = videoShowTimes()
         while let packet = try nextPacket() {
             defer { av_packet_unref(packet) }
             if sink.isCancelled { throw CancellationError() }
             let isVideo = Int(packet.pointee.stream_index) == videoStream
-            let keyframeTime = isVideo && packet.pointee.flags & AV_PKT_FLAG_KEY != 0 ? spanTime(of: packet) : nil
-            switch span.next(isVideo: isVideo, keyframeTime: keyframeTime, satisfied: sink.isSatisfied) {
-            case .stop: return
+            let isKeyframe = isVideo && isKeyframe(packet)
+            switch span.next(
+                isVideo: isVideo, keyframeTime: isKeyframe ? spanTime(of: packet) : nil, satisfied: sink.isSatisfied
+            ) {
+            case .stop:
+                // A read that stops between keyframes has handed its sink all it asked for.
+                if isKeyframe { for timed in showTimes?.finish() ?? [] { try sink.accept(timed) } }
+                return
             case .skip: continue
-            case .take: if let demuxed = demuxed(packet) { try sink.accept(demuxed) }
+            case .take: for timed in timed(packet, by: showTimes) { try sink.accept(timed) }
             }
         }
+        for timed in showTimes?.finish() ?? [] { try sink.accept(timed) }
+    }
+
+    /// What gives the video packets of one read their show times, for video timed by picture
+    /// order. A read starts at a keyframe, where the numbering can be read from nothing before.
+    private func videoShowTimes() -> PictureOrderShowTimes? {
+        guard timesVideoByPictureOrder else { return nil }
+        // The rate the pictures are spaced at where they are spaced evenly. The average is no
+        // such rate in a file whose times stall.
+        let rate = context.pointee.streams[videoStream]?.pointee.r_frame_rate
+        return PictureOrderShowTimes(
+            streams[videoStream].parameters,
+            spacing: rate.flatMap { $0.num > 0 && $0.den > 0 ? 1_000_000_000 * Int64($0.den) / Int64($0.num) : nil } ?? 1)
+    }
+
+    /// The video packets ready for a sink once `packet` is read: itself, when it carries its
+    /// show time. Timed by picture order, the packets whose show times it settles.
+    private func timed(_ packet: UnsafeMutablePointer<AVPacket>, by showTimes: PictureOrderShowTimes?) -> [MediaPacket] {
+        guard let demuxed = demuxed(packet) else { return [] }
+        return showTimes?.take(demuxed, read: packet) ?? [demuxed]
     }
 
     /// False, having handed nothing to `sink`, when the read started too late: the stream's
@@ -559,8 +641,7 @@ actor MediaDemuxer {
             defer { av_packet_unref(packet) }
             if sink.isCancelled { throw CancellationError() }
             let from = Int(packet.pointee.stream_index)
-            if from == videoStream, packet.pointee.flags & AV_PKT_FLAG_KEY != 0,
-               let time = time(of: packet), time >= videoEnd {
+            if from == videoStream, isKeyframe(packet), let time = time(of: packet), time >= videoEnd {
                 videoEnded = true
             }
             if from == stream {
@@ -787,8 +868,14 @@ actor MediaDemuxer {
         timedAudioEnds[stream] = timed == Self.noTime || length <= 0 ? nil : timed + length
     }
 
+    /// For video timed by picture order, a time some picture shows at: the one that shows in
+    /// this packet's turn, or the one stored with it. A keyframe's is its own, what it is listed
+    /// at and a span is cut at.
     private func time(of packet: UnsafeMutablePointer<AVPacket>) -> Int64? {
         let stream = Int(packet.pointee.stream_index)
+        if stream == videoStream, timesVideoByPictureOrder, !showsVideoAtStoredShowTimes {
+            return packet.pointee.dts == Self.noTime ? nil : nanoseconds(packet.pointee.dts + showDelay, of: stream)
+        }
         // libavformat gives a presentation time to some pictures of a stream it has only
         // decode times for, the B-pictures of MPEG-4 in an AVI. Such a stream is placed by its
         // decode times throughout.
@@ -817,12 +904,13 @@ actor MediaDemuxer {
     /// Nil for a packet that carries no bytes.
     private func demuxed(_ packet: UnsafeMutablePointer<AVPacket>) -> MediaPacket? {
         let stream = Int(packet.pointee.stream_index)
+        let length = packet.pointee.duration > 0 ? nanoseconds(packet.pointee.duration, of: stream) : 0
         return packet.pointee.data.map { bytes in
             MediaPacket(
                 stream: stream, presentationTime: time(of: packet),
                 decodeTime: findsKeyframesByDecodeTime ? decodeTime(of: packet) : nil,
-                duration: packet.pointee.duration > 0 ? nanoseconds(packet.pointee.duration, of: stream) : nil,
-                isKeyframe: packet.pointee.flags & AV_PKT_FLAG_KEY != 0,
+                duration: length > 0 && (stream != videoStream || length <= Self.longestPicture) ? length : nil,
+                isKeyframe: isKeyframe(packet),
                 data: Data(bytes: bytes, count: Int(packet.pointee.size)), primingSamples: primingSamples(of: packet))
         }
     }
@@ -846,7 +934,8 @@ actor MediaDemuxer {
         switch container.seek {
         case .byte: try seek(toByte: keyframe.position)
         case .time:
-            try seek(toVideoTick: av_rescale_q(keyframe.time, Self.nanoseconds, timeBase(of: videoStream)))
+            try seek(toVideoTick: av_rescale_q(
+                keyframe.decodeTime ?? keyframe.time, Self.nanoseconds, timeBase(of: videoStream)))
         case .timeBeforeDecodeTime(let lead):
             // The first span takes what is stored before its keyframe, from the seek the
             // keyframes were listed from.
@@ -874,6 +963,9 @@ actor MediaDemuxer {
         try source.bytes(at: offset, length: length).get()
     }
 
+    /// Nanoseconds: an hour. A longer picture is a damaged sample table's, which can give one
+    /// 2^32 ticks, and a count of ticks made from it overflows. A subtitle line can last longer.
+    private static let longestPicture: Int64 = 3_600_000_000_000
     private static let audioSearchLimit = 4 << 20
     /// Nanoseconds. Muxers store a stream's packets within a cluster of the video they play
     /// with, and a cluster holds five seconds at most.
@@ -913,9 +1005,11 @@ private struct Opened {
     let duration: Int64?
     let start: Int64
     let fileSize: Int64
-    let keyframeShowDelay: Int64
+    let showDelay: Int64
+    let timesVideoByPictureOrder: Bool
+    let showsVideoAtStoredShowTimes: Bool
 
-    init(cache: SessionBlockCache, skippingAttachments: Bool) throws {
+    init(cache: SessionBlockCache, skippingAttachments: Bool, decodeOrderShowTimes: DecodeOrderShowTimes?) throws {
         let source = DemuxerSource(cache: cache)
         guard let io = source.makeContext() else { throw MediaDemuxer.OpenFailure.outOfMemory }
         guard let packet = av_packet_alloc() else {
@@ -945,10 +1039,24 @@ private struct Opened {
             status = avformat_find_stream_info(context, nil)
         }
         let video = status >= 0 ? av_find_best_stream(context, AVMEDIA_TYPE_VIDEO, -1, -1, nil, 0) : -1
-        let showDelay = if status >= 0, video >= 0, let bridged, bridged.indexesKeyframesByDecodeTime, let context {
+        let videoParameters = status >= 0 && video >= 0
+            ? context?.pointee.streams[Int(video)].flatMap { CodecParameters(copying: $0.pointee.codecpar) } : nil
+        // A program stream is among them though it stores show times: a keyframe read after a
+        // seek may carry none.
+        let byPictureOrder = if let bridged, let videoParameters, videoParameters.numbersPicturesInShowOrder {
+            (bridged.findsKeyframesByDecodeTime
+                || (!bridged.storesPresentationTimes || decodeOrderShowTimes != nil) && videoParameters.reorderDepth > 0)
+                && PictureOrderCounts(videoParameters) != nil
+        } else {
+            false
+        }
+        let showDelay: Int64 = if let bridged, let context, let videoParameters, byPictureOrder,
+                                  bridged.findsKeyframesByDecodeTime {
+            Self.showDelay(of: video, numberedBy: videoParameters, in: context, into: packet)
+        } else if status >= 0, video >= 0, let bridged, bridged.indexesKeyframesByDecodeTime, let context {
             Self.firstShowDelay(of: video, in: context, into: packet)
         } else {
-            Int64(0)
+            0
         }
 
         // libavformat takes a failed read while it describes the streams for the end of the
@@ -971,7 +1079,9 @@ private struct Opened {
         self.packet = packet
         videoStream = Int(video)
         fileSize = cache.size
-        keyframeShowDelay = showDelay
+        self.showDelay = showDelay
+        timesVideoByPictureOrder = byPictureOrder
+        showsVideoAtStoredShowTimes = byPictureOrder && bridged.storesPresentationTimes && !bridged.findsKeyframesByDecodeTime
         // `AV_TIME_BASE` units, which are microseconds. A duration libavformat worked out from
         // the bitrate is a guess, and a file's end cannot be placed by one.
         duration = context.pointee.duration > 0 && context.pointee.duration_estimation_method != AVFMT_DURATION_FROM_BITRATE
@@ -1009,7 +1119,8 @@ private struct Opened {
                 isDefault: stream.disposition & AV_DISPOSITION_DEFAULT != 0,
                 isForced: stream.disposition & AV_DISPOSITION_FORCED != 0,
                 isHearingImpaired: stream.disposition & AV_DISPOSITION_HEARING_IMPAIRED != 0,
-                packetTimes: !bridged.storesPresentationTimes && parameters.reorderDepth > 0 ? .decodeOnly
+                packetTimes: index == Int(video) && byPictureOrder ? .presentation
+                    : !bridged.storesPresentationTimes && parameters.reorderDepth > 0 ? .decodeOnly
                     // A keyframe read after a seek may carry no presentation time.
                     : kind == .video && bridged.findsKeyframesByDecodeTime ? .incomplete : .presentation)
         }
@@ -1038,5 +1149,61 @@ private struct Opened {
             return overflow ? 0 : delay
         }
         return 0
+    }
+
+    /// In the video's ticks: how long after the n-th packet is decoded the picture that shows
+    /// n-th shows, from the first picture of the file's first group that carries its show time,
+    /// read before any seek. Zero when none does.
+    private static func showDelay(
+        of video: Int32, numberedBy parameters: CodecParameters, in context: UnsafeMutablePointer<AVFormatContext>,
+        into packet: UnsafeMutablePointer<AVPacket>
+    ) -> Int64 {
+        guard let counts = PictureOrderCounts(parameters) else { return 0 }
+        var showTimes = ShowTimesByPictureOrder<Int64>(reorderDepth: parameters.reorderDepth, spacing: 1)
+        func delay(of shown: [ShowTimesByPictureOrder<Int64>.Shown]) -> Int64? {
+            shown.lazy.compactMap { stored, turn in
+                turn.flatMap { stored == MediaDemuxer.noTime ? nil : stored.subtractingReportingOverflow($0) }
+                    .flatMap { $0.overflow ? nil : $0.partialValue }
+            }.first
+        }
+        var started = false
+        while av_read_frame(context, packet) >= 0 {
+            defer { av_packet_unref(packet) }
+            guard packet.pointee.stream_index == video else { continue }
+            let isKeyframe = packet.pointee.flags & AV_PKT_FLAG_KEY != 0
+            if started, isKeyframe { break }
+            started = started || isKeyframe
+            guard started else { continue }
+            let (count, startsOver) = counts.count(of: packet)
+            let shown = showTimes.take(
+                packet.pointee.pts, count: count, isKeyframe: startsOver,
+                time: packet.pointee.dts == MediaDemuxer.noTime ? nil : packet.pointee.dts)
+            if let delay = delay(of: shown) { return delay }
+        }
+        return delay(of: showTimes.finish()) ?? 0
+    }
+}
+
+/// Gives the video packets of one read their show times by picture order.
+private final class PictureOrderShowTimes {
+    private let counts: PictureOrderCounts
+    private var showTimes: ShowTimesByPictureOrder<MediaPacket>
+
+    /// Nil when the build has no parser for the codec.
+    init?(_ parameters: CodecParameters, spacing: Int64) {
+        guard let counts = PictureOrderCounts(parameters) else { return nil }
+        self.counts = counts
+        showTimes = ShowTimesByPictureOrder(reorderDepth: parameters.reorderDepth, spacing: spacing)
+    }
+
+    /// `demuxed` is `packet`, timed at its turn.
+    func take(_ demuxed: MediaPacket, read packet: UnsafePointer<AVPacket>) -> [MediaPacket] {
+        let (count, isKeyframe) = counts.count(of: packet)
+        return showTimes.take(demuxed, count: count, isKeyframe: isKeyframe, time: demuxed.presentationTime)
+            .map { $0.picture.shown(at: $0.showTime) }
+    }
+
+    func finish() -> [MediaPacket] {
+        showTimes.finish().map { $0.picture.shown(at: $0.showTime) }
     }
 }

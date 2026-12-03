@@ -116,8 +116,6 @@ struct MediaDeliveryConvertedVideoTests {
             // MPEG-2 in a program stream. In the second, a read after a seek gives one keyframe
             // no presentation time.
             ("numbered-mpeg2.mpg", "hvc1.1.6.L30.B0"), ("numbered-mpeg2-mp2.mpg", "hvc1.1.6.L30.B0"),
-            // H.264 the device decodes, which is copied out of any other container.
-            ("numbered-h264.mpg", "hvc1.1.6.L30.B0"),
         ])
     func segmentsHoldTheirOwnPictures(name: String, codec: String) async throws {
         let (segments, master) = try await Self.delivered(name)
