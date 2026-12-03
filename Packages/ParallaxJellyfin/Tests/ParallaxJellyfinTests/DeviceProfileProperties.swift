@@ -53,14 +53,15 @@ struct DeviceProfileProperties {
 
     /// AVPlayer decodes HEVC only in fMP4, so a TS transcode black-screens it. The first codec is
     /// what the server encodes to, and Opus is never offered because HLS does not carry it.
-    @Test("a transcode is one HLS fMP4 video stream of up to eight channels from two segments, in Apple's HLS codecs the device plays, encode target first")
+    @Test("a transcode is one HLS fMP4 video stream of up to eight channels from two segments of two seconds, in Apple's HLS codecs the device plays, encode target first")
     func transcoding() throws {
         for (capabilities, profile) in Self.profiles(seed: 0x7C0D) {
             let entries = profile.transcodingProfiles ?? []
             #expect(entries.count == 1)
             let entry = try #require(entries.first)
             #expect(entry.protocol == .hls && entry.container == "mp4" && entry.type == .video && entry.context == .streaming)
-            #expect(entry.maxAudioChannels == "8" && entry.minSegments == 2 && entry.enableSubtitlesInManifest == false)
+            #expect(entry.maxAudioChannels == "8" && entry.minSegments == 2 && entry.segmentLength == 2
+                && entry.enableSubtitlesInManifest == false)
             #expect(Self.csv(entry.videoCodec) == [VideoCodec.h264, .hevc, .av1]
                 .filter(capabilities.avPlayer.videoCodecs.contains).map(\.rawValue))
             #expect(Self.csv(entry.audioCodec) == [AudioCodec.aac, .ac3, .eac3, .flac]

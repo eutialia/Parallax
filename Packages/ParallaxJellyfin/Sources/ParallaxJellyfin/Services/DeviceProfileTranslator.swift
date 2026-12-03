@@ -102,6 +102,10 @@ enum DeviceProfileTranslator {
             // server's larger default wait — AVPlayer needs about that much to
             // start anyway, so the extra segments only delayed first frame.
             minSegments: 2,
+            // Measured: the server holds its first answer until one whole segment is written, about
+            // 2 s at its default length and under 1 s at this one. A copied stream is still cut only
+            // at keyframes, so a file whose keyframes are further apart gains nothing.
+            segmentLength: 2,
             type: .video,
             videoCodec: capabilities.avPlayer.hlsVideoCodecs.map(\.rawValue).joined(separator: ",")
         )
