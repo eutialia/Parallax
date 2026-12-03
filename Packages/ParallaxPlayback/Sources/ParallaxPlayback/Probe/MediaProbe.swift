@@ -52,6 +52,8 @@ struct MediaProbeResult: Sendable, Equatable {
     let avPlayerHazards: Set<AVPlayerHazard>
     /// The first video track's, when its first sample entry names one.
     let videoProfile: StreamProfile?
+    /// What the sample tables say of the show times, with `.decodeOrderTimestamps`.
+    let decodeOrderShowTimes: DecodeOrderShowTimes?
 
     init(
         container: Container?,
@@ -59,7 +61,8 @@ struct MediaProbeResult: Sendable, Equatable {
         audioCodecs: ProbedCodec<[AudioCodec]>,
         isComplete: Bool,
         avPlayerHazards: Set<AVPlayerHazard> = [],
-        videoProfile: StreamProfile? = nil
+        videoProfile: StreamProfile? = nil,
+        decodeOrderShowTimes: DecodeOrderShowTimes? = nil
     ) {
         self.container = container
         self.videoCodec = videoCodec
@@ -67,6 +70,7 @@ struct MediaProbeResult: Sendable, Equatable {
         self.isComplete = isComplete
         self.avPlayerHazards = avPlayerHazards
         self.videoProfile = videoProfile
+        self.decodeOrderShowTimes = decodeOrderShowTimes
     }
 }
 
@@ -173,10 +177,10 @@ enum MediaProbe {
 
         // The reader holds the start of the `moov` the walk came by, or all of it.
         let moovData = try await reader.read(offset: moovRange.offset, length: Int(moovRange.size))
-        let (video, audio, hazards, profile) = await parseMoov(moovData, firstFragment: firstFragment, reader: reader)
+        let (video, audio, hazards, profile, showTimes) = await parseMoov(moovData, firstFragment: firstFragment, reader: reader)
         return MediaProbeResult(
             container: container, videoCodec: video, audioCodecs: audio,
-            isComplete: !incomplete, avPlayerHazards: hazards, videoProfile: profile
+            isComplete: !incomplete, avPlayerHazards: hazards, videoProfile: profile, decodeOrderShowTimes: showTimes
         )
     }
 
@@ -260,10 +264,11 @@ enum MediaProbe {
         firstFragment: FileRange?,
         reader: any RandomAccessReading
     ) async -> (
-        video: ProbedCodec<VideoCodec>, audio: ProbedCodec<[AudioCodec]>, hazards: Set<AVPlayerHazard>, profile: StreamProfile?
+        video: ProbedCodec<VideoCodec>, audio: ProbedCodec<[AudioCodec]>, hazards: Set<AVPlayerHazard>, profile: StreamProfile?,
+        decodeOrderShowTimes: DecodeOrderShowTimes?
     ) {
         guard let moovHeader = readBoxHeader(moovData, at: 0, limit: moovData.count) else {
-            return (.unknown, .unknown, [], nil)
+            return (.unknown, .unknown, [], nil, nil)
         }
 
         let traks = allChildBoxes(moovData, type: "trak", in: moovHeader.contentStart..<moovHeader.boxEnd)
@@ -274,6 +279,7 @@ enum MediaProbe {
         var audioCodecsInOrder: [AudioCodec?] = []
         var hazards: Set<AVPlayerHazard> = []
         var profile: StreamProfile?
+        var decodeOrderShowTimes: DecodeOrderShowTimes?
 
         for trak in traks {
             let info = extractTrakInfo(moovData, contentRange: trak.contentStart..<trak.boxEnd)
@@ -303,6 +309,10 @@ enum MediaProbe {
                         fragment: fragment,
                         reader: reader
                     ))
+                    if hazards.contains(.decodeOrderTimestamps) {
+                        decodeOrderShowTimes = DecodeOrderShowTimes(
+                            keyframeOffsets: info.stblRange.map { keyframeShowOffsets(moovData, stblRange: $0) } ?? [])
+                    }
                 } else {
                     videoCodec = .unknown
                 }
@@ -330,7 +340,7 @@ enum MediaProbe {
             }
         }
 
-        return (videoCodec, audioCodecs, hazards, profile)
+        return (videoCodec, audioCodecs, hazards, profile, decodeOrderShowTimes)
     }
 
     private struct TrakInfo {
@@ -651,6 +661,34 @@ enum MediaProbe {
             offset += 8
         }
         return .parsed(runs)
+    }
+
+    /// How long after its decode time each sync sample shows, in the order `stss` lists them.
+    /// Empty where the table has no `stss` or no `ctts` that parses: every sample is then a
+    /// sync sample, or shows when it is decoded.
+    private static func keyframeShowOffsets(_ data: Data, stblRange: Range<Int>) -> [Int64] {
+        guard case .parsed(let runs) = loadCtts(data, stblRange: stblRange),
+              let box = firstChildBox(data, type: "stss", in: stblRange)
+        else { return [] }
+        let start = box.contentStart + 4
+        guard start + 4 <= box.boxEnd, start + 4 <= data.count else { return [] }
+        let count = Int(readUInt32BE(data, at: start))
+        guard count <= (min(box.boxEnd, data.count) - start - 4) / 4 else { return [] }
+        var run = 0
+        var runEnd = UInt64(runs.first?.count ?? 0)
+        var offsets: [Int64] = []
+        offsets.reserveCapacity(count)
+        for entry in 0..<count {
+            // Sample numbers start at 1 and rise.
+            let sample = UInt64(readUInt32BE(data, at: start + 4 + entry * 4))
+            while sample > runEnd, run + 1 < runs.count {
+                run += 1
+                runEnd += UInt64(runs[run].count)
+            }
+            guard sample >= 1, sample <= runEnd else { return [] }
+            offsets.append(Int64(runs[run].offset))
+        }
+        return offsets
     }
 
     /// Walks the ctts runs in non-overlapping 32-sample windows without materializing a

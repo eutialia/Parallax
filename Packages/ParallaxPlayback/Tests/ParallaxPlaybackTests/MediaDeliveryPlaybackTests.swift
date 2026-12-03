@@ -52,6 +52,15 @@ struct MediaDeliveryPlaybackTests {
           arguments: [
             "numbered-h264-silent", "ts-h264-open-gop.ts", "numbered-flv1.flv", "numbered-mpeg4.avi",
             "numbered-wmv2.asf", "numbered-h264.mpg",
+            // HEVC with B-pictures in an AVI, which stores decode times only, and H.264 in an MP4
+            // whose show times are its decode times moved by two pictures, beside DTS audio.
+            "numbered-hevc-b.avi", "numbered-h264-dts-flat-show-times.mp4",
+            // The same fault in an MP4 whose first picture is a tick shorter than the others, so
+            // no fixed lead keeps every decode time ahead of its picture's show time.
+            "numbered-h264-uneven-no-show-times.mp4",
+            // An MP4 whose decode times stall and whose show times repeat in its first two
+            // seconds, and follow the decode order after them.
+            "numbered-h264-stalled-decode-times.mp4",
           ])
     func everyBridgedContainerPlays(name: String) async throws {
         try await Self.expectFirstFrameAndSeek(from: PlayedFile(name))
@@ -80,7 +89,7 @@ struct MediaDeliveryPlaybackTests {
         #expect(fromStart.filter { !$0.isTheSourceFrameForItsTime }.isEmpty, "\(fromStart)")
         #expect(afterSeek.count > 24, "\(afterSeek)")
         // 8.5 s is frame 204.
-        #expect(afterSeek.first?.number == 204)
+        #expect(afterSeek.first?.number == 204, "\(afterSeek)")
         #expect(afterSeek.filter { !$0.isTheSourceFrameForItsTime }.isEmpty, "\(afterSeek)")
         #expect(played.player.currentItem?.error == nil)
     }
@@ -220,15 +229,52 @@ struct MediaDeliveryPlaybackTests {
         #expect(!played.paths.contains("a0-4.m4s"))
     }
 
-    @Test("the same clip is delivered with the same video and audio codecs from every container the bridge reads",
-          .disabled("Pending: needs H.264 with B-frames copied from an AVI, a WMV and an MPG"))
-    func sameClipIsDeliveredTheSameFromEveryContainer() async throws {}
+    /// H.264 with B-frames and AC-3, which only the FLV among the bridged containers cannot hold.
+    @Test("the same clip is delivered with the same video and audio codecs from every container the bridge reads")
+    func sameClipIsDeliveredTheSameFromEveryContainer() async throws {
+        var codecs: [String: String] = [:]
+        for container in ["mkv", "ts", "avi", "asf", "mpg"] {
+            let file = try await DeliveredFile.start("numbered-h264-ac3.\(container)", support: BridgeFixture.everyDecoder)
+            codecs[container] = try await file.master.split(separator: "\n").first { $0.contains("CODECS=") }
+                .flatMap { $0.firstMatch(of: /CODECS="([^"]+)"/)?.1 }.map(String.init)
+            await file.stop()
+        }
+        let fromMatroska = try #require(codecs["mkv"])
+        #expect(fromMatroska.hasPrefix("avc1.") && fromMatroska.hasSuffix(",ac-3"))
+        #expect(codecs == ["mkv", "ts", "avi", "asf", "mpg"].reduce(into: [:]) { $0[$1] = fromMatroska }, "\(codecs)")
+    }
+
+    @Test("HEVC with B-frames in an AVI is copied")
+    func hevcWithBFramesInAVIIsCopied() async throws {
+        let file = try await DeliveredFile.start("numbered-hevc-b.avi", support: BridgeFixture.everyDecoder)
+        let master = try await file.master
+        await file.stop()
+        // The constraint flags x265 wrote. A converted video's are B0.
+        #expect(master.contains(#"CODECS="hvc1.1.6.L30.90,"#), "\(master)")
+    }
 
     @Test("H.264 with B-frames in an AVI or WMV is copied, and AVPlayer shows each source frame at its own time, from the start and after a seek",
-          .disabled("Pending: H.264 timed by its picture order count"))
-    func h264WithBFramesInDecodeTimeContainersIsCopied() async throws {}
+          arguments: ["numbered-h264-ac3.avi", "numbered-h264-ac3.asf"])
+    func h264WithBFramesInDecodeTimeContainersIsCopied(name: String) async throws {
+        let played = try await PlayedFile(name)
+        #expect(try await played.file.master.contains(#"CODECS="avc1"#))
+        try await Self.expectEachSourceFrameAtItsTime(from: played)
+        #expect(played.player.currentItem?.error == nil)
+    }
 
-    @Test("H.264 in an MPG or VOB is copied, and AVPlayer shows each source frame at its own time, from the start and after a seek",
-          .disabled("Pending: H.264 timed by its picture order count"))
-    func h264InProgramStreamIsCopied() async throws {}
+    @Test("H.264 in an MPG or VOB is copied, and AVPlayer shows each source frame at its own time, from the start and after a seek")
+    func h264InProgramStreamIsCopied() async throws {
+        let played = try await PlayedFile("numbered-h264-ac3.mpg")
+        #expect(try await played.file.master.contains(#"CODECS="avc1"#))
+        try await Self.expectEachSourceFrameAtItsTime(from: played)
+        #expect(played.player.currentItem?.error == nil)
+    }
+
+    @Test("an MP4 whose H.264 show times were written in decode order is bridged, and AVPlayer shows each source frame at its own time, from the start and after a seek")
+    func mp4WithDecodeOrderShowTimesIsBridged() async throws {
+        let played = try await PlayedFile("numbered-h264-no-show-times.mp4")
+        #expect(try await played.file.master.contains(#"CODECS="avc1"#))
+        try await Self.expectEachSourceFrameAtItsTime(from: played)
+        #expect(played.player.currentItem?.error == nil)
+    }
 }

@@ -47,6 +47,9 @@ struct MediaDeliveryContainerTests {
         Container(name: "asf-h264.asf", carried: [.init("v", 0, reframed: true), .init("a0", 1)]),
         // Its MP2 is converted, so only its video compares.
         Container(name: "numbered-h264.mpg", carried: [.init("v", 0, reframed: true)]),
+        // H.264 with B-pictures beside AC-3 that is copied. The readback gives two frames stored
+        // in one PES packet the same time, so only where each stream starts compares.
+        Container(name: "numbered-h264-ac3.mpg", carried: [.init("v", 0, reframed: true, timed: false), .init("a0", 1, timed: false)]),
         // HEVC with B-pictures under `hev1`, which AVPlayer does not take as stored.
         Container(name: "numbered-hevc-hev1.mp4", carried: [.init("v", 0), .init("a0", 1)]),
     ]
@@ -108,27 +111,15 @@ struct MediaDeliveryContainerTests {
 
     /// The served samples are the source's, each marked a keyframe where the source marks one.
     static func expect(
-        _ served: [ReadbackSample], carrying carried: Carried, of source: [Int: [ReadbackSample]], in container: String,
+        _ served: [ReadbackSample], carrying carried: Carried, of source: [Int: [ReadbackSample]],
         sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let source = source[carried.stream] ?? []
         let difference = Self.difference(served, from: source, reframed: carried.reframed, timed: carried.timed)
         let wronglyMarked = zip(served, source).enumerated().filter { $0.element.0.isKeyframe != $0.element.1.isKeyframe }.map(\.offset)
-        let expectations = {
-            #expect(difference == nil, "\(carried.rendition): \(difference ?? "")", sourceLocation: sourceLocation)
-            #expect(wronglyMarked == [], "\(carried.rendition): samples \(wronglyMarked) marked otherwise", sourceLocation: sourceLocation)
-        }
-        if container.hasSuffix(".mpg"), carried.rendition == "v" {
-            withKnownIssue(Self.programStreamVideo, expectations)
-        } else {
-            expectations()
-        }
+        #expect(difference == nil, "\(carried.rendition): \(difference ?? "")", sourceLocation: sourceLocation)
+        #expect(wronglyMarked == [], "\(carried.rendition): samples \(wronglyMarked) marked otherwise", sourceLocation: sourceLocation)
     }
-
-    /// Measured: libavformat reads B-pictures at 1.79 s and every 2 s after it as keyframes in
-    /// the served segments, which the source marks as none; sampled, a keyframe goes unmarked and
-    /// times stray by 125 ms; and a segment's bytes differ from one delivery to the next.
-    static let programStreamVideo: Comment = "A program stream's video segments mark pictures that are no keyframes"
 
     /// Each segment of `rendition` read back on its own, behind the init segment.
     static func segments(_ rendition: String, of file: DeliveredFile) async throws -> [[ReadbackSample]] {
@@ -167,8 +158,29 @@ struct MediaDeliveryContainerTests {
         }
 
         for (carried, samples) in zip(container.carried, served) {
-            Self.expect(samples, carrying: carried, of: source, in: container.name)
+            Self.expect(samples, carrying: carried, of: source)
         }
+        // The renditions keep the distance the file's streams start apart.
+        let moved = zip(container.carried, served).compactMap { carried, samples -> Double? in
+            guard let first = samples.first, let stored = source[carried.stream]?.first, stored.presentation != .min
+            else { return nil }
+            return Self.seconds(first.presentation, first.timescale) - Self.seconds(stored.presentation, stored.timescale)
+        }
+        #expect((moved.max() ?? 0) - (moved.min() ?? 0) <= 0.002 + 1e-9, "\(moved)")
+    }
+
+    /// The show times follow the decode order from two seconds in, three repeat before that,
+    /// and the second keyframe the index lists is one libavformat reads as none.
+    @Test("an MP4 with damaged sample times serves every segment its index cuts, with each picture once and a twenty-fourth of a second after the one before")
+    func damagedSampleTimesAreServedEvenly() async throws {
+        let segments = try await Self.delivered(try await DeliveredFile.start("numbered-h264-stalled-decode-times.mp4", support: Self.device)) {
+            try await Self.segments("v", of: $0)
+        }
+        // A segment lasts two seconds or more, and a P-picture is stored one place after the
+        // two it shows after.
+        #expect(segments.map(\.count) == [49, 143, 96])
+        let shown = segments.joined().map { Self.nanoseconds(showing: $0) }.sorted()
+        #expect(zip(shown, shown.dropFirst()).map { $1 - $0 }.allSatisfy { abs($0 - 41_666_667) <= 1 }, "\(shown)")
     }
 
     @Test("segments of every rendition asked for all at once are the ones asked for one by one, whatever the container",
@@ -194,11 +206,7 @@ struct MediaDeliveryContainerTests {
 
         #expect(paths.count > 6)
         let differing = paths.filter { atOnce[$0] != oneByOne[paths.firstIndex(of: $0)!] }
-        if name.hasSuffix(".mpg") {
-            withKnownIssue(Self.programStreamVideo) { #expect(differing == []) }
-        } else {
-            #expect(differing == [])
-        }
+        #expect(differing == [])
     }
 
     @Test("a file's video, indexed or not, is cut at its keyframes: at the first one two seconds or more past the last cut, by when its picture shows",
@@ -368,7 +376,7 @@ struct MediaDeliveryContainerTests {
         #expect(segments.count >= 2)
         #expect(segments.allSatisfy { $0.first?.isKeyframe == true })
         for (carried, samples) in zip(container.carried, served) {
-            Self.expect(samples, carrying: carried, of: source, in: container.name)
+            Self.expect(samples, carrying: carried, of: source)
         }
     }
 

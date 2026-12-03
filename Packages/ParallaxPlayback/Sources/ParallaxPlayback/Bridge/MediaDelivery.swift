@@ -104,11 +104,12 @@ public struct MediaDelivery: Sendable {
         }
     }
 
-    /// The hazards the bridge plays through. It copies a stream's configuration record and its
-    /// times as they are stored: a record with no parameter sets plays no picture, and show
-    /// times that follow decode order show the pictures in it. Its one init segment holds one
-    /// sample description.
-    private static let mendedHazards: Set<AVPlayerHazard> = [.inBandParameterSets, .interlacedVideo]
+    /// The hazards the bridge plays through. It copies a stream's configuration record as it is
+    /// stored, and a record with no parameter sets plays no picture. Its one init segment holds
+    /// one sample description.
+    private static let mendedHazards: Set<AVPlayerHazard> = [
+        .inBandParameterSets, .interlacedVideo, .decodeOrderTimestamps,
+    ]
 
     /// What serves the file. Throws an `Unplayable`, or the reader's own error.
     private static func responder(
@@ -129,7 +130,8 @@ public struct MediaDelivery: Sendable {
                 let samplingEnd = opening.advanced(by: samplingTime)
                 let session = try await BridgeSession.open(
                     reader, support: support, showsHDR: showsHDR,
-                    listing: KeyframeListing(progress: progress) { clock.now >= samplingEnd }, clock: clock)
+                    listing: KeyframeListing(progress: progress) { clock.now >= samplingEnd },
+                    decodeOrderShowTimes: probe.decodeOrderShowTimes, clock: clock)
                 let milliseconds = Int((opening.duration(to: clock.now) / .milliseconds(1)).rounded())
                 BridgeReport.log.notice(
                     "bridge: opened in \(milliseconds) ms, \(session.keyframes.count) keyframes, "
