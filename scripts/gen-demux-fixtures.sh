@@ -657,6 +657,25 @@ numbered numbered-h264-even-ticks.mp4 12 -c:v libx264 -preset veryfast -bf 1 -g 
 ffmpeg -v error -y -i "$OUT/numbered-h264-even-ticks.mp4" -c copy -bsf:v "setts=ts=N*3750-gt(N\,0)" -video_track_timescale 90000 \
     -bitexact -fflags +bitexact "$OUT/numbered-h264-uneven-no-show-times.mp4"
 rm "$OUT/numbered-h264-even-ticks.mp4"
+# The same file with two stretches of zeros where an unfinished download never wrote: from 5 s
+# to 7 s, which takes the keyframe at 6 s with it, and from 11 s to the last sample. The player
+# scenarios play the same file.
+python3 - "$OUT/numbered-h264-uneven-no-show-times.mp4" "$OUT/numbered-h264-empty-stretches.mp4" <<'PYTHON'
+import json, subprocess, sys
+source, target = sys.argv[1], sys.argv[2]
+packets = json.loads(subprocess.run(
+    ["ffprobe", "-v", "error", "-show_entries", "packet=stream_index,pts_time,pos,size", "-of", "json", source],
+    capture_output=True, check=True).stdout)["packets"]
+video = [packet for packet in packets if packet["stream_index"] == 0]
+def place(seconds):
+    return next(int(packet["pos"]) for packet in video if float(packet["pts_time"]) >= seconds - 0.001)
+end = max(int(packet["pos"]) + int(packet["size"]) for packet in packets)
+data = bytearray(open(source, "rb").read())
+for first, last in ((place(5), place(7)), (place(11), end)):
+    data[first:last] = bytes(last - first)
+open(target, "wb").write(data)
+PYTHON
+cp "$OUT/numbered-h264-empty-stretches.mp4" "${OUT%/Packages/*}/Packages/ParallaxFeatures/Tests/ParallaxFeaturesTests/Fixtures/"
 # A real file's damage, in one MP4 with a keyframe every four seconds. The decode times stall in
 # the first two seconds, where no picture after the first has a length, and three show times
 # there are the one before's. From there on the show times follow the decode order, two seconds

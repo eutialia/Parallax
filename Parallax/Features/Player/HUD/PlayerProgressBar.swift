@@ -61,6 +61,8 @@ struct PlayerProgressBar: View {
     /// Chapter start fractions (0...1); ticks render in every mode so the bar keeps
     /// its chapter landmarks across the HUD↔scrub switch instead of popping them in.
     var chapters: [Double] = []
+    /// The parts of the bar (0...1) the file holds no pictures for. Playback jumps over them.
+    var emptyStretches: [ClosedRange<Double>] = []
     /// Big floating time + chapter label above the handle; `.scrub` only.
     var bubbleTime: String? = nil
     var bubbleChapter: String? = nil
@@ -164,6 +166,16 @@ struct PlayerProgressBar: View {
 
                             ScrubDeltaPulse(flight: flight, fillEdge: cf, width: w,
                                             height: trackH, unit: metrics.u)
+
+                            // Above the played fill: a stretch playback jumped over was
+                            // never played.
+                            ForEach(emptyStretches, id: \.lowerBound) { stretch in
+                                Rectangle()
+                                    .fill(Color.playerInk.opacity(0.6))
+                                    .frame(width: max(w * (stretch.upperBound - stretch.lowerBound), metrics.chapterTickWidth),
+                                           height: trackH)
+                                    .offset(x: w * stretch.lowerBound)
+                            }
 
                             ForEach(chapters, id: \.self) { c in
                                 Rectangle()

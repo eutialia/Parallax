@@ -25,6 +25,15 @@ public struct MediaDelivery: Sendable {
         return bridge.subtitleLines.lines(of: subtitle, from: bridge.plan.start)
     }
 
+    /// The stretches of the video the file holds no pictures for, as the bridge has found them
+    /// so far, then all of them again each time it finds one more. The bridge finds a stretch
+    /// when AVPlayer fetches a segment that reaches into it. Never yields for a file AVPlayer
+    /// reads as stored. Ends when the delivery stops.
+    public var emptyStretches: AsyncStream<[EmptyStretch]> {
+        guard let bridge else { return AsyncStream { $0.finish() } }
+        return bridge.emptyStretches.stretches(from: bridge.plan.start)
+    }
+
     /// Nil for a file AVPlayer reads as stored.
     public func bridgeActivity() async -> BridgeActivity? {
         guard let bridge else { return nil }
@@ -158,6 +167,7 @@ public struct MediaDelivery: Sendable {
     public func stop() async {
         await server.stop()
         bridge?.subtitleLines.finish()
+        bridge?.emptyStretches.finish()
         guard let bridge, bridge.reads.stop() else { return }
         _ = await Self.race(against: .seconds(2), on: clock) { await bridge.reads.allReturned() }
         let report = bridge.report(of: await server.records)

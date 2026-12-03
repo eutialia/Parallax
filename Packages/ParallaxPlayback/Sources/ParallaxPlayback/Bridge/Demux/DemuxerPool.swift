@@ -11,17 +11,19 @@ final class DemuxerPool: Sendable {
     private let keyframes: [IndexedKeyframe]
     private let decodeOrderShowTimes: DecodeOrderShowTimes?
     private let subtitleLines: EmbeddedSubtitleLines
+    private let emptyStretches: EmptyStretches
     private let idle: Mutex<[MediaDemuxer]>
 
     /// `first` made `keyframes`; the others are handed them, and read the header from `cache`.
     init(
         first: MediaDemuxer, cache: SessionBlockCache, keyframes: [IndexedKeyframe], decodeOrderShowTimes: DecodeOrderShowTimes?,
-        subtitleLines: EmbeddedSubtitleLines
+        subtitleLines: EmbeddedSubtitleLines, emptyStretches: EmptyStretches
     ) {
         self.cache = cache
         self.keyframes = keyframes
         self.decodeOrderShowTimes = decodeOrderShowTimes
         self.subtitleLines = subtitleLines
+        self.emptyStretches = emptyStretches
         idle = Mutex([first])
     }
 
@@ -33,7 +35,7 @@ final class DemuxerPool: Sendable {
         } else {
             demuxer = try await MediaDemuxer.open(
                 cache, keyframes: keyframes, decodeOrderShowTimes: decodeOrderShowTimes,
-                subtitleLines: subtitleLines)
+                subtitleLines: subtitleLines, emptyStretches: emptyStretches)
         }
         defer { idle.withLock { if $0.count < Self.idleKept { $0.append(demuxer) } } }
         return try await body(demuxer)

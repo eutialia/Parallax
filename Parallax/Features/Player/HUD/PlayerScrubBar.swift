@@ -93,6 +93,7 @@ extension PlayerProgressBar {
             remaining: readout.remaining,
             elapsedSeconds: readout.elapsedSeconds, remainingSeconds: readout.remainingSeconds,
             chapters: known ? vm.chapterFractions : [],
+            emptyStretches: known ? vm.emptyStretchFractions : [],
             bubbleTime: showsBubble ? readout.bubbleTime : nil,
             bubbleChapter: showsBubble ? readout.bubbleChapter : nil,
             onScrubChanged: known ? onScrubChanged : nil,

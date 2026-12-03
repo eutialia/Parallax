@@ -20,6 +20,7 @@ struct BridgeSession: MediaResponder {
     /// The file's text subtitle streams, in file order.
     let subtitles: [EmbeddedSubtitle]
     let subtitleLines: EmbeddedSubtitleLines
+    let emptyStretches: EmptyStretches
 
     /// Reads the file's headers, keyframe list and opening. Throws a `BridgeRefusal` for a file the
     /// bridge cannot deliver, and the reader's own error when a read fails. With
@@ -31,9 +32,10 @@ struct BridgeSession: MediaResponder {
         do {
             let cache = SessionBlockCache(reader: reader, size: try await reader.fileSize)
             let subtitleLines = EmbeddedSubtitleLines()
+            let emptyStretches = EmptyStretches()
             let demuxer = try await MediaDemuxer.open(
                 cache, listing: listing, decodeOrderShowTimes: decodeOrderShowTimes,
-                subtitleLines: subtitleLines)
+                subtitleLines: subtitleLines, emptyStretches: emptyStretches)
             let plan = try await BridgePlan(reading: demuxer, support: support, showsHDR: showsHDR)
             if !plan.omittedAudio.isEmpty {
                 Log.playback.info("bridge: audio left out: \(plan.omittedAudio.joined(separator: ", "), privacy: .public)")
@@ -43,8 +45,10 @@ struct BridgeSession: MediaResponder {
                 plan: plan, keyframes: keyframes, stopwatch: LocalMediaServer.stopwatch(on: clock), cache: cache,
                 demuxers: DemuxerPool(
                     first: demuxer, cache: cache, keyframes: keyframes,
-                    decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines),
-                subtitles: demuxer.streams.compactMap(EmbeddedSubtitle.init), subtitleLines: subtitleLines)
+                    decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines,
+                    emptyStretches: emptyStretches),
+                subtitles: demuxer.streams.compactMap(EmbeddedSubtitle.init), subtitleLines: subtitleLines,
+                emptyStretches: emptyStretches)
         } catch let failure
             where failure is MediaDemuxer.OpenFailure || failure is MediaDemuxer.ReadFailure
             || failure is SegmentWriter.Failure {
@@ -130,6 +134,7 @@ extension MediaDemuxer {
         let isCopiedVideo = if case .copy = rendition.delivery { rendition.stream.kind == .video } else { false }
         let writer = try FragmentWriter(rendition, lastingUntil: isCopiedVideo ? nil : segment.end, limits: .standard)
         let before = bytesFetched
+        let leftOutBefore = picturesLeftOut
         let sink = SegmentSink(
             writer: writer, channel: channel, fetched: { self.bytesFetched - before }, handedOver: handedOver)
         defer { sink.countFetched() }
@@ -166,7 +171,12 @@ extension MediaDemuxer {
             try conversion.finish()
             if let speed = conversion.speed { converted(speed) }
         }
-        try sink.handOver(try writer.finish())
+        do {
+            try sink.handOver(try writer.finish())
+        } catch SegmentWriter.Failure.noSamples where picturesLeftOut > leftOutBefore {
+            // Every picture of the segment is in an empty stretch. AVPlayer takes a segment
+            // with nothing in it and plays on, where it asks five times for one it is refused.
+        }
     }
 }
 
