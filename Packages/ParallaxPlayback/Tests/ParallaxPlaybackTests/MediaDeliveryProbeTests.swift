@@ -263,6 +263,11 @@ struct MediaDeliveryProbeTests {
         #expect(try await Self.route(of: file) == .unplayable(.incompleteFile))
     }
 
+    @Test("a file whose start is all zeros is refused as incomplete")
+    func unwrittenStartIsIncomplete() async throws {
+        #expect(try await Self.route(of: Data(count: 1 << 18) + Data(repeating: 0x5A, count: 64)) == .unplayable(.incompleteFile))
+    }
+
     /// A box of size 0 runs to the end of the file, as a live recorder writes its last one.
     @Test("a size-0 final box is read as extending to EOF")
     func sizeZeroBoxExtendsToEOF() async throws {
@@ -319,7 +324,6 @@ struct MediaDeliveryProbeTests {
     // MARK: - Containers
 
     @Test("bytes that start no container the probe knows are refused as an unknown container", arguments: [
-        ("64 zero bytes", Data(count: 64)),
         ("an empty file", Data()),
         ("an ASF whose header GUID is one byte off", patched(try fixture("asf-h264.asf"), at: 15, to: 0x6D)),
         ("an M2TS whose third sync byte is gone", patched(try fixture("m2ts-h264.m2ts"), at: 4 + 2 * 192, to: 0)),
@@ -781,7 +785,9 @@ struct MediaDeliveryProbeTests {
         }
 
         for cut in cuts {
-            let expected = cut < 8 ? Route.unplayable(.container(nil)) : .unplayable(.incompleteFile)
+            // The first three bytes are zeros, the top of the first box's size, and a file of
+            // nothing but zeros is one not written yet.
+            let expected = cut < 8 && !(1...3).contains(cut) ? Route.unplayable(.container(nil)) : .unplayable(.incompleteFile)
             #expect(try await Self.route(of: file.prefix(cut)) == expected, "cut at \(cut), seed \(seed)")
         }
     }

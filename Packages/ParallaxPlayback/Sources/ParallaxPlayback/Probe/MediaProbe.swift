@@ -44,8 +44,8 @@ struct MediaProbeResult: Sendable, Equatable {
     /// `moov` box). A malformed top-level header (declared size shorter than the
     /// 8/16-byte header itself, or a short read at EOF) is treated the same way —
     /// the conservative read is "not yet fully written" rather than "corrupt."
-    /// Non-MP4 containers always report true: truncation there isn't this
-    /// probe's signal to detect.
+    /// Also false for a file that starts with nothing but zeros. Other non-MP4 files
+    /// report true: truncation there isn't this probe's signal to detect.
     let isComplete: Bool
     /// Structural defects proven by walking the sample tables — empty on every container
     /// but MP4/MOV, and on an MP4/MOV whose first video trak doesn't exhibit one.
@@ -155,7 +155,9 @@ enum MediaProbe {
             return MediaProbeResult(container: .ts, videoCodec: .none, audioCodecs: .none, isComplete: true)
         }
 
-        return MediaProbeResult(container: nil, videoCodec: .none, audioCodecs: .none, isComplete: true)
+        // Space set aside for a download that has not written its start yet.
+        let isUnwritten = !head.isEmpty && head.allSatisfy { $0 == 0 }
+        return MediaProbeResult(container: nil, videoCodec: .none, audioCodecs: .none, isComplete: !isUnwritten)
     }
 
     // MARK: - MP4 top-level box walk
