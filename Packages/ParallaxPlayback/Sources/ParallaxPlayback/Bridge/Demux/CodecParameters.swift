@@ -81,6 +81,9 @@ final class CodecParameters: @unchecked Sendable {
     var pixelSize: (width: Int, height: Int) { (Int(pointer.pointee.width), Int(pointer.pointee.height)) }
     /// How many frames a picture can be stored ahead of the ones that display before it.
     var reorderDepth: Int { Int(pointer.pointee.video_delay) }
+    /// The most frames H.264 or HEVC lets a picture be stored ahead: the largest picture
+    /// buffer either has.
+    static let deepestReorder = 16
     /// True for a codec whose pictures each carry a count of where they show among the others.
     var numbersPicturesInShowOrder: Bool {
         [AV_CODEC_ID_H264, AV_CODEC_ID_HEVC].contains(pointer.pointee.codec_id)
