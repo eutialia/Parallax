@@ -650,6 +650,24 @@ numbered numbered-hevc-hev1.mp4 12 -c:v libx265 -preset veryfast -x265-params "k
 # B-frames whose show times were written as their decode times, so they show in the order
 # they decode, as a real file's do. A minute, for a seek past what a player buffered.
 numbered numbered-h264-no-show-times.mp4 60 -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p -bsf:v "setts=ts=DTS-STARTDTS"
+# The same fault in a file joined from two encodes, as a real file is: six seconds with one
+# B-frame between references, then six with three, the middle one a reference, so a picture is
+# stored two places ahead. The header and the parameter sets beside the first three keyframes say
+# one, and the sets beside the last three say two.
+half() {
+    local file=$1; shift
+    ffmpeg -v error -y \
+        -f lavfi -i "color=black:size=160x90:rate=24,format=gray,geq=lum='if(mod(floor(N/pow(2\,floor(X/10)))\,2)\,235\,16)',format=yuv420p" \
+        "$@" -c:v libx264 -preset veryfast -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p \
+        -bsf:v dump_extra=freq=keyframe -bitexact -fflags +bitexact -f h264 "$OUT/$file"
+}
+half shallow.h264 -t 6 -x264-params "bframes=1:b-adapt=0"
+half deep.h264 -ss 6 -t 6 -x264-params "bframes=3:b-adapt=0:b-pyramid=normal:ref=3"
+cat "$OUT/shallow.h264" "$OUT/deep.h264" > "$OUT/joined.h264"
+ffmpeg -v error -y -framerate 24 -i "$OUT/joined.h264" -f lavfi -i "sine=frequency=440:sample_rate=48000" \
+    -t 12 -map 0:v -map 1:a -c:v copy -bsf:v "setts=ts=N*50000" -video_track_timescale 12288 -c:a aac -b:a 24k -ac 1 \
+    -bitexact -fflags +bitexact "$OUT/numbered-h264-understated-reorder-depth.mp4"
+rm "$OUT/shallow.h264" "$OUT/deep.h264" "$OUT/joined.h264"
 # The same fault with pictures spaced unevenly, as a real file's are: the first lasts 3,749 ticks
 # of 90,000 and the others 3,750, so the next one lasts longer than the first. One B-frame
 # between references: each is stored one place after where it shows, the whole reorder depth.

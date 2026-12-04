@@ -66,6 +66,14 @@ struct MediaDeliveryPlaybackTests {
         try await Self.expectFirstFrameAndSeek(from: PlayedFile(name))
     }
 
+    /// Joined from two encodes. The header and the first six seconds say a picture is stored
+    /// one place ahead. From six seconds on a picture is stored two ahead, and the seek lands
+    /// there. The show times are written in decode order.
+    @Test("an MP4 whose header says its pictures are stored less far out of order than they are plays every frame at its own time")
+    func understatedReorderDepthPlaysInOrder() async throws {
+        try await Self.expectFirstFrameAndSeek(from: PlayedFile("numbered-h264-understated-reorder-depth.mp4"))
+    }
+
     /// AVPlayer opens an HLS presentation where its audio starts, past the pictures before it.
     @Test("an MKV, a TS and an MPG whose copied audio starts 0.3 s after the first picture each play from their first frame, every frame at its own time, and from a seek",
           arguments: [

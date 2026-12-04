@@ -1099,17 +1099,23 @@ private struct Opened {
             status = avformat_find_stream_info(context, nil)
         }
         let video = status >= 0 ? av_find_best_stream(context, AVMEDIA_TYPE_VIDEO, -1, -1, nil, 0) : -1
-        let videoParameters = status >= 0 && video >= 0
-            ? context?.pointee.streams[Int(video)].flatMap { CodecParameters(copying: $0.pointee.codecpar) } : nil
+        let storedVideo = status >= 0 && video >= 0 ? context?.pointee.streams[Int(video)] : nil
+        let describedVideo = storedVideo.flatMap { CodecParameters(copying: $0.pointee.codecpar) }
         // A program stream is among them though it stores show times: a keyframe read after a
         // seek may carry none.
-        let byPictureOrder = if let bridged, let videoParameters, videoParameters.numbersPicturesInShowOrder {
+        let byPictureOrder = if let bridged, let describedVideo, describedVideo.numbersPicturesInShowOrder {
             (bridged.findsKeyframesByDecodeTime
-                || (!bridged.storesPresentationTimes || decodeOrderShowTimes != nil) && videoParameters.reorderDepth > 0)
-                && PictureOrderCounts(videoParameters) != nil
+                || (!bridged.storesPresentationTimes || decodeOrderShowTimes != nil) && describedVideo.reorderDepth > 0)
+                && PictureOrderCounts(describedVideo) != nil
         } else {
             false
         }
+        // What a file says of its reorder depth can be less than its pictures do: a real MP4
+        // joined from two encodes said one frame, in its header and beside its first
+        // keyframes, over pictures stored two ahead further in. Their order is told from the
+        // pictures, so the depth is the deepest either codec allows.
+        if byPictureOrder { storedVideo?.pointee.codecpar.pointee.video_delay = Int32(CodecParameters.deepestReorder) }
+        let videoParameters = byPictureOrder ? storedVideo.flatMap { CodecParameters(copying: $0.pointee.codecpar) } : describedVideo
         let showDelay: Int64 = if let bridged, let context, let videoParameters, byPictureOrder,
                                   bridged.findsKeyframesByDecodeTime {
             Self.showDelay(of: video, numberedBy: videoParameters, in: context, into: packet)
