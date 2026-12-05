@@ -1,5 +1,5 @@
 {
-  "originHash" : "1e4d3409bcf727177b745c9bd5050fb277d5a82540d99f97ec6530ace6507e59",
+  "originHash" : "8009fcbefdf31e75ef3b63b4514a31f06c4151b88b8e79ada26c47a30a12f0e4",
   "pins" : [
     {
       "identity" : "ffmpegbuild",
@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections.git",
       "state" : {
-        "revision" : "88754449ab766a739610b660e117762115fabc9c",
-        "version" : "1.7.6"
+        "revision" : "1fafba0208bc3daf47ecd707fc41d2f40c4337e7",
+        "version" : "1.7.7"
       }
     },
     {
@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",
       "state" : {
-        "revision" : "2f58d8ef84438d6517fc78bcea2f8527e3c72936",
-        "version" : "2.105.0"
+        "revision" : "7b21dca05cdb80b9806b3000ccc375d3306544e5",
+        "version" : "2.105.3"
       }
     },
     {
@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-system.git",
       "state" : {
-        "revision" : "869129b7bf4ecc57b97d0193ad29690ca2134750",
-        "version" : "1.8.1"
+        "revision" : "640e5755b5826f4437eaeedd366fd776737db62c",
+        "version" : "1.9.0"
       }
     },
     {
