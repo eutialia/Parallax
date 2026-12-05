@@ -1359,7 +1359,16 @@ public final class PlayerViewModel {
         fileCleanup = fileItem.cleanup
         fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
         emptyStretchWatch = Task { [weak self] in
-            for await stretches in fileItem.emptyStretches() { self?.emptyStretches = stretches }
+            for await stretches in fileItem.emptyStretches() {
+                guard let self else { return }
+                emptyStretches = stretches
+                // The engine's own beats come half a second apart, and the picture stands
+                // still for as long as playback is in a stretch. A millisecond in, so the
+                // beat's position reads inside the stretch however its start rounds.
+                await engine?.beat(at: stretches.map {
+                    CMTime(seconds: ($0.start + .milliseconds(1)) / .seconds(1), preferredTimescale: 1_000_000)
+                })
+            }
         }
         // The local-resume session: progress beats + stop()'s final write persist positions
         // under `itemID` (exactly where the resolver's startTime came from).

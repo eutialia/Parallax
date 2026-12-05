@@ -293,6 +293,12 @@ public final class FakePlaybackEngine: PlaybackEngine {
     /// so its processed count can never advance again.
     public var deliveredBeats: Int { barrier.deliveredCount() }
 
+    /// Records the times, each to a tenth of a second. A scenario pushes the beat itself.
+    public func beat(at times: [CMTime]) async {
+        let formatted = times.map { String(format: "%.1f", CMTimeGetSeconds($0)) }.joined(separator: ", ")
+        recordedState.withLock { $0.calls.append("beat(at: [\(formatted)])") }
+    }
+
     public func setAudioTrack(_ track: AudioTrack) async {
         recordedState.withLock {
             $0.selectedAudioTrackID = track.id

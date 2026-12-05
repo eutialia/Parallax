@@ -40,6 +40,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// so a stall must be reported edge-triggered, not poll-discovered.
     private var timeControlObservation: NSKeyValueObservation?
     private var timeObserverToken: Any?
+    private var boundaryObserverToken: Any?
     private var endObserver: NSObjectProtocol?
     /// Surfaces a `.failed` if the item never becomes playable within the deadline — `load()` never
     /// throws here (every AVFoundation setter is non-throwing), so without this a dead URL / stuck
@@ -378,6 +379,30 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         }
     }
 
+    public func beat(at times: [CMTime]) async {
+        removeBoundaryObserver()
+        guard let item = currentItem, !times.isEmpty else { return }
+        let session = self.session
+        boundaryObserverToken = player.addBoundaryTimeObserver(
+            forTimes: times.map(NSValue.init(time:)), queue: .main
+        ) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // The observer fires as a time is passed, and the clock can still read a hair
+                // before it.
+                let now = self.player.currentTime()
+                let reached = times.filter { $0 > now && CMTimeGetSeconds($0 - now) < 0.1 }.min()
+                self.emitTimeUpdate(at: reached ?? now, of: item, from: session)
+            }
+        }
+    }
+
+    private func removeBoundaryObserver() {
+        guard let token = boundaryObserverToken else { return }
+        player.removeTimeObserver(token)
+        boundaryObserverToken = nil
+    }
+
     public func setRate(_ rate: Float) async {
         desiredRate = rate
         // defaultRate is the rate play() resumes at; rate is the live rate.
@@ -536,6 +561,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             player.removeTimeObserver(token)
             timeObserverToken = nil
         }
+        removeBoundaryObserver()
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
