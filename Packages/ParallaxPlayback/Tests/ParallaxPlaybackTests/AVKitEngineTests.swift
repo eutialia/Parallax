@@ -327,6 +327,22 @@ struct AVKitSeekSettleTests {
         await engine.teardown()
     }
 
+    /// The periodic beats of this 3 s file fall on the half seconds.
+    @Test("asked for a beat at a time between two periodic ones, the engine publishes its clock there as playback reaches it")
+    func beatsAtATimeAskedFor() async throws {
+        let engine = try await readyEngine()
+        let log = PositionBeatLog(engine)
+
+        await engine.beat(at: [CMTime(seconds: 0.73, preferredTimescale: 600)])
+        await engine.play()
+
+        try await requireEventually({ log.beats.contains { $0.seconds > 1.2 } }, "playback never passed the time")
+        let between = log.beats.filter { $0.seconds > 0.6 && $0.seconds < 0.9 }
+        #expect(between.count == 1 && between.allSatisfy { $0.seconds >= 0.73 && $0.provenance == .observed }, "\(log.beats)")
+        log.stop()
+        await engine.teardown()
+    }
+
     /// A seek lands on its target, not on the first frame of the segment that holds it. A
     /// Jellyfin remux copies the source's video, so a segment runs from keyframe to keyframe,
     /// 13 s on a long-GOP source, and after an out-of-buffer seek the restarted job is still

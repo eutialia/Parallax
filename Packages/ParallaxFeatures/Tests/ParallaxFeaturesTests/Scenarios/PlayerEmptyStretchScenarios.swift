@@ -55,6 +55,14 @@ struct PlayerEmptyStretchScenarios {
         await world.closePlayer()
     }
 
+    @Test("when a stretch is found, the engine is asked for a beat as playback reaches it, so the skip does not wait for the next periodic one")
+    func theEngineBeatsWhereEachStretchStarts() async throws {
+        let (world, _) = try await openBuffered()
+
+        try await world.until { world.engine.calls.last { $0.hasPrefix("beat(") } == "beat(at: [5.0, 11.0])" }
+        await world.closePlayer()
+    }
+
     @Test("when I seek into an empty stretch, playback starts a picture past the next one that can be shown")
     func seekIntoAnEmptyStretchLandsPastIt() async throws {
         let (world, player) = try await openBuffered()

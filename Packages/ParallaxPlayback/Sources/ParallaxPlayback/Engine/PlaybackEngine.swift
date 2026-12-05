@@ -61,6 +61,11 @@ public protocol PlaybackEngine: AnyObject, Sendable {
     /// report `.stale`.
     func seek(to time: CMTime) async
 
+    /// Publishes a position beat as playback reaches each of `times`, besides the periodic
+    /// ones, which come half a second apart. Replaces the times asked for before, and a load
+    /// forgets them. No-op if no item is loaded.
+    func beat(at times: [CMTime]) async
+
     /// Select an audio track by id. No-op if the id is not in the current inventory.
     func setAudioTrack(_ track: AudioTrack) async
 
