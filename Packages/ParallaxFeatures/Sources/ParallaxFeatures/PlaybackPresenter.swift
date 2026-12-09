@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ParallaxFileBrowse
 import ParallaxJellyfin
 import ParallaxCore
 
@@ -23,8 +24,10 @@ public final class PlaybackPresenter {
             case itemID(ItemID, Session, fromBeginning: Bool)
             /// Play a browsed file-server file — the player resolves the `FilePlaybackItem`
             /// (Keychain + sidecar subs) under its loading veil, no `Session` involved.
+            /// `directoryEntries`, when supplied from the browse listing, lets sidecar subtitle
+            /// discovery run in memory without re-listing the folder over the network.
             /// No restart intent: file servers track no server-side resume state.
-            case file(Item, FileServerRef)
+            case file(Item, FileServerRef, directoryEntries: [FileEntry]? = nil)
         }
 
         public let id = UUID()
@@ -109,8 +112,8 @@ public final class PlaybackPresenter {
     /// Play a browsed file-server file. The player resolves the `FilePlaybackItem` under its
     /// loading veil (via `AppServices.filePlaybackResolver`), so a resolution
     /// failure lands on the failure scrim like the Jellyfin id path.
-    public func playFile(_ item: Item, ref: FileServerRef) {
-        present(.init(target: .file(item, ref)))
+    public func playFile(_ item: Item, ref: FileServerRef, directoryEntries: [FileEntry]? = nil) {
+        present(.init(target: .file(item, ref, directoryEntries: directoryEntries)))
     }
 
     /// One player session's claim on the engines and the audio session.

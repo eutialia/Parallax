@@ -20,7 +20,7 @@ extension AppModel {
         let hold = playback.holdDevice()
         defer { playback.releaseDevice(hold) }
         let vm = switch request.target {
-        case .file(let item, let ref):
+        case .file(let item, let ref, _):
             makeFilePlayer(item: item, ref: ref)
         case .detail(_, let session), .itemID(_, let session, _):
             await makeJellyfinPlayer(session: session)
@@ -32,9 +32,9 @@ extension AppModel {
         playback.setExitHandler(for: request.id) { [weak vm] in vm?.beginExit() }
         install(vm)
         switch request.target {
-        case .file(let item, let ref):
+        case .file(let item, let ref, let directoryEntries):
             await vm.start(resolvingFile: { [resolver = services.filePlaybackResolver] in
-                try await resolver.resolve(item, ref: ref)
+                try await resolver.resolve(item, ref: ref, directoryEntries: directoryEntries)
             })
         case .detail(let detail, _):
             await vm.start(item: detail)
@@ -86,6 +86,7 @@ extension AppModel {
         let info = await services.playbackInfoFactory(session)
         let repo = await services.jellyfinLibraryRepoFactory(session)
         let urlSession = services.urlSession
+        let warmer = services.hlsResumeWarmer
         return PlayerViewModel(
             deviceProfileBuilder: services.deviceProfileBuilder,
             clock: clock,
@@ -94,6 +95,8 @@ extension AppModel {
             audioSession: services.audioSession,
             nowPlaying: services.makeNowPlaying(),
             subtitleFetch: { [clock] in await Self.fetchSubtitle($0, over: urlSession, clock: clock) },
+            warmTranscode: { url, seconds in await warmer.warm(masterURL: url, at: seconds) },
+            httpUserAgent: services.hlsUserAgent,
             fileResumeStore: services.fileResumeStore,
             openLog: services.diagnosticsLog.channel(category: "PlayerOpen")
         )
@@ -141,7 +144,7 @@ extension PlaybackPresenter.Request.Target {
         switch self {
         case .detail(_, let session), .itemID(_, let session, _):
             sessions.contains { $0.id == session.id && $0.accessToken == session.accessToken }
-        case .file(_, let ref):
+        case .file(_, let ref, _):
             servers.contains { $0.id == ref.id }
         }
     }

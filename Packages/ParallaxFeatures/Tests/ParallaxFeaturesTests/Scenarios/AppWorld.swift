@@ -42,6 +42,9 @@ final class AppWorld {
     /// The diagnostics handoff's network listener.
     let diagnostics: ScriptedDiagnosticsHandoff
 
+    /// How many times the device's playback capabilities have been probed since launch.
+    var capabilityProbeCount: Int { display.probeCount }
+
     private let environment: AppEnvironment
     /// The servers live as long as the world: their stub hosts route only while they exist.
     private let servers: [FakeJellyfinServer]
@@ -803,6 +806,7 @@ private final class ScriptedReachability: ReachabilityMonitoring, Sendable {
 private final class ScriptedDisplay: CapabilityProbe, Sendable {
     private struct State {
         var hdr: HDRSupport = .none
+        var probes = 0
         var latest: AsyncStream<Void>.Continuation?
     }
 
@@ -813,9 +817,14 @@ private final class ScriptedDisplay: CapabilityProbe, Sendable {
         self.avPlayer = avPlayer
     }
 
+    var probeCount: Int { state.withLock { $0.probes } }
+
     func hdrSupport() -> HDRSupport { state.withLock { $0.hdr } }
 
-    func avPlayerSupport() -> AVPlayerSupport { avPlayer }
+    func avPlayerSupport() -> AVPlayerSupport {
+        state.withLock { $0.probes += 1 }
+        return avPlayer
+    }
 
     var eligibilityChanges: AsyncStream<Void> {
         let (stream, continuation) = AsyncStream<Void>.makeStream()
