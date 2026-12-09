@@ -618,4 +618,22 @@ struct AVKitDisplayPreparationTests {
         }
         #expect(engine.avPlayer.currentItem == nil)
     }
+
+    @Test("an asset's httpUserAgent is sent on AVFoundation's HTTP requests")
+    func assetUserAgentIsSentOverHTTP() async throws {
+        let server = try HLSLoopbackServer.serving(
+            directory: AVKitFixtures.subtitledStream, withholding: [], until: ResponseGate())
+        defer { server.stop() }
+        let url = try await server.baseURL().appending(path: "master.m3u8")
+        let engine = AVKitEngine(clock: TestClock())
+        defer { Task { await engine.teardown() } }
+
+        try await engine.load(PlayableAsset(url: url, startTime: nil, httpUserAgent: "Parallax/1.0"))
+        try await requireEventually(
+            { server.userAgentsRequested.contains("Parallax/1.0") },
+            "server never received a request with Parallax/1.0"
+        )
+        #expect(server.userAgentsRequested.allSatisfy { $0 == "Parallax/1.0" })
+        await engine.teardown()
+    }
 }
