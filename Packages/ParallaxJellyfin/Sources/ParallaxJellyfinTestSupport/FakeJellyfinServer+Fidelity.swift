@@ -18,6 +18,8 @@ extension FakeJellyfinServer {
         public let deviceID: String?
         /// The token the request presented, in its header or its `ApiKey` query.
         public let token: String?
+        /// The HTTP `User-Agent` header the request presented, if any.
+        public let userAgent: String?
 
         /// Every value of the query item `name`, comma lists split.
         public func values(_ name: String) -> [String] {
@@ -40,6 +42,10 @@ extension FakeJellyfinServer {
         case signIn
         /// The exchange of an approved Quick Connect secret for a token.
         case quickConnectSignIn
+        /// The HLS master playlist (`/videos/<id>/master.m3u8`).
+        case hlsMaster
+        /// The HLS variant playlist (`/videos/<id>/main.m3u8`).
+        case hlsVariant
 
         func matches(_ method: String, _ path: String) -> Bool {
             switch self {
@@ -50,6 +56,8 @@ extension FakeJellyfinServer {
             case .sessions: path == "/Sessions"
             case .signIn: path == "/Users/AuthenticateByName"
             case .quickConnectSignIn: path == "/Users/AuthenticateWithQuickConnect"
+            case .hlsMaster: path.hasSuffix("/master.m3u8")
+            case .hlsVariant: path.hasSuffix("/main.m3u8")
             }
         }
     }
@@ -95,6 +103,9 @@ extension FakeJellyfinServer {
         var directors: [String] = []
         var cast: [String] = []
         var studios: [String] = []
+        var hlsSegmentDurations: [Double]?
+        var hlsMasterBody: String?
+        var hlsVariantBody: String?
     }
 
     // MARK: - Reading back
@@ -208,6 +219,27 @@ extension FakeJellyfinServer {
         return self
     }
 
+    /// Custom segment lengths (in seconds) that `title`'s HLS variant playlist declares.
+    @discardableResult
+    public func hlsSegmentDurations(of title: String, _ durations: [Double]) -> Self {
+        mutate(title) { $0.extras.hlsSegmentDurations = durations }
+        return self
+    }
+
+    /// Overrides the raw HLS master playlist body returned for `title`.
+    @discardableResult
+    public func hlsMasterBody(of title: String, _ body: String) -> Self {
+        mutate(title) { $0.extras.hlsMasterBody = body }
+        return self
+    }
+
+    /// Overrides the raw HLS variant playlist body returned for `title`.
+    @discardableResult
+    public func hlsVariantBody(of title: String, _ body: String) -> Self {
+        mutate(title) { $0.extras.hlsVariantBody = body }
+        return self
+    }
+
     /// `username`'s audio settings: the language and whether the server remembers the track a
     /// player picks.
     @discardableResult
@@ -258,6 +290,9 @@ extension FakeJellyfinServer {
         (route(Paths.getVideoStreamByContainer(itemID: pathID, container: directPlayContainer)), false, { server, _, itemID in
             server.stream(of: itemID)
         }),
+        ("GET /videos/\(pathID)/master.m3u8", true, { server, exchange, itemID in server.hlsMaster(of: itemID, exchange) }),
+        ("GET /videos/\(pathID)/main.m3u8", true, { server, exchange, itemID in server.hlsVariant(of: itemID, exchange) }),
+        ("GET /videos/\(pathID)/hls1/main/\(pathID).mp4", true, { server, exchange, segment in server.hlsSegment(segment, exchange) }),
     ]
 
     var overReportedTotal: Int { state.withLock { $0.fidelity.overReportedTotal } }
@@ -267,8 +302,10 @@ extension FakeJellyfinServer {
         let deviceID = header?.firstMatch(of: /DeviceId="?([^,"]+)"?/).map { String($0.1) }
         let token = header?.firstMatch(of: /Token="?([^,\s"]+)"?/).map { String($0.1) } ?? exchange.query("ApiKey")
         let query = URLComponents(url: exchange.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let userAgent = exchange.headers["User-Agent"]
         let request = ReceivedRequest(
-            method: exchange.method, path: exchange.path, query: query, deviceID: deviceID, token: token
+            method: exchange.method, path: exchange.path, query: query,
+            deviceID: deviceID, token: token, userAgent: userAgent
         )
         state.withLock { $0.fidelity.requests.append(request) }
     }
@@ -446,5 +483,68 @@ extension FakeJellyfinServer {
         let extras = state.withLock { state in state.catalog.first { $0.id == itemID }?.extras }
         guard let extras, extras.hasArtwork else { return StubHTTPTransport.Reply(status: 404) }
         return StubHTTPTransport.Reply(headers: ["Content-Type": "image/jpeg"], body: extras.artwork ?? Data("picture-\(itemID)".utf8))
+    }
+
+    private func hlsMaster(of itemID: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        guard let item = state.withLock({ state in state.catalog.first { $0.id == itemID } }) else {
+            return StubHTTPTransport.Reply(status: 404)
+        }
+        if let custom = item.extras.hlsMasterBody {
+            return StubHTTPTransport.Reply(headers: ["Content-Type": "application/x-mpegURL"], body: Data(custom.utf8))
+        }
+        let query = exchange.url.query.map { "?\($0)" } ?? ""
+        let playlist = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080
+        main.m3u8\(query)
+        """
+        return StubHTTPTransport.Reply(headers: ["Content-Type": "application/x-mpegURL"], body: Data(playlist.utf8))
+    }
+
+    private func hlsVariant(of itemID: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        guard let item = state.withLock({ state in state.catalog.first { $0.id == itemID } }) else {
+            return StubHTTPTransport.Reply(status: 404)
+        }
+        if let custom = item.extras.hlsVariantBody {
+            return StubHTTPTransport.Reply(headers: ["Content-Type": "application/x-mpegURL"], body: Data(custom.utf8))
+        }
+        let query = exchange.url.query.map { "?\($0)" } ?? ""
+        let durations: [Double]
+        if let configured = item.extras.hlsSegmentDurations {
+            durations = configured
+        } else {
+            let totalSeconds = max((item.minutes ?? 10) * 60, 6)
+            let segmentLength = 6
+            let count = max(1, (totalSeconds + segmentLength - 1) / segmentLength)
+            durations = Array(repeating: Double(segmentLength), count: count)
+        }
+        let targetDuration = Int(ceil(durations.max() ?? 6))
+        var playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:6
+        #EXT-X-TARGETDURATION:\(targetDuration)
+        #EXT-X-MEDIA-SEQUENCE:0
+        #EXT-X-PLAYLIST-TYPE:VOD
+        #EXT-X-MAP:URI="hls1/main/-1.mp4\(query)"
+
+        """
+        playlist.reserveCapacity(playlist.utf8.count + durations.count * (36 + query.utf8.count) + 16)
+        for (index, duration) in durations.enumerated() {
+            playlist += "#EXTINF:\(duration),\nhls1/main/\(index).mp4\(query)\n"
+        }
+        playlist += "#EXT-X-ENDLIST"
+        return StubHTTPTransport.Reply(
+            headers: ["Content-Type": "application/x-mpegURL"],
+            body: Data(playlist.utf8)
+        )
+    }
+
+    private func hlsSegment(_ segment: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        let parts = exchange.path.split(separator: "/")
+        guard parts.count >= 2,
+              let itemID = parts.dropFirst().first.map(String.init),
+              state.withLock({ state in state.catalog.contains { $0.id == itemID } })
+        else { return StubHTTPTransport.Reply(status: 404) }
+        return StubHTTPTransport.Reply(headers: ["Content-Type": "video/mp4"], body: Data("segment-\(segment)".utf8))
     }
 }

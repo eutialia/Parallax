@@ -267,6 +267,44 @@ struct JellyfinContractCases {
         #expect(resolved.transcodeReasons.contains("ContainerNotSupported"))
     }
 
+    @Test("A transcode's master playlist points to a variant playlist whose segments fetch over HTTP", arguments: backings)
+    func transcodeHLSPlaylistsAndSegment(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let player = await stack.player(session)
+        let id = try await Self.film(stack.library(session))
+        let noMP4 = DeviceCapabilities(
+            avPlayer: AVPlayerSupport(containers: [.ts, .hls], videoCodecs: [.h264], audioCodecs: [.aac]),
+            hdr: .none, maxResolution: .uhd4K, maxBitrate: .megabits(120), preferredSubtitleFormats: [.vtt]
+        )
+
+        let resolved = try await player.resolve(item: id, capabilities: noMP4, startTime: nil)
+        let transport: URLSessionConfiguration = backing == .fake ? StubHTTPTransport.configuration : .ephemeral
+        let http = URLSession(configuration: transport)
+
+        let (masterData, masterResp) = try await http.data(from: resolved.url)
+        #expect((masterResp as? HTTPURLResponse)?.statusCode == 200)
+        let master = String(decoding: masterData, as: UTF8.self)
+        let variantURL = try #require(HLSResumeTarget.firstVariantURL(in: master, relativeTo: resolved.url))
+
+        let (variantData, variantResp) = try await http.data(from: variantURL)
+        #expect((variantResp as? HTTPURLResponse)?.statusCode == 200)
+        let variant = String(decoding: variantData, as: UTF8.self)
+        let segmentURL = try #require(HLSResumeTarget.segmentURL(in: variant, at: 0, relativeTo: variantURL))
+
+        let (segmentData, segmentResp): (Data, URLResponse)
+        do {
+            (segmentData, segmentResp) = try await http.data(from: segmentURL)
+        } catch {
+            await player.stopEncoding(playSessionID: resolved.playSessionID)
+            throw error
+        }
+        await player.stopEncoding(playSessionID: resolved.playSessionID)
+        #expect((segmentResp as? HTTPURLResponse)?.statusCode == 200)
+        #expect(!segmentData.isEmpty)
+    }
+
     @Test("A progress report moves the film's resume point on the server", arguments: backings)
     func progress(backing: Backing) async throws {
         let server = try await Self.server(backing)
