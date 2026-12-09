@@ -189,7 +189,7 @@ public struct FileSource: Sendable {
                 }
             }
         }
-        return BrowseListing(folders: folders, media: media, artwork: artwork, sort: sort)
+        return BrowseListing(folders: folders, media: media, artwork: artwork, entries: entries, sort: sort)
     }
 }
 
@@ -205,13 +205,24 @@ public struct BrowseListing: Sendable {
     /// sidecar; fall back to a frame-grab". Carries name + size so the thumbnail provider can build
     /// the share-relative path and gate on file size without a second listing.
     public let artwork: [ItemID: FileEntry]
+    /// The raw entries returned by `share.list` for this directory, including non-media siblings
+    /// (subtitles, zero-byte stubs) so opening a browsed video matches sidecar subtitles in memory
+    /// without listing the folder a second time.
+    public let entries: [FileEntry]
     /// The sort the listing is ordered by, which can differ from the one asked for
     /// (`BrowseSort.applied(to:)`).
     public let sort: BrowseSort
-    public init(folders: [FileEntry], media: [Item], artwork: [ItemID: FileEntry] = [:], sort: BrowseSort = .default) {
+    public init(
+        folders: [FileEntry],
+        media: [Item],
+        artwork: [ItemID: FileEntry] = [:],
+        entries: [FileEntry] = [],
+        sort: BrowseSort = .default
+    ) {
         self.folders = folders
         self.media = media
         self.artwork = artwork
+        self.entries = entries
         self.sort = sort
     }
 }
