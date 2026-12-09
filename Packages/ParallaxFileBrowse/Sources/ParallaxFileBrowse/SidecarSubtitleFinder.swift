@@ -43,6 +43,16 @@ public struct SidecarSubtitleFinder: Sendable {
     ///   - path: The folder, relative to the share, e.g. `"Movies"`.
     public func subtitles(for videoName: String, in path: String) async throws -> [SidecarSubtitle] {
         let allEntries = try await share.list(path)
+        return Self.subtitles(for: videoName, in: path, entries: allEntries)
+    }
+
+    /// Matches sidecar subtitles for `videoName` against an already-fetched directory listing for
+    /// `path`, avoiding a second directory round trip when the caller just browsed the folder.
+    public static func subtitles(
+        for videoName: String,
+        in path: String,
+        entries allEntries: [FileEntry]
+    ) -> [SidecarSubtitle] {
         let folder = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         let video = SubtitleMatcher.NameModel(filename: videoName)
