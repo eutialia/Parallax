@@ -15,6 +15,11 @@ public struct PlayableAsset: Sendable {
     /// The app draws every text subtitle itself, so the engine must never draw one. Left alone,
     /// AVFoundation selects a default or forced legible option and renders it under the overlay.
     public let engineSubtitlesDisabled: Bool
+    /// Explicit HTTP `User-Agent` for `AVURLAsset` requests (`AVURLAssetHTTPUserAgentKey`).
+    /// Jellyfin hashes the HTTP `User-Agent` into its HLS transcode session output path, so the
+    /// pre-warmer and `AVPlayer` must send the same `User-Agent` or Jellyfin kills the warmed
+    /// ffmpeg job and spawns a new one when `AVPlayer` connects.
+    public let httpUserAgent: String?
 
     public init(
         url: URL,
@@ -22,7 +27,8 @@ public struct PlayableAsset: Sendable {
         mediaStreams: [MediaStreamInfo] = [],
         defaultAudioStreamIndex: Int? = nil,
         defaultSubtitleStreamIndex: Int? = nil,
-        engineSubtitlesDisabled: Bool = false
+        engineSubtitlesDisabled: Bool = false,
+        httpUserAgent: String? = nil
     ) {
         self.url = url
         self.startTime = startTime
@@ -30,5 +36,6 @@ public struct PlayableAsset: Sendable {
         self.defaultAudioStreamIndex = defaultAudioStreamIndex
         self.defaultSubtitleStreamIndex = defaultSubtitleStreamIndex
         self.engineSubtitlesDisabled = engineSubtitlesDisabled
+        self.httpUserAgent = httpUserAgent
     }
 }

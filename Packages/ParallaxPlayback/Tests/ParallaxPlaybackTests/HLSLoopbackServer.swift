@@ -21,6 +21,7 @@ final class HLSLoopbackServer: @unchecked Sendable {
     private let respond: @Sendable (String) -> (contentType: String, body: Data)?
     private let lock = NSLock()
     private var requestedPaths: [String] = []
+    private var requestedUserAgents: [String] = []
 
     /// - Parameter respond: maps a request path (no query) to a response, or `nil` to accept
     ///   the request and close the connection without answering it.
@@ -53,6 +54,11 @@ final class HLSLoopbackServer: @unchecked Sendable {
         lock.withLock { requestedPaths }
     }
 
+    /// Every `User-Agent` header received, in request order.
+    var userAgentsRequested: [String] {
+        lock.withLock { requestedUserAgents }
+    }
+
     func stop() {
         listener.cancel()
     }
@@ -68,7 +74,15 @@ final class HLSLoopbackServer: @unchecked Sendable {
             }
             let target = text.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
             let path = target.split(separator: "?").first.map(String.init) ?? "/"
-            self.lock.withLock { self.requestedPaths.append(path) }
+            let userAgent = text.split(whereSeparator: \.isNewline).first {
+                $0.lowercased().hasPrefix("user-agent:")
+            }.map {
+                $0.dropFirst("user-agent:".count).trimmingCharacters(in: .whitespaces)
+            }
+            self.lock.withLock {
+                self.requestedPaths.append(path)
+                if let userAgent { self.requestedUserAgents.append(userAgent) }
+            }
             // Off the listener's queue: a response held back must not hold up the others, nor
             // the bytes of one already on its way.
             DispatchQueue.global().async { self.answer(connection, with: self.respond(path)) }

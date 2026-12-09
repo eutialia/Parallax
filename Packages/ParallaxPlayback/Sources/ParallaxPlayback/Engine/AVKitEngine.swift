@@ -233,7 +233,8 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         defaultAudioStreamIndex = asset.defaultAudioStreamIndex
         defaultSubtitleStreamIndex = asset.defaultSubtitleStreamIndex
 
-        let urlAsset = AVURLAsset(url: asset.url)
+        let assetOptions: [String: Any]? = asset.httpUserAgent.map { [AVURLAssetHTTPUserAgentKey: $0] }
+        let urlAsset = AVURLAsset(url: asset.url, options: assetOptions)
         if let prepareDisplay, !displayPrepared {
             await prepareDisplay(urlAsset)
             guard isLive(session) else { throw CancellationError() }
