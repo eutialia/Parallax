@@ -958,6 +958,12 @@ public final class PlayerViewModel {
     /// resolve left the scrim up forever (tvOS field report, 2026-07-20).
     private static let reloadResolveDeadline: Duration = .seconds(15)
 
+    /// Pre-warms a resumed or reloaded Jellyfin HLS stream at the target offset before AVPlayer
+    /// asks for the fMP4 init segment.
+    @ObservationIgnored private let warmTranscode: @Sendable (URL, Double) async -> Void
+    @ObservationIgnored private let httpUserAgent: String?
+    @ObservationIgnored private var transcodeWarmTask: Task<Void, Never>?
+
     init(
         deviceProfileBuilder: DeviceProfileBuilder,
         clock: any Clock<Duration>,
@@ -966,6 +972,8 @@ public final class PlayerViewModel {
         audioSession: any AudioSessionControlling,
         nowPlaying: any NowPlayingUpdating,
         subtitleFetch: @escaping @Sendable (URL) async -> SubtitleFetchOutcome,
+        warmTranscode: @escaping @Sendable (URL, Double) async -> Void = { _, _ in },
+        httpUserAgent: String? = nil,
         fileResumeStore: FileResumeStore,
         openLog: DiagnosticsChannel
     ) {
@@ -979,6 +987,8 @@ public final class PlayerViewModel {
         self.audioSession = AudioSessionLease(audioSession)
         self.nowPlaying = nowPlaying
         self.subtitleDisplay = SubtitleDisplay(fetch: subtitleFetch)
+        self.warmTranscode = warmTranscode
+        self.httpUserAgent = httpUserAgent
         let library = server?.library
         self.succession = EpisodeSuccession(
             fetchSegments: { (try? await library?.mediaSegments(for: $0)) ?? [] },
@@ -1063,6 +1073,7 @@ public final class PlayerViewModel {
         // never reached.
         stateTask?.cancel()
         seekHoldWatchdogTask?.cancel()
+        transcodeWarmTask?.cancel()
     }
 
     // MARK: - Skip segments & episode succession
@@ -1170,9 +1181,27 @@ public final class PlayerViewModel {
         pendingFromBeginning = fromBeginning
         do {
             guard let server else { throw AppError.playback(.unsupportedFormat(reason: nil)) }
-            let detail = try await server.library.detail(for: itemID)
-            try checkStillActive(generation: generation)
-            await start(item: detail, fromBeginning: fromBeginning, generation: generation)
+            var prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>?
+            if fromBeginning {
+                let builder = deviceProfileBuilder
+                let diagnostics = diagnostics
+                prefetchedResolve = Task { @MainActor in
+                    let caps = await builder.build()
+                    let resolved = try await diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server] in
+                        try await Self.resolve(itemID, on: server, caps, nil, nil)
+                    }
+                    return (resolved, caps)
+                }
+            }
+            let detail: ItemDetail
+            do {
+                detail = try await server.library.detail(for: itemID)
+                try checkStillActive(generation: generation)
+            } catch {
+                prefetchedResolve?.cancel()
+                throw error
+            }
+            await start(item: detail, fromBeginning: fromBeginning, prefetchedResolve: prefetchedResolve, generation: generation)
         } catch is CancellationError {
             // Exit raced the detail fetch — the view is gone; nothing to surface.
         } catch let error as AppError {
@@ -1189,11 +1218,19 @@ public final class PlayerViewModel {
     /// which every method resumes by SEEKING client-side on `.ready` (see
     /// `PlayerAssetFactory.asset(for:)`), so a restart is simply a nil start time.
     func start(item: ItemDetail, fromBeginning: Bool = false) async {
-        await start(item: item, fromBeginning: fromBeginning, generation: sessionGeneration)
+        await start(item: item, fromBeginning: fromBeginning, prefetchedResolve: nil, generation: sessionGeneration)
     }
 
-    private func start(item: ItemDetail, fromBeginning: Bool, generation: Int) async {
-        guard !isClosed else { return }
+    private func start(
+        item: ItemDetail,
+        fromBeginning: Bool,
+        prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>?,
+        generation: Int
+    ) async {
+        guard !isClosed else {
+            prefetchedResolve?.cancel()
+            return
+        }
         diagnostics.armOpen()
         claimStart(generation, cold: true)
         defer { endColdStart(generation) }
@@ -1219,6 +1256,7 @@ public final class PlayerViewModel {
             itemTitle = d.episode.name
             episodeNumber = d.episode.indexNumber
         case .series, .season:
+            prefetchedResolve?.cancel()
             failStart(.playback(.unsupportedFormat(reason: nil)), generation: generation)
             return
         }
@@ -1228,17 +1266,6 @@ public final class PlayerViewModel {
         accent.load(for: item)
 
         do {
-            do {
-                try await audioSession.activate()
-            } catch {
-                // An audio-session config failure is not a connectivity problem;
-                // map it to a distinct case and log the real error so on-device
-                // failures leave a trail (the bare AVAudioSession NSError is not
-                // an AppError, so it would otherwise fall into the generic catch
-                // and be mislabeled as "Couldn't reach the file").
-                Log.playback.error("audio session activate failed: \(error.networkDiagnostic)")
-                throw AppError.playback(.audioSessionFailed)
-            }
             // fromBeginning short-circuits straight to nil — identical to the "no
             // saved position" case below, so an unwatched item behaves exactly the
             // same under either flag value (nothing to guard: they're the same call).
@@ -1250,6 +1277,8 @@ public final class PlayerViewModel {
                 startTime: resumeTime,
                 audioStreamIndex: nil,
                 subtitleStreamIndex: nil,
+                activateAudio: true,
+                prefetchedResolve: prefetchedResolve,
                 generation: generation
             )
         } catch {
@@ -1276,16 +1305,54 @@ public final class PlayerViewModel {
         }
     }
 
+    private func activateAudioSession() async throws {
+        do {
+            try await audioSession.activate()
+        } catch {
+            // An audio-session config failure is not a connectivity problem;
+            // map it to a distinct case and log the real error so on-device
+            // failures leave a trail (the bare AVAudioSession NSError is not
+            // an AppError, so it would otherwise fall into the generic catch
+            // and be mislabeled as "Couldn't reach the file").
+            Log.playback.error("audio session activate failed: \(error.networkDiagnostic)")
+            throw AppError.playback(.audioSessionFailed)
+        }
+    }
+
+    private func cancelTranscodeWarmup() {
+        transcodeWarmTask?.cancel()
+        transcodeWarmTask = nil
+    }
+
+    private func warmResumedTranscode(for resolved: ResolvedPlayback, generation: Int) async throws {
+        cancelTranscodeWarmup()
+        guard resolved.method == .transcode,
+              let startTime = resolved.startTime
+        else { return }
+        let seconds = CMTimeGetSeconds(startTime)
+        guard seconds.isFinite, seconds > 0 else { return }
+        let warm = warmTranscode
+        let url = resolved.url
+        let task = Task { await warm(url, seconds) }
+        transcodeWarmTask = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if transcodeWarmTask == task { transcodeWarmTask = nil }
+        try checkStillActive(generation: generation)
+    }
+
     /// SMB/local presentation entry: raise the loading veil, resolve the
     /// `FilePlaybackItem` (Keychain + sidecar subs) off the tap, then delegate to
     /// `start(fileItem:)`. The resolve is the long off-tap step — the analog of the
     /// Jellyfin `start(itemID:)` detail fetch — so a failure here lands on the same
     /// failure scrim instead of silently no-op'ing the video.
     ///
-    /// Delegation, not duplication: `start(fileItem:)` owns the audio-session
-    /// activation, `isStartingPlayback`, and the real `loadAndPlay`. This method only
-    /// owns the pre-resolve veil + the resolve's own error mapping, so the audio
-    /// session is never double-activated and `phase` is managed in one place per step.
+    /// Delegation, not duplication: `start(fileItem:)` owns the `isStartingPlayback`
+    /// guard and the real `loadAndPlay`. Audio-session activation overlaps the file
+    /// resolve so both finish before the engine starts.
     func start(resolvingFile resolve: @escaping () async throws -> FilePlaybackItem) async {
         guard !isClosed else { return }
         let generation = sessionGeneration
@@ -1296,11 +1363,19 @@ public final class PlayerViewModel {
         // reads only the Jellyfin playingItem/pendingItemID, which this path never sets).
         fileResolve = resolve
         do {
-            let item = try await diagnostics.timingResolve(route: { _ in .smb }, resolve)
+            async let audioActivation: Void = activateAudioSession()
+            let item: FilePlaybackItem
+            do {
+                item = try await diagnostics.timingResolve(route: { _ in .smb }, resolve)
+            } catch {
+                try await audioActivation
+                throw error
+            }
             // Superseded during the resolve: `fileCleanup` is the replacement's slot now, so this
             // bridge is reaped here, and nothing of this start is written.
             guard isNewestStart(generation) else {
                 await item.cleanup()
+                _ = try? await audioActivation
                 return
             }
             // Stash the bridge cleanup BEFORE the exit fence below: `resolve()` already
@@ -1310,23 +1385,31 @@ public final class PlayerViewModel {
             // runs it) reads this property — instead of being dropped un-reaped. `start(fileItem:)`
             // re-stashes the same value; idempotent.
             fileCleanup = item.cleanup
+            try await audioActivation
             // The resolve is the off-tap window an exit usually lands in — bail before
-            // delegating so a dismissed player can't start audio. `start(fileItem:)`
-            // re-checks after activating the session.
+            // delegating so a dismissed player can't start audio.
             try checkStillActive(generation: generation)
-            await start(fileItem: item, generation: generation)
-        } catch is CancellationError {
-            // Exit raced the resolve — the view is gone. Reap the bridge we just stashed:
-            // if `stop()` already ran (`runPlayer` ending the session during the resolve), it
-            // reaped nothing — `fileCleanup` was still nil then — and won't run again, so the
-            // bridge would strand. `tearDownSMBBridge()` is idempotent
-            // (nil-before-await), so it's safe even if a concurrent `stop()` also reaps it.
-            await tearDownSMBBridge()
-        } catch let error as AppError {
-            failStart(error, generation: generation)
+            await start(fileItem: item, audioActivated: true, generation: generation)
         } catch {
-            Log.playback.error("SMB resolve failed: \(error.networkDiagnostic)")
-            failStart(.unexpected("couldn't load file", underlying: AnySendableError(error)), generation: generation)
+            guard isNewestStart(generation) else { return }
+            switch error {
+            case is CancellationError:
+                // Exit raced the resolve — the view is gone. Reap the bridge we just stashed:
+                // if `stop()` already ran (`runPlayer` ending the session during the resolve), it
+                // reaped nothing — `fileCleanup` was still nil then — and won't run again, so the
+                // bridge would strand. `tearDownSMBBridge()` is idempotent
+                // (nil-before-await), so it's safe even if a concurrent `stop()` also reaps it.
+                break
+            case let error as AppError:
+                failStart(error, generation: generation)
+            default:
+                Log.playback.error("SMB resolve failed: \(error.networkDiagnostic)")
+                failStart(.unexpected("couldn't load file", underlying: AnySendableError(error)), generation: generation)
+            }
+            await tearDownSMBBridge()
+            // Deactivate on every exit/failure path (idempotent), including if `stop()` completed
+            // before `audioActivation` did.
+            await audioSession.deactivate()
         }
     }
 
@@ -1339,10 +1422,10 @@ public final class PlayerViewModel {
     /// blocks then skip all Jellyfin reporting, so a local session never reports
     /// progress to a server it has none of.
     func start(fileItem: FilePlaybackItem) async {
-        await start(fileItem: fileItem, generation: sessionGeneration)
+        await start(fileItem: fileItem, audioActivated: false, generation: sessionGeneration)
     }
 
-    private func start(fileItem: FilePlaybackItem, generation: Int) async {
+    private func start(fileItem: FilePlaybackItem, audioActivated: Bool, generation: Int) async {
         guard !isClosed else { return }
         claimStart(generation, cold: true)
         defer { endColdStart(generation) }
@@ -1374,11 +1457,8 @@ public final class PlayerViewModel {
         // under `itemID` (exactly where the resolver's startTime came from).
         fileSession = FileSessionState(resumeKey: fileItem.resumeKey)
         do {
-            do {
-                try await audioSession.activate()
-            } catch {
-                Log.playback.error("audio session activate failed: \(error.networkDiagnostic)")
-                throw AppError.playback(.audioSessionFailed)
+            if !audioActivated {
+                try await activateAudioSession()
             }
             try checkStillActive(generation: generation)
             // The rows go up now, before the engine's inventory lands on `.ready`.
@@ -1463,18 +1543,27 @@ public final class PlayerViewModel {
         audioStreamIndex: Int?,
         subtitleStreamIndex: Int?,
         reusingEngine: Bool = false,
+        activateAudio: Bool = false,
+        prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>? = nil,
         superseding: PlaybackSessionID? = nil,
         generation: Int
     ) async throws {
-        try checkStillActive(generation: generation)
-        let caps = await deviceProfileBuilder.build()
-        let selection = streamSelection(
-            for: item,
-            audioStreamIndex: audioStreamIndex,
-            subtitleStreamIndex: subtitleStreamIndex
-        )
+        do {
+            try checkStillActive(generation: generation)
+        } catch {
+            prefetchedResolve?.cancel()
+            throw error
+        }
         let resolved: ResolvedPlayback
+        let caps: DeviceCapabilities
         if reusingEngine {
+            prefetchedResolve?.cancel()
+            caps = await deviceProfileBuilder.build()
+            let selection = streamSelection(
+                for: item,
+                audioStreamIndex: audioStreamIndex,
+                subtitleStreamIndex: subtitleStreamIndex
+            )
             // A reload holds the "Buffering" scrim through this call with no watchdog
             // armed yet (see `reloadResolveDeadline`) — bound it, so a wedged
             // negotiation becomes the ordinary fallback (old stream resumes, the
@@ -1492,8 +1581,36 @@ public final class PlayerViewModel {
                 """
             )
         } else {
-            resolved = try await diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server] in
-                try await Self.resolve(item.id, on: server, caps, startTime, selection)
+            let resolveStream: () async throws -> (ResolvedPlayback, DeviceCapabilities) = {
+                if let prefetchedResolve {
+                    return try await withTaskCancellationHandler {
+                        try await prefetchedResolve.value
+                    } onCancel: {
+                        prefetchedResolve.cancel()
+                    }
+                }
+                let builtCaps = await self.deviceProfileBuilder.build()
+                let selection = self.streamSelection(
+                    for: item,
+                    audioStreamIndex: audioStreamIndex,
+                    subtitleStreamIndex: subtitleStreamIndex
+                )
+                let negotiated = try await self.diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server = self.server] in
+                    try await Self.resolve(item.id, on: server, builtCaps, startTime, selection)
+                }
+                return (negotiated, builtCaps)
+            }
+            if activateAudio {
+                async let audioActivation: Void = activateAudioSession()
+                do {
+                    (resolved, caps) = try await resolveStream()
+                } catch {
+                    try await audioActivation
+                    throw error
+                }
+                try await audioActivation
+            } else {
+                (resolved, caps) = try await resolveStream()
             }
         }
         // The critical fence: resolve is the long network call, so this is where an
@@ -1526,7 +1643,11 @@ public final class PlayerViewModel {
             availableSubtitleTracks = PlayerTrackMenus.externalSubtitleTracks(from: resolved)
         }
 
-        let asset = PlayerAssetFactory.asset(for: resolved)
+        // Resumed and reloaded HLS transcodes pre-warm the target segment before AVPlayer asks for
+        // `-1.mp4`, avoiding Jellyfin's double-ffmpeg kill-and-restart (jellyfin/jellyfin#18758).
+        try await warmResumedTranscode(for: resolved, generation: generation)
+
+        let asset = PlayerAssetFactory.asset(for: resolved, httpUserAgent: httpUserAgent)
         try await loadAndPlay(asset, reusingEngine: reusingEngine,
                               superseding: superseding, generation: generation)
     }
@@ -1728,6 +1849,7 @@ public final class PlayerViewModel {
     public func beginExit() {
         guard !isClosed else { return }
         isClosed = true
+        cancelTranscodeWarmup()
         seekCommits.cancel()
         freezeVideoSurface()
         // The seek is over too: `seek(to:)` and `commitSeek` both fence on `isExiting`, so
@@ -1841,6 +1963,7 @@ public final class PlayerViewModel {
     }
 
     private func tearDownSession() async {
+        cancelTranscodeWarmup()
         seekCommits.cancel()
         // Final local-resume write for SMB sessions — no throttle, and BEFORE teardown
         // zeroes currentPosition. The store's own rules turn a <5s or ≥95%-of-known-

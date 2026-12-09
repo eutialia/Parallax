@@ -42,6 +42,11 @@ public struct AppServices {
     let makeNowPlaying: @MainActor @Sendable () -> any NowPlayingUpdating
     /// Sidecar subtitle bytes travel over the same transport as every Jellyfin request.
     let urlSession: URLSession
+    /// Pre-warms resumed Jellyfin HLS transcodes so only one server ffmpeg job starts.
+    let hlsResumeWarmer: HLSResumeWarmer
+    /// Shared HTTP `User-Agent` sent by both `HLSResumeWarmer` and `AVURLAsset` for Jellyfin
+    /// streams so Jellyfin's User-Agent-keyed transcode hash matches across both.
+    let hlsUserAgent: String
     public let smbDiscovery: SMBBonjourDiscovery
     /// Local resume positions for file-server playback: no server holds them.
     public let fileResumeStore: FileResumeStore
@@ -144,7 +149,11 @@ public struct AppServices {
         playbackEngineFactory = environment.makePlaybackEngine
         audioSession = environment.audioSession
         makeNowPlaying = environment.makeNowPlaying
-        urlSession = URLSession(configuration: environment.urlSessionConfiguration)
+        let session = URLSession(configuration: environment.urlSessionConfiguration)
+        urlSession = session
+        let userAgent = "\(environment.clientName)/\(environment.appVersion)"
+        hlsUserAgent = userAgent
+        hlsResumeWarmer = HLSResumeWarmer(session: session, userAgent: userAgent, clock: environment.clock)
         diagnosticsLog = environment.diagnosticsLog
         makeDiagnosticsHandoff = environment.makeDiagnosticsHandoff
 

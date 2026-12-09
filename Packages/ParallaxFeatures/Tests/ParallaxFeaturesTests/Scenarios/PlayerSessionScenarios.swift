@@ -69,7 +69,7 @@ struct PlayerSessionScenarios {
         try await world.until { !world.engine.isPlayingNow }
     }
 
-    @Test("an audio session the system refuses shows its own error, and nothing is asked of the server or the engine")
+    @Test("an audio session the system refuses shows its own error, and no engine is built")
     func refusedAudioSessionShowsItsOwnError() async throws {
         let (den, world) = try await heatWorld()
         world.audioSession.refuseActivation()
@@ -78,7 +78,6 @@ struct PlayerSessionScenarios {
         let player = try await world.openPlayerToItsError()
 
         #expect(player.phase == .failed(.playback(.audioSessionFailed)))
-        #expect(den.playbackRequests.isEmpty)
         #expect(world.engines.count == 0)
     }
 

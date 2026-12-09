@@ -100,7 +100,8 @@ struct SubtitleSMBScenarios {
         let folder = await world.openFileFolder(AppWorld.smbRef, share: "Media")
         try await world.until { !folder.isLoading }
         world.nas.setListingOutcome(.fails(FileShareError.timedOut))
-        folder.play(try #require(folder.media.first))
+        // Open without a cached browse listing so playback must list the folder itself.
+        world.app.playback.playFile(try #require(folder.media.first), ref: AppWorld.smbRef)
 
         let player = try await world.openPlayer()
 

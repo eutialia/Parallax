@@ -5,7 +5,7 @@ import ParallaxPlayback
 /// Builds the `PlayableAsset` the engine loads.
 enum PlayerAssetFactory {
     /// A Jellyfin stream as the server resolved it.
-    static func asset(for resolved: ResolvedPlayback) -> PlayableAsset {
+    static func asset(for resolved: ResolvedPlayback, httpUserAgent: String? = nil) -> PlayableAsset {
         PlayableAsset(
             url: resolved.url,
             // Jellyfin's HLS transcode serves a full-timeline playlist and ignores
@@ -14,7 +14,8 @@ enum PlayerAssetFactory {
             mediaStreams: resolved.mediaStreams,
             defaultAudioStreamIndex: resolved.defaultAudioStreamIndex,
             defaultSubtitleStreamIndex: resolved.defaultSubtitleStreamIndex,
-            engineSubtitlesDisabled: resolved.clientRendersAllSubtitles
+            engineSubtitlesDisabled: resolved.clientRendersAllSubtitles,
+            httpUserAgent: httpUserAgent
         )
     }
 

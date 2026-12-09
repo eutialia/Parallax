@@ -110,6 +110,9 @@ public final class AppModel {
     /// The flows that live as long as the app does. Never returns; cancel the calling task to stop.
     public func run() async {
         await withDiscardingTaskGroup { group in
+            // Probe hardware decode and HDR capabilities off the main actor during launch so the
+            // first video open hits the cache instead of running a one-time VideoToolbox decode.
+            group.addTask { _ = await self.services.deviceProfileBuilder.build() }
             group.addTask { await self.forEachSourceChange { await self.loadSources() } }
             group.addTask { await self.signOutRejectedTokens() }
             group.addTask { await self.refreshAfterPlayback() }

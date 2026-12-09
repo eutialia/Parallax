@@ -26,35 +26,71 @@ public struct FilePlaybackResolver {
     /// Throws `AppError.source(.notFound)` if the `ItemID` wasn't minted by
     /// `FileSource.itemID(share:path:)`, the `Unplayable` reason's `AppError` when AVPlayer
     /// cannot play the file, and the read failure's `AppError` when the file could not be probed.
-    public func resolve(_ item: Item, ref: FileServerRef) async throws -> FilePlaybackItem {
+    /// When `directoryEntries` is provided (from an already-browsed folder), sidecar subtitles are
+    /// matched in memory without a second directory listing round trip.
+    public func resolve(
+        _ item: Item,
+        ref: FileServerRef,
+        directoryEntries: [FileEntry]? = nil
+    ) async throws -> FilePlaybackItem {
         let ctx = try await FileSourceResolver.context(for: item, ref: ref, serverStore: serverStore)
         let share = ctx.share(ref, on: connections)
+        let (directory, filename) = splitPath(ctx.path)
+        // No file server holds progress, so the offset comes from the on-device store.
+        let resumeKey = FileResumeKey(server: ref.id, item: item.id)
+
+        // When the caller hands over the folder's listing, match sidecars in memory (zero network
+        // I/O). Otherwise: WebDAV multiplexes HTTP requests so sidecar listing and video probe
+        // overlap with no extra sign-in, while SMB finishes its sidecar list first so the video
+        // reader reuses the single warm pooled connection.
+        async let startTime = resumeStore.resumeTime(for: resumeKey)
+        async let device = deviceProfileBuilder.build()
 
         let subtitleURLs: [Int: URL]
         let subtitleLabels: [Int: String]
-        do {
-            let (directory, filename) = splitPath(ctx.path)
-            let matches = try await SidecarSubtitleFinder(share: share).subtitles(for: filename, in: directory)
-            // Label, then filename: loosened matching can emit colliding labels (several
-            // "Default" subs), and a label-only sort would leave the index-to-URL map depending
-            // on the lister's enumeration order.
-            let sorted = matches.sorted { ($0.label, $0.path) < ($1.label, $1.path) }
-            subtitleURLs = Dictionary(uniqueKeysWithValues: sorted.enumerated().map {
-                ($0.offset, ShareFileURL.make(share: ctx.share, path: $0.element.path))
-            })
-            subtitleLabels = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($0.offset, $0.element.label) })
-        } catch {
-            logger.warning("SMB subtitle resolution failed for \(ctx.path, privacy: .public): \(error, privacy: .public)")
-            subtitleURLs = [:]
-            subtitleLabels = [:]
-        }
-
-        let device = await deviceProfileBuilder.build()
         let delivery: FileDelivery
+
+        if let directoryEntries {
+            let matches = SidecarSubtitleFinder.subtitles(for: filename, in: directory, entries: directoryEntries)
+            (subtitleURLs, subtitleLabels) = Self.formatSidecars(matches, shareName: ctx.share)
+            delivery = try await startDelivery(share: share, ctx: ctx, filename: filename, device: await device)
+        } else {
+            switch ref.data {
+            case .webdav:
+                async let sidecars = Self.resolveSidecarSubtitles(
+                    share: share, shareName: ctx.share, path: ctx.path, directory: directory, filename: filename)
+                delivery = try await startDelivery(share: share, ctx: ctx, filename: filename, device: await device)
+                (subtitleURLs, subtitleLabels) = await sidecars
+            case .smb:
+                (subtitleURLs, subtitleLabels) = await Self.resolveSidecarSubtitles(
+                    share: share, shareName: ctx.share, path: ctx.path, directory: directory, filename: filename)
+                delivery = try await startDelivery(share: share, ctx: ctx, filename: filename, device: await device)
+            }
+        }
+        let resolvedStartTime = await startTime
+
+        return FilePlaybackItem(
+            resumeKey: resumeKey,
+            url: delivery.url,
+            title: item.displayTitle,
+            startTime: resolvedStartTime,
+            subtitleURLs: subtitleURLs,
+            subtitleLabels: subtitleLabels,
+            fileSubtitles: delivery.subtitles,
+            delivery: delivery.facts,
+            bridgeActivity: { await delivery.bridgeActivity() },
+            emptyStretches: { delivery.emptyStretches },
+            cleanup: { await delivery.stop(discardingConnection: true) }
+        )
+    }
+
+    private func startDelivery(
+        share: any FileShare, ctx: FileSourceContext, filename: String, device: DeviceCapabilities
+    ) async throws -> FileDelivery {
         do {
-            delivery = try await FileDelivery.start(
+            return try await FileDelivery.start(
                 reader: share.open(ctx.path),
-                fileName: (ctx.path as NSString).lastPathComponent,
+                fileName: filename,
                 support: device.avPlayer, showsHDR: !device.hdr.isEmpty, clock: clock)
         } catch let reason as Unplayable {
             logger.notice("SMB file unplayable: \(String(describing: reason), privacy: .public) for \(ctx.path, privacy: .public)")
@@ -65,24 +101,34 @@ public struct FilePlaybackResolver {
         } catch FileDelivery.ProbeFailure.unreadable(let underlying, _) {
             throw FileSource.mapReadError(underlying, share: ctx.share, path: ctx.path)
         }
+    }
 
-        // No file server holds progress, so the offset comes from the on-device store.
-        let resumeKey = FileResumeKey(server: ref.id, item: item.id)
-        let startTime = await resumeStore.resumeTime(for: resumeKey)
+    private static func resolveSidecarSubtitles(
+        share: any FileShare, shareName: String, path: String, directory: String, filename: String
+    ) async -> ([Int: URL], [Int: String]) {
+        do {
+            let matches = try await SidecarSubtitleFinder(share: share).subtitles(for: filename, in: directory)
+            return formatSidecars(matches, shareName: shareName)
+        } catch is CancellationError {
+            return ([:], [:])
+        } catch {
+            logger.warning("SMB subtitle resolution failed for \(path, privacy: .public): \(error, privacy: .public)")
+            return ([:], [:])
+        }
+    }
 
-        return FilePlaybackItem(
-            resumeKey: resumeKey,
-            url: delivery.url,
-            title: item.displayTitle,
-            startTime: startTime,
-            subtitleURLs: subtitleURLs,
-            subtitleLabels: subtitleLabels,
-            fileSubtitles: delivery.subtitles,
-            delivery: delivery.facts,
-            bridgeActivity: { await delivery.bridgeActivity() },
-            emptyStretches: { delivery.emptyStretches },
-            cleanup: { await delivery.stop(discardingConnection: true) }
-        )
+    private static func formatSidecars(
+        _ matches: [SidecarSubtitle], shareName: String
+    ) -> ([Int: URL], [Int: String]) {
+        // Label, then filename: loosened matching can emit colliding labels (several
+        // "Default" subs), and a label-only sort would leave the index-to-URL map depending
+        // on the lister's enumeration order.
+        let sorted = matches.sorted { ($0.label, $0.path) < ($1.label, $1.path) }
+        let urls = Dictionary(uniqueKeysWithValues: sorted.enumerated().map {
+            ($0.offset, ShareFileURL.make(share: shareName, path: $0.element.path))
+        })
+        let labels = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($0.offset, $0.element.label) })
+        return (urls, labels)
     }
 
     /// Fetches the bytes of a sidecar subtitle `resolve` named by a `ShareFileURL`, for the

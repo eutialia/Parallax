@@ -125,7 +125,7 @@ struct SMBBrowseScenarios {
 
         movies.play(try #require(movies.media.first))
 
-        guard case .file(let item, let ref) = world.app.playback.request?.target else {
+        guard case .file(let item, let ref, _) = world.app.playback.request?.target else {
             Issue.record("the presenter holds no SMB play request: \(String(describing: world.app.playback.request?.target))")
             return
         }
