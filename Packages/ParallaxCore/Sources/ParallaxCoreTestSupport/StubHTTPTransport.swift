@@ -93,6 +93,7 @@ public final class StubHTTPTransport: Observable, @unchecked Sendable {
     private var responder: (@Sendable (Exchange) -> Reply)?
     private var holds: (@Sendable (URL) -> Bool)?
     private var heldDeliveries: [(URLError.Code?) -> Void] = []
+    private var cancelledReplies = 0
     /// Tells `Observations` the parked requests changed, so a wait on `heldReplyCount` re-reads it.
     private let registrar = ObservationRegistrar()
 
@@ -187,10 +188,20 @@ public final class StubHTTPTransport: Observable, @unchecked Sendable {
         return lock.withLock { heldDeliveries.count }
     }
 
+    /// How many parked requests were cancelled by their caller before a reply was released.
+    public var cancelledReplyCount: Int {
+        registrar.access(self, keyPath: \.cancelledReplyCount)
+        return lock.withLock { cancelledReplies }
+    }
+
     /// On the main actor, where the waits observe: `Observations` installs its tracking after its
     /// read returns, so a change announced from a URL loading thread in that gap would be lost.
     private func announceHeldReplies() {
         Task { @MainActor in registrar.withMutation(of: self, keyPath: \.heldReplyCount) {} }
+    }
+
+    private func announceCancelledReplies() {
+        Task { @MainActor in registrar.withMutation(of: self, keyPath: \.cancelledReplyCount) {} }
     }
 
     /// Keeps `delivery` for `releaseReplies()` when replies to `url` are held. False means answer now.
@@ -202,6 +213,12 @@ public final class StubHTTPTransport: Observable, @unchecked Sendable {
         }
         if parked { announceHeldReplies() }
         return parked
+    }
+
+    /// Records that a parked request was cancelled via `URLProtocol.stopLoading()`.
+    fileprivate func noteParkedCancellation() {
+        lock.withLock { cancelledReplies += 1 }
+        announceCancelledReplies()
     }
 
     // MARK: - Reading back
@@ -286,6 +303,10 @@ private final class StubRegistry: @unchecked Sendable {
 }
 
 final class StubURLProtocol: URLProtocol {
+    private let stateLock = NSLock()
+    private var stopped = false
+    private var parkedTransport: StubHTTPTransport?
+
     override class func canInit(with request: URLRequest) -> Bool {
         guard let host = request.url?.host else { return false }
         return StubRegistry.shared.transport(forHost: host) != nil
@@ -302,6 +323,11 @@ final class StubURLProtocol: URLProtocol {
         }
         let request = request
         let deliver = { (failure: URLError.Code?) in
+            guard !self.stateLock.withLock({
+                if self.stopped { return true }
+                self.parkedTransport = nil
+                return false
+            }) else { return }
             if let failure {
                 self.client?.urlProtocol(self, didFailWithError: URLError(failure))
                 return
@@ -340,8 +366,24 @@ final class StubURLProtocol: URLProtocol {
             CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) { deliver(failure) }
             CFRunLoopWakeUp(runLoop)
         }
-        if !parked { deliver(nil) }
+        if parked {
+            let alreadyStopped = stateLock.withLock { () -> Bool in
+                if stopped { return true }
+                parkedTransport = transport
+                return false
+            }
+            if alreadyStopped { transport.noteParkedCancellation() }
+        } else {
+            deliver(nil)
+        }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        let transport = stateLock.withLock { () -> StubHTTPTransport? in
+            stopped = true
+            defer { parkedTransport = nil }
+            return parkedTransport
+        }
+        transport?.noteParkedCancellation()
+    }
 }

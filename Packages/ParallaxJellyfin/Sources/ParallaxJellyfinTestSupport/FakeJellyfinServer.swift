@@ -572,6 +572,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
         case favorites
         /// Only the search queries (`/Items?searchTerm=`).
         case search
+        /// Only the HLS master and variant playlists (`.m3u8`).
+        case hlsPlaylists
+        /// Only the HLS media segments (`/hls1/`).
+        case hlsSegments
+        /// Both the item detail lookup (`/Items?ids=`) and PlaybackInfo negotiations.
+        case itemDetailOrPlaybackInfo
     }
 
     /// Leaves the chosen requests from now on unanswered until `releaseResponses()`, which answers
@@ -612,6 +618,18 @@ public final class FakeJellyfinServer: Observable, Sendable {
                 url.path == items
                     && (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).contains { $0.name == "searchTerm" }
             })
+        case .hlsPlaylists:
+            transport.holdReplies { $0.hasSuffix(".m3u8") }
+        case .hlsSegments:
+            transport.holdReplies { $0.contains("/hls1/") }
+        case .itemDetailOrPlaybackInfo:
+            let items = Self.path(of: Paths.getItems())
+            transport.holdReplies(toURLs: { url in
+                if url.path.hasSuffix("/PlaybackInfo") { return true }
+                guard url.path == items else { return false }
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                return query.contains { $0.name == "ids" }
+            })
         }
     }
 
@@ -632,6 +650,9 @@ public final class FakeJellyfinServer: Observable, Sendable {
 
     /// How many requests `holdResponses(to:)` has left unanswered so far.
     public var heldResponseCount: Int { transport.heldReplyCount }
+
+    /// How many parked requests were cancelled by the client before a response was released.
+    public var cancelledHeldResponseCount: Int { transport.cancelledReplyCount }
 
     /// The session a sign-in as `username` would produce, with its token already issued. Seeds a
     /// device that signed in on an earlier launch.
