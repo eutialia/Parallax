@@ -55,9 +55,9 @@ struct MediaDeliveryEmptyStretchTests {
     @MainActor
     func avPlayerPlaysThroughAnEmptyStretch() async throws {
         let played = try await PlayedFile("numbered-h264-empty-stretches.mp4")
-        // Seven seconds for four and a half of film: under the whole suite's load the seek
-        // and the start take up to a second.
-        let shown = await played.framesShown(from: 4, for: .seconds(7))
+        // 8.5 s is frame 204: four and a half seconds of film, which under the whole suite's
+        // load have taken more than seven to show.
+        let shown = await played.framesShown(from: 4, for: .seconds(30)) { $0.number >= 204 }
         let error = played.player.currentItem?.error
         await played.stop()
 
@@ -66,7 +66,6 @@ struct MediaDeliveryEmptyStretchTests {
         // the last before the stretch and shows a picture early, where 119 would have.
         #expect(shown.filter { !$0.isTheSourceFrameForItsTime }.map(\.number) == [120], "\(shown)")
         #expect(shown.filter { (121..<192).contains($0.number) }.isEmpty, "\(shown)")
-        // 8.5 s is frame 204.
         #expect(shown.contains { $0.number >= 204 }, "\(shown)")
         #expect(error == nil)
     }

@@ -46,14 +46,17 @@ struct ReadyPlayer {
         try #require(item.status == .readyToPlay)
     }
 
-    /// Seeks to exactly `seconds`, plays, and returns the frames shown in the next `duration`.
-    func framesShown(from seconds: Double? = nil, for duration: Duration) async -> [ShownFrame] {
+    /// Seeks to exactly `seconds`, plays, and returns the frames shown in the next `duration`,
+    /// or up to the first one `isLast` holds for.
+    func framesShown(
+        from seconds: Double? = nil, for duration: Duration, until isLast: (ShownFrame) -> Bool = { _ in false }
+    ) async -> [ShownFrame] {
         if let seconds {
             await player.seek(
                 to: CMTime(seconds: seconds, preferredTimescale: 24_000), toleranceBefore: .zero, toleranceAfter: .zero)
         }
         player.play()
-        let shown = await output.framesShown(for: duration)
+        let shown = await output.framesShown(for: duration, until: isLast)
         player.pause()
         return shown
     }
@@ -67,9 +70,10 @@ extension AVPlayerItemVideoOutput {
         ])
     }
 
-    /// The frames the item this output is added to shows in the next `duration`.
+    /// The frames the item this output is added to shows in the next `duration`, or up to the
+    /// first one `isLast` holds for.
     @MainActor
-    func framesShown(for duration: Duration) async -> [ShownFrame] {
+    func framesShown(for duration: Duration, until isLast: (ShownFrame) -> Bool = { _ in false }) async -> [ShownFrame] {
         var shown: [ShownFrame] = []
         let clock = ContinuousClock()
         let end = clock.now + duration
@@ -81,6 +85,7 @@ extension AVPlayerItemVideoOutput {
                 shown.append(ShownFrame(
                     seconds: displayed.seconds, number: BridgeFixture.frameNumber(in: buffer),
                     numberAbove: BridgeFixture.frameNumber(in: buffer, rowsAboveTheMiddle: 1)))
+                if let last = shown.last, isLast(last) { break }
             }
             try? await Task.sleep(for: .milliseconds(4))
         }
