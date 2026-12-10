@@ -98,8 +98,8 @@ public struct MediaDelivery: Sendable {
     static let samplingTime: Duration = .milliseconds(2500)
 
     /// The containers AVPlayer cannot open that the bridge opens. It reads Matroska, transport
-    /// streams, FLV, AVI, ASF and program streams in spans.
-    static let bridgedContainers: Set<Container> = [.mkv, .ts, .flv, .avi, .asf, .mpegps]
+    /// streams, FLV, AVI, ASF, program streams and RealMedia in spans.
+    static let bridgedContainers: Set<Container> = [.mkv, .ts, .flv, .avi, .asf, .mpegps, .rm]
 
     /// Whether the bridge opens a file AVPlayer cannot play for `reason`: one in a container only
     /// the bridge reads, or an MP4 or MOV with a stream AVPlayer would not decode or show as

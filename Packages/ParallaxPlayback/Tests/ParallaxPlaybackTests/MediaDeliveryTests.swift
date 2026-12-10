@@ -123,6 +123,19 @@ struct MediaDeliveryTests {
         }
     }
 
+    /// A RealMedia file's index is its last chunks, and its header gives their place in four
+    /// bytes at 56: a download cut short has none, and neither has a file ffmpeg wrote.
+    @Test("a RealMedia file with no index is refused for having none")
+    func realMediaWithNoIndexIsRefused() async throws {
+        let whole = try BridgeFixture.data("numbered-rv20.rm")
+        let index = whole[56..<60].reduce(0) { $0 << 8 | Int($1) }
+        let cut = whole.prefix(56) + Data(count: 4) + whole[60..<index]
+        await #expect(throws: Unplayable.refused(.noCues)) {
+            _ = try await MediaDelivery.start(
+                reading: InMemoryRandomAccessReader(data: cut), fileName: "clip.rm", support: .baseline, clock: TestClock())
+        }
+    }
+
     @Test("bytes that only start like Matroska are refused as unreadable, not reported as a failed read")
     func damagedMatroskaFileIsRefused() async {
         let matroska = Data([0x1A, 0x45, 0xDF, 0xA3] + Array(repeating: 0, count: 60))

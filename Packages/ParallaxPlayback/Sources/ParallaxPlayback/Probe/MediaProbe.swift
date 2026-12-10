@@ -141,6 +141,10 @@ enum MediaProbe {
             return MediaProbeResult(container: .flv, videoCodec: .none, audioCodecs: .none, isComplete: true)
         }
 
+        if head.starts(with: Array(".RMF".utf8)) {
+            return MediaProbeResult(container: .rm, videoCodec: .none, audioCodecs: .none, isComplete: true)
+        }
+
         if head.starts(with: [0x00, 0x00, 0x01, 0xBA]) {
             return MediaProbeResult(container: .mpegps, videoCodec: .none, audioCodecs: .none, isComplete: true)
         }

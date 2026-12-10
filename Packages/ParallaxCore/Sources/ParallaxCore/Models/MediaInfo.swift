@@ -13,6 +13,7 @@ public enum Container: String, Sendable, Hashable, Codable, CaseIterable {
     case asf          // ASF / WMV / WMA
     case flv
     case mpegps = "mpeg"  // MPEG program stream (.mpg / .vob); ffmpeg and Jellyfin call it "mpeg"
+    case rm           // RealMedia (.rm / .rmvb)
 }
 
 public enum VideoCodec: String, Sendable, Hashable, Codable, CaseIterable {

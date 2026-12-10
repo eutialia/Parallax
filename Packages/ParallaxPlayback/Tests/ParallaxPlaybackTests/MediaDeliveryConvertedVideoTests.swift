@@ -111,6 +111,9 @@ struct MediaDeliveryConvertedVideoTests {
             ("numbered-h264-high10", "hvc1.2.4.L30.B0"), ("numbered-h264-422", "hvc1.1.6.L30.B0"),
             ("numbered-flv1.flv", "hvc1.1.6.L30.B0"), ("numbered-mpeg4.avi", "hvc1.1.6.L30.B0"),
             ("numbered-wmv2.asf", "hvc1.1.6.L30.B0"),
+            // RealVideo in RealMedia, three pictures to a packet, so a read that ends at a
+            // keyframe leaves libavformat's reader inside one.
+            ("numbered-rv20.rm", "hvc1.1.6.L30.B0"),
             // MPEG-4 with B-pictures, in containers that store decode times only.
             ("numbered-mpeg4-b.avi", "hvc1.1.6.L30.B0"), ("numbered-mpeg4-b.asf", "hvc1.1.6.L30.B0"),
             // MPEG-2 in a program stream. In the second, a read after a seek gives one keyframe
