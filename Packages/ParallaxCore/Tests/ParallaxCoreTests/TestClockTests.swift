@@ -38,6 +38,22 @@ struct TestClockTests {
         timer.cancel()
     }
 
+    @Test("a task started after a woken task ended reads the clock's time, not the time that task woke at")
+    func aNewTaskDoesNotInheritAWake() async throws {
+        let clock = TestClock()
+        for round in 1...500 {
+            let oneShot = Task { try await clock.sleep(for: .seconds(1)) }
+            try await clock.waitForSleep(dueIn: .seconds(1))
+            clock.advance(by: .seconds(10))
+            try await oneShot.value
+            let expected = clock.now
+
+            let seen = await Task { clock.now }.value
+
+            try #require(seen == expected, "round \(round)")
+        }
+    }
+
     @Test("sleeping until a deadline already past does not move the sleeper's now backwards")
     func pastDeadlineKeepsNow() async throws {
         let clock = TestClock()
