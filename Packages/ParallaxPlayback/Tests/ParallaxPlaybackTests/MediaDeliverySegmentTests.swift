@@ -203,6 +203,11 @@ struct MediaDeliverySegmentTests {
         // WMA converted to FLAC, timed by an ASF's packets in whole milliseconds. Its first
         // picture is at 43 ms, and its audio is delivered from there.
         ("numbered-wmv2.asf", "a0", 440, 5, 12.04),
+        // AC-3 copied out of RealMedia, from a read that starts where the file's index of the
+        // audio says, and from a file that lists only its keyframes and stores the audio
+        // 2.5 s ahead of them. That audio is all stored before the last keyframe, so the
+        // segment before the last takes the rest of it.
+        ("numbered-rv20.rm", "a0", 440, 6, 12.03), ("numbered-rv20-audio-ahead.rm", "a0", 440, 5, 12.03),
         // AC-3 copied out of a program stream, where some frames carry the time of the frame after them.
         ("numbered-mpeg2.mpg", "a0", 440, 6, 12),
         // Copied AAC, AAC behind ADTS headers, E-AC-3 and AC-3 that start 0.3 s after the first

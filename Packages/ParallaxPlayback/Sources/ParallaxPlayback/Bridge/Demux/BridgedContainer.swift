@@ -12,9 +12,11 @@ enum BridgedContainer {
     case programStream
     /// MP4 and QuickTime.
     case mp4
+    /// RM and RMVB.
+    case realMedia
 
     /// `formatName` is libavformat's own: "matroska,webm", "mpegts". Nil for a reader whose span
-    /// reads are not proven, as RealMedia's.
+    /// reads are not proven, as Ogg's.
     init?(formatName: String) {
         if formatName.contains("matroska") {
             self = .matroska
@@ -30,6 +32,8 @@ enum BridgedContainer {
             self = .programStream
         } else if formatName.hasPrefix("mov") {
             self = .mp4
+        } else if formatName == "rm" {
+            self = .realMedia
         } else {
             return nil
         }
@@ -54,6 +58,11 @@ enum BridgedContainer {
         // cut at each of a synthetic file's 24 keyframes, read out of order, gave the packets a
         // read of the whole file did.
         case .matroska, .avi, .mp4: .indexEntry
+        // The file ends with an index of each stream, the video's listing its keyframes. Spans
+        // cut at each of a real file's 39, read out of order, gave the 4,256 pictures a read
+        // of the whole file did. A file ffmpeg wrote, or one cut short, has no index and no
+        // span.
+        case .realMedia: .indexEntry
         // A byte seek to each keyframe's position gave the packets a read of the whole file
         // did, from that keyframe on, in every stream: 72 keyframes of four synthetic files.
         // libavformat's index of one is the packets its last seek by time read through, which
@@ -97,6 +106,10 @@ enum BridgedContainer {
         // packets a read of the whole file did, the real ones read by a demuxer that had not
         // listed the keyframes itself.
         case .asf: .time
+        // A seek to a listed keyframe's time goes through the file's index and reads nothing
+        // on its way. A byte seek goes where the reader was in the middle of a packet
+        // (`keepsItsPlaceAcrossASeek`): 26 of a real file's 39 spans then failed.
+        case .realMedia: .time
         // A byte seek to a keyframe's position gave other packets than a read of the whole
         // file did (4 of 5 keyframes of a synthetic file). A seek by time goes by decode
         // time, and one to the keyframe's own landed past its first bytes: 336 of the 350
@@ -112,7 +125,7 @@ enum BridgedContainer {
     /// the order they show.
     var storesPresentationTimes: Bool {
         switch self {
-        case .matroska, .transportStream, .flashVideo, .programStream, .mp4: true
+        case .matroska, .transportStream, .flashVideo, .programStream, .mp4, .realMedia: true
         case .avi, .asf: false
         }
     }
@@ -121,7 +134,7 @@ enum BridgedContainer {
     /// carries the time it shows.
     var indexesKeyframesByDecodeTime: Bool {
         switch self {
-        case .matroska, .transportStream, .flashVideo, .avi, .asf, .programStream: false
+        case .matroska, .transportStream, .flashVideo, .avi, .asf, .programStream, .realMedia: false
         // Each of a synthetic file's 24 keyframes was listed 83 ms, two pictures, before the
         // time its packet carried.
         case .mp4: true
@@ -132,7 +145,7 @@ enum BridgedContainer {
     /// describe the file.
     var declaresFrameRate: Bool {
         switch self {
-        case .matroska, .transportStream, .flashVideo, .avi, .programStream, .mp4: true
+        case .matroska, .transportStream, .flashVideo, .avi, .programStream, .mp4, .realMedia: true
         // That average was 293/12 for H.264 at 24 pictures a second in a synthetic file. The
         // rate libavformat fits to the spacing of the packets' times was 24.
         case .asf: false
@@ -143,7 +156,7 @@ enum BridgedContainer {
     /// keyframe is known by its decode time.
     var findsKeyframesByDecodeTime: Bool {
         switch self {
-        case .matroska, .transportStream, .flashVideo, .avi, .asf, .mp4: false
+        case .matroska, .transportStream, .flashVideo, .avi, .asf, .mp4, .realMedia: false
         // Where a seek lands decides it: 17 of 1,330 keyframes of four files came back with
         // no presentation time after a seek to the keyframe before, 1 of 1,201 of two real
         // files after one to 1 s before its decode time, none of those after one to 0.7 s
@@ -157,9 +170,35 @@ enum BridgedContainer {
     /// is its own.
     var timesSplitAudioFramesLate: Bool {
         switch self {
-        case .matroska, .transportStream, .flashVideo, .avi, .asf, .mp4: false
+        case .matroska, .transportStream, .flashVideo, .avi, .asf, .mp4, .realMedia: false
         // 95 of 9,374 AC-3 frames of a real file, and 9 of 1,876 of a synthetic one.
         case .programStream: true
+        }
+    }
+
+    /// True where a B-picture's packet is stamped just after the packet before it, and the time
+    /// the picture shows is in its own header (`RealVideoShowTimes`).
+    var stampsBPicturesAfterThePacketBefore: Bool {
+        switch self {
+        case .matroska, .transportStream, .flashVideo, .avi, .asf, .programStream, .mp4: false
+        // 3,188 of a real file's 4,256 RealVideo 3 pictures. Timed from their headers, each
+        // has the time ffmpeg, which has the parser, gives it.
+        case .realMedia: true
+        }
+    }
+
+    /// True where libavformat's reader carries what it was in the middle of across a seek, so a
+    /// read after one starts from a reader opened again.
+    var keepsItsPlaceAcrossASeek: Bool {
+        switch self {
+        case .matroska, .transportStream, .flashVideo, .avi, .asf, .programStream, .mp4: false
+        // The reader keeps how much is left of a packet that holds several pictures, and how
+        // far into a block of audio it is, and a seek to a listed place clears neither. In a
+        // real file, and in a synthetic one with three pictures to a packet, the read after a
+        // read that ended inside a packet failed as damaged data. From a reader opened again,
+        // 39 spans of the real file, read out of order, gave each of its 4,256 pictures and
+        // 6,160 audio frames.
+        case .realMedia: true
         }
     }
 
@@ -169,6 +208,11 @@ enum BridgedContainer {
         case bySeek
         /// Audio may be stored ahead of the keyframe it plays with, so a read starts before it.
         case before(AudioSearch)
+        /// By a seek of its own, to the last place the file's index lists for the audio at or
+        /// before the span's start. Where the index leaves the audio out, from a listed
+        /// keyframe before the span's, as far back as it takes to come to audio timed before
+        /// the span.
+        case byAudioSeek
     }
 
     /// Where before a keyframe a read can start.
@@ -192,6 +236,12 @@ enum BridgedContainer {
         // Tags are stored in the order they decode, as a transport stream's packets are.
         case .flashVideo: .before(.flashVideoTags(Self.wholePackets))
         case .avi, .asf, .programStream, .mp4: .bySeek
+        // RealAudio is stored in blocks, a block's frames scrambled across its packets and
+        // only its first packet timed: 80 frames, 1.86 s, in a real file whose keyframes are
+        // as little as 67 ms apart. The file's index of the audio lists where each block
+        // starts. The audio rendition of that file, its 17 segments fetched out of order, was
+        // ffmpeg's decode of the file to within 70 parts in 32,768 at every sample.
+        case .realMedia: .byAudioSeek
         }
     }
 
@@ -211,7 +261,7 @@ enum BridgedContainer {
         // This is libavformat's own limit.
         case .transportStream: 5_000_000
         // libavformat's own limit.
-        case .flashVideo, .avi, .asf, .programStream, .mp4: 5_000_000
+        case .flashVideo, .avi, .asf, .programStream, .mp4, .realMedia: 5_000_000
         }
     }
 
@@ -228,7 +278,7 @@ enum BridgedContainer {
             // The file's metadata gives the time its last tag ends, counted from zero. A
             // capture that starts part way through a stream gives a length.
             duration > lastSegmentStart ? duration : firstKeyframe + duration
-        case .transportStream, .avi, .asf, .programStream, .mp4:
+        case .transportStream, .avi, .asf, .programStream, .mp4, .realMedia:
             // libavformat measures from the first timestamp of the file to the last.
             start + duration
         }

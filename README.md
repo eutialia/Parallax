@@ -20,7 +20,7 @@ Captured against Jellyfin's public demo server.
 - Continue Watching, Next Up, watched state, and favorites stay in sync across every screen
 - Plays files directly when the format is compatible and falls back to remux or transcode when it isn't
 - Browses SMB and WebDAV shares and plays straight from them, with Bonjour discovery for SMB. No media server required.
-- Plays MKV, AVI, WMV, TS, and other files that Apple's player can't open from a share. Parallax repackages them on the device, and converts the audio or video only when the device can't decode it.
+- Plays MKV, AVI, WMV, RMVB, TS, and other files that Apple's player can't open from a share. Parallax repackages them on the device, and converts the audio or video only when the device can't decode it.
 - External subtitle matching, language-aware track selection, and subtitle styling with a live preview
 - iPadOS 26 sidebar layout, Liquid Glass, BlurHash artwork placeholders
 
@@ -32,7 +32,7 @@ Problems Parallax can't fix on its own, or could only fix with trade-offs it doe
 - **No seamless quality switching.** Jellyfin serves one rendition per session; there is no adaptive ladder to move across. Changing quality opens a new stream, with a brief reload.
 - **TrueHD Atmos doesn't survive transcoding.** Apple's player can't take a TrueHD bitstream, so the server re-encodes it to AAC 5.1. Spatial audio still works, but the Atmos object metadata is gone. Dolby Digital Plus (E-AC-3) Atmos passes through intact.
 - **Dual-layer Dolby Vision (profile 7) plays as HDR10.** Apple hardware can't use the enhancement layer, so the server sends the HDR10 base layer.
-- **Older formats are converted.** Apple's decoder can't open VC-1, MPEG-2, WMV, and similar older formats. A Jellyfin server transcodes them. From a share, Parallax converts them on the device.
+- **Older formats are converted.** Apple's decoder can't open VC-1, MPEG-2, WMV, RealVideo, and similar older formats. A Jellyfin server transcodes them. From a share, Parallax converts them on the device.
 - **Picture subtitles on a share aren't drawn yet.** PGS, VobSub, and DVB subtitles in a file on an SMB or WebDAV share don't show. Text subtitles (SRT, ASS, WebVTT) do. On Jellyfin, the server burns picture subtitles into the video.
 
 ## Get it

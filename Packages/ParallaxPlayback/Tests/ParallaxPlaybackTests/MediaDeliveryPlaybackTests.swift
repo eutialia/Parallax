@@ -46,12 +46,12 @@ struct MediaDeliveryPlaybackTests {
     }
 
     /// One fixture for each container the bridge reads: H.264 copied out of Matroska, a
-    /// transport stream and a program stream, Sorenson video in an FLV, MPEG-4 in an AVI and
-    /// WMV in an ASF, converted.
-    @Test("an MKV, a TS, an FLV, an AVI, a WMV and an MPG each play from their first frame, every frame at its own time, and from a seek",
+    /// transport stream and a program stream, Sorenson video in an FLV, MPEG-4 in an AVI, WMV
+    /// in an ASF and RealVideo in RealMedia, converted.
+    @Test("an MKV, a TS, an FLV, an AVI, a WMV, an MPG and a RealMedia file each play from their first frame, every frame at its own time, and from a seek",
           arguments: [
             "numbered-h264-silent", "ts-h264-open-gop.ts", "numbered-flv1.flv", "numbered-mpeg4.avi",
-            "numbered-wmv2.asf", "numbered-h264.mpg",
+            "numbered-wmv2.asf", "numbered-h264.mpg", "numbered-rv20.rm",
             // HEVC with B-pictures in an AVI, which stores decode times only, and H.264 in an MP4
             // whose show times are its decode times moved by two pictures, beside DTS audio.
             "numbered-hevc-b.avi", "numbered-h264-dts-flat-show-times.mp4",

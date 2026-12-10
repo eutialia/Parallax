@@ -13,10 +13,11 @@ struct MediaThumbnailerTests {
     /// 12 s file is the keyframe at the start and 5% into a minute is the one at 2 s. An MPG's
     /// and a TS's seek lands on a packet before 5%, and the first keyframe read from there is the
     /// one after it.
-    @Test("a WMV, an AVI, an FLV and an MKV without cover art each get a thumbnail of their picture at the keyframe at or before 5% in, and an MPG and a TS, which carry no index, at most one keyframe past it",
+    @Test("a WMV, an AVI, an FLV, a RealMedia file and an MKV without cover art each get a thumbnail of their picture at the keyframe at or before 5% in, and an MPG and a TS, which carry no index, at most one keyframe past it",
           arguments: [
             ("numbered-wmv2.asf", 0), ("numbered-mpeg4.avi", 0), ("numbered-h264.mpg", 48),
             ("numbered-mpeg2-open-gop.ts", 96), ("numbered-flv1.flv", 0), ("numbered-h264-silent.mkv", 48),
+            ("numbered-rv20.rm", 0),
           ])
     func everyContainerGetsAThumbnail(file: String, keyframe: Int) async throws {
         let picture = try await TilePixels(Self.thumbnail(file))
@@ -26,6 +27,7 @@ struct MediaThumbnailerTests {
     @Test("each of those thumbnails carries the file's length", arguments: [
         ("numbered-wmv2.asf", 12.0), ("numbered-mpeg4.avi", 12), ("numbered-h264.mpg", 12),
         ("numbered-mpeg2-open-gop.ts", 60), ("numbered-flv1.flv", 12), ("numbered-h264-silent.mkv", 60),
+        ("numbered-rv20.rm", 12),
     ])
     func thumbnailsCarryTheFileLength(file: String, seconds: Double) async throws {
         let length = try #require(try await Self.thumbnail(file).duration)

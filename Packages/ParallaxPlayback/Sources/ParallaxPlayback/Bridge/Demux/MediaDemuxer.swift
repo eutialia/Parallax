@@ -142,7 +142,7 @@ actor MediaDemuxer {
         /// libavformat does not recognize the bytes, or the headers are damaged.
         case unreadableContainer(code: Int32)
         /// A container the bridge has no rules for reading in spans. `name` is libavformat's:
-        /// "rm".
+        /// "ogg".
         case unbridgedContainer(name: String)
         case noVideoStream
     }
@@ -163,7 +163,7 @@ actor MediaDemuxer {
     private nonisolated let container: BridgedContainer
     private let cache: SessionBlockCache
     private let source: DemuxerSource
-    private let context: UnsafeMutablePointer<AVFormatContext>
+    private var context: UnsafeMutablePointer<AVFormatContext>
     private let packet: UnsafeMutablePointer<AVPacket>
     /// Nanoseconds: the first timestamp of the file, as libavformat reports it.
     nonisolated let start: Int64
@@ -200,6 +200,18 @@ actor MediaDemuxer {
     /// Where the last packet read from each audio stream ends by the time libavformat gave it,
     /// in the stream's ticks, since the last seek.
     private var timedAudioEnds: [Int32: Int64] = [:]
+
+    /// What times the pictures of RealVideo 3 and 4 in a RealMedia file, since the last seek.
+    private lazy var realVideoShowTimes = makeRealVideoShowTimes()
+
+    private func makeRealVideoShowTimes() -> RealVideoShowTimes? {
+        guard container.stampsBPicturesAfterThePacketBefore else { return nil }
+        return switch context.pointee.streams[videoStream]?.pointee.codecpar.pointee.codec_id {
+        case AV_CODEC_ID_RV30: RealVideoShowTimes(.three)
+        case AV_CODEC_ID_RV40: RealVideoShowTimes(.four)
+        default: nil
+        }
+    }
 
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
@@ -448,6 +460,32 @@ actor MediaDemuxer {
         // The listed keyframe no read starts before: the span's own, or the last one the
         // warm-up starts at or after.
         let first = warmUp == 0 ? lower : keyframes[...lower].lastIndex { $0.time <= earliest } ?? 0
+        if case .byAudioSeek = container.audioPlacement {
+            // A sink that decodes is handed the block the span starts in from its start.
+            let wholeBlocks = warmUp > 0
+            if try seek(toIndexed: stream, atOrBefore: earliest) {
+                _ = try readingOn(ahead: 1) {
+                    try readAudio(
+                        stream, from: earliest, to: audioUpperTime, videoEnd: upperTime, clock: clock,
+                        startedEarlyEnough: true, wholeBlocks: wholeBlocks, into: sink)
+                }
+                return
+            }
+            // The index leaves the stream out. The read starts a listed keyframe early, and
+            // twice as many each time it comes to no audio timed before the span.
+            var back = 1
+            while true {
+                let from = first - back
+                try seek(to: keyframes[max(from, 0)])
+                let tookItAll = try readingOn(ahead: 1) {
+                    try readAudio(
+                        stream, from: earliest, to: audioUpperTime, videoEnd: upperTime, clock: clock,
+                        startedEarlyEnough: from <= 0, wholeBlocks: wholeBlocks, into: sink)
+                }
+                if tookItAll { return }
+                back *= 2
+            }
+        }
         guard case .before(let search) = container.audioPlacement else {
             // A seek that goes by time takes the warm-up itself. The listed keyframe before a
             // sampled one may be a segment away.
@@ -649,9 +687,12 @@ actor MediaDemuxer {
     /// stored earlier.
     private func readAudio(
         _ stream: Int, from lowerTime: Int64, to upperTime: Int64, videoEnd: Int64, clock: MediaClock?,
-        startedEarlyEnough: Bool, into sink: some PacketSink
+        startedEarlyEnough: Bool, wholeBlocks: Bool = false, into sink: some PacketSink
     ) throws -> Bool {
         var belongs = false
+        // With `wholeBlocks`, the packets since the last timed one, which is timed before the
+        // span: the block the span starts in, when the next timed packet is past its start.
+        var block: [MediaPacket] = []
         var seen = false
         var videoEnded = false
         var bytesPastVideo = 0
@@ -668,9 +709,13 @@ actor MediaDemuxer {
                     if !seen, !startedEarlyEnough, time >= lowerTime { return false }
                     seen = true
                     if time >= upperTime, sink.isSatisfied { return true }
+                    if !belongs, time > lowerTime { for held in block { try sink.accept(held) } }
+                    block = []
                     belongs = time >= lowerTime
                 }
-                if belongs, let demuxed = demuxed(packet) { try sink.accept(demuxed) }
+                if let demuxed = demuxed(packet) {
+                    if belongs { try sink.accept(demuxed) } else if wholeBlocks { block.append(demuxed) }
+                }
             }
             if videoEnded {
                 // An audio track that ends early never reaches the boundary. Without a limit
@@ -679,6 +724,8 @@ actor MediaDemuxer {
                 if bytesPastVideo > Self.audioSearchLimit { return true }
             }
         }
+        // The file ends in the block the span starts in.
+        if !belongs { for held in block { try sink.accept(held) } }
         return true
     }
 
@@ -852,6 +899,7 @@ actor MediaDemuxer {
             }
             timeFromThePacketBefore(packet)
             timeFromTheFrameBefore(packet)
+            timeFromThePictureHeader(packet)
             if let subtitleLines, textSubtitles.contains(Int(packet.pointee.stream_index)), let line = demuxed(packet) {
                 subtitleLines.take(line)
             }
@@ -926,6 +974,16 @@ actor MediaDemuxer {
         timedAudioEnds[stream] = timed == Self.noTime || length <= 0 ? nil : timed + length
     }
 
+    private func timeFromThePictureHeader(_ packet: UnsafeMutablePointer<AVPacket>) {
+        guard Int(packet.pointee.stream_index) == videoStream, realVideoShowTimes != nil, let data = packet.pointee.data else {
+            return
+        }
+        let stamped = packet.pointee.pts == Self.noTime ? nil : packet.pointee.pts
+        let shown = realVideoShowTimes?.showTime(
+            of: UnsafeBufferPointer(start: data, count: Int(packet.pointee.size)), stamped: stamped)
+        packet.pointee.pts = shown ?? Self.noTime
+    }
+
     /// For video timed by picture order, a time some picture shows at: the one that shows in
     /// this packet's turn, or the one stored with it. A keyframe's is its own, what it is listed
     /// at and a span is cut at.
@@ -989,6 +1047,12 @@ actor MediaDemuxer {
     }
 
     private func seek(to keyframe: IndexedKeyframe, warmUp: Int64 = 0) throws {
+        // A reader opened again is at the file's first packet. The first span starts there,
+        // with the audio stored ahead of its keyframe.
+        if container.keepsItsPlaceAcrossASeek, keyframe == listed?.first {
+            forgetWhatTheLastReadCameTo()
+            return try reopen()
+        }
         switch container.seek {
         case .byte: try seek(toByte: keyframe.position)
         case .time:
@@ -1002,18 +1066,59 @@ actor MediaDemuxer {
         }
     }
 
+    /// Puts a read at the last place the file's index lists for `stream` at or before `time`,
+    /// or at the first it lists. False, with the read put nowhere, for a stream the index
+    /// leaves out.
+    private func seek(toIndexed stream: Int, atOrBefore time: Int64) throws -> Bool {
+        forgetWhatTheLastReadCameTo()
+        // A reader opened again holds the file's own index alone: none of the places an
+        // earlier read came by.
+        try reopen()
+        let stored = context.pointee.streams[stream]
+        let tick = time == .min ? Int64.min : av_rescale_q(time, Self.nanoseconds, timeBase(of: stream))
+        let place = max(av_index_search_timestamp(stored, tick, AVSEEK_FLAG_BACKWARD), 0)
+        guard let entry = avformat_index_get_entry(stored, place)?.pointee.timestamp else { return false }
+        try check(av_seek_frame(context, Int32(stream), entry, AVSEEK_FLAG_BACKWARD))
+        return true
+    }
+
+    /// Opens the file again, so the next read starts from a reader that has read nothing. The
+    /// header and the index are in the blocks the first open left.
+    private func reopen() throws {
+        let io = context.pointee.pb
+        guard let allocated = avformat_alloc_context() else { throw OpenFailure.outOfMemory }
+        allocated.pointee.pb = io
+        // On failure avformat_open_input frees the context it was given.
+        var opened: UnsafeMutablePointer<AVFormatContext>? = allocated
+        _ = avio_seek(io, 0, SEEK_SET)
+        try check(avformat_open_input(&opened, nil, context.pointee.iformat, nil))
+        guard let opened else { throw OpenFailure.outOfMemory }
+        var closed: UnsafeMutablePointer<AVFormatContext>? = context
+        avformat_close_input(&closed)
+        context = opened
+    }
+
     private func seek(toVideoTick tick: Int64) throws {
+        try seek(toTick: tick, of: videoStream)
+    }
+
+    private func seek(toTick tick: Int64, of stream: Int) throws {
+        forgetWhatTheLastReadCameTo()
+        if container.keepsItsPlaceAcrossASeek { try reopen() }
+        try check(av_seek_frame(context, Int32(stream), tick, AVSEEK_FLAG_BACKWARD))
+    }
+
+    private func forgetWhatTheLastReadCameTo() {
         packetEnds = [:]
         timedAudioEnds = [:]
-        try check(av_seek_frame(context, Int32(videoStream), tick, AVSEEK_FLAG_BACKWARD))
+        realVideoShowTimes = makeRealVideoShowTimes()
     }
 
     /// Reading on from a byte seek in Matroska relies on FFmpegBuild's matroska-byte-seek-done
     /// patch. A seek by time in Matroska would make libavformat drop what precedes the keyframe
     /// it lands on.
     private func seek(toByte position: Int64) throws {
-        packetEnds = [:]
-        timedAudioEnds = [:]
+        forgetWhatTheLastReadCameTo()
         try check(av_seek_frame(context, -1, position, AVSEEK_FLAG_BYTE))
     }
 

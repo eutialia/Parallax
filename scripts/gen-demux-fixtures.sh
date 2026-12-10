@@ -869,6 +869,97 @@ numbered numbered-h264-dts-flat-show-times.mp4 12 -c:v libx264 -preset veryfast 
 numbered numbered-mpeg4-b.asf 12 -c:v mpeg4 -bf 2 -flags +cgop -g 48 -sc_threshold 1000000000 -b:v 200k -c:a wmav2 -b:a 32k -ac 2
 # WMV with WMA is what an ASF holds.
 numbered numbered-wmv2.asf 12 -c:v wmv2 -g 48 -sc_threshold 0 -b:v 100k -c:a wmav2 -b:a 32k -ac 2
+# RealVideo 2 and AC-3 in RealMedia, then laid out as RealProducer lays a file out. ffmpeg's
+# muxer gives each picture a packet of its own and writes no index. A real file packs small
+# pictures into one packet, which leaves libavformat's reader inside a packet when a read stops,
+# and ends with an index of each stream: the video's keyframes, and the places a read of the
+# audio can start. RealVideo 2 takes sizes that are multiples of four.
+numbered numbered-rv20.rm 12 -vf pad=160:92 -c:v rv20 -g 48 -sc_threshold 0 -qscale:v 1 -mbd rd -c:a ac3 -b:a 64k -ac 2
+python3 - "$OUT/numbered-rv20.rm" "$OUT/numbered-rv20-audio-ahead.rm" <<'PYTHON'
+import struct, sys
+
+path = sys.argv[1]
+data = open(path, "rb").read()
+chunks, at = {}, 0
+while at + 8 <= len(data):
+    tag, size = data[at:at + 4], struct.unpack(">I", data[at + 4:at + 8])[0]
+    chunks.setdefault(tag, []).append(at)
+    if tag == b"DATA":
+        break
+    at += size
+streams = {struct.unpack(">H", data[m + 10:m + 12])[0]: b"video/" in data[m:m + 120] for m in chunks[b"MDPR"]}
+video = next(number for number, is_video in streams.items() if is_video)
+start = chunks[b"DATA"][0]
+
+packets, at = [], start + 18
+while at + 12 <= len(data):
+    _, length, stream, time, _, flags = struct.unpack(">HHHIBB", data[at:at + 12])
+    packets.append((stream, time, flags, data[at + 12:at + length]))
+    at += length
+
+def number(value):
+    return struct.pack(">H", value | 0x4000) if value < 0x4000 else struct.pack(">I", value)
+
+# A picture that shares its packet: no sequence byte, then its length, its own time and its
+# number. Alone in a packet it has a sequence byte, and its length twice.
+def shared(time, payload):
+    at = 2
+    for _ in range(2):
+        at += 2 if payload[at] & 0x40 else 4
+    return bytes([0xC0]) + number(len(payload) - at - 1) + number(time) + payload[at:]
+
+def packet(stream, time, flags, payload):
+    return struct.pack(">HHHIBB", 0, 12 + len(payload), stream, time, 0, flags) + payload
+
+# The file with its pictures three to a packet, a keyframe the first of its packet, so a read
+# that ends at a keyframe ends inside a packet. Audio stored between the three goes ahead of
+# them. The index lists each of `listed`: the video's keyframes, and every sixteenth packet of
+# another stream.
+def laid_out(packets, listed):
+    body, index, held, audio_packets = b"", {stream: [] for stream in listed}, [], 0
+    def flush():
+        nonlocal body, held
+        if held:
+            time, flags, _ = held[0]
+            if flags & 2:
+                index[video].append((time, start + 18 + len(body)))
+            body += packet(video, time, flags, b"".join(shared(time, payload) for time, _, payload in held))
+            held = []
+    for stream, time, flags, payload in packets:
+        if stream == video:
+            if flags & 2 or len(held) == 3:
+                flush()
+            held.append((time, flags, payload))
+            continue
+        if stream in index and audio_packets % 16 == 0:
+            index[stream].append((time, start + 18 + len(body)))
+        audio_packets += 1
+        body += packet(stream, time, flags, payload)
+    flush()
+
+    at, count = 0, 0
+    while at < len(body):
+        at += struct.unpack(">H", body[at + 2:at + 4])[0]
+        count += 1
+    head = bytearray(data[:start])
+    prop = chunks[b"PROP"][0]
+    head[prop + 26:prop + 30] = struct.pack(">I", count)
+    head[prop + 38:prop + 42] = struct.pack(">I", start + 18 + len(body))
+    out = bytes(head) + struct.pack(">4sIHII", b"DATA", 18 + len(body), 0, count, 0) + body
+    # Each index gives the place of the next, and the last gives none.
+    for place, stream in enumerate(listed):
+        size = 20 + 14 * len(index[stream])
+        following = len(out) + size if place + 1 < len(listed) else 0
+        out += struct.pack(">4sIHIHI", b"INDX", size, 0, len(index[stream]), stream, following)
+        out += b"".join(struct.pack(">HIII", 0, time, position, 0) for time, position in index[stream])
+    return out
+
+open(path, "wb").write(laid_out(packets, sorted(streams)))
+# The same file from a writer that lists only the keyframes and stores the audio 2.5 s ahead of
+# the pictures it plays with, more than the 2 s between keyframes.
+ahead = sorted(packets, key=lambda p: p[1] if p[0] == video else p[1] - 2500)
+open(sys.argv[2], "wb").write(laid_out(ahead, [video]))
+PYTHON
 # Audio a recorder started 0.3 s after the picture, in codecs the bridge copies: pictures 0 to 7
 # come before the first sound.
 late_audio() {
