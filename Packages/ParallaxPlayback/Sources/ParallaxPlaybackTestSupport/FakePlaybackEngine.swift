@@ -287,6 +287,10 @@ public final class FakePlaybackEngine: PlaybackEngine {
     /// Lift `call`'s gate and resume everything parked on it. Later calls pass straight through.
     public func release(_ call: ParkedCall) { gates[call]!.release() }
 
+    /// Lets the caller parked longest on `call`'s gate through, and keeps the gate held for the
+    /// rest: an older seek coming back while a newer one is still inside the engine.
+    public func releaseOldest(_ call: ParkedCall) { gates[call]!.releaseOldest() }
+
     /// Number of states handed to the consumer. Unlike `settle()` this counts DELIVERY, not
     /// processing, so it is the barrier that still works for a subscription the view model
     /// has already cancelled — a cancelled `for await` never comes back for another element,
@@ -363,6 +367,11 @@ private final class ParkingGate: Sendable {
     /// The callers suspended here now: `waitUntil`-friendly proof that the interleaving under
     /// test really happened, rather than a guess about scheduling.
     var parkedCount: Int { state.withLock { $0.parked.count } }
+
+    func releaseOldest() {
+        let oldest = state.withLock { $0.parked.isEmpty ? nil : $0.parked.removeFirst() }
+        oldest?.resume()
+    }
 
     func release() {
         let due = state.withLock { s -> [CheckedContinuation<Void, Never>] in

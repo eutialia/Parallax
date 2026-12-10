@@ -1858,6 +1858,7 @@ public final class PlayerViewModel {
         // screen with them. (`stop()` clears it as well, but `runPlayer` only runs that at the
         // END of the dismissal.)
         flight = nil
+        stall.clear()
         isHoldingStillFrame = false
         // A transport command armed just before the fence is still pending its hop to the
         // engine; `setPlaying`'s guard only covers commands that arrive after. The task
@@ -2600,9 +2601,11 @@ public final class PlayerViewModel {
         // played, and the crossing would launch from a dot that has been sitting at the real A
         // all along. A fresh id supersedes whatever was in flight: the bar drops the old span on
         // an integer compare, with no tolerance to get wrong.
-        flight = SeekFlight(id: nextFlightID(), played: concretePosition,
+        let committed = nextFlightID()
+        flight = SeekFlight(id: committed, played: concretePosition,
                             requested: target, progress: .committed)
         armSeekHoldWatchdog()
+        stall.arm()
         lastPosition = target
         currentPosition = target
         // Now Playing extrapolates its clock from the last write, and a commit merged into a
@@ -2611,6 +2614,10 @@ public final class PlayerViewModel {
         showOnLockScreen(position: target, duration: currentDuration, playing: desiredPlaying)
         let holdOwner = scrubHoldOwner
         let mergedIntoReload = await seek(to: target)
+        // The engine's seek returned inside the debounce, so there was no wait to show. A
+        // playing engine publishes nothing as it lands: its next beat is a tick up to half a
+        // second away, and waiting for that one would raise the scrim over a moving picture.
+        if !mergedIntoReload, flight?.id == committed { stall.cancelPending() }
         // The head of the trail. Everything downstream (the session transition, that session's
         // first live beat) is only readable against the commit that asked for it: where the
         // user went, whether it waits on a reload, and what transport it owes them back.
@@ -3198,6 +3205,14 @@ public final class PlayerViewModel {
         }
     }
 
+    /// Whether a playing or paused beat takes the buffering scrim down. A beat from before a
+    /// seek the player still holds does not: the picture it reports is the one the seek is
+    /// leaving, and the bar is still drawing the jump. A reloaded stream's first frame always
+    /// does, since the wait it ends was the old stream's.
+    private func clearsStall(_ provenance: PositionProvenance, firstAfterReload: Bool) -> Bool {
+        firstAfterReload || provenance != .stale || seekHold == nil
+    }
+
     /// The shared half of the two LIVE beats: a beat that proves the surface is rendering,
     /// playing or not. Releases the held frame, and decides whether the surface may leave
     /// `.loading` — `.playing` always may (frames are moving), a `.paused` beat only when it is
@@ -3321,13 +3336,13 @@ public final class PlayerViewModel {
                 }
             }
         case .playing(let position, let duration, let buffered, let provenance):
-            noteLiveBeat(framesMoving: true)
+            let firstAfterReload = noteLiveBeat(framesMoving: true)
             // First `.playing` beat of this session: land the startup metric and the open's
             // record, consuming the stopwatch so a later `.playing` (resume-from-pause,
             // post-stall) never overwrites them. A no-op when this beat isn't the first.
             diagnostics.notePlaying()
             isPlaying = true
-            stall.clear()
+            if clearsStall(provenance, firstAfterReload: firstAfterReload) { stall.clear() }
             publish(position: position, provenance: provenance)
             applyDuration(duration)
             bufferedTo = buffered
@@ -3344,7 +3359,7 @@ public final class PlayerViewModel {
             // glyph reads `desiredPlaying`.
             let firstAfterReload = noteLiveBeat(framesMoving: false)
             isPlaying = false
-            stall.clear()
+            if clearsStall(provenance, firstAfterReload: firstAfterReload) { stall.clear() }
             publish(position: position, provenance: provenance)
             applyDuration(duration)
             bufferedTo = buffered

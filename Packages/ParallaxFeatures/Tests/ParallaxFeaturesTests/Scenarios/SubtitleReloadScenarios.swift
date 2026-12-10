@@ -200,6 +200,27 @@ struct SubtitleReloadScenarios {
         #expect(den.subtitleRequests.map(\.afterPlaybackRequests) == [3])
     }
 
+    @Test("a seek made during a reload leaves no Buffering scrim when the new stream's first frame lifts the cover, though that frame is from before the seek resolves")
+    func aSeekDuringAReloadLeavesNoScrim() async throws {
+        let (den, world, player) = try await openRan(frenchUp: false)
+        await player.selectSubtitleTrack(try subtitle("English", of: player))
+        try await world.streamPlays(at: .seconds(600), of: .seconds(162 * 60))
+        let french = try subtitle("French", of: player)
+        let picking = try await reloading(den, world) { await player.selectSubtitleTrack(french) }
+        await player.commitSeek(to: .seconds(4200))
+        try await world.clock.waitForSleep(dueIn: .milliseconds(400))
+        world.clock.advance(by: .milliseconds(400))
+        try await world.until { player.isStalled }
+        den.releaseResponses()
+        await picking.value
+
+        world.engine.push(.playing(4200, duration: .seconds(162 * 60), provenance: .stale))
+        try await world.engine.settle()
+
+        #expect(player.phase == .playing)
+        #expect(!player.showsStallScrim)
+    }
+
     @Test("a reload that fails with another pick waiting puts back the subtitle from before the first pick, on the menu and on screen")
     func aFailedRunRestoresTheSubtitleFromBeforeIt() async throws {
         let (den, world, player) = try await openRan(frenchUp: true)

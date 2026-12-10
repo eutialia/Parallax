@@ -50,6 +50,16 @@ struct HeatAtTenMinutes {
         try await engine.settle()
     }
 
+    /// Commits a seek and returns once it is parked inside the engine, as a seek is until
+    /// AVPlayer finishes it. `engine.release(.seek)` lets it come back.
+    func commitsASeekTheEngineHolds(to seconds: Double) async throws -> Task<Void, Never> {
+        engine.hold(.seek)
+        let parked = engine.parkedCount(.seek)
+        let commit = Task { await player.commitSeek(to: .seconds(seconds)) }
+        try await world.until { () async in engine.parkedCount(.seek) == parked + 1 }
+        return commit
+    }
+
     /// Where the bar's playhead is, in seconds.
     var bar: Double { CMTimeGetSeconds(player.currentPosition) }
 
