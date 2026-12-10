@@ -54,6 +54,29 @@ public final class TestClock: Clock, Sendable {
         let continuation: CheckedContinuation<Void, Never>
     }
 
+    /// The key is a hash of the task's address, so an entry holds the task's allocation: a woken task that
+    /// ended would otherwise hand its wake time to the next task allocated there.
+    private struct Wake {
+        let firedAt: Instant
+        let task: TaskAllocation
+    }
+
+    /// Keeps the current task's allocation from being reused until this is released. Release it
+    /// outside `state`'s lock: freeing a task runs the deinits of what it captured, and one of
+    /// those may cancel a sleep, which takes the lock.
+    private final class TaskAllocation: @unchecked Sendable {
+        private final class Object {}
+        private let task: Unmanaged<Object>
+
+        init?() {
+            let task = withUnsafeCurrentTask { $0.map { unsafeBitCast($0, to: Unmanaged<Object>.self) } }
+            guard let task else { return nil }
+            self.task = task.retain()
+        }
+
+        deinit { task.release() }
+    }
+
     private struct State {
         var now = Instant(offset: .zero)
         var nextID = 0
@@ -66,7 +89,7 @@ public final class TestClock: Clock, Sendable {
         /// until it sleeps again, so a periodic sleep re-queues from its own deadline rather than
         /// from wherever the advance stopped, and fires once per deadline the advance crossed. Keyed by
         /// the task's hash: `UnsafeCurrentTask` itself is not `Sendable`.
-        var wokenAt: [Int: Instant] = [:]
+        var wokenAt: [Int: Wake] = [:]
 
         mutating func takeSatisfiedWaiters() -> [CheckedContinuation<Void, Never>] {
             let parked = Set(sleepers.values.map(\.deadline))
@@ -82,7 +105,7 @@ public final class TestClock: Clock, Sendable {
 
     public var now: Instant {
         let task = withUnsafeCurrentTask { $0?.hashValue }
-        return state.withLock { state in task.flatMap { state.wokenAt[$0] } ?? state.now }
+        return state.withLock { state in task.flatMap { state.wokenAt[$0]?.firedAt } ?? state.now }
     }
 
     public var minimumResolution: Duration { .zero }
@@ -96,14 +119,15 @@ public final class TestClock: Clock, Sendable {
         let firedAt = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Instant, any Error>) in
                 enum Arrival { case cancelled, due(Instant), parked([CheckedContinuation<Void, Never>]) }
-                let arrival = state.withLock { state -> Arrival in
-                    let seen = task.flatMap { state.wokenAt[$0] } ?? state.now
-                    if let task { state.wokenAt[task] = nil }
-                    if state.cancelledBeforeParking.remove(id) != nil { return .cancelled }
-                    if deadline <= state.now { return .due(max(deadline, seen)) }
+                let (arrival, wake) = state.withLock { state -> (Arrival, Wake?) in
+                    let wake = task.flatMap { state.wokenAt.removeValue(forKey: $0) }
+                    let seen = wake?.firedAt ?? state.now
+                    if state.cancelledBeforeParking.remove(id) != nil { return (.cancelled, wake) }
+                    if deadline <= state.now { return (.due(max(deadline, seen)), wake) }
                     state.sleepers[id] = Sleeper(deadline: deadline, continuation: continuation)
-                    return .parked(state.takeSatisfiedWaiters())
+                    return (.parked(state.takeSatisfiedWaiters()), wake)
                 }
+                _ = consume wake
                 switch arrival {
                 case .cancelled:
                     continuation.resume(throwing: CancellationError())
@@ -123,14 +147,18 @@ public final class TestClock: Clock, Sendable {
             }
             parked?.resume(throwing: CancellationError())
         }
-        if let task { state.withLock { $0.wokenAt[task] = firedAt } }
+        if let task, let allocation = TaskAllocation() {
+            let replaced = state.withLock { $0.wokenAt.updateValue(Wake(firedAt: firedAt, task: allocation), forKey: task) }
+            _ = consume replaced
+        }
     }
 
     /// Moves `now` forward and wakes every sleep whose deadline it reached, earliest first. A woken
     /// task that sleeps again computes its next deadline from the one it fired at, so a periodic
     /// sleep fires once for every deadline the advance crossed.
     public func advance(by duration: Duration) {
-        let due = state.withLock { state in
+        let (due, wakes) = state.withLock { state in
+            let wakes = state.wokenAt
             state.wokenAt.removeAll()
             state.now = state.now.advanced(by: duration)
             let now = state.now
@@ -138,8 +166,9 @@ public final class TestClock: Clock, Sendable {
                 .filter { $0.value.deadline <= now }
                 .sorted { $0.value.deadline < $1.value.deadline }
             due.forEach { state.sleepers.removeValue(forKey: $0.key) }
-            return due.map(\.value)
+            return (due.map(\.value), wakes)
         }
+        _ = consume wakes
         due.forEach { $0.continuation.resume(returning: $0.deadline) }
     }
 
