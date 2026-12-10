@@ -90,8 +90,10 @@ struct PlayedFile {
         }
     }
 
-    func framesShown(from seconds: Double? = nil, for duration: Duration) async -> [ShownFrame] {
-        await ready.framesShown(from: seconds, for: duration)
+    func framesShown(
+        from seconds: Double? = nil, for duration: Duration, until isLast: (ShownFrame) -> Bool = { _ in false }
+    ) async -> [ShownFrame] {
+        await ready.framesShown(from: seconds, for: duration, until: isLast)
     }
 
     func stop() async {
