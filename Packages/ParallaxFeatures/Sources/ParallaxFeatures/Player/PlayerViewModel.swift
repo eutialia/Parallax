@@ -658,11 +658,25 @@ public final class PlayerViewModel {
     /// gesture owns the hold, and a commit made under an older one leaves it alone.
     private var scrubHoldOwner: UInt64 = 0
 
-    /// What the engine should be doing right now: the user's intent, minus any hold. The one
-    /// derived quantity behind every transport command, which makes the invariant stateable —
-    /// with no hold active and no command in flight, the engine's transport equals
-    /// `desiredPlaying` — and unviolatable, because there is nothing left to replay.
-    private var engineShouldPlay: Bool { desiredPlaying && !isHoldingStillFrame }
+    /// False while the player is still arriving on screen. A stream that is ready sooner stays
+    /// paused under the loading cover: started then, the picture would run on a surface that is
+    /// still moving.
+    private var presentationHasSettled = false
+
+    /// The player has finished arriving on screen, so whatever was held for it starts.
+    func presentationSettled() {
+        presentationHasSettled = true
+        guard engineShouldPlay else { return }
+        diagnostics.armStartupClock()
+        commandTransport(true)
+    }
+
+    /// What the engine should be doing right now: the user's intent, minus any hold, once the
+    /// player has arrived. The one derived quantity behind every transport command, which makes
+    /// the invariant stateable — with no hold active and no command in flight, the engine's
+    /// transport equals `desiredPlaying` — and unviolatable, because there is nothing left to
+    /// replay.
+    private var engineShouldPlay: Bool { desiredPlaying && !isHoldingStillFrame && presentationHasSettled }
 
     /// Freeze the picture under a scrub preview: the iOS drag's finger-down, the tvOS reducer
     /// entering `.swipeScrub`.
@@ -1795,14 +1809,16 @@ public final class PlayerViewModel {
             await reporter.stopEncodingIfNeeded()
             throw error
         }
-        // Stopwatch anchor: recorded at dispatch with the engine that will play, consumed by this
-        // session's first `.playing` beat in `handle(_:)` — see `startupMillis`.
-        diagnostics.armStartupClock()
         if isFreshSession { desiredPlaying = true }
         // Starting a stream supersedes any transport command still queued on the channel: a
         // pause armed before this load must not land on the engine it is about to start.
         transportTask?.cancel()
-        await engine.play()
+        if presentationHasSettled {
+            // Stopwatch anchor: recorded at dispatch with the engine that will play, consumed by
+            // this session's first `.playing` beat in `handle(_:)` — see `startupMillis`.
+            diagnostics.armStartupClock()
+            await engine.play()
+        }
         // A freshly-built engine starts at 1.0×, so the chosen speed is applied again.
         // Guarded on identity: a stop can interleave and tear this engine down while the
         // await above was suspended, and setRate must not reach a torn-down engine.

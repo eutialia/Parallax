@@ -381,26 +381,44 @@ final class AppWorld {
     /// The engine the player is driving: the last one the app built.
     var engine: FakePlaybackEngine { engines.live }
 
-    /// Mounts the player for the presenter's request, as the root host does, and waits until the
-    /// engine it built has been told to play. The host unmounts the player, ending its `.task`,
+    /// Mounts the player for the presenter's request, as the root host does, lands its slide-in,
+    /// and waits until the engine it built has been told to play. The host unmounts the player, ending its `.task`,
     /// once the presenter no longer shows that request, whoever dismissed it.
     @discardableResult
     func openPlayer(sourceLocation: SourceLocation = #_sourceLocation) async throws -> PlayerViewModel {
         let built = engines.count
         try mountPlayer(sourceLocation: sourceLocation)
+        playerSlidesIn()
         try await until({ self.engines.count > built && self.engine.calls.contains("play") }, sourceLocation: sourceLocation)
         return try #require(player, sourceLocation: sourceLocation)
     }
 
-    /// Mounts the player as `openPlayer` does, for an open that never reaches an engine, and
-    /// waits until it shows its error.
+    /// Mounts the player as `openPlayer` does and leaves its slide-in in flight, waiting until
+    /// the engine it built has opened the stream and the player means to play it.
+    @discardableResult
+    func openPlayerMidSlide(sourceLocation: SourceLocation = #_sourceLocation) async throws -> PlayerViewModel {
+        let built = engines.count
+        try mountPlayer(sourceLocation: sourceLocation)
+        try await until({ self.engines.count > built && self.player?.desiredPlaying == true }, sourceLocation: sourceLocation)
+        return try #require(player, sourceLocation: sourceLocation)
+    }
+
+    /// Mounts the player and lands its slide-in as `openPlayer` does, for an open that never
+    /// reaches an engine, and waits until it shows its error.
     @discardableResult
     func openPlayerToItsError(sourceLocation: SourceLocation = #_sourceLocation) async throws -> PlayerViewModel {
         try mountPlayer(sourceLocation: sourceLocation)
+        playerSlidesIn()
         try await until({
             if case .failed = self.player?.phase { true } else { false }
         }, sourceLocation: sourceLocation)
         return try #require(player, sourceLocation: sourceLocation)
+    }
+
+    /// The host's slide-in for the presented player lands.
+    func playerSlidesIn() {
+        guard let request = app.playback.request else { return }
+        app.playback.presentationSettled(for: request.id)
     }
 
     private func mountPlayer(sourceLocation: SourceLocation) throws {

@@ -1,5 +1,6 @@
 #if !os(tvOS)
 import SwiftUI
+import ParallaxFeatures
 
 /// Interactive drag-to-dismiss for the full-screen player — the touch analog of the
 /// top bar's down-chevron Close, with the system-sheet / library-detail feel: a downward
@@ -37,10 +38,11 @@ struct PlayerPullToDismiss: ViewModifier {
     static let coordinateSpace = "playerPullToDismiss"
 
     /// Host-owned travel state the finger drives 1:1 (`PlayerPresentationHost`
-    /// animates the same value for present/dismiss). Engagement is gated on
-    /// `isSettled`: a drag's travel is the finger's absolute translation, so
-    /// grabbing a surface still mid-present-spring would teleport it.
+    /// animates the same value for present/dismiss).
     var presentation: PlayerPresentation
+    /// Engagement waits for `isPresentationSettled`: a drag's travel is the finger's absolute
+    /// translation, so grabbing a surface still mid-present-spring would teleport it.
+    @Environment(PlaybackPresenter.self) private var playback
     var isEnabled: Bool
     /// Whether exclusion zones apply — false while the chrome is hidden (the
     /// bar still REPORTS its frame then, since the HUD stays mounted at
@@ -143,7 +145,7 @@ struct PlayerPullToDismiss: ViewModifier {
         DragGesture(minimumDistance: 24, coordinateSpace: .named(Self.coordinateSpace))
             .updating($isLivePull) { _, live, _ in live = true }
             .onChanged { value in
-                guard isEnabled, presentation.isSettled else { return }
+                guard isEnabled, playback.isPresentationSettled else { return }
                 if !isTracking {
                     // ENGAGE only for a clearly vertical, downward drag — sideways swipes
                     // stay free for future gestures, and a horizontal scrub can never start

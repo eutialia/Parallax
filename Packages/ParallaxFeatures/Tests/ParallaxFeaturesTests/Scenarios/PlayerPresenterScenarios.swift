@@ -49,6 +49,132 @@ struct PlayerPresenterScenarios {
         #expect(den.playbackReports.filter { $0.kind == .stopped }.count == 1)
     }
 
+    @Test("a film ready before the player has slid in stays on the loading screen and starts when the slide lands")
+    func aFilmReadyMidSlideStartsWhenTheSlideLands() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", minutes: 170)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayerMidSlide()
+
+        try await world.streamIsReady(duration: Self.runtime)
+
+        #expect(!world.engine.calls.contains("play"))
+        #expect(player.phase == .loading)
+        #expect(player.showsLoadingScrim)
+        #expect(!world.app.playback.isPresentationSettled)
+        world.playerSlidesIn()
+        try await world.until { world.engine.calls.contains("play") }
+        #expect(world.app.playback.isPresentationSettled)
+        try await world.closesPlayer()
+        #expect(!world.app.playback.isPresentationSettled)
+    }
+
+    @Test("a play command while the player is still sliding in starts nothing until the slide lands")
+    func aPlayCommandMidSlideWaitsForTheSlide() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", minutes: 170)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayerMidSlide()
+        try await world.streamIsReady(duration: Self.runtime)
+
+        player.setPlaying(true)
+
+        try await world.until { world.engine.calls.contains("pause") }
+        #expect(!world.engine.calls.contains("play"))
+        world.playerSlidesIn()
+        try await world.until { world.engine.calls.contains("play") }
+    }
+
+    @Test("the next episode I skip to while the player is still sliding in starts when the slide lands")
+    func aSkipMidSlideStartsWhenTheSlideLands() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Severance S1E1", on: den)
+        let player = try await world.openPlayerMidSlide()
+        try await world.until { player.nextEpisode?.name == "Severance S1E2" }
+
+        try await world.ends(Task { await player.playNextEpisode() })
+
+        #expect(player.title == "2. Severance S1E2")
+        #expect(world.engines.engines.allSatisfy { !$0.calls.contains("play") })
+        world.playerSlidesIn()
+        try await world.until { world.engine.calls.contains("play") }
+        #expect(world.engines.count == 2)
+        #expect(world.engines.first?.calls.contains("play") == false)
+    }
+
+    @Test("a film whose slide-in lands while its stream is still opening starts as soon as the stream opens")
+    func aSlideLandingMidOpenStartsTheFilmOnceItOpens() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", minutes: 170)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        world.engines.holdsLoads = true
+        try await world.play("Heat", on: den)
+        let request = try #require(world.app.playback.request)
+        let app = world.app
+        let mounted = Task { await app.runPlayer(for: request) { _ in } }
+        defer { mounted.cancel() }
+        try await world.until { () async -> Bool in world.engines.count == 1 && world.engine.hasParked(.load) }
+
+        world.playerSlidesIn()
+        try await world.ends(Task {})
+        try await world.ends(Task {})
+        world.engine.release(.load)
+
+        try await world.until { world.engine.calls.contains("play") }
+        #expect(world.engine.calls.filter { $0 == "play" || $0 == "pause" } == ["play"])
+    }
+
+    @Test("the startup time of a film held for the slide-in counts from the landing, and a landing reported twice changes nothing")
+    func aHeldFilmsStartupCountsFromTheLanding() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", minutes: 170)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayerMidSlide()
+        world.clock.advance(by: .milliseconds(400))
+
+        world.playerSlidesIn()
+        try await world.until { world.engine.calls.contains("play") }
+        world.clock.advance(by: .milliseconds(60))
+        world.playerSlidesIn()
+        world.clock.advance(by: .milliseconds(40))
+        try await world.streamPlays(at: .zero, of: Self.runtime)
+
+        #expect(player.startupMillis == 100)
+        #expect(world.engine.calls.filter { $0 == "play" }.count == 1)
+    }
+
+    /// A dismissal retargets the slide-in's spring, whose landing is still reported afterwards,
+    /// and the next pick is already up by then when the app was away in between.
+    @Test("a player closed while it is still sliding in never starts its film, and its late landing does not start the next pick")
+    func aPlayerClosedMidSlideNeverStarts() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 170)
+            .movie("Ran", in: "Films", minutes: 162)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        try await world.openPlayerMidSlide()
+        try await world.streamIsReady(duration: Self.runtime)
+        let closed = world.engine
+        let request = try #require(world.app.playback.request)
+
+        try await world.closesPlayer()
+
+        #expect(!closed.calls.contains("play"))
+        try await world.clock.waitForSleep(dueIn: .milliseconds(600))
+        world.clock.advance(by: .milliseconds(600))
+        try await world.until { !world.app.playback.isPlayerPresent }
+        try await world.play("Ran", on: den)
+        try await world.openPlayerMidSlide()
+        world.app.playback.presentationSettled(for: request.id)
+        try await world.streamIsReady(duration: .seconds(162 * 60))
+        #expect(!world.engine.calls.contains("play"))
+        #expect(!world.app.playback.isPresentationSettled)
+        world.playerSlidesIn()
+        try await world.until { world.engine.calls.contains("play") }
+        #expect(den.playbackRequests.map(\.item) == ["Heat", "Ran"])
+    }
+
     @Test("a film tapped while another one plays opens nothing, then or after the player closes")
     func aTapWhileAFilmPlaysIsDropped() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
@@ -156,6 +282,7 @@ struct PlayerPresenterScenarios {
         let app = world.app
         let mounted = Task { await app.runPlayer(for: request) { shown.player = $0 } }
         defer { mounted.cancel() }
+        world.playerSlidesIn()
         try await world.until { den.heldResponseCount == 1 && shown.player?.nextEpisode?.name == "Severance S1E2" }
         let player = try #require(shown.player)
         world.audioSession.deactivation.arm()

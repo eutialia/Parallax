@@ -20,10 +20,6 @@ final class PlayerPresentation {
     /// feel), not the old pull-straight-down rubber band. ONE value every motion writes
     /// (present spring, Close/commit slide, the drag), so every hand-off is continuous.
     var offset: CGSize = .zero
-    /// True once the present spring has landed. Gates the pull gesture: a drag's offset is
-    /// the finger's absolute translation, so engaging while the surface is still mid-flight
-    /// would teleport it to the (small) translation value.
-    var isSettled = false
     /// True while a finger is dragging the surface (and through the spring-back / fly-out
     /// that follows). Surfaced to the HUD as `pullDragging`, where it FREEZES the chrome:
     /// the auto-hide is suspended (so the status-bar inset can't collapse mid-drag) and the
@@ -110,12 +106,10 @@ struct PlayerPresentationHost: View {
                             withAnimation(presentAnimation) {
                                 presentation.offset = .zero
                             } completion: {
-                                // A dismiss that retargeted this spring
-                                // mid-present must not re-arm the pull on a
-                                // surface that's already leaving.
-                                if playback.request != nil {
-                                    presentation.isSettled = true
-                                }
+                                // Arms the pull and lets the video start. The presenter
+                                // ignores the landing of a present a dismiss retargeted, so
+                                // neither reaches a surface that's already leaving.
+                                playback.presentationSettled(for: request.id)
                             }
                         }
                 }
@@ -140,7 +134,6 @@ struct PlayerPresentationHost: View {
             guard mounted?.id != request.id else { return }
             // Park offscreen in the same commit that mounts; onAppear slides in.
             presentation.offset = CGSize(width: 0, height: height)
-            presentation.isSettled = false
             presentation.isDragging = false
             mounted = request
         } else {
@@ -156,7 +149,6 @@ struct PlayerPresentationHost: View {
             // clearing the portrait height when the player was landscape). Every unmount
             // passes through here: a server switch dismisses through the presenter too.
             OrientationController.shared.endPlayerPresentation()
-            presentation.isSettled = false
             // From wherever the surface is — .zero after a Close tap, the finger's
             // drop point after a committed pull (the card slides on out from there,
             // still lifted), the live spring's current value if the present is still
