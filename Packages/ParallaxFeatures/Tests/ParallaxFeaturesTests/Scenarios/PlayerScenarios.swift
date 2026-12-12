@@ -211,6 +211,7 @@ struct PlayerScenarios {
         let app = world.app
         // The root host, which keeps the player mounted until its slide-out has finished.
         let host = Task { await app.runPlayer(for: request) { shown.player = $0 } }
+        world.playerSlidesIn()
         try await world.until { world.engines.count == 1 && world.engine.calls.contains("play") }
         let player = try #require(shown.player)
         try await world.until { player.nextEpisode?.name == "Severance S1E2" }
@@ -293,6 +294,7 @@ struct PlayerScenarios {
         let mounted = Task {
             await app.runPlayer(for: request) { _ in }
         }
+        world.playerSlidesIn()
         try await world.until { world.engines.count == 1 && world.engine.calls.contains("play") }
         try await world.streamPlays(at: .seconds(600), of: .seconds(170 * 60))
 
@@ -631,6 +633,7 @@ struct PlayerScenarios {
         let mounting = Task {
             await app.runPlayer(for: request) { player = $0 }
         }
+        world.playerSlidesIn()
         try await world.until { den.heldResponseCount == 1 && player?.nextEpisode?.name == "Severance S1E2" }
 
         let skipping = Task { await player?.playNextEpisode() }

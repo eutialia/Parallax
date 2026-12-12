@@ -30,6 +30,7 @@ extension AppModel {
         // dismissing itself, a server switch, the debug lab) still fence and end audio instead of
         // playing on through the slide-out. Weak: the presenter outlives every session.
         playback.setExitHandler(for: request.id) { [weak vm] in vm?.beginExit() }
+        playback.whenPresentationSettles(for: request.id) { [weak vm] in vm?.presentationSettled() }
         install(vm)
         switch request.target {
         case .file(let item, let ref, let directoryEntries):

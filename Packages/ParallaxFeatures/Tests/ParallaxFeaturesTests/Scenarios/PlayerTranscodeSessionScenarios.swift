@@ -155,6 +155,7 @@ struct PlayerTranscodeSessionScenarios {
         let request = try #require(world.app.playback.request)
         let app = world.app
         let mounted = Task { await app.runPlayer(for: request) { _ in } }
+        world.playerSlidesIn()
         try await world.until { world.engines.count == 1 && world.engine.calls.contains("play") }
         try await world.streamPlays(at: .seconds(600), of: Self.runtime)
 

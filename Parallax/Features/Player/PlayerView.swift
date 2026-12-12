@@ -13,7 +13,7 @@ struct PlayerView: View {
     @Environment(AppModel.self) private var app
     @Environment(PlaybackPresenter.self) private var playback
     #if !os(tvOS)
-    /// The host's presentation state (travel + settled flag) the pull gesture
+    /// The host's presentation state (the surface's travel) the pull gesture
     /// drives — injected by `PlayerPresentationHost`, the only iOS mount point.
     @Environment(PlayerPresentation.self) private var presentation
     #endif
@@ -109,6 +109,9 @@ struct PlayerView: View {
         .onAppear { OrientationController.shared.beginPlayerPresentation() }
         #endif
         #if os(tvOS)
+        // The system cover reports no end to its present, so the player counts as arrived
+        // when it appears.
+        .onAppear { playback.presentationSettled(for: request.id) }
         .onDisappear { DisplayCriteriaMatcher.clear() }
         // Every exit — Close, Back off the HUD, a finished film — clears the request; hand
         // display-mode selection back to the system as the player leaves.

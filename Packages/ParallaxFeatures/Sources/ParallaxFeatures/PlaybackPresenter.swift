@@ -59,6 +59,32 @@ public final class PlaybackPresenter {
         exitHandler = handler
     }
 
+    /// The presented request, once its player has finished arriving on screen.
+    private var settledRequest: Request.ID?
+
+    /// What the newest session does once its player has arrived (`AppModel.runPlayer` registers
+    /// it). Weak-captured there, so one left behind by a closed player is inert.
+    @ObservationIgnored private var settleHandler: (@MainActor () -> Void)?
+
+    /// True once the presented player has finished arriving on screen: its video may start, and
+    /// the surface can be pulled.
+    public var isPresentationSettled: Bool { settledRequest != nil }
+
+    /// The host's present motion for `requestID` has landed. Counted once, and only for the
+    /// request presented: a present that a dismissal retargeted still reports its landing, by
+    /// then to no player or to the next one's.
+    public func presentationSettled(for requestID: Request.ID) {
+        guard request?.id == requestID, settledRequest != requestID else { return }
+        settledRequest = requestID
+        settleHandler?()
+    }
+
+    /// Runs `handler` once the player for `requestID` has finished arriving, now when it
+    /// already has.
+    func whenPresentationSettles(for requestID: Request.ID, _ handler: @escaping @MainActor () -> Void) {
+        if settledRequest == requestID { handler() } else { settleHandler = handler }
+    }
+
     /// True while the player owns the screen — presented OR still sliding out during the
     /// teardown grace. The iOS overlay leaves the live UI mounted and tappable underneath
     /// for the whole slide-out (see `isTearingDown`), so anything that must stay inert
@@ -143,6 +169,7 @@ public final class PlaybackPresenter {
         // into a session that's already handed off (`beginExit()` is idempotent anyway).
         exitHandler?()
         exitHandler = nil
+        settledRequest = nil
         request = nil
         isTearingDown = true
         Task { [weak self, clock] in
