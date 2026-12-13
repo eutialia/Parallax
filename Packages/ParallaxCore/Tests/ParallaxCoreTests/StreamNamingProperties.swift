@@ -121,6 +121,40 @@ struct StreamNamingProperties {
         }
     }
 
+    /// Titles remuxes give their tracks, each saying only what the track is made of or its language.
+    private static let formatTitles = [
+        "DTS-HD MA 5.1", "DD 5.1", "DD+ 7.1", "Dolby Digital Plus 7.1 Atmos", "AC-3 5.1 @ 640 kbps", "TrueHD 7.1 Atmos",
+        "DTS:X", "E-AC-3", "AAC 2.0", "FLAC 24-bit", "Surround 5.1", "Stereo", "DTS-HD Master Audio / 5.1 / 48 kHz",
+        "dts-es 6.1", "LPCM 2.0", "Dolby TrueHD/Atmos Audio", "5.1", "English", "English DTS 5.1", "DTS 5.1 (eng)",
+        "DD 5.1 - Default",
+    ]
+    private static let tellingTitles = [
+        "Director's Commentary", "Commentary DD 2.0", "Isolated Score", "Theatrical Mix", "日本語吹替", "Signs & Songs - Default",
+    ]
+
+    @Test("an audio track is named by its language, with its title after it only when the title says more than the language and the format; one with no language is named by its title")
+    func audioNames() {
+        var random = SeededGenerator(seed: 0xA7D10)
+        for _ in 0..<Self.runs {
+            let telling = Bool.random(using: &random)
+            let title = Gen.pick(telling ? Self.tellingTitles : Self.formatTitles, &random)
+            let shown = title.hasSuffix(" - Default") ? String(title.dropLast(10)) : title
+
+            #expect(TrackDisplay.audioName(title: title, language: "eng") == (telling ? "English — \(shown)" : "English"), "\(title)")
+            for unsaid in [nil, "", "und"] as [String?] {
+                #expect(TrackDisplay.audioName(title: title, language: unsaid) == shown, "\(title)")
+                #expect(TrackDisplay.audioName(title: Gen.pick([nil, "", "  "], &random), language: unsaid) == nil)
+            }
+            #expect(TrackDisplay.audioName(title: Gen.pick([nil, "", "  "], &random), language: "eng") == "English")
+            let stream = MediaStreamInfo(
+                index: 3, kind: .audio, displayTitle: "English - DTS-HD MA - 5.1", title: title, language: "eng",
+                codec: "dts", channels: 6, isExternal: false, isForced: false, isDefault: false)
+            #expect(stream.menuLabel == TrackDisplay.audioName(title: title, language: "eng"))
+        }
+        #expect(TrackDisplay.audioName(title: "日本語", language: "jpn") == TrackDisplay.languageName("jpn"))
+        #expect(TrackDisplay.audioName(title: "Français DD 5.1", language: "fre") == TrackDisplay.languageName("fre"))
+    }
+
     @Test("a track's detail line is its codec, then its layout or where the subtitle lives; a video track has none")
     func detailLabels() {
         var random = SeededGenerator(seed: 0xDE7A)
