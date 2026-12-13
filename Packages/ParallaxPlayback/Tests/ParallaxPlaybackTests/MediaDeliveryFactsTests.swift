@@ -30,15 +30,18 @@ struct MediaDeliveryFactsTests {
         #expect(facts.bridgedBecause == .container(.mkv))
         #expect(facts.streams == [
             Stream(kind: .video, codec: "h264", handling: .copied),
-            Stream(kind: .audio, codec: "aac", handling: .copied),
-            Stream(kind: .audio, codec: "ac3", handling: .copied),
+            Stream(kind: .audio, codec: "aac", handling: .copied, audio: Stream.Audio(
+                stream: 1, title: nil, language: nil, codec: "aac", profile: "LC", channels: 2)),
+            Stream(kind: .audio, codec: "ac3", handling: .copied, audio: Stream.Audio(
+                stream: 2, title: nil, language: nil, codec: "ac3", profile: nil, channels: 2)),
         ])
     }
 
     @Test("audio AVPlayer does not take in HLS is converted to FLAC")
     func convertedAudio() async throws {
-        #expect(try await facts("numbered-clicks-wma").streams.last
-            == Stream(kind: .audio, codec: "wmav2", handling: .converted(to: "flac")))
+        let audio = try #require(try await facts("numbered-clicks-wma").streams.last)
+        #expect(audio.codec == "wmav2")
+        #expect(audio.handling == .converted(to: "flac"))
     }
 
     @Test("video the device has no decoder for is converted to HEVC")
@@ -49,9 +52,21 @@ struct MediaDeliveryFactsTests {
 
     @Test("an audio track the bridge cannot deliver is listed as left out, after the ones it delivers")
     func leftOutAudio() async throws {
-        #expect(try await facts("aac-and-tta").streams.dropFirst() == [
-            Stream(kind: .audio, codec: "aac", handling: .copied),
-            Stream(kind: .audio, codec: "tta", handling: .leftOut),
+        let audio = Array(try await facts("aac-and-tta").streams.dropFirst())
+        #expect(audio == [
+            Stream(kind: .audio, codec: "aac", handling: .copied, audio: Stream.Audio(
+                stream: 1, title: nil, language: nil, codec: "aac", profile: "LC", channels: 2)),
+            Stream(kind: .audio, codec: "tta", handling: .leftOut, audio: Stream.Audio(
+                stream: 2, title: nil, language: nil, codec: "tta", profile: nil, channels: 2)),
+        ])
+    }
+
+    @Test("each audio track of a bridged file says its place in the file, its language, its codec and profile, its channels and its title")
+    func audioTracksSayWhatTheyAre() async throws {
+        let audio = try await facts("ac3-dts-51").streams.compactMap(\.audio)
+        #expect(audio == [
+            Stream.Audio(stream: 1, title: nil, language: nil, codec: "ac3", profile: nil, channels: 6),
+            Stream.Audio(stream: 2, title: nil, language: nil, codec: "dts", profile: "DTS", channels: 6),
         ])
     }
 

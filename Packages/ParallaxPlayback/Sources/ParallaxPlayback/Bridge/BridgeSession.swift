@@ -21,6 +21,8 @@ struct BridgeSession: MediaResponder {
     let subtitles: [EmbeddedSubtitle]
     let subtitleLines: EmbeddedSubtitleLines
     let emptyStretches: EmptyStretches
+    /// The file's chapters, timed from the first picture.
+    let chapters: [Chapter]
 
     /// Reads the file's headers, keyframe list and opening. Throws a `BridgeRefusal` for a file the
     /// bridge cannot deliver, and the reader's own error when a read fails. With
@@ -38,7 +40,7 @@ struct BridgeSession: MediaResponder {
                 subtitleLines: subtitleLines, emptyStretches: emptyStretches)
             let plan = try await BridgePlan(reading: demuxer, support: support, showsHDR: showsHDR)
             if !plan.omittedAudio.isEmpty {
-                Log.playback.info("bridge: audio left out: \(plan.omittedAudio.joined(separator: ", "), privacy: .public)")
+                Log.playback.info("bridge: audio left out: \(plan.omittedAudio.map(\.parameters.displayName).joined(separator: ", "), privacy: .public)")
             }
             let keyframes = try await demuxer.keyframes()
             return BridgeSession(
@@ -48,7 +50,7 @@ struct BridgeSession: MediaResponder {
                     decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines,
                     emptyStretches: emptyStretches),
                 subtitles: demuxer.streams.compactMap(EmbeddedSubtitle.init), subtitleLines: subtitleLines,
-                emptyStretches: emptyStretches)
+                emptyStretches: emptyStretches, chapters: demuxer.chapters.chapters(from: plan.start))
         } catch let failure
             where failure is MediaDemuxer.OpenFailure || failure is MediaDemuxer.ReadFailure
             || failure is SegmentWriter.Failure {

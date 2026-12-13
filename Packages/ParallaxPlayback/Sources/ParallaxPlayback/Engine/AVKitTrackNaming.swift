@@ -44,6 +44,42 @@ enum AVKitTrackNaming {
         return trimmed
     }
 
+    /// What an asset's audio track is stored as.
+    struct AudioFormat: Equatable {
+        /// The four-character code of the track's format description: 'ac-3'.
+        let subType: UInt32
+        /// Zero when the description does not say.
+        let channels: Int
+    }
+
+    /// The detail line of each audio option, from the asset's audio tracks: "Dolby Digital · 5.1".
+    /// An option does not say which track it is, so option and track pair up by place, and only
+    /// when there are as many of one as of the other and every option names its track's format.
+    /// Nil when they do not pair up: a detail on the wrong track is worse than none.
+    static func audioDetails(of tracks: [AudioFormat], pairedWith optionSubTypes: [[UInt32]]) -> [String?]? {
+        guard !tracks.isEmpty, tracks.count == optionSubTypes.count,
+              zip(tracks, optionSubTypes).allSatisfy({ $1.contains($0.subType) })
+        else { return nil }
+        return tracks.map {
+            TrackDisplay.audioDetail(codec: codecName(ofSubType: $0.subType), channels: $0.channels > 0 ? $0.channels : nil)
+        }
+    }
+
+    /// The codec name `TrackDisplay` knows for a Core Audio format code. The code itself for
+    /// one it has no name for.
+    private static func codecName(ofSubType subType: UInt32) -> String {
+        let code = String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: subType >> $0) }, as: UTF8.self)
+        return switch code {
+        case "aac ", "aach", "aacp", "aacl", "aace": "aac"
+        case "ac-3": "ac3"
+        case "ec-3": "eac3"
+        case ".mp3": "mp3"
+        case ".mp2": "mp2"
+        case "lpcm": "pcm"
+        default: code.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
     /// AVFoundation names an option with no name of its own by its language, and one of
     /// undetermined language by the locale's name for `und` ("Unknown language"); a manifest's
     /// own placeholder reads "Unknown". None of these names the track.

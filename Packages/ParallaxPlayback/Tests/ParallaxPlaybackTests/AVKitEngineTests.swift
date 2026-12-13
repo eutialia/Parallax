@@ -30,6 +30,16 @@ enum AVKitFixtures {
         }
     }
 
+    /// 4 s with a chapter track of three chapters and two audio tracks: AAC in mono, AC-3 in 5.1.
+    static var chapterTrack: URL {
+        get throws {
+            try #require(
+                Bundle.module.url(forResource: "chapter-track", withExtension: "mp4", subdirectory: "Fixtures/demux"),
+                "chapter-track.mp4 fixture missing from the test bundle"
+            )
+        }
+    }
+
     /// An HLS presentation as a Jellyfin transcode serves it: 8 s of video and three WebVTT
     /// renditions, English, a forced-only French and German, in that order, each cue naming its
     /// rendition ("eng", "fra", "deu").
@@ -105,7 +115,7 @@ struct PlaybackEngineStreamContractTests {
         await PlaybackEngineContract.teardownFinishesStream(AVKitEngine(clock: TestClock()))
     }
 
-    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, subtitle options are numbered the same, and it reports the same of itself",
+    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, subtitle options are numbered the same, it reports the same of itself, and a file comes ready with the same chapters and audio details",
           arguments: PlaybackEngineClause.allCases)
     func matchesTheOtherEngine(clause: PlaybackEngineClause) async throws {
         try await PlaybackEngineContract.holds(clause) { AVKitStage() }
@@ -131,6 +141,10 @@ final class AVKitStage: PlaybackEngineStage {
             directory: AVKitFixtures.subtitledStream, withholding: [], until: ResponseGate())
         self.server = server
         return .fixture(url: try await server.baseURL().appending(path: "master.m3u8"))
+    }
+
+    func chapteredFile() throws -> PlayableAsset {
+        PlayableAsset(url: try AVKitFixtures.chapterTrack, startTime: nil, listsChapterTrack: true)
     }
 
     /// A closed loopback port refuses the connection at once, so this needs no server.
@@ -193,7 +207,7 @@ struct AVKitSubtitleSuppressionTests {
     private func loadAndAwaitReady(_ engine: AVKitEngine, disabled: Bool) async throws -> TrackInventory {
         try await engine.load(.fixture(url: AVKitFixtures.subtitled, engineSubtitlesDisabled: disabled))
         switch await engine.firstBeat(where: \.isReadyOrFailed)?.state {
-        case .ready(_, let tracks)?: return tracks
+        case .ready(_, let tracks, _)?: return tracks
         case .failed(let error)?: throw error
         default:
             Issue.record("the engine never reached .ready")

@@ -196,11 +196,15 @@ final class CodecParameters: @unchecked Sendable {
         return brand.map { String(format: "dvh1.08.%02d/%@", record.dv_level, $0) }
     }
 
+    /// libavcodec's name for the stream's profile: "DTS-HD MA", "LC". Nil for a stream with none.
+    var profileName: String? {
+        avcodec_profile_name(pointer.pointee.codec_id, pointer.pointee.profile).map { String(cString: $0) }
+    }
+
     /// The codec and its profile as libavcodec names them, and the Dolby Vision profile when
     /// there is one: "h264 High 10", "dts DTS-HD MA", "hevc Main 10, Dolby Vision profile 5".
     var displayName: String {
-        let profile = avcodec_profile_name(pointer.pointee.codec_id, pointer.pointee.profile)
-            .map { " " + String(cString: $0) } ?? ""
+        let profile = profileName.map { " " + $0 } ?? ""
         let dolbyVision = dolbyVisionProfile.map { ", Dolby Vision profile \($0)" } ?? ""
         return codecName + profile + dolbyVision
     }

@@ -1,5 +1,6 @@
 import Foundation
 import CoreMedia
+import ParallaxCore
 
 /// Where a position-carrying beat's `position` came from.
 ///
@@ -45,7 +46,9 @@ public enum PositionProvenance: Sendable, Equatable {
 public enum PlaybackState: Sendable {
     case idle
     case loading
-    case ready(duration: CMTime, tracks: TrackInventory)
+    /// `chapters` are those of the asset's chapter track, for an asset loaded with
+    /// `PlayableAsset.listsChapterTrack`. Empty otherwise.
+    case ready(duration: CMTime, tracks: TrackInventory, chapters: [Chapter])
     /// `buffered` is the absolute media time the contiguous buffer around the
     /// playhead extends to (AVKit: end of the `loadedTimeRanges` range containing
     /// the position) — the progress bar's middle "instant seek" layer. Nil when

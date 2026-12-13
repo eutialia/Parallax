@@ -32,6 +32,11 @@ extension PlaybackState {
     /// Seconds rather than `CMTime` because that is what every assertion reads back
     /// (`CMTimeGetSeconds`); the timescale is fixed at 600 (`CMTime` compares across
     /// timescales, so it can differ from a production beat's without changing an outcome).
+    /// A ready beat of a file with no chapter track, which is most of them.
+    public static func ready(duration: CMTime, tracks: TrackInventory) -> PlaybackState {
+        .ready(duration: duration, tracks: tracks, chapters: [])
+    }
+
     public static func playing(
         _ seconds: Double,
         duration: CMTime = .fixtureDuration,

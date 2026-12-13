@@ -154,6 +154,8 @@ actor MediaDemuxer {
     }
 
     nonisolated let streams: [DemuxedStream]
+    /// The file's chapters, as libavformat lists them.
+    nonisolated let chapters: [StoredChapter]
     nonisolated let videoStream: Int
     /// Nanoseconds. Nil when the container does not say.
     nonisolated let duration: Int64?
@@ -262,6 +264,7 @@ actor MediaDemuxer {
         context = opened.context
         packet = opened.packet
         streams = opened.streams
+        chapters = opened.chapters
         videoStream = opened.videoStream
         duration = opened.duration
         fileSize = opened.fileSize
@@ -1166,6 +1169,7 @@ private struct Opened {
     let context: UnsafeMutablePointer<AVFormatContext>
     let packet: UnsafeMutablePointer<AVPacket>
     let streams: [DemuxedStream]
+    let chapters: [StoredChapter]
     let videoStream: Int
     let duration: Int64?
     let start: Int64
@@ -1296,6 +1300,11 @@ private struct Opened {
                     : kind == .video && bridged.findsKeyframesByDecodeTime ? .incomplete : .presentation)
         }
         streams = described.compactMap(\.self)
+        chapters = (0..<Int(context.pointee.nb_chapters)).compactMap { index in
+            guard let chapter = context.pointee.chapters?[index]?.pointee else { return nil }
+            let title = av_dict_get(chapter.metadata, "title", nil, 0).map { String(cString: $0.pointee.value) }
+            return StoredChapter(start: av_rescale_q(chapter.start, chapter.time_base, nanoseconds), name: title)
+        }
         guard streams.count == described.count else {
             var packet: UnsafeMutablePointer<AVPacket>? = packet
             av_packet_free(&packet)

@@ -54,6 +54,8 @@ struct MediaProbeResult: Sendable, Equatable {
     let videoProfile: StreamProfile?
     /// What the sample tables say of the show times, with `.decodeOrderTimestamps`.
     let decodeOrderShowTimes: DecodeOrderShowTimes?
+    /// The chapters of an MP4's `chpl` list. A chapter track is not read here.
+    let chapterList: [StoredChapter]
 
     init(
         container: Container?,
@@ -62,7 +64,8 @@ struct MediaProbeResult: Sendable, Equatable {
         isComplete: Bool,
         avPlayerHazards: Set<AVPlayerHazard> = [],
         videoProfile: StreamProfile? = nil,
-        decodeOrderShowTimes: DecodeOrderShowTimes? = nil
+        decodeOrderShowTimes: DecodeOrderShowTimes? = nil,
+        chapterList: [StoredChapter] = []
     ) {
         self.container = container
         self.videoCodec = videoCodec
@@ -71,6 +74,7 @@ struct MediaProbeResult: Sendable, Equatable {
         self.avPlayerHazards = avPlayerHazards
         self.videoProfile = videoProfile
         self.decodeOrderShowTimes = decodeOrderShowTimes
+        self.chapterList = chapterList
     }
 }
 
@@ -186,7 +190,8 @@ enum MediaProbe {
         let (video, audio, hazards, profile, showTimes) = await parseMoov(moovData, firstFragment: firstFragment, reader: reader)
         return MediaProbeResult(
             container: container, videoCodec: video, audioCodecs: audio,
-            isComplete: !incomplete, avPlayerHazards: hazards, videoProfile: profile, decodeOrderShowTimes: showTimes
+            isComplete: !incomplete, avPlayerHazards: hazards, videoProfile: profile, decodeOrderShowTimes: showTimes,
+            chapterList: chapterList(moovData)
         )
     }
 

@@ -13,6 +13,7 @@ nonisolated struct FileDelivery: Sendable {
 
     var url: URL { delivery.url }
     var facts: DeliveryFacts { delivery.facts }
+    var chapters: [Chapter] { delivery.chapters }
 
     func bridgeActivity() async -> BridgeActivity? { await delivery.bridgeActivity() }
 
