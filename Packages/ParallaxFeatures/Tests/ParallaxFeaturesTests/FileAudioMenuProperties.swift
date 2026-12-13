@@ -22,7 +22,7 @@ struct FileAudioMenuProperties {
             let handling: Stream.Handling = [.copied, .converted(to: "flac"), .leftOut].randomElement(using: &random)!
             let codec = codecs.randomElement(using: &random)!
             return Stream(kind: .audio, codec: codec, handling: handling, audio: Stream.Audio(
-                stream: stream, title: [nil, "", " \n", "Commentary"].randomElement(using: &random)!,
+                stream: stream, title: [nil, "", " \n", "Commentary", "DD 5.1"].randomElement(using: &random)!,
                 language: [nil, "eng", "jpn"].randomElement(using: &random)!, codec: codec,
                 profile: codec == "dts" ? [nil, "DTS", "DTS-HD MA"].randomElement(using: &random)! : nil,
                 channels: [nil, 1, 2, 6].randomElement(using: &random)!))
@@ -41,6 +41,17 @@ struct FileAudioMenuProperties {
         return [codec, layout].compactMap(\.self).joined(separator: " · ")
     }
 
+    /// The name a track reads, spelled out apart from the code that builds it. "DD 5.1" says
+    /// only what the track is made of.
+    private static func name(_ audio: Stream.Audio) -> String? {
+        let language = TrackDisplay.languageName(audio.language)
+        return switch audio.title {
+        case "Commentary": language.map { "\($0) — Commentary" } ?? "Commentary"
+        case "DD 5.1": language ?? "DD 5.1"
+        default: language
+        }
+    }
+
     private static func rows(_ count: Int, _ random: inout SeededGenerator) -> [AudioTrack] {
         (0..<count).map {
             AudioTrack(
@@ -50,7 +61,7 @@ struct FileAudioMenuProperties {
         }
     }
 
-    @Test("every engine row is kept in its order, every left-out track is listed once and cannot be picked, and each paired row reads its own track under the file's title for it, else the engine's name")
+    @Test("every engine row is kept in its order, every left-out track is listed once and cannot be picked, and each paired row reads its own track under its language and telling title, else the engine's name")
     func engineRowsAreKeptAndLeftOutTracksAdded() {
         var random = SeededGenerator(seed: 114)
         for run in 0..<2000 {
@@ -68,8 +79,7 @@ struct FileAudioMenuProperties {
             #expect(menu.filter(\.isUnsupported).allSatisfy { !$0.isTranscode }, "run \(run)")
             let inFileOrder = facts.streams.compactMap(\.audio).sorted { $0.stream < $1.stream }
             #expect(menu.filter(\.isUnsupported).map(\.displayName) == leftOut.map { audio in
-                audio.title == "Commentary" ? "Commentary"
-                    : TrackDisplay.languageName(audio.language) ?? "Audio \(inFileOrder.firstIndex(of: audio)! + 1)"
+                Self.name(audio) ?? "Audio \(inFileOrder.firstIndex(of: audio)! + 1)"
             }, "run \(run)")
             #expect(menu.filter(\.isUnsupported).map(\.detailLabel) == leftOut.map(Self.detail), "run \(run)")
 
@@ -79,7 +89,7 @@ struct FileAudioMenuProperties {
             }
             for (index, (row, stream)) in zip(kept, delivered).enumerated() {
                 let audio = stream.audio!
-                #expect(row.displayName == (audio.title == "Commentary" ? "Commentary" : engine[index].displayName), "run \(run)")
+                #expect(row.displayName == Self.name(audio) ?? engine[index].displayName, "run \(run)")
                 #expect(row.detailLabel == Self.detail(audio), "run \(run)")
                 #expect(row.isTranscode == (stream.handling == .converted(to: "flac")), "run \(run)")
                 #expect(row.transcodeTarget == (row.isTranscode ? "FLAC" : nil), "run \(run)")

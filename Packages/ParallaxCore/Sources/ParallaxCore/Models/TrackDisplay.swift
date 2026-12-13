@@ -86,6 +86,59 @@ public enum TrackDisplay {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// An audio menu row's name: the track's language, then the file's own title for it when the
+    /// title says more than the language and what the track is made of. A remux titles its
+    /// tracks "DTS-HD MA 5.1", which the row's detail line already says; "Director's Commentary"
+    /// is said nowhere else. A track with no language is named by its title, whatever it says.
+    /// Nil when the track has neither.
+    public static func audioName(title: String?, language: String?) -> String? {
+        let title = title.map(MediaStreamInfo.strippingDefaultSuffix).flatMap { $0.isEmpty ? nil : $0 }
+        guard let name = languageName(language) else { return title }
+        guard let title, saysMoreThanFormat(title, language: language) else { return name }
+        return "\(name) — \(title)"
+    }
+
+    /// The words a title describes a track's format with, lowercased. "AC-3" and "DTS-HD" reach
+    /// here as their parts.
+    private static let formatWords: Set<String> = [
+        "aac", "ac", "ac3", "alac", "atmos", "audio", "bit", "ch", "channel", "channels", "core", "dd", "dd+",
+        "ddp", "digital", "dolby", "dts", "dtsx", "e", "eac3", "ec3", "es", "flac", "hd", "he", "hi", "high",
+        "hr", "hra", "khz", "kbps", "lc", "lossless", "lpcm", "ma", "master", "mono", "mp2", "mp3", "opus",
+        "pcm", "plus", "res", "resolution", "stereo", "surround", "track", "true", "truehd", "vorbis", "x",
+    ]
+
+    private static func saysMoreThanFormat(_ title: String, language: String?) -> Bool {
+        let languageWords = Set(names(ofLanguage: language).flatMap(words))
+        return words(title).contains { word in
+            !formatWords.contains(word) && !languageWords.contains(word) && !isMeasure(word)
+        }
+    }
+
+    /// A count of channels, bits or a rate: "5.1", "24bit", "640kbps", "48khz".
+    private static func isMeasure(_ word: String) -> Bool {
+        let digits = word.prefix { $0.isNumber || $0 == "." }
+        return !digits.isEmpty && ["", "ch", "bit", "k", "kbps", "khz", "hz"].contains(String(word.dropFirst(digits.count)))
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .split { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == ".") }
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// What a title may call the language: its name here, in English, and in the language itself,
+    /// and its code.
+    private static func names(ofLanguage code: String?) -> [String] {
+        guard let code, let name = languageName(code) else { return [] }
+        let hyphenated = code.replacingOccurrences(of: "_", with: "-")
+        return [
+            name, code,
+            Locale(identifier: "en").localizedString(forLanguageCode: hyphenated),
+            Locale(identifier: hyphenated).localizedString(forLanguageCode: hyphenated),
+        ].compactMap(\.self)
+    }
+
     /// Channel count → layout label ("6" → "5.1"). Nil in, nil out — an
     /// unknown layout earns no pixel.
     public static func channelLayout(_ channels: Int?) -> String? {

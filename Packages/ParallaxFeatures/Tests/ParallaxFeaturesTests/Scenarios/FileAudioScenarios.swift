@@ -41,15 +41,15 @@ struct FileAudioScenarios {
         #expect(chip.detail == "5.1")
     }
 
-    @Test("a bridged track the file gives a title is listed under that title, and one it gives none under its language")
-    func titledTrackIsListedUnderItsTitle() async throws {
+    @Test("each audio row of a bridged film is named by its language, and a track the file titles Commentary carries that after its language")
+    func rowsAreNamedByLanguage() async throws {
         let (world, player) = try await open()
 
-        #expect(player.menu(.audio).rows.filter(\.isEnabled).map(\.title) == ["English", "Commentary"])
+        #expect(player.menu(.audio).rows.filter(\.isEnabled).map(\.title) == ["English", "Japanese — Commentary"])
 
         world.touchControls(for: player).pick(try #require(player.menu(.audio).rows.last))
         try await world.engine.settle()
-        try await world.until { player.chips.first { $0.menu == .audio }?.label == "Commentary" }
+        try await world.until { player.chips.first { $0.menu == .audio }?.label == "Japanese — Commentary" }
     }
 
     @Test("a track the bridge converts carries → FLAC, and the menu's footnote says some tracks are converted to FLAC on this device")
@@ -68,7 +68,7 @@ struct FileAudioScenarios {
         let french = try #require(TrackDisplay.languageName("fra"))
 
         let menu = player.menu(.audio)
-        #expect(menu.rows.map(\.title) == ["English", french, "Commentary"])
+        #expect(menu.rows.map(\.title) == ["English", french, "Japanese — Commentary"])
         #expect(menu.rows.map(\.detail) == ["Dolby Digital · 5.1", "Not supported · TTA · Mono", "DTS · 5.1"])
         #expect(menu.rows.map(\.isEnabled) == [true, false, true])
         #expect(menu.footnotes.contains("Some tracks use a format this device can't decode."))

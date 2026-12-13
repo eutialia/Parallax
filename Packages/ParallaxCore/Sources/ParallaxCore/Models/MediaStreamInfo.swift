@@ -111,16 +111,21 @@ public struct MediaStreamInfo: Sendable, Hashable, Identifiable {
 
 public extension MediaStreamInfo {
     /// A menu-ready PRIMARY name — just who the track is, never what it's made
-    /// of (codec/layout live on the menus' detail line): the stream's own title
-    /// ("Director's Commentary") → the localized language name ("English") →
-    /// the server's display title as a last resort (it bakes in codec noise) →
-    /// "Track N". Single source of truth, shared by the transcode menu and the
-    /// AVKit track matcher.
+    /// of (codec/layout live on the menus' detail line). An audio track is named
+    /// as `TrackDisplay.audioName` says: its language, then its title when that
+    /// adds something. A subtitle is named by its own title ("Signs & Songs") →
+    /// the localized language name ("English"). Either falls to the server's
+    /// display title as a last resort (it bakes in codec noise) → "Track N".
+    /// Single source of truth, shared by the transcode menu and the AVKit track
+    /// matcher.
     var menuLabel: String { preferredMenuName() ?? "Track \(index)" }
 
     /// The nil-falling core of `menuLabel`, for callers with their own final
     /// fallback (the AVKit matcher prefers its ordinal "Audio N" over "Track N").
     func preferredMenuName() -> String? {
+        if kind == .audio, let name = TrackDisplay.audioName(title: title, language: language) {
+            return name
+        }
         if let title = Self.nonEmpty(title) {
             return Self.strippingDefaultSuffix(title)
         }

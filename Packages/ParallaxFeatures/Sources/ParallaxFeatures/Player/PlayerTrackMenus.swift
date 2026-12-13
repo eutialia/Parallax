@@ -193,8 +193,8 @@ enum PlayerTrackMenus {
     }
 
     /// The audio menu of a file from a share: the engine's rows, each with what the delivery
-    /// read of its track and under the file's title for it when it has one, and a row that
-    /// cannot be picked for each track the delivery left out, where the file has it.
+    /// read of its track and named as `TrackDisplay.audioName` says, and a row that cannot be
+    /// picked for each track the delivery left out, where the file has it.
     ///
     /// A row is matched to its track by place: AVPlayer lists a playlist's audio tracks in the
     /// playlist's order, which is the order the delivery lists them in, under their languages
@@ -207,15 +207,14 @@ enum PlayerTrackMenus {
         func detail(_ audio: DeliveryFacts.Stream.Audio) -> String? {
             TrackDisplay.audioDetail(codec: audio.codec, profile: audio.profile, channels: audio.channels)
         }
-        func title(_ audio: DeliveryFacts.Stream.Audio) -> String? {
-            let title = audio.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return title.flatMap { $0.isEmpty ? nil : $0 }
+        func name(_ audio: DeliveryFacts.Stream.Audio) -> String? {
+            TrackDisplay.audioName(title: audio.title, language: audio.language)
         }
         let rows: [(place: Int?, track: AudioTrack)] = delivered.count == engineTracks.count
             ? zip(engineTracks, delivered).map { track, stream in
                 let target: String? = if case .converted(let codec) = stream.handling { codec.uppercased() } else { nil }
                 return (stream.audio.stream, AudioTrack(
-                    id: track.id, displayName: title(stream.audio) ?? track.displayName, languageCode: track.languageCode,
+                    id: track.id, displayName: name(stream.audio) ?? track.displayName, languageCode: track.languageCode,
                     detailLabel: detail(stream.audio), isTranscode: target != nil, transcodeTarget: target))
             }
             : engineTracks.map { (nil, $0) }
@@ -223,7 +222,7 @@ enum PlayerTrackMenus {
             let place = streams.count { $0.audio.stream < audio.stream }
             let row = AudioTrack(
                 id: .fileStream(audio.stream),
-                displayName: title(audio) ?? TrackDisplay.languageName(audio.language) ?? "Audio \(place + 1)",
+                displayName: name(audio) ?? "Audio \(place + 1)",
                 languageCode: audio.language, detailLabel: detail(audio), isUnsupported: true)
             let next = rows.firstIndex { ($0.place ?? -1) > audio.stream } ?? rows.endIndex
             rows.insert((audio.stream, row), at: next)
