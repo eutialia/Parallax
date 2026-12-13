@@ -2,6 +2,7 @@ import CoreMedia
 import Foundation
 import Testing
 import ParallaxPlaybackTestSupport
+import ParallaxCore
 import ParallaxPlayback
 
 /// The double every scenario drives runs the same stream contract the real engines pass.
@@ -22,7 +23,7 @@ struct FakePlaybackEngineContractTests {
         await PlaybackEngineContract.teardownFinishesStream(makeEngine())
     }
 
-    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, subtitle options are numbered the same, and it reports the same of itself",
+    @Test("a load goes through the same states, a seek lands the same way while playing, load throws the same errors, subtitle options are numbered the same, it reports the same of itself, and a file comes ready with the same chapters and audio details",
           arguments: PlaybackEngineClause.allCases)
     func matchesTheOtherEngine(clause: PlaybackEngineClause) async throws {
         try await PlaybackEngineContract.holds(clause) { FakeStage() }
@@ -36,13 +37,29 @@ final class FakeStage: PlaybackEngineStage {
     private let fake = FakePlaybackEngine()
     var engine: any PlaybackEngine { fake }
     private static let subtitled = URL(string: "https://example.com/subtitled/master.m3u8")!
+    private static let chaptered = URL(string: "https://example.com/chapter-track.mp4")!
 
     init() { fake.landsSeeks = true }
 
     func subtitledStream() -> PlayableAsset { .fixture(url: Self.subtitled) }
+    func chapteredFile() -> PlayableAsset { PlayableAsset(url: Self.chaptered, startTime: nil, listsChapterTrack: true) }
     func unplayableStream() -> PlayableAsset { .fixture(url: URL(string: "https://example.com/not-a-stream.m3u8")!) }
 
     func mediaActs(on asset: PlayableAsset) async throws {
+        if asset.url == Self.chaptered {
+            fake.push(.ready(
+                duration: CMTime(seconds: 4, preferredTimescale: 600),
+                tracks: TrackInventory(audio: [
+                    AudioTrack(id: .avKitOption(0), displayName: "English", languageCode: "en", detailLabel: "AAC · Mono"),
+                    AudioTrack(id: .avKitOption(1), displayName: "Japanese", languageCode: "ja", detailLabel: "Dolby Digital · 5.1"),
+                ], subtitles: [], selectedAudioID: .avKitOption(0)),
+                chapters: asset.listsChapterTrack ? [
+                    Chapter(index: 0, name: "Opening", start: .zero),
+                    Chapter(index: 1, name: nil, start: .seconds(1)),
+                    Chapter(index: 2, name: "Finale", start: .seconds(2)),
+                ] : []))
+            return
+        }
         guard asset.url == Self.subtitled else {
             fake.push(.failed(.assetNotPlayable))
             return

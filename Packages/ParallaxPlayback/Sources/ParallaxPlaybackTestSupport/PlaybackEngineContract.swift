@@ -1,6 +1,7 @@
 import CoreMedia
 import Foundation
 import Testing
+import ParallaxCore
 import ParallaxPlayback
 
 /// One engine and the media it plays, as that engine's suite stands them up for the contract.
@@ -13,6 +14,10 @@ public protocol PlaybackEngineStage {
     /// 8 s of video and three subtitle renditions in this order: English, a forced-only
     /// French, German.
     func subtitledStream() async throws -> PlayableAsset
+    /// 4 s of video in an MP4 the engine opens itself, asked for its chapter track. The track
+    /// lists Opening at 0 s, a chapter with no title at 1 s and Finale at 2 s, with titles that
+    /// name no language. The audio is English AAC in mono, then Japanese AC-3 in 5.1.
+    func chapteredFile() async throws -> PlayableAsset
     /// A stream the engine opens and cannot play.
     func unplayableStream() -> PlayableAsset
     /// Runs after `load` and `play()`: whatever the loaded media does by itself.
@@ -32,6 +37,7 @@ public enum PlaybackEngineClause: String, CaseIterable, Sendable, CustomTestStri
     case loadThrows
     case subtitleNumbering
     case debugSnapshot
+    case fileChaptersAndAudio
 
     public var testDescription: String { rawValue }
 }
@@ -82,6 +88,7 @@ public enum PlaybackEngineContract {
             try await supersededLoadIsCancelled(staging(), by: .load)
         case .subtitleNumbering: try await subtitleNumbering(staging())
         case .debugSnapshot: try await debugSnapshot(staging())
+        case .fileChaptersAndAudio: try await fileChaptersAndAudio(staging())
         }
     }
 
@@ -205,6 +212,29 @@ public enum PlaybackEngineContract {
         await stage.tearDown()
     }
 
+    /// A file asked for its chapter track comes ready with the track's chapters, and with what
+    /// each of its audio tracks is made of.
+    private static func fileChaptersAndAudio(_ stage: some PlaybackEngineStage) async throws {
+        let record = BeatRecord(stage.engine)
+        let asset = try await stage.chapteredFile()
+        let opened = try await stage.engine.load(asset)
+        await stage.engine.play()
+        try await stage.mediaActs(on: asset)
+        try await requireEventually({ record.inventory(of: opened) != nil }, "the file never got ready",
+                                    timeout: .seconds(15))
+
+        #expect(record.chapters(of: opened) == [
+            Chapter(index: 0, name: "Opening", start: .zero),
+            Chapter(index: 1, name: nil, start: .seconds(1)),
+            Chapter(index: 2, name: "Finale", start: .seconds(2)),
+        ])
+        let audio = try #require(record.inventory(of: opened)).audio
+        #expect(audio.map(\.detailLabel) == ["AAC · Mono", "Dolby Digital · 5.1"], "\(audio)")
+        #expect(audio.map(\.languageCode) == ["en", "ja"])
+        record.stop()
+        await stage.tearDown()
+    }
+
     /// Each offered subtitle keeps its option's index in the whole legible group, so the
     /// forced-only French, which is not offered, leaves a gap rather than shifting German down.
     private static func subtitleNumbering(_ stage: some PlaybackEngineStage) async throws {
@@ -273,7 +303,13 @@ final class BeatRecord {
 
     func inventory(of session: PlaybackSessionID) -> TrackInventory? {
         states(of: session).lazy.compactMap { state -> TrackInventory? in
-            if case .ready(_, let tracks) = state { tracks } else { nil }
+            if case .ready(_, let tracks, _) = state { tracks } else { nil }
+        }.first
+    }
+
+    func chapters(of session: PlaybackSessionID) -> [Chapter]? {
+        states(of: session).lazy.compactMap { state -> [Chapter]? in
+            if case .ready(_, _, let chapters) = state { chapters } else { nil }
         }.first
     }
 

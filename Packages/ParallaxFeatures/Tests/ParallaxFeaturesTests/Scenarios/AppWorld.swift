@@ -436,8 +436,8 @@ final class AppWorld {
     }
 
     /// The engine opened the stream and knows how long it is.
-    func streamIsReady(duration: Duration, tracks: TrackInventory = .empty) async throws {
-        engine.push(.ready(duration: .seconds(duration / .seconds(1)), tracks: tracks))
+    func streamIsReady(duration: Duration, tracks: TrackInventory = .empty, chapters: [Chapter] = []) async throws {
+        engine.push(.ready(duration: .seconds(duration / .seconds(1)), tracks: tracks, chapters: chapters))
         try await engine.settle()
     }
 

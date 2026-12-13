@@ -41,7 +41,7 @@ public final class PositionBeatLog {
         task = Task { @MainActor [weak self] in
             for await published in stream {
                 if case .failed(let error) = published.state { self?.failure = error }
-                if case .ready(_, let tracks) = published.state { self?.readyInventories.append(tracks) }
+                if case .ready(_, let tracks, _) = published.state { self?.readyInventories.append(tracks) }
                 guard let beat = PositionBeat(published.state) else { continue }
                 self?.beats.append(beat)
             }

@@ -1135,4 +1135,84 @@ SCRIPT
     rm -r "$work" "$OUT/text-subtitles-base.mkv"
 }
 text_subtitles
+# Chapters, and audio tracks for the player's menu to describe.
+chapters_and_audio() {
+    local work features="${OUT%/Packages/*}/Packages/ParallaxFeatures/Tests/ParallaxFeaturesTests/Fixtures"
+    work=$(mktemp -d)
+    local picture=(-f lavfi -i "testsrc2=size=160x90:rate=24")
+    local tone=(-f lavfi -i "sine=frequency=440:sample_rate=48000")
+    local surround=(-f lavfi -i "aevalsrc=exprs='$(tones 0.125 300 400 500 60 600 700)':s=48000:c=5.1(side)")
+    local h264=(-c:v libx264 -preset veryfast -g 12 -pix_fmt yuv420p -b:v 100k)
+    local exact=(-bitexact -fflags +bitexact)
+    # Three chapters a second apart, the second with no name.
+    printf ';FFMETADATA1\n' > "$work/chapters.txt"
+    for chapter in "0 Opening" "1000 " "2000 Finale"; do
+        set -- $chapter
+        printf '[CHAPTER]\nTIMEBASE=1/1000\nSTART=%d\nEND=%d\ntitle=%s\n' "$1" $(($1 + 1000)) "${2:-}" >> "$work/chapters.txt"
+    done
+    local chaptered=(-i "$work/chapters.txt" -map_metadata 2 -map_chapters 2 -t 4 -map 0:v -map 1:a)
+
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" "${chaptered[@]}" "${h264[@]}" -c:a aac -b:a 24k \
+        "${exact[@]}" "$OUT/chaptered.mkv"
+    cp "$OUT/chaptered.mkv" "$features/"
+    # ASF keeps chapters as markers.
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" "${chaptered[@]}" -c:v wmv2 -g 12 -b:v 100k -c:a wmav2 -b:a 32k \
+        "${exact[@]}" "$OUT/chaptered.asf"
+    # An MP4 holds chapters twice over, as ffmpeg writes it: a `chpl` list, which Nero's muxer
+    # and MP4Box write alone, and a chapter track, which HandBrake writes alone. AC-3 sends
+    # this one through the bridge on a device that plays only AAC.
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" "${chaptered[@]}" "${h264[@]}" -c:a ac3 -b:a 64k \
+        "${exact[@]}" "$OUT/chaptered-ac3.mp4"
+    # The chapter track alone, in a file with two audio tracks: AAC mono, then AC-3 5.1.
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" -i "$work/chapters.txt" "${surround[@]}" \
+        -map_metadata 2 -map_chapters 2 -t 4 -map 0:v -map 1:a -map 3:a "${h264[@]}" \
+        -c:a:0 aac -b:a:0 24k -c:a:1 ac3 -b:a:1 192k -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn \
+        -movflags disable_chpl "${exact[@]}" "$OUT/chapter-track.mp4"
+    # The `chpl` list alone: the chapter track and every reference to it become free space.
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" "${chaptered[@]}" "${h264[@]}" -c:a aac -b:a 24k \
+        "${exact[@]}" "$work/both.mp4"
+    python3 - "$work/both.mp4" "$OUT/chapter-list.mp4" <<'PYTHON'
+import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+
+def boxes(start, end):
+    while start + 8 <= end:
+        size = int.from_bytes(data[start:start + 4], "big")
+        yield start, size, bytes(data[start + 4:start + 8])
+        start += size
+
+moov = next(start for start, _, kind in boxes(0, len(data)) if kind == b"moov")
+moov_end = moov + int.from_bytes(data[moov:moov + 4], "big")
+freed = 0
+for trak, size, kind in list(boxes(moov + 8, moov_end)):
+    if kind != b"trak":
+        continue
+    body = bytes(data[trak:trak + size])
+    if b"text" in body[body.find(b"hdlr"):][:24]:
+        data[trak + 4:trak + 8] = b"free"
+        freed += 1
+    else:
+        reference = body.find(b"tref")
+        if reference >= 0:
+            data[trak + reference:trak + reference + 4] = b"free"
+assert freed == 1 and data.count(b"chpl") == 1 and data.count(b"tref") == 0
+open(sys.argv[2], "wb").write(data)
+PYTHON
+    cp "$OUT/chapter-list.mp4" "$features/"
+    # A file whose times start at ten minutes, with a chapter at its own zero, one five minutes
+    # in and one two seconds after its first picture.
+    printf 'CHAPTER01=00:00:00.000\nCHAPTER01NAME=Opening\nCHAPTER02=00:05:00.000\nCHAPTER02NAME=Middle\nCHAPTER03=00:10:02.000\nCHAPTER03NAME=Finale\n' > "$work/late.txt"
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" -t 4 -map 0:v -map 1:a "${h264[@]}" -c:a aac -b:a 24k \
+        "${exact[@]}" "$work/source.mkv"
+    mkvmerge --quiet --deterministic 0 -o "$OUT/chaptered-late-start.mkv" --chapters "$work/late.txt" \
+        --sync 0:600000 --sync 1:600000 "$work/source.mkv"
+    # For the app's own scenarios: AC-3 5.1 the bridge copies, TTA it leaves out, and DTS 5.1 it
+    # converts, in that order.
+    ffmpeg -v error -y "${picture[@]}" "${surround[@]}" "${tone[@]}" -t 2 -map 0:v -map 1:a -map 2:a -map 1:a "${h264[@]}" \
+        -c:a:0 ac3 -b:a:0 192k -c:a:1 tta -c:a:2 dca -strict -2 -b:a:2 768k \
+        -metadata:s:a:0 language=eng -metadata:s:a:1 language=fra -metadata:s:a:2 language=jpn \
+        -metadata:s:a:2 title=Commentary "${exact[@]}" "$features/three-audio-tracks.mkv"
+    rm -r "$work"
+}
+chapters_and_audio
 ls -l "$OUT"

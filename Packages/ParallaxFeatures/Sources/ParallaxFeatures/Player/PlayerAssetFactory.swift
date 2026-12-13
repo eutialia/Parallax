@@ -21,6 +21,6 @@ enum PlayerAssetFactory {
 
     /// A browsed SMB file, resolved by the caller.
     static func asset(for fileItem: FilePlaybackItem) -> PlayableAsset {
-        PlayableAsset(url: fileItem.url, startTime: fileItem.startTime)
+        PlayableAsset(url: fileItem.url, startTime: fileItem.startTime, listsChapterTrack: fileItem.chapters.isEmpty && fileItem.delivery?.bridgedBecause == nil)
     }
 }

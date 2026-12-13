@@ -77,6 +77,7 @@ public struct FilePlaybackResolver {
             subtitleURLs: subtitleURLs,
             subtitleLabels: subtitleLabels,
             fileSubtitles: delivery.subtitles,
+            chapters: delivery.chapters,
             delivery: delivery.facts,
             bridgeActivity: { await delivery.bridgeActivity() },
             emptyStretches: { delivery.emptyStretches },

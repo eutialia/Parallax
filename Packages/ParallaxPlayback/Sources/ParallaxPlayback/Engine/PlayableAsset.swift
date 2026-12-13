@@ -20,6 +20,10 @@ public struct PlayableAsset: Sendable {
     /// pre-warmer and `AVPlayer` must send the same `User-Agent` or Jellyfin kills the warmed
     /// ffmpeg job and spawns a new one when `AVPlayer` connects.
     public let httpUserAgent: String?
+    /// The engine reads the chapter track of an MP4 or MOV and reports its chapters when the
+    /// item is ready. Reading it costs requests of its own, so it is asked for only of a
+    /// file AVPlayer opens itself, where nothing else has listed the file's chapters.
+    public let listsChapterTrack: Bool
 
     public init(
         url: URL,
@@ -28,7 +32,8 @@ public struct PlayableAsset: Sendable {
         defaultAudioStreamIndex: Int? = nil,
         defaultSubtitleStreamIndex: Int? = nil,
         engineSubtitlesDisabled: Bool = false,
-        httpUserAgent: String? = nil
+        httpUserAgent: String? = nil,
+        listsChapterTrack: Bool = false
     ) {
         self.url = url
         self.startTime = startTime
@@ -37,5 +42,6 @@ public struct PlayableAsset: Sendable {
         self.defaultSubtitleStreamIndex = defaultSubtitleStreamIndex
         self.engineSubtitlesDisabled = engineSubtitlesDisabled
         self.httpUserAgent = httpUserAgent
+        self.listsChapterTrack = listsChapterTrack
     }
 }

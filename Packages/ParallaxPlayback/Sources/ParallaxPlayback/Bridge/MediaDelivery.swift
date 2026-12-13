@@ -6,6 +6,9 @@ import Synchronization
 public struct MediaDelivery: Sendable {
     public let url: URL
     public let facts: DeliveryFacts
+    /// The chapters the file lists, in the player's time. For a file AVPlayer opens itself this
+    /// is its `chpl` list alone: a chapter track is AVPlayer's to read.
+    public let chapters: [Chapter]
     private let server: LocalMediaServer
     private let bridge: BridgeSession?
     private let clock: any Clock<Duration>
@@ -74,8 +77,9 @@ public struct MediaDelivery: Sendable {
         guard let routed else { throw ProbeFailure.timedOut }
         let responder: any MediaResponder
         let facts: DeliveryFacts
+        let chapters: [Chapter]
         do {
-            (responder, facts) = try routed.get()
+            (responder, facts, chapters) = try routed.get()
         } catch let reason as Unplayable {
             throw reason
         } catch {
@@ -84,7 +88,8 @@ public struct MediaDelivery: Sendable {
         let server = LocalMediaServer(responder: responder, clock: clock)
         do {
             return MediaDelivery(
-                url: try await server.start(), facts: facts, server: server, bridge: responder as? BridgeSession,
+                url: try await server.start(), facts: facts, chapters: chapters, server: server,
+                bridge: responder as? BridgeSession,
                 clock: clock)
         } catch {
             await server.stop()
@@ -124,7 +129,7 @@ public struct MediaDelivery: Sendable {
     private static func responder(
         reading file: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
         progress: ListingProgress, clock: some Clock<Duration>
-    ) async throws -> (any MediaResponder, DeliveryFacts) {
+    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter]) {
         let reader = ProbedReader(file)
         let probe = try await MediaProbe.probe(reader)
         reader.stopKeeping()
@@ -145,7 +150,7 @@ public struct MediaDelivery: Sendable {
                 BridgeReport.log.notice(
                     "bridge: opened in \(milliseconds) ms, \(session.keyframes.count) keyframes, "
                         + "\(session.report(of: []).bytesFetched >> 10) KB read")
-                return (session, DeliveryFacts(bridging: session.plan, because: reason))
+                return (session, DeliveryFacts(bridging: session.plan, because: reason), session.chapters)
             } catch let refusal as BridgeRefusal {
                 throw Unplayable.refused(refusal)
             }
@@ -156,7 +161,7 @@ public struct MediaDelivery: Sendable {
                 FileRangeResponder(
                     reader: reader, fileName: fileName,
                     contentType: container == .mov ? "video/quicktime" : "video/mp4"),
-                DeliveryFacts(served: probe))
+                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0))
         }
     }
 

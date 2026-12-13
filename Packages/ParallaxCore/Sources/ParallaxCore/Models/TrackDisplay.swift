@@ -79,6 +79,13 @@ public enum TrackDisplay {
         }
     }
 
+    /// An audio menu row's second line, what the track is made of: "TrueHD · 7.1". Nil when
+    /// neither part is known.
+    public static func audioDetail(codec: String?, profile: String? = nil, channels: Int?) -> String? {
+        let parts = [audioCodecName(codec: codec, profile: profile), channelLayout(channels)].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// Channel count → layout label ("6" → "5.1"). Nil in, nil out — an
     /// unknown layout earns no pixel.
     public static func channelLayout(_ channels: Int?) -> String? {
@@ -151,18 +158,14 @@ public extension MediaStreamInfo {
     /// The menus' SECONDARY detail line — what the track is made of.
     /// Audio: "TrueHD · 7.1". Subtitle: "SRT · External". Nil when nothing is known.
     var trackDetailLabel: String? {
-        let parts: [String?]
         switch kind {
         case .audio:
-            parts = [TrackDisplay.audioCodecName(codec: codec, profile: profile),
-                     TrackDisplay.channelLayout(channels)]
+            return TrackDisplay.audioDetail(codec: codec, profile: profile, channels: channels)
         case .subtitle:
-            parts = [TrackDisplay.subtitleFormatName(codec),
-                     isExternal ? "External" : "Embedded"]
+            return [TrackDisplay.subtitleFormatName(codec), isExternal ? "External" : "Embedded"]
+                .compactMap(\.self).joined(separator: " · ")
         case .video, .other:
             return nil
         }
-        let resolved = parts.compactMap(\.self)
-        return resolved.isEmpty ? nil : resolved.joined(separator: " · ")
     }
 }

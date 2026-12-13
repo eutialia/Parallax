@@ -110,6 +110,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     private var mediaStreams: [MediaStreamInfo] = []
     private var defaultAudioStreamIndex: Int?
     private var defaultSubtitleStreamIndex: Int?
+    private var listsChapterTrack = false
 
     /// - Parameter prepareDisplay: Asks the display for the asset's native mode and waits out
     ///   the switch. It runs before the item reaches the player: AVPlayer that is choosing a
@@ -232,6 +233,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         mediaStreams = asset.mediaStreams
         defaultAudioStreamIndex = asset.defaultAudioStreamIndex
         defaultSubtitleStreamIndex = asset.defaultSubtitleStreamIndex
+        listsChapterTrack = asset.listsChapterTrack
 
         let assetOptions: [String: Any]? = asset.httpUserAgent.map { [AVURLAssetHTTPUserAgentKey: $0] }
         let urlAsset = AVURLAsset(url: asset.url, options: assetOptions)
@@ -736,11 +738,12 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             let duration = item.duration
             inventoryTask = Task { [weak self] in
                 guard let self else { return }
+                async let chapters = self.chapterTrack(of: item)
                 let tracks = await self.loadTrackInventory(of: item)
                 // The stamp, not `Task.isCancelled`: this task is spawned at `.readyToPlay`
                 // and only cancelled inside the NEXT `load()` — seconds into a re-anchor —
                 // so the outgoing item's inventory can land long after the reload armed.
-                self.yield(.ready(duration: duration, tracks: tracks), from: session)
+                self.yield(.ready(duration: duration, tracks: tracks, chapters: await chapters), from: session)
             }
         case .failed:
             logItemFailure(item, from: session)
@@ -898,6 +901,39 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         return nil
     }
 
+    /// The chapters of the asset's chapter track, under the first language the track titles them
+    /// in. A match on the viewer's languages finds nothing in a track whose titles name no
+    /// language, which is how most MP4 muxers write one. Empty for an asset with no chapter
+    /// track: AVFoundation does not read an MP4's `chpl` list.
+    private func chapterTrack(of item: AVPlayerItem) async -> [Chapter] {
+        guard listsChapterTrack, let asset = item.asset as? AVURLAsset,
+              let locale = try? await asset.load(.availableChapterLocales).first,
+              let groups = try? await asset.loadChapterMetadataGroups(withTitleLocale: locale)
+        else { return [] }
+        var stored: [StoredChapter] = []
+        for group in groups where group.timeRange.start.isNumeric {
+            let title = group.items.first { $0.commonKey == .commonKeyTitle }
+            stored.append(StoredChapter(
+                start: CMTimeConvertScale(group.timeRange.start, timescale: 1_000_000_000, method: .default).value,
+                name: try? await title?.load(.stringValue)))
+        }
+        return stored.chapters(from: 0)
+    }
+
+    /// The codec and the channel count of each of the asset's audio tracks, in track order. A
+    /// stream of playlists has no tracks to list.
+    private static func audioTrackFormats(of asset: AVURLAsset) async -> [AVKitTrackNaming.AudioFormat] {
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio) else { return [] }
+        var formats: [AVKitTrackNaming.AudioFormat] = []
+        for track in tracks {
+            guard let description = try? await track.load(.formatDescriptions).first else { return [] }
+            formats.append(.init(
+                subType: description.mediaSubType.rawValue,
+                channels: Int(description.audioStreamBasicDescription?.mChannelsPerFrame ?? 0)))
+        }
+        return formats
+    }
+
     private func loadTrackInventory(of item: AVPlayerItem) async -> TrackInventory {
         guard let asset = item.asset as? AVURLAsset else { return .empty }
 
@@ -905,10 +941,11 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         // menus surface one round-trip sooner instead of audible-then-legible.
         async let audibleTask = asset.loadMediaSelectionGroup(for: .audible)
         async let legibleTask = asset.loadMediaSelectionGroup(for: .legible)
+        async let formats = Self.audioTrackFormats(of: asset)
         let audibleGroup = try? await audibleTask
         let legibleGroup = try? await legibleTask
 
-        let audio = audioTracks(from: audibleGroup)
+        let audio = audioTracks(from: audibleGroup, formats: await formats)
         let subtitles = subtitleTracks(from: legibleGroup)
         // Second of the two deselects, BEFORE the selection is read: AVPlayer can
         // re-apply its automatic legible selection between `load()` and readiness, and
@@ -944,16 +981,21 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// runs through `JellyfinTrackMatcher`: the manifest's own name wins, else
     /// the server's stream title (a transcode often strips names), else a
     /// language/ordinal fallback — so a track never surfaces a bare "Unknown".
-    private func audioTracks(from group: AVMediaSelectionGroup?) -> [AudioTrack] {
+    private func audioTracks(
+        from group: AVMediaSelectionGroup?, formats: [AVKitTrackNaming.AudioFormat]
+    ) -> [AudioTrack] {
         guard let group else { return [] }
         let count = group.options.count
+        let details = AVKitTrackNaming.audioDetails(
+            of: formats, pairedWith: group.options.map { $0.mediaSubTypes.map(\.uint32Value) })
         var result: [AudioTrack] = []
         var ordinal = 0
         for (index, option) in group.options.enumerated() {
             ordinal += 1
             let lang = Self.language(of: option)
             // The manifest never carries codec metadata — the detail line comes
-            // from the server stream when the option↔stream join is unambiguous.
+            // from the server stream when the option↔stream join is unambiguous, and
+            // else from the file's own tracks when the asset is a file.
             let matched = JellyfinTrackMatcher.matchedStream(
                 kind: .audio,
                 optionLanguage: lang,
@@ -973,7 +1015,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
                     defaultStreamIndex: defaultAudioStreamIndex
                 ),
                 languageCode: lang,
-                detailLabel: matched?.trackDetailLabel
+                detailLabel: matched?.trackDetailLabel ?? details?[index]
             ))
         }
         return result

@@ -40,7 +40,7 @@ struct FakePlaybackEngineTests {
         guard case .loading = received[1] else {
             Issue.record("Expected .loading second, got \(received[1])"); return
         }
-        guard case .ready(let d, _) = received[2] else {
+        guard case .ready(let d, _, _) = received[2] else {
             Issue.record("Expected .ready third, got \(received[2])"); return
         }
         #expect(d == duration)

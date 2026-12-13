@@ -192,6 +192,44 @@ enum PlayerTrackMenus {
         }
     }
 
+    /// The audio menu of a file from a share: the engine's rows, each with what the delivery
+    /// read of its track and under the file's title for it when it has one, and a row that
+    /// cannot be picked for each track the delivery left out, where the file has it.
+    ///
+    /// A row is matched to its track by place: AVPlayer lists a playlist's audio tracks in the
+    /// playlist's order, which is the order the delivery lists them in, under their languages
+    /// and not their names. When the engine lists another number of tracks than the delivery
+    /// put in the playlist, no row is matched and every row stays as the engine gave it.
+    static func fileAudioTracks(engineTracks: [AudioTrack], delivery: DeliveryFacts?) -> [AudioTrack] {
+        let streams = (delivery?.streams ?? [])
+            .compactMap { stream in stream.audio.map { (handling: stream.handling, audio: $0) } }
+        let delivered = streams.filter { $0.handling != .leftOut }
+        func detail(_ audio: DeliveryFacts.Stream.Audio) -> String? {
+            TrackDisplay.audioDetail(codec: audio.codec, profile: audio.profile, channels: audio.channels)
+        }
+        func title(_ audio: DeliveryFacts.Stream.Audio) -> String? {
+            let title = audio.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return title.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        let rows: [(place: Int?, track: AudioTrack)] = delivered.count == engineTracks.count
+            ? zip(engineTracks, delivered).map { track, stream in
+                let target: String? = if case .converted(let codec) = stream.handling { codec.uppercased() } else { nil }
+                return (stream.audio.stream, AudioTrack(
+                    id: track.id, displayName: title(stream.audio) ?? track.displayName, languageCode: track.languageCode,
+                    detailLabel: detail(stream.audio), isTranscode: target != nil, transcodeTarget: target))
+            }
+            : engineTracks.map { (nil, $0) }
+        return streams.filter { $0.handling == .leftOut }.map(\.audio).sorted { $0.stream < $1.stream }.reduce(into: rows) { rows, audio in
+            let place = streams.count { $0.audio.stream < audio.stream }
+            let row = AudioTrack(
+                id: .fileStream(audio.stream),
+                displayName: title(audio) ?? TrackDisplay.languageName(audio.language) ?? "Audio \(place + 1)",
+                languageCode: audio.language, detailLabel: detail(audio), isUnsupported: true)
+            let next = rows.firstIndex { ($0.place ?? -1) > audio.stream } ?? rows.endIndex
+            rows.insert((audio.stream, row), at: next)
+        }.map(\.track)
+    }
+
     /// The text subtitles stored in the played file, as rows the app draws itself. A row is
     /// named by the stream's title, else its language, else its place among them.
     static func fileSubtitleTracks(_ subtitles: [FileSubtitle]) -> [SubtitleTrack] {

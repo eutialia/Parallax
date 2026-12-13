@@ -50,6 +50,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
     public let subtitleLabels: [Int: String]
     /// The text subtitles stored in the file itself, in file order.
     public let fileSubtitles: [FileSubtitle]
+    /// The chapters the delivery read out of the file. Empty for a file with none, and for an
+    /// MP4 or MOV whose chapters are a chapter track, which the engine reads.
+    public let chapters: [Chapter]
     /// What became of each of the file's streams on its way to AVPlayer. Nil when not known.
     public let delivery: DeliveryFacts?
     /// What a bridged delivery has cost so far. Nil for a file AVPlayer reads as stored.
@@ -68,6 +71,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         subtitleURLs: [Int: URL] = [:],
         subtitleLabels: [Int: String] = [:],
         fileSubtitles: [FileSubtitle] = [],
+        chapters: [Chapter] = [],
         delivery: DeliveryFacts? = nil,
         bridgeActivity: @escaping @Sendable () async -> BridgeActivity? = { nil },
         emptyStretches: @escaping @Sendable () -> AsyncStream<[EmptyStretch]> = { AsyncStream { $0.finish() } },
@@ -80,6 +84,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.subtitleURLs = subtitleURLs
         self.subtitleLabels = subtitleLabels
         self.fileSubtitles = fileSubtitles
+        self.chapters = chapters
         self.delivery = delivery
         self.bridgeActivity = bridgeActivity
         self.emptyStretches = emptyStretches

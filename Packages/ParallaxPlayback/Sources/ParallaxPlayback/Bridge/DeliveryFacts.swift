@@ -1,4 +1,5 @@
 import Foundation
+import ParallaxCore
 
 /// What became of a file on its way to AVPlayer, stream by stream.
 public struct DeliveryFacts: Sendable, Equatable {
@@ -14,15 +15,42 @@ public struct DeliveryFacts: Sendable, Equatable {
             case leftOut
         }
 
+        /// What the bridge read of an audio stream, for the player's audio menu.
+        public struct Audio: Sendable, Equatable {
+            /// The stream's place in the file.
+            public let stream: Int
+            /// The file's own title for the track.
+            public let title: String?
+            public let language: String?
+            /// libavcodec's name for the codec, and for its profile when it has one: "dts" and
+            /// "DTS-HD MA".
+            public let codec: String
+            public let profile: String?
+            /// Nil when the file does not say.
+            public let channels: Int?
+
+            public init(stream: Int, title: String?, language: String?, codec: String, profile: String?, channels: Int?) {
+                self.stream = stream
+                self.title = title
+                self.language = language
+                self.codec = codec
+                self.profile = profile
+                self.channels = channels
+            }
+        }
+
         public let kind: Kind
         /// As the file names it: "h264", "dts DTS-HD MA".
         public let codec: String
         public let handling: Handling
+        /// Nil for video, and for the audio of a file AVPlayer reads as stored.
+        public let audio: Audio?
 
-        public init(kind: Kind, codec: String, handling: Handling) {
+        public init(kind: Kind, codec: String, handling: Handling, audio: Audio? = nil) {
             self.kind = kind
             self.codec = codec
             self.handling = handling
+            self.audio = audio
         }
     }
 
@@ -51,16 +79,34 @@ extension DeliveryFacts {
     }
 
     init(bridging plan: BridgePlan, because reason: Unplayable) {
-        let delivered = ([(Stream.Kind.video, plan.video)] + plan.audio.map { (.audio, $0) }).map { kind, track in
-            let handling: Stream.Handling = switch track.rendition.delivery {
+        func handling(of track: BridgePlan.Track) -> Stream.Handling {
+            switch track.rendition.delivery {
             case .copy: .copied
             case .video: .converted(to: "hevc")
             case .audio: .converted(to: "flac")
             }
-            return Stream(kind: kind, codec: track.rendition.stream.parameters.codecName, handling: handling)
         }
-        let leftOut = plan.omittedAudio.map { Stream(kind: .audio, codec: $0, handling: .leftOut) }
-        self.init(bridgedBecause: reason, streams: delivered + leftOut)
+        let video = Stream(
+            kind: .video, codec: plan.video.rendition.stream.parameters.codecName, handling: handling(of: plan.video))
+        let delivered = plan.audio.map { track in
+            Stream(
+                kind: .audio, codec: track.rendition.stream.parameters.codecName, handling: handling(of: track),
+                audio: Stream.Audio(track.rendition.stream))
+        }
+        let leftOut = plan.omittedAudio.map { stream in
+            Stream(
+                kind: .audio, codec: stream.parameters.displayName, handling: .leftOut, audio: Stream.Audio(stream))
+        }
+        self.init(bridgedBecause: reason, streams: [video] + delivered + leftOut)
+    }
+}
+
+extension DeliveryFacts.Stream.Audio {
+    init(_ stream: DemuxedStream) {
+        self.init(
+            stream: stream.index, title: stream.title, language: stream.language, codec: stream.parameters.codecName,
+            profile: stream.parameters.profileName,
+            channels: stream.parameters.channelCount > 0 ? stream.parameters.channelCount : nil)
     }
 }
 

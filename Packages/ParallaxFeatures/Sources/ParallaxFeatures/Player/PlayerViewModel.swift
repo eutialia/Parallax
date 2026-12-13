@@ -546,14 +546,21 @@ public final class PlayerViewModel {
                           rate: playing ? speed : 0, defaultRate: speed, title: itemTitle)
     }
 
-    /// Chapter markers for the playing item (movie/episode only). Empty when the
-    /// server reported none, or for the unsupported series/season cases.
+    /// Chapter markers for what is playing: the server's for a Jellyfin movie or episode, and
+    /// the file's own for a file from a share.
     public var chapters: [Chapter] {
         switch playingItem {
         case .movie(let d): return d.chapters
         case .episode(let d): return d.chapters
-        case .series, .season, .none: return []
+        case .series, .season: return []
+        case .none: return fileChapters
         }
+    }
+
+    /// The chapters of the file a file session plays: the ones its delivery read, else the ones
+    /// the engine reads from a chapter track.
+    private var fileChapters: [Chapter] = [] {
+        didSet { recomputeChapterFractions() }
     }
 
     /// Chapter start fractions (0...1) of the current duration — the progress bars'
@@ -1455,6 +1462,7 @@ public final class PlayerViewModel {
         // calls it); the `.failed` catches below clean up explicitly for the no-exit failures.
         fileCleanup = fileItem.cleanup
         fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
+        fileChapters = fileItem.chapters
         emptyStretchWatch = Task { [weak self] in
             for await stretches in fileItem.emptyStretches() {
                 guard let self else { return }
@@ -3289,7 +3297,7 @@ public final class PlayerViewModel {
         switch state {
         case .idle, .loading:
             break
-        case .ready(_, let tracks):
+        case .ready(_, let tracks, let engineChapters):
             // For a transcode the menus are the server's FULL track list
             // (populated at resolve); the engine only sees the one baked-in
             // rendition, so don't let it overwrite them. Direct-play has every
@@ -3301,8 +3309,10 @@ public final class PlayerViewModel {
             // selection groups off the actor), so .ready can land *after*
             // .playing. Only publish the tracks — never regress phase back to
             // .loading, or the spinner would reappear over a playing video.
+            if fileSession != nil, fileChapters.isEmpty { fileChapters = engineChapters }
             if resolved?.method != .transcode {
-                availableAudioTracks = tracks.audio
+                availableAudioTracks = fileSession == nil
+                    ? tracks.audio : PlayerTrackMenus.fileAudioTracks(engineTracks: tracks.audio, delivery: fileDelivery?.facts)
                 let subtitleMenu = PlayerTrackMenus.directPlaySubtitleMenu(
                     engineTracks: tracks.subtitles,
                     resolved: resolved,
@@ -3314,7 +3324,7 @@ public final class PlayerViewModel {
                 // checkmark on the track that's actually playing. Don't clobber
                 // a choice the user already made (a late/duplicate .ready).
                 if selectedAudioTrack == nil {
-                    selectedAudioTrack = tracks.audio.first { $0.id == tracks.selectedAudioID }
+                    selectedAudioTrack = availableAudioTracks.first { $0.id == tracks.selectedAudioID }
                 }
                 // Adopt the engine's own subtitle pick only when the engine is what
                 // draws — the SAME predicate `directPlaySubtitleTracks` built the menu

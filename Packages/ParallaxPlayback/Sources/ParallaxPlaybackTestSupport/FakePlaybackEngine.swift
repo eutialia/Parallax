@@ -342,7 +342,7 @@ public final class FakePlaybackEngine: PlaybackEngine {
 private extension PlaybackState {
     var reportedDuration: CMTime? {
         switch self {
-        case .ready(let duration, _), .playing(_, let duration, _, _), .paused(_, let duration, _, _),
+        case .ready(let duration, _, _), .playing(_, let duration, _, _), .paused(_, let duration, _, _),
              .buffering(_, let duration, _, _):
             duration
         case .idle, .loading, .ended, .failed:

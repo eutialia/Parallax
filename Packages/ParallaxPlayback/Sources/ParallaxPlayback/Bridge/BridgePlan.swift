@@ -179,8 +179,8 @@ struct BridgePlan: Sendable {
     /// The place in `audio` of the track that plays when the viewer chose none: the first the
     /// file marks as its default, or the first. Nil for a file with no audio stream.
     let defaultAudio: Int?
-    /// The codecs of the audio tracks the bridge left out: "truehd", "dts DTS-HD MA".
-    let omittedAudio: [String]
+    /// The audio streams the bridge left out, in file order.
+    let omittedAudio: [DemuxedStream]
     /// Bits per second of the densest segment, all streams of the file counted.
     let peakBitrate: Int
     /// Nanoseconds in the file's own time: where the first picture shows, which AVPlayer makes
@@ -390,8 +390,8 @@ enum VideoDecision {
 enum AudioDecision {
     case copy(CopiedAudio)
     case convert(ConvertedAudio)
-    /// Left out of the playlists. `name` is the codec as the player's details show it.
-    case omit(name: String)
+    /// Left out of the playlists.
+    case omit(DemuxedStream)
 
     /// An audio stream delivered byte for byte.
     struct CopiedAudio {
@@ -471,7 +471,7 @@ enum AudioDecision {
         let delivered = copied
             ? CopiedAudio(stream, openingWith: packets).map(Self.copy)
             : ConvertedAudio(stream, openingWith: packets).map(Self.convert)
-        self = delivered ?? .omit(name: stream.parameters.displayName)
+        self = delivered ?? .omit(stream)
     }
 
     /// Nanoseconds in the file's own time: where the track starts, from the file's first
@@ -501,8 +501,8 @@ enum AudioDecision {
         if case .convert(let audio) = self { audio } else { nil }
     }
 
-    var omitted: String? {
-        if case .omit(let name) = self { name } else { nil }
+    var omitted: DemuxedStream? {
+        if case .omit(let stream) = self { stream } else { nil }
     }
 }
 
