@@ -92,11 +92,44 @@ public enum TrackDisplay {
     /// is said nowhere else. A track with no language is named by its title, whatever it says.
     /// Nil when the track has neither.
     public static func audioName(title: String?, language: String?) -> String? {
+        name(title: title, language: language, saidElsewhere: formatWords)
+    }
+
+    /// A subtitle menu row's name, by the same rule: the language, then the file's title when it
+    /// says more than the language, the format, and what the row's badges say. A remux titles
+    /// its subtitles "SDH", "Forced" or "Full"; "Signs & Songs" is said nowhere else.
+    public static func subtitleName(title: String?, language: String?) -> String? {
+        name(title: title, language: language, saidElsewhere: subtitleWords)
+    }
+
+    /// Whether a subtitle's title marks it as for the deaf and hard of hearing, or as forced.
+    /// Muxers write the word in the title more often than they set the track's flag.
+    public static func subtitleMarks(inTitle title: String?) -> (isSDH: Bool, isForced: Bool) {
+        let said = Set(words(title ?? ""))
+        return (
+            !said.isDisjoint(with: ["sdh", "cc", "hi", "deaf"]) || said.isSuperset(of: ["hearing", "impaired"])
+                || said.isSuperset(of: ["closed", "captions"]),
+            said.contains("forced")
+        )
+    }
+
+    private static func name(title: String?, language: String?, saidElsewhere: Set<String>) -> String? {
         let title = title.map(MediaStreamInfo.strippingDefaultSuffix).flatMap { $0.isEmpty ? nil : $0 }
         guard let name = languageName(language) else { return title }
-        guard let title, saysMoreThanFormat(title, language: language) else { return name }
+        let languageWords = Set(names(ofLanguage: language).flatMap(words))
+        let saysMore = title.map(words)?.contains { word in
+            !saidElsewhere.contains(word) && !languageWords.contains(word) && !isMeasure(word)
+        } ?? false
+        guard let title, saysMore else { return name }
         return "\(name) — \(title)"
     }
+
+    /// The words a title describes a subtitle's kind and format with, lowercased.
+    private static let subtitleWords: Set<String> = [
+        "and", "ass", "caption", "captions", "cc", "closed", "complete", "deaf", "dialogue", "for", "forced", "full",
+        "hard", "hearing", "hi", "impaired", "of", "pgs", "regular", "sdh", "srt", "ssa", "standard", "sub",
+        "subrip", "subs", "subtitle", "subtitles", "sup", "text", "the", "vobsub",
+    ]
 
     /// The words a title describes a track's format with, lowercased. "AC-3" and "DTS-HD" reach
     /// here as their parts.
@@ -106,13 +139,6 @@ public enum TrackDisplay {
         "hr", "hra", "khz", "kbps", "lc", "lossless", "lpcm", "ma", "master", "mono", "mp2", "mp3", "opus",
         "pcm", "plus", "res", "resolution", "stereo", "surround", "track", "true", "truehd", "vorbis", "x",
     ]
-
-    private static func saysMoreThanFormat(_ title: String, language: String?) -> Bool {
-        let languageWords = Set(names(ofLanguage: language).flatMap(words))
-        return words(title).contains { word in
-            !formatWords.contains(word) && !languageWords.contains(word) && !isMeasure(word)
-        }
-    }
 
     /// A count of channels, bits or a rate: "5.1", "24bit", "640kbps", "48khz".
     private static func isMeasure(_ word: String) -> Bool {

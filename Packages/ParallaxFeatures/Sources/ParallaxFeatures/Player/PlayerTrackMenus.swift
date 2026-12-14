@@ -117,10 +117,10 @@ enum PlayerTrackMenus {
             id: engineTrack.id,
             displayName: stream.menuLabel,
             languageCode: stream.language ?? engineTrack.languageCode,
-            isForced: stream.isForced,
+            isForced: stream.isForced || TrackDisplay.subtitleMarks(inTitle: stream.title).isForced,
             detailLabel: TrackDisplay.subtitleFormatName(stream.codec),
             isExternal: stream.isExternal,
-            isSDH: stream.isHearingImpaired,
+            isSDH: stream.isHearingImpaired || TrackDisplay.subtitleMarks(inTitle: stream.title).isSDH,
             isBurnedIn: false
         )
     }
@@ -270,20 +270,20 @@ enum PlayerTrackMenus {
     }
 
     /// The text subtitles stored in the played file, as rows the app draws itself. A row is
-    /// named by the stream's title, else its language, else its place among them.
+    /// named as `TrackDisplay.subtitleName` says, else by its place among them.
     static func fileSubtitleTracks(_ subtitles: [FileSubtitle]) -> [SubtitleTrack] {
         subtitles.enumerated().map { place, subtitle in
-            let title = subtitle.title?.trimmingCharacters(in: .whitespaces)
+            let marks = TrackDisplay.subtitleMarks(inTitle: subtitle.title)
             let format = TrackDisplay.subtitleFormatName(subtitle.format == .ass ? "ass" : "subrip")
             return SubtitleTrack(
                 id: .fileStream(subtitle.stream),
-                displayName: title.flatMap { $0.isEmpty ? nil : $0 }
-                    ?? TrackDisplay.languageName(subtitle.language) ?? "Subtitle \(place + 1)",
+                displayName: TrackDisplay.subtitleName(title: subtitle.title, language: subtitle.language)
+                    ?? "Subtitle \(place + 1)",
                 languageCode: subtitle.language,
-                isForced: subtitle.isForced,
+                isForced: subtitle.isForced || marks.isForced,
                 detailLabel: [format, "Embedded"].compactMap(\.self).joined(separator: " · "),
                 isExternal: false,
-                isSDH: subtitle.isHearingImpaired
+                isSDH: subtitle.isHearingImpaired || marks.isSDH
             )
         }
     }
@@ -307,10 +307,10 @@ enum PlayerTrackMenus {
             id: .jellyfinStream(stream.index),
             displayName: stream.menuLabel,
             languageCode: stream.language,
-            isForced: stream.isForced,
+            isForced: stream.isForced || TrackDisplay.subtitleMarks(inTitle: stream.title).isForced,
             detailLabel: detail,
             isExternal: stream.isExternal,
-            isSDH: stream.isHearingImpaired,
+            isSDH: stream.isHearingImpaired || TrackDisplay.subtitleMarks(inTitle: stream.title).isSDH,
             isBurnedIn: stream.isImageSubtitle
         )
     }
