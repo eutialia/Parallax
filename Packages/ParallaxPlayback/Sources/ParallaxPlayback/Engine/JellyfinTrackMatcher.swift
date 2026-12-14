@@ -1,15 +1,13 @@
 import Foundation
 import ParallaxCore
 
-/// Resolves a track's display name, preferring the engine's own naming and
-/// falling back to the server's authoritative metadata only when the playback
-/// source couldn't name the track itself.
+/// Names a track the engine lists, from what the playback source calls it and what the server
+/// knows of it.
 ///
-/// Ordering matters: a transcode manifest frequently strips per-rendition
-/// names/languages (so AVFoundation yields "Unknown"), while the server's
-/// `MediaStreamInfo` has the real name. But where the manifest *does* carry a
-/// good one (e.g. "Chinese, Traditional (Taiwan)"), that's kept — the server's
-/// terser "Chinese" would be a regression.
+/// AVFoundation names an option by its language, with "SDH" after it for a subtitle for the
+/// hard of hearing, and never by the title the file gives the track. The server's
+/// `MediaStreamInfo` has that title. The option's language is the fuller one ("zh-Hant-TW"
+/// against the server's "chi"), so the name starts from it.
 public enum JellyfinTrackMatcher {
     /// The server subtitle stream an ENGINE-inventoried subtitle track corresponds
     /// to, when the join is unambiguous. Public because the app needs it on the
@@ -43,29 +41,23 @@ public enum JellyfinTrackMatcher {
         streams: [MediaStreamInfo],
         defaultStreamIndex: Int?
     ) -> String {
-        // 1. The manifest named it — trust the option's own name.
-        if let name = AVKitTrackNaming.nonGenericDisplayName(optionDisplayName) {
-            return name
-        }
-        // 2. The manifest dropped the name — borrow the server's clean track
-        //    name (its own title, else a localized language name; codec detail
-        //    is the menus' secondary line now, never the primary).
-        if let name = matchedStream(
+        let matched = matchedStream(
             kind: kind,
             optionLanguage: optionLanguage,
             optionCount: optionCount,
             streams: streams,
             defaultStreamIndex: defaultStreamIndex
-        )?.preferredMenuName() {
-            return name
-        }
-        // 3. No server match — fall to a localized language name, then "Audio N".
-        return AVKitTrackNaming.resolvedName(
-            displayName: optionDisplayName,
-            languageCode: optionLanguage,
-            kind: kind,
-            ordinal: ordinal
         )
+        guard let own = AVKitTrackNaming.nonGenericDisplayName(optionDisplayName) else {
+            return matched?.preferredMenuName() ?? TrackDisplay.languageName(optionLanguage) ?? "\(kind.label) \(ordinal)"
+        }
+        let title = matched?.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? own
+        let language = TrackDisplay.languageName(optionLanguage) == nil ? matched?.language : optionLanguage
+        let named = switch kind {
+        case .audio: TrackDisplay.audioName(title: title, language: language)
+        case .subtitle: TrackDisplay.subtitleName(title: title, language: language)
+        }
+        return named ?? own
     }
 
     /// The server stream this manifest option corresponds to, when the join is

@@ -992,9 +992,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// `id` is the option's index within its *full* selection group (not the
     /// filtered display list), so `select(trackID:)` can index straight back in
     /// even though forced-only subtitles are hidden from the menu. The label
-    /// runs through `JellyfinTrackMatcher`: the manifest's own name wins, else
-    /// the server's stream title (a transcode often strips names), else a
-    /// language/ordinal fallback — so a track never surfaces a bare "Unknown".
+    /// comes from `JellyfinTrackMatcher.name`, so a track never surfaces a bare "Unknown".
     private func audioTracks(
         from group: AVMediaSelectionGroup?, formats: [AVKitTrackNaming.AudioFormat]
     ) -> [AudioTrack] {
@@ -1070,7 +1068,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
                 isForced: false,
                 detailLabel: matched?.trackDetailLabel,
                 isExternal: matched?.isExternal ?? false,
-                isSDH: matched?.isHearingImpaired ?? false
+                isSDH: (matched?.isHearingImpaired ?? false) || TrackDisplay.subtitleMarks(inTitle: option.displayName).isSDH
             ))
         }
         return result

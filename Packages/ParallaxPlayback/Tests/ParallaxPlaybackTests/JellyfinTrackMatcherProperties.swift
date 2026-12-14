@@ -24,7 +24,7 @@ struct JellyfinTrackMatcherProperties {
         "Unknown", "UNKNOWN", "und", "Undetermined", "", "   ",
         Locale.current.localizedString(forLanguageCode: "und")!,
     ]
-    private static let ownNames = ["Chinese, Traditional (Taiwan)", "English", " Director's Commentary ", "Signs"]
+    private static let ownNames = ["Chinese, Traditional (Taiwan)", "English", " Director's Commentary ", "Signs", "English SDH"]
 
     private struct Option: CustomStringConvertible {
         let kind: AVKitTrackNaming.Kind
@@ -132,16 +132,48 @@ struct JellyfinTrackMatcherProperties {
         }
     }
 
-    @Test("an option the manifest named keeps that name, whatever the server lists")
-    func manifestNameWins() {
+    private static func named(_ name: String, _ language: String?, _ kind: AVKitTrackNaming.Kind, in streams: [MediaStreamInfo] = []) -> String {
+        JellyfinTrackMatcher.name(kind: kind, optionDisplayName: name, optionLanguage: language, ordinal: 1, optionCount: 2,
+                                  streams: streams, defaultStreamIndex: nil)
+    }
+
+    private static func stream(_ kind: MediaStreamInfo.Kind, _ language: String, title: String?) -> MediaStreamInfo {
+        MediaStreamInfo(index: 1, kind: kind, displayTitle: nil, title: title, language: language, codec: nil, channels: nil,
+                        isExternal: false, isForced: false, isDefault: false)
+    }
+
+    /// AVFoundation names an option by its language, and "English SDH" when it is for the hard
+    /// of hearing; only the server knows the title the file gives the track.
+    @Test("an option the engine named is named as a stored track is: by its own language, with its server stream's title after it when that says more, else by what its own name adds")
+    func namedOptionFollowsTheNamingRule() {
         var random = SeededGenerator(seed: 0x6F_776E)
         for run in 0..<Self.cases {
             let streams = Self.streams(&random)
             let option = Self.option(&random, streams: streams, named: Self.ownNames)
+            let own = option.displayName.trimmingCharacters(in: .whitespaces)
+            let stream = Self.expectedStream(for: option, in: streams)
+            let language = TrackDisplay.languageName(option.spelling) == nil ? stream?.language : option.spelling
+            let expected = switch option.kind {
+            case .audio: TrackDisplay.audioName(title: stream?.title ?? own, language: language)
+            case .subtitle: TrackDisplay.subtitleName(title: stream?.title ?? own, language: language)
+            }
 
-            #expect(Self.name(option, streams) == option.displayName.trimmingCharacters(in: .whitespaces),
-                    "run \(run): \(option) in \(streams)")
+            #expect(Self.name(option, streams) == expected ?? own, "run \(run): \(option) in \(streams)")
         }
+        let english = TrackDisplay.languageName("en")!
+        #expect(Self.named("English", "en", .audio, in: [Self.stream(.audio, "eng", title: "Director's Commentary")])
+                == "\(english) — Director's Commentary")
+        #expect(Self.named("English", "en", .audio, in: [Self.stream(.audio, "eng", title: "DTS-HD MA 5.1")]) == english)
+        #expect(Self.named("English", "en", .audio, in: [Self.stream(.audio, "eng", title: "  ")]) == english)
+        #expect(Self.named("English", "en", .audio, in: [Self.stream(.subtitle, "eng", title: "Signs")]) == english)
+        #expect(Self.named("English SDH", "en", .subtitle) == english)
+        #expect(Self.named("English SDH", "en", .subtitle, in: [Self.stream(.subtitle, "eng", title: "Signs")]) == "\(english) — Signs")
+        #expect(Self.named("Chinese, Traditional (Taiwan)", "zh-Hant", .audio) == "Chinese, Traditional (Taiwan)")
+        #expect(Self.named("Chinese, Traditional (Taiwan)", "zh-Hant", .audio, in: [Self.stream(.audio, "chi", title: "  ")])
+                == "Chinese, Traditional (Taiwan)")
+        #expect(Self.named("Signs", nil, .subtitle) == "Signs")
+        #expect(Self.named("English", nil, .audio, in: [Self.stream(.audio, "fre", title: nil), Self.stream(.video, "eng", title: nil)])
+                == "English")
     }
 
     @Test("an option the manifest left unnamed takes its server stream's name, else its language's, else its kind and place")

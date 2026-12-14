@@ -21,20 +21,6 @@ enum AVKitTrackNaming {
         }
     }
 
-    /// Resolve a user-facing track name.
-    ///
-    /// Priority: a meaningful `displayName` → localized language name → "Audio N"/"Subtitle N".
-    /// `ordinal` is the 1-based position among displayed tracks of this kind.
-    static func resolvedName(
-        displayName: String,
-        languageCode: String?,
-        kind: Kind,
-        ordinal: Int
-    ) -> String {
-        nonGenericDisplayName(displayName) ?? TrackDisplay.languageName(languageCode)
-            ?? "\(kind.label) \(ordinal)"
-    }
-
     /// Just the first tier: the option's own name when it isn't a placeholder,
     /// else `nil`. Kept distinct from the language tier so a caller can slot a
     /// richer source (e.g. server metadata) ahead of a bare language name.

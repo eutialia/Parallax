@@ -242,7 +242,8 @@ struct AVKitEngineEndTests {
     ]
 
     /// The manifest says NAME="Unknown" for every rendition, and AVFoundation names each by its
-    /// LANGUAGE instead; that name stands over the server's title.
+    /// LANGUAGE instead. The server titles the English one "English CC", which says no more than
+    /// its language and its kind.
     @Test("choosing a subtitle a Jellyfin stream offers shows that subtitle's cues, and the menu names it by its language")
     func jellyfinSubtitleChoice() async throws {
         let server = try HLSLoopbackServer.serving(
@@ -294,6 +295,48 @@ struct AVKitEngineEndTests {
         let english = try #require(TrackDisplay.languageName("eng"))
         #expect(audio.map(\.displayName) == [english], "\(audio)")
         #expect(audio.map(\.detailLabel) == [streams[1].trackDetailLabel])
+    }
+
+    /// The playlist marks its English rendition as transcribing dialog and describing sound, and
+    /// AVFoundation names it "English SDH".
+    @Test("a subtitle a stream marks as for the hard of hearing is listed under its language and marked SDH")
+    func hardOfHearingSubtitleIsMarked() async throws {
+        let server = try HLSLoopbackServer.serving(
+            directory: AVKitFixtures.subtitledStream, withholding: [], until: ResponseGate())
+        defer { server.stop() }
+        let engine = AVKitEngine(clock: TestClock())
+        let log = PositionBeatLog(engine)
+        try await engine.load(.fixture(url: try await server.baseURL().appending(path: "hard-of-hearing.m3u8")))
+        try await requireEventually({ !log.readyInventories.isEmpty }, "the stream never got ready")
+        let offered = log.readyInventories[0].subtitles
+        log.stop()
+        await engine.teardown()
+
+        #expect(offered.map(\.displayName) == ["en", "de"].map { TrackDisplay.languageName($0) }, "\(offered)")
+        #expect(offered.map(\.isSDH) == [true, false])
+    }
+
+    /// AVFoundation names a file's audio tracks by their languages; only the server has the
+    /// title the file gives its Japanese track.
+    @Test("an audio track of a Jellyfin file is named by its language, with the title the server has for it after")
+    func jellyfinAudioKeepsTheServersTitle() async throws {
+        let streams = [
+            MediaStreamInfo(index: 1, kind: .audio, displayTitle: "AAC 1.0 - English - AAC - Mono - Default", title: "AAC 1.0",
+                            language: "eng", codec: "aac", channels: 1, isExternal: false, isForced: false, isDefault: true),
+            MediaStreamInfo(index: 2, kind: .audio, displayTitle: "Commentary - Japanese - Dolby Digital - 5.1", title: "Commentary",
+                            language: "jpn", codec: "ac3", channels: 6, isExternal: false, isForced: false, isDefault: false),
+        ]
+        let engine = AVKitEngine(clock: TestClock())
+        let log = PositionBeatLog(engine)
+        try await engine.load(PlayableAsset(
+            url: try AVKitFixtures.chapterTrack, startTime: nil, mediaStreams: streams, defaultAudioStreamIndex: 1))
+        try await requireEventually({ !log.readyInventories.isEmpty }, "the file never got ready")
+        let audio = log.readyInventories[0].audio
+        log.stop()
+        await engine.teardown()
+
+        let english = try #require(TrackDisplay.languageName("eng")), japanese = try #require(TrackDisplay.languageName("jpn"))
+        #expect(audio.map(\.displayName) == [english, "\(japanese) — Commentary"], "\(audio)")
     }
 
     /// Left to itself, AVPlayer offers "CC" for a playlist that says nothing about captions, and

@@ -15,7 +15,7 @@ struct SubtitleLabelInfoProperties {
         "en", "eng", "english", "ja", "jp", "zh", "chs", "cht", "sc", "tc", "big5", "ko", "fr", "fre", "de", "ger",
         "swe", "pol", "cze", "sv", "jptc", "jpsc", "big5gb", "sdh", "cc", "hi", "forced", "signs", "songs",
         "commentary", "comm", "en-gb", "zh-hant", "zh-tw", "sv-se", "por-br", "sc-team", "hans", "hant",
-        "sweetsub", "ep12", "default", "raw", "v2",
+        "sweetsub", "ep12", "default", "raw", "v2", "deaf", "hearing", "impaired",
     ]
 
     private static func label(_ random: inout SeededGenerator) -> [String] {
@@ -40,7 +40,7 @@ struct SubtitleLabelInfoProperties {
         }
     }
 
-    @Test("a label names each language once, and reads SDH and forced wherever they sit")
+    @Test("a label names each language once, and reads SDH and forced wherever they sit, as the title of a stored subtitle reads them")
     func languagesOnceFlagsAnywhere() {
         var random = SeededGenerator(seed: 0x66_6C67)
         for run in 0..<Self.cases {
@@ -51,6 +51,8 @@ struct SubtitleLabelInfoProperties {
             #expect(Set(info.languageTags).count == info.languageTags.count, "run \(run): \(parts)")
             #expect(shuffled.isSDH == info.isSDH, "run \(run): \(parts)")
             #expect(shuffled.isForced == info.isForced, "run \(run): \(parts)")
+            #expect((info.isSDH, info.isForced) == TrackDisplay.subtitleMarks(inTitle: parts.joined(separator: " ")),
+                    "run \(run): \(parts)")
         }
     }
 
@@ -66,5 +68,22 @@ struct SubtitleLabelInfoProperties {
 
             #expect(named == !(info.languageTags.isEmpty && info.descriptors.isEmpty), "run \(run): \(label)")
         }
+    }
+
+    @Test("a label's name is its languages, then its content after a dash, as a stored subtitle's is")
+    func languagesThenContent() {
+        var random = SeededGenerator(seed: 0x64_617368)
+        for run in 0..<Self.cases {
+            let label = Self.label(&random).joined(separator: ".")
+            let info = SubtitleLabelInfo(label: label)
+            guard !(info.languageTags.isEmpty && info.descriptors.isEmpty) else { continue }
+            let languages = info.languageTags.compactMap { TrackDisplay.languageName($0) }.joined(separator: " + ")
+            let content = info.descriptors.joined(separator: " & ")
+
+            #expect(info.displayName(fallback: label) == [languages, content].filter { !$0.isEmpty }.joined(separator: " — "),
+                    "run \(run): \(label)")
+        }
+        #expect(SubtitleLabelInfo(label: "en.signs").displayName(fallback: "") ==
+                TrackDisplay.subtitleName(title: "Signs", language: "en"))
     }
 }
