@@ -997,40 +997,28 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         from group: AVMediaSelectionGroup?, formats: [AVKitTrackNaming.AudioFormat]
     ) -> [AudioTrack] {
         guard let group else { return [] }
-        let count = group.options.count
         let details = AVKitTrackNaming.audioDetails(
             of: formats, pairedWith: group.options.map { $0.mediaSubTypes.map(\.uint32Value) })
-        var result: [AudioTrack] = []
-        var ordinal = 0
-        for (index, option) in group.options.enumerated() {
-            ordinal += 1
-            let lang = Self.language(of: option)
-            // The manifest never carries codec metadata — the detail line comes
-            // from the server stream when the option↔stream join is unambiguous, and
-            // else from the file's own tracks when the asset is a file.
-            let matched = JellyfinTrackMatcher.matchedStream(
-                kind: .audio,
-                optionLanguage: lang,
-                optionCount: count,
-                streams: mediaStreams,
-                defaultStreamIndex: defaultAudioStreamIndex
-            )
-            result.append(AudioTrack(
+        let languages = group.options.map(Self.language(of:))
+        // The manifest never carries codec metadata — the detail line comes from the option's
+        // server stream when it has one, and else from the file's own tracks when the asset
+        // is a file.
+        let matched = JellyfinTrackMatcher.matchedAudioStreams(
+            optionLanguages: languages, streams: mediaStreams, defaultStreamIndex: defaultAudioStreamIndex)
+        return group.options.enumerated().map { index, option in
+            AudioTrack(
                 id: .avKitOption(index),
                 displayName: JellyfinTrackMatcher.name(
                     kind: .audio,
                     optionDisplayName: option.displayName,
-                    optionLanguage: lang,
-                    ordinal: ordinal,
-                    optionCount: count,
-                    streams: mediaStreams,
-                    defaultStreamIndex: defaultAudioStreamIndex
+                    optionLanguage: languages[index],
+                    ordinal: index + 1,
+                    matched: matched[index]
                 ),
-                languageCode: lang,
-                detailLabel: matched?.trackDetailLabel ?? details?[index]
-            ))
+                languageCode: languages[index],
+                detailLabel: matched[index]?.trackDetailLabel ?? details?[index]
+            )
         }
-        return result
     }
 
     private func subtitleTracks(from group: AVMediaSelectionGroup?) -> [SubtitleTrack] {
@@ -1060,9 +1048,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
                     optionDisplayName: option.displayName,
                     optionLanguage: lang,
                     ordinal: ordinal,
-                    optionCount: displayed.count,
-                    streams: mediaStreams,
-                    defaultStreamIndex: defaultSubtitleStreamIndex
+                    matched: matched
                 ),
                 languageCode: lang,
                 isForced: false,

@@ -1168,6 +1168,11 @@ chapters_and_audio() {
         -map_metadata 2 -map_chapters 2 -t 4 -map 0:v -map 1:a -map 3:a "${h264[@]}" \
         -c:a:0 aac -b:a:0 24k -c:a:1 ac3 -b:a:1 192k -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn \
         -movflags disable_chpl "${exact[@]}" "$OUT/chapter-track.mp4"
+    # Three audio tracks in one language, which only their place tells apart: AAC, AC-3 5.1, AAC.
+    ffmpeg -v error -y "${picture[@]}" "${tone[@]}" "${surround[@]}" -t 2 -map 0:v -map 1:a -map 2:a -map 1:a "${h264[@]}" \
+        -c:a:0 aac -b:a:0 24k -c:a:1 ac3 -b:a:1 192k -c:a:2 aac -b:a:2 24k \
+        -metadata:s:a:0 language=eng -metadata:s:a:1 language=eng -metadata:s:a:2 language=eng \
+        "${exact[@]}" "$OUT/three-english-audio.mp4"
     # The `chpl` list alone: the chapter track and every reference to it become free space.
     ffmpeg -v error -y "${picture[@]}" "${tone[@]}" "${chaptered[@]}" "${h264[@]}" -c:a aac -b:a 24k \
         "${exact[@]}" "$work/both.mp4"

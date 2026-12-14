@@ -339,6 +339,33 @@ struct AVKitEngineEndTests {
         #expect(audio.map(\.displayName) == [english, "\(japanese) — Commentary"], "\(audio)")
     }
 
+    /// The file's three audio tracks are all English: AAC, AC-3, AAC. AVFoundation lists them in
+    /// that order, and calls the second "English Dolby Digital" to tell it from the first.
+    @Test("each audio track of a Jellyfin file with several in one language takes the title of the server's stream at its place")
+    func jellyfinAudioInOneLanguageJoinsByPlace() async throws {
+        let stream = { (index: Int, title: String?, codec: String, channels: Int) in
+            MediaStreamInfo(index: index, kind: .audio, displayTitle: nil, title: title, language: "eng", codec: codec,
+                            channels: channels, isExternal: false, isForced: false, isDefault: index == 1)
+        }
+        let streams = [stream(1, "AAC 1.0", "aac", 1), stream(2, "Director's Commentary", "ac3", 6), stream(3, "Cast Commentary", "aac", 1)]
+        let file = try #require(
+            Bundle.module.url(forResource: "three-english-audio", withExtension: "mp4", subdirectory: "Fixtures/demux"))
+        let engine = AVKitEngine(clock: TestClock())
+        let log = PositionBeatLog(engine)
+        try await engine.load(PlayableAsset(url: file, startTime: nil, mediaStreams: streams, defaultAudioStreamIndex: 1))
+        try await requireEventually({ !log.readyInventories.isEmpty }, "the file never got ready")
+        let audio = log.readyInventories[0].audio
+        let group = try #require(try await engine.avPlayer.currentItem?.asset.loadMediaSelectionGroup(for: .audible))
+        log.stop()
+        await engine.teardown()
+
+        let english = try #require(TrackDisplay.languageName("eng"))
+        #expect(audio.map(\.displayName) == [english, "\(english) — Director's Commentary", "\(english) — Cast Commentary"], "\(audio)")
+        #expect(audio.map(\.detailLabel) == streams.map(\.trackDetailLabel))
+        let stored = group.options.map { $0.mediaSubTypes.map(\.uint32Value) }
+        #expect(stored == [[kAudioFormatMPEG4AAC], [kAudioFormatAC3], [kAudioFormatMPEG4AAC]])
+    }
+
     /// Left to itself, AVPlayer offers "CC" for a playlist that says nothing about captions, and
     /// a transcription of the audio for any stream that has some.
     @Test("a file played through the bridge offers no subtitle AVPlayer made up")
