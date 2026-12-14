@@ -89,7 +89,8 @@ public enum TrackDisplay {
     /// An audio menu row's name: the track's language, then the file's own title for it when the
     /// title says more than the language and what the track is made of. A remux titles its
     /// tracks "DTS-HD MA 5.1", which the row's detail line already says; "Director's Commentary"
-    /// is said nowhere else. A track with no language is named by its title, whatever it says.
+    /// is said nowhere else. A title that says more and already names the language stands alone:
+    /// "English Commentary". A track with no language is named by its title, whatever it says.
     /// Nil when the track has neither.
     public static func audioName(title: String?, language: String?) -> String? {
         name(title: title, language: language, saidElsewhere: formatWords)
@@ -105,7 +106,12 @@ public enum TrackDisplay {
     /// Whether a subtitle's title marks it as for the deaf and hard of hearing, or as forced.
     /// Muxers write the word in the title more often than they set the track's flag.
     public static func subtitleMarks(inTitle title: String?) -> (isSDH: Bool, isForced: Bool) {
-        let said = Set(words(title ?? ""))
+        subtitleMarks(saidBy: Set(words(title ?? "")))
+    }
+
+    /// The same reading of words already split apart and lowercased, as the tags of a subtitle
+    /// file's name are.
+    public static func subtitleMarks(saidBy said: Set<String>) -> (isSDH: Bool, isForced: Bool) {
         return (
             !said.isDisjoint(with: ["sdh", "cc", "hi", "deaf"]) || said.isSuperset(of: ["hearing", "impaired"])
                 || said.isSuperset(of: ["closed", "captions"]),
@@ -116,12 +122,15 @@ public enum TrackDisplay {
     private static func name(title: String?, language: String?, saidElsewhere: Set<String>) -> String? {
         let title = title.map(MediaStreamInfo.strippingDefaultSuffix).flatMap { $0.isEmpty ? nil : $0 }
         guard let name = languageName(language) else { return title }
-        let languageWords = Set(names(ofLanguage: language).flatMap(words))
-        let saysMore = title.map(words)?.contains { word in
+        guard let title else { return name }
+        let said = Set(words(title))
+        let languageNames = names(ofLanguage: language).map { Set(words($0)) }
+        let languageWords = languageNames.reduce(into: Set(words(language ?? ""))) { $0.formUnion($1) }
+        let saysMore = said.contains { word in
             !saidElsewhere.contains(word) && !languageWords.contains(word) && !isMeasure(word)
-        } ?? false
-        guard let title, saysMore else { return name }
-        return "\(name) — \(title)"
+        }
+        guard saysMore else { return name }
+        return languageNames.contains { !$0.isEmpty && $0.isSubset(of: said) } ? title : "\(name) — \(title)"
     }
 
     /// The words a title describes a subtitle's kind and format with, lowercased.
@@ -153,13 +162,12 @@ public enum TrackDisplay {
             .filter { !$0.isEmpty }
     }
 
-    /// What a title may call the language: its name here, in English, and in the language itself,
-    /// and its code.
+    /// What a title may call the language: its name here, in English, and in the language itself.
     private static func names(ofLanguage code: String?) -> [String] {
         guard let code, let name = languageName(code) else { return [] }
         let hyphenated = code.replacingOccurrences(of: "_", with: "-")
         return [
-            name, code,
+            name,
             Locale(identifier: "en").localizedString(forLanguageCode: hyphenated),
             Locale(identifier: hyphenated).localizedString(forLanguageCode: hyphenated),
         ].compactMap(\.self)

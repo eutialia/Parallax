@@ -25,8 +25,6 @@ public struct SubtitleLabelInfo: Sendable, Equatable {
 
     public init(label: String) {
         var tags: [String] = []
-        var sdh = false
-        var forced = false
         var descriptors: [String] = []
         func appendTag(_ tag: String) {
             if !tags.contains(tag) { tags.append(tag) }
@@ -61,10 +59,8 @@ public struct SubtitleLabelInfo: Sendable, Equatable {
                 appendTag(withFollowingScript(tag))
             } else if let combo = Self.comboLanguageTags[component] {
                 combo.forEach(appendTag)
-            } else if Self.sdhTokens.contains(component) {
-                sdh = true
-            } else if component == "forced" {
-                forced = true
+            } else if TrackDisplay.subtitleMarks(saidBy: [component]) != (false, false) {
+                continue
             } else if let word = Self.descriptorWords[component] {
                 if !descriptors.contains(word) { descriptors.append(word) }
             } else if let tag = Self.isoLanguageTag(component) {
@@ -74,8 +70,9 @@ public struct SubtitleLabelInfo: Sendable, Equatable {
             }
         }
         self.languageTags = tags
-        self.isSDH = sdh
-        self.isForced = forced
+        let marks = TrackDisplay.subtitleMarks(saidBy: Set(components))
+        self.isSDH = marks.isSDH
+        self.isForced = marks.isForced
         self.descriptors = descriptors
     }
 
@@ -137,7 +134,8 @@ public struct SubtitleLabelInfo: Sendable, Equatable {
     }
 
     /// The menu/chip name this label earns: localized language names (dual-language
-    /// tracks join with " + "), content qualifiers in parens. A label that carries
+    /// tracks join with " + "), then its content qualifiers, as `TrackDisplay.subtitleName`
+    /// writes a stored track's: "English — Signs & Songs". A label that carries
     /// no recognised token at all ("Default", a release-group tag, "ep12") returns
     /// `fallback` — those raw strings are already the best available name.
     public func displayName(fallback: String) -> String {
@@ -147,7 +145,7 @@ public struct SubtitleLabelInfo: Sendable, Equatable {
         if name.isEmpty {
             name = qualifier
         } else if !qualifier.isEmpty {
-            name += " (\(qualifier))"
+            name += " — \(qualifier)"
         }
         return name.isEmpty ? fallback : name
     }
@@ -183,10 +181,6 @@ public struct SubtitleLabelInfo: Sendable, Equatable {
         "jpsc": ["ja", "zh-Hans"],
         "big5gb": ["zh-Hant", "zh-Hans"],
     ]
-
-    /// Hearing-impaired markers. Label-context only — see the type doc for why the
-    /// matcher's stem scan excludes `hi`.
-    private static let sdhTokens: Set<String> = ["sdh", "cc", "hi"]
 
     private static let descriptorWords: [String: String] = [
         "signs": "Signs", "songs": "Songs",

@@ -132,7 +132,7 @@ struct StreamNamingProperties {
         "Director's Commentary", "Commentary DD 2.0", "Isolated Score", "Theatrical Mix", "日本語吹替", "Signs & Songs - Default",
     ]
 
-    @Test("an audio track is named by its language, with its title after it only when the title says more than the language and the format; one with no language is named by its title")
+    @Test("an audio track is named by its language, with its title after it only when the title says more than the language and the format; a title that says more and names the language stands alone; one with no language is named by its title")
     func audioNames() {
         var random = SeededGenerator(seed: 0xA7D10)
         for _ in 0..<Self.runs {
@@ -153,6 +153,10 @@ struct StreamNamingProperties {
         }
         #expect(TrackDisplay.audioName(title: "日本語", language: "jpn") == TrackDisplay.languageName("jpn"))
         #expect(TrackDisplay.audioName(title: "Français DD 5.1", language: "fre") == TrackDisplay.languageName("fre"))
+        for own in ["English Commentary", "Commentary (English)", "English (United States)", "Français — Commentaire"] {
+            #expect(TrackDisplay.audioName(title: own, language: own.hasPrefix("F") ? "fre" : "en-US") == own)
+        }
+        #expect(TrackDisplay.audioName(title: "Commentary (eng)", language: "eng") == "English — Commentary (eng)")
     }
 
     /// Titles remuxes give their subtitles, each saying only the kind, the format or the language.
@@ -190,6 +194,10 @@ struct StreamNamingProperties {
         #expect(TrackDisplay.subtitleMarks(inTitle: nil) == (false, false))
         #expect(TrackDisplay.subtitleMarks(inTitle: "Signs & Songs") == (false, false))
         #expect(TrackDisplay.subtitleMarks(inTitle: "Director's Commentary SDH") == (true, false))
+        #expect(TrackDisplay.subtitleName(title: "English Signs & Songs", language: "eng") == "English Signs & Songs")
+        #expect(TrackDisplay.subtitleName(title: "English (US) SDH", language: "en-US") == "English")
+        #expect(TrackDisplay.subtitleMarks(saidBy: ["en", "hi"]) == (true, false))
+        #expect(TrackDisplay.subtitleMarks(saidBy: ["forced", "signs"]) == (false, true))
     }
 
     @Test("a track's detail line is its codec, then its layout or where the subtitle lives; a video track has none")

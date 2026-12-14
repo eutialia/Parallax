@@ -44,7 +44,7 @@ struct SubtitleSMBLabelScenarios {
             Row(name: "\(japanese) + \(traditional)", language: "ja", sdh: false, forced: false, detail: "ASS · External"),
             Row(name: simplified, language: "zh-Hans", sdh: false, forced: false, detail: "ASS · External"),
             Row(name: "\(traditional) + \(simplified)", language: "zh-Hant", sdh: false, forced: false, detail: "ASS · External"),
-            Row(name: "\(english) (Signs & Songs)", language: "en", sdh: false, forced: false, detail: "ASS · External"),
+            Row(name: "\(english) — Signs & Songs", language: "en", sdh: false, forced: false, detail: "ASS · External"),
             Row(name: "Commentary", language: nil, sdh: false, forced: false, detail: "SRT · External"),
             Row(name: english, language: "en", sdh: false, forced: false, detail: "SRT · External"),
             Row(name: simplified, language: "zh-Hans", sdh: false, forced: false, detail: "SRT · External"),
