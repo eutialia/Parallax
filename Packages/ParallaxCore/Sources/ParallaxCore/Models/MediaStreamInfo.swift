@@ -113,8 +113,8 @@ public extension MediaStreamInfo {
     /// A menu-ready PRIMARY name — just who the track is, never what it's made
     /// of (codec/layout live on the menus' detail line). An audio track is named
     /// as `TrackDisplay.audioName` says: its language, then its title when that
-    /// adds something. A subtitle is named by its own title ("Signs & Songs") →
-    /// the localized language name ("English"). Either falls to the server's
+    /// adds something, and a subtitle as `TrackDisplay.subtitleName` says, by the
+    /// same rule. Either falls to the server's
     /// display title as a last resort (it bakes in codec noise) → "Track N".
     /// Single source of truth, shared by the transcode menu and the AVKit track
     /// matcher.
@@ -123,15 +123,12 @@ public extension MediaStreamInfo {
     /// The nil-falling core of `menuLabel`, for callers with their own final
     /// fallback (the AVKit matcher prefers its ordinal "Audio N" over "Track N").
     func preferredMenuName() -> String? {
-        if kind == .audio, let name = TrackDisplay.audioName(title: title, language: language) {
-            return name
+        let named = switch kind {
+        case .audio: TrackDisplay.audioName(title: title, language: language)
+        case .subtitle: TrackDisplay.subtitleName(title: title, language: language)
+        case .video, .other: Self.nonEmpty(title).map(Self.strippingDefaultSuffix) ?? TrackDisplay.languageName(language)
         }
-        if let title = Self.nonEmpty(title) {
-            return Self.strippingDefaultSuffix(title)
-        }
-        if let language = TrackDisplay.languageName(language) {
-            return language
-        }
+        if let named { return named }
         if let displayTitle = Self.nonEmpty(displayTitle) {
             return Self.strippingDefaultSuffix(displayTitle)
         }

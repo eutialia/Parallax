@@ -75,10 +75,15 @@ public final class FakeJellyfinServer: Observable, Sendable {
         public let isEmbedded: Bool
         /// The stream the server itself names as the one to show.
         public let isServerDefault: Bool
+        /// The name the file gives the track, which most files leave out. `title` is the label
+        /// the server composes.
+        public let streamTitle: String?
 
         public init(
-            language: String, title: String, _ content: Content, isEmbedded: Bool = false, isServerDefault: Bool = false
+            language: String, title: String, _ content: Content, isEmbedded: Bool = false, isServerDefault: Bool = false,
+            streamTitle: String? = nil
         ) {
+            self.streamTitle = streamTitle
             self.language = language
             self.title = title
             self.content = content
@@ -1072,7 +1077,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
                     deliveryMethod: isText ? .external : declined ? .drop : .encode,
                     displayTitle: track.title, index: index, isDefault: false,
                     isExternal: isText && !track.isEmbedded, isForced: false, isTextSubtitleStream: isText,
-                    language: track.language, type: .subtitle
+                    language: track.language, title: track.streamTitle, type: .subtitle
                 )
             }
         let source = MediaSourceInfo(

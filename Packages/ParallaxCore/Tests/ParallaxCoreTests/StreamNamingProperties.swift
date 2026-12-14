@@ -155,6 +155,43 @@ struct StreamNamingProperties {
         #expect(TrackDisplay.audioName(title: "Français DD 5.1", language: "fre") == TrackDisplay.languageName("fre"))
     }
 
+    /// Titles remuxes give their subtitles, each saying only the kind, the format or the language.
+    private static let kindTitles: [(title: String, sdh: Bool, forced: Bool)] = [
+        ("SDH", true, false), ("Forced", false, true), ("Full", false, false), ("English (SDH)", true, false),
+        ("English [Forced]", false, true), ("CC", true, false), ("Hearing Impaired", true, false), ("English", false, false),
+        ("Full Subtitles", false, false), ("SRT", false, false), ("Closed Captions", true, false), ("English HI", true, false),
+        ("PGS - Default", false, false), ("Subtitles for the Deaf and Hard of Hearing", true, false),
+    ]
+    private static let tellingSubtitleTitles = [
+        "Signs & Songs", "Commentary", "Signs & Songs - Default", "Forced Signs", "Director's Commentary SDH", "简体中文",
+    ]
+
+    @Test("a subtitle is named by its language, with its title after it only when the title says more than the language, the kind and the format; one with no language is named by its title; and a title that says SDH or Forced marks the track so")
+    func subtitleNames() {
+        var random = SeededGenerator(seed: 0x5DB)
+        for _ in 0..<Self.runs {
+            let kind = Gen.pick(Self.kindTitles, &random)
+            #expect(TrackDisplay.subtitleName(title: kind.title, language: "eng") == "English", "\(kind.title)")
+            #expect(TrackDisplay.subtitleMarks(inTitle: kind.title) == (kind.sdh, kind.forced), "\(kind.title)")
+            let telling = Gen.pick(Self.tellingSubtitleTitles, &random)
+            let shown = telling.hasSuffix(" - Default") ? String(telling.dropLast(10)) : telling
+            #expect(TrackDisplay.subtitleName(title: telling, language: "eng") == "English — \(shown)", "\(telling)")
+            for title in [kind.title, telling] {
+                let stripped = title.hasSuffix(" - Default") ? String(title.dropLast(10)) : title
+                #expect(TrackDisplay.subtitleName(title: title, language: Gen.pick([nil, "", "und"], &random)) == stripped)
+                let stream = MediaStreamInfo(
+                    index: 4, kind: .subtitle, displayTitle: "English - SUBRIP", title: title, language: "eng",
+                    codec: "subrip", channels: nil, isExternal: false, isForced: false, isDefault: false)
+                #expect(stream.menuLabel == TrackDisplay.subtitleName(title: title, language: "eng"))
+            }
+            #expect(TrackDisplay.subtitleName(title: Gen.pick([nil, "", "  "], &random), language: "eng") == "English")
+            #expect(TrackDisplay.subtitleName(title: Gen.pick([nil, "", "  "], &random), language: nil) == nil)
+        }
+        #expect(TrackDisplay.subtitleMarks(inTitle: nil) == (false, false))
+        #expect(TrackDisplay.subtitleMarks(inTitle: "Signs & Songs") == (false, false))
+        #expect(TrackDisplay.subtitleMarks(inTitle: "Director's Commentary SDH") == (true, false))
+    }
+
     @Test("a track's detail line is its codec, then its layout or where the subtitle lives; a video track has none")
     func detailLabels() {
         var random = SeededGenerator(seed: 0xDE7A)
