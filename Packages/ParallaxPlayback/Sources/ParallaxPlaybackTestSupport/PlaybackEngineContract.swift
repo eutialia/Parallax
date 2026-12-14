@@ -212,8 +212,8 @@ public enum PlaybackEngineContract {
         await stage.tearDown()
     }
 
-    /// A file asked for its chapter track comes ready with the track's chapters, and with what
-    /// each of its audio tracks is made of.
+    /// A file asked for its chapter track comes ready with the track's chapters, with what each
+    /// of its audio tracks is made of, and with the channel count of the one it plays.
     private static func fileChaptersAndAudio(_ stage: some PlaybackEngineStage) async throws {
         let record = BeatRecord(stage.engine)
         let asset = try await stage.chapteredFile()
@@ -231,6 +231,9 @@ public enum PlaybackEngineContract {
         let audio = try #require(record.inventory(of: opened)).audio
         #expect(audio.map(\.detailLabel) == ["AAC · Mono", "Dolby Digital · 5.1"], "\(audio)")
         #expect(audio.map(\.languageCode) == ["en", "ja"])
+        let inventory = try #require(record.inventory(of: opened))
+        #expect(inventory.selectedAudioID == audio.first?.id)
+        #expect(inventory.playingAudioChannels == 1)
         record.stop()
         await stage.tearDown()
     }

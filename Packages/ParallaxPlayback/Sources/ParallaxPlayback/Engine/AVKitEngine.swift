@@ -934,6 +934,19 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         return formats
     }
 
+    /// The channel count of the audio track the item has enabled. A stream of playlists lists
+    /// the track it is playing here, though its asset lists none.
+    private static func playingAudioChannels(of item: AVPlayerItem) async -> Int? {
+        for track in item.tracks where track.isEnabled {
+            guard let source = track.assetTrack, source.mediaType == .audio,
+                  let description = try? await source.load(.formatDescriptions).first,
+                  let channels = description.audioStreamBasicDescription?.mChannelsPerFrame, channels > 0
+            else { continue }
+            return Int(channels)
+        }
+        return nil
+    }
+
     private func loadTrackInventory(of item: AVPlayerItem) async -> TrackInventory {
         guard let asset = item.asset as? AVURLAsset else { return .empty }
 
@@ -960,7 +973,8 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             audio: audio,
             subtitles: subtitles,
             selectedAudioID: Self.selectedID(in: audibleGroup, selection: selection),
-            selectedSubtitleID: Self.selectedID(in: legibleGroup, selection: selection)
+            selectedSubtitleID: Self.selectedID(in: legibleGroup, selection: selection),
+            playingAudioChannels: await Self.playingAudioChannels(of: item)
         )
     }
 

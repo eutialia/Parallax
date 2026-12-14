@@ -192,6 +192,45 @@ enum PlayerTrackMenus {
         }
     }
 
+    /// The audio menu of a Jellyfin transcode: every audio stream the server lists. The stream
+    /// copies the codecs in `copied` and encodes the rest to AAC. `heard` is the channel count
+    /// the engine reported for each stream index it has played in this film.
+    static func transcodeAudioTracks(
+        streams: [MediaStreamInfo], copied: Set<String>, heard: [Int: Int]
+    ) -> [AudioTrack] {
+        let audio = streams.filter { $0.kind == .audio }
+        func isTranscode(_ stream: MediaStreamInfo) -> Bool { !copied.contains((stream.codec ?? "").lowercased()) }
+        let widest = audio.lazy.filter { isTranscode($0) && ($0.channels ?? 0) > 6 }.compactMap { heard[$0.index] }.first
+        return audio.map { stream in
+            let isTranscode = isTranscode(stream)
+            return AudioTrack(
+                id: .jellyfinStream(stream.index),
+                displayName: stream.menuLabel,
+                languageCode: stream.language,
+                detailLabel: stream.trackDetailLabel,
+                isTranscode: isTranscode,
+                transcodeTarget: isTranscode ? "AAC" : nil,
+                transcodeChannels: isTranscode
+                    ? heard[stream.index] ?? transcodeChannels(of: stream.channels, widest: widest) : nil
+            )
+        }
+    }
+
+    /// How many channels a Jellyfin server encodes a track of `source` channels to, under this
+    /// app's cap of eight. Up to 5.1 the server's rule is fixed: it keeps the count, fills 5.0
+    /// to 5.1, and mixes three or four channels down to stereo. Past 5.1 it depends on the
+    /// server's AAC encoder, which stops at 5.1 or at 7.1; `widest` is what this server
+    /// delivered for another such track, and without it the count is not known.
+    static func transcodeChannels(of source: Int?, widest: Int?) -> Int? {
+        guard let source, source > 0 else { return nil }
+        switch source {
+        case 1, 2, 6: return source
+        case 3, 4: return 2
+        case 5: return 6
+        default: return widest
+        }
+    }
+
     /// The audio menu of a file from a share: the engine's rows, each with what the delivery
     /// read of its track and named as `TrackDisplay.audioName` says, and a row that cannot be
     /// picked for each track the delivery left out, where the file has it.
@@ -215,7 +254,8 @@ enum PlayerTrackMenus {
                 let target: String? = if case .converted(let codec) = stream.handling { codec.uppercased() } else { nil }
                 return (stream.audio.stream, AudioTrack(
                     id: track.id, displayName: name(stream.audio) ?? track.displayName, languageCode: track.languageCode,
-                    detailLabel: detail(stream.audio), isTranscode: target != nil, transcodeTarget: target))
+                    detailLabel: detail(stream.audio), isTranscode: target != nil, transcodeTarget: target,
+                    transcodeChannels: target == nil ? nil : stream.audio.channels))
             }
             : engineTracks.map { (nil, $0) }
         return streams.filter { $0.handling == .leftOut }.map(\.audio).sorted { $0.stream < $1.stream }.reduce(into: rows) { rows, audio in

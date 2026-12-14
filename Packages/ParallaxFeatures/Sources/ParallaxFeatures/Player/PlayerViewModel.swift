@@ -557,6 +557,11 @@ public final class PlayerViewModel {
         }
     }
 
+    /// The codecs a transcode copies, and the channel count the engine reported for each audio
+    /// stream of this film it has played, by stream index.
+    private var transcodeCopiedAudio: Set<String> = []
+    private var transcodeChannelsHeard: [Int: Int] = [:]
+
     /// The chapters of the file a file session plays: the ones its delivery read, else the ones
     /// the engine reads from a chapter track.
     private var fileChapters: [Chapter] = [] {
@@ -3310,6 +3315,11 @@ public final class PlayerViewModel {
             // .playing. Only publish the tracks — never regress phase back to
             // .loading, or the spinner would reappear over a playing video.
             if fileSession != nil, fileChapters.isEmpty { fileChapters = engineChapters }
+            if let resolved, resolved.method == .transcode, let stream = currentAudioStreamIndex,
+               let channels = tracks.playingAudioChannels, transcodeChannelsHeard[stream] != channels {
+                transcodeChannelsHeard[stream] = channels
+                listTranscodeAudio(of: resolved)
+            }
             if resolved?.method != .transcode {
                 availableAudioTracks = fileSession == nil
                     ? tracks.audio : PlayerTrackMenus.fileAudioTracks(engineTracks: tracks.audio, delivery: fileDelivery?.facts)
@@ -3493,20 +3503,8 @@ public final class PlayerViewModel {
     private func populateTranscodeMenus(from resolved: ResolvedPlayback, support: AVPlayerSupport) {
         // The transcode profile's audio list: the HLS transcode stream-copies these and
         // re-encodes anything else to AAC (capped at 7.1).
-        let copyCodecs = Set(support.hlsAudioCodecs.map(\.rawValue))
-        availableAudioTracks = resolved.mediaStreams
-            .filter { $0.kind == .audio }
-            .map { stream in
-                let isTranscode = !copyCodecs.contains((stream.codec ?? "").lowercased())
-                return AudioTrack(
-                    id: .jellyfinStream(stream.index),
-                    displayName: stream.menuLabel,
-                    languageCode: stream.language,
-                    detailLabel: stream.trackDetailLabel,
-                    isTranscode: isTranscode,
-                    transcodeTarget: isTranscode ? "AAC" : nil
-                )
-            }
+        transcodeCopiedAudio = Set(support.hlsAudioCodecs.map(\.rawValue))
+        listTranscodeAudio(of: resolved)
         availableSubtitleTracks = resolved.mediaStreams
             .filter { $0.kind == .subtitle }
             .map(PlayerTrackMenus.subtitleTrack(from:))
@@ -3515,11 +3513,18 @@ public final class PlayerViewModel {
         // dimension with a pick already queued belongs to that pick, not to the indices this
         // reload resolved with. `beginPlayback` runs on every reload, so without this a pick
         // made during R1 would read the OLD track for the whole of R2.
-        if pendingReload.audio == nil {
-            selectedAudioTrack = availableAudioTracks.first { $0.id == currentAudioStreamIndex.map(TrackID.jellyfinStream) }
-        }
         if pendingReload.subtitle == nil {
             selectedSubtitleTrack = availableSubtitleTracks.first { $0.id == currentSubtitleStreamIndex.map(TrackID.jellyfinStream) }
+        }
+    }
+
+    /// The audio rows of a transcode, and the tick on the one the stream was resolved with. A
+    /// pick already queued keeps the tick: see `populateTranscodeMenus`.
+    private func listTranscodeAudio(of resolved: ResolvedPlayback) {
+        availableAudioTracks = PlayerTrackMenus.transcodeAudioTracks(
+            streams: resolved.mediaStreams, copied: transcodeCopiedAudio, heard: transcodeChannelsHeard)
+        if pendingReload.audio == nil {
+            selectedAudioTrack = availableAudioTracks.first { $0.id == currentAudioStreamIndex.map(TrackID.jellyfinStream) }
         }
     }
 

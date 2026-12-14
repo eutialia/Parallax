@@ -31,6 +31,7 @@ struct PlayerAudioScenarios {
     ]
     private static let heatRuntime = Duration.seconds(170 * 60)
     private static let ranRuntime = Duration.seconds(162 * 60)
+    private static let duneRuntime = Duration.seconds(155 * 60)
 
     // MARK: - Played as the file
 
@@ -193,6 +194,72 @@ struct PlayerAudioScenarios {
         let player = try await world.openPlayer()
         try await world.streamPlays(at: .seconds(600), of: Self.ranRuntime)
         return (den, world, player)
+    }
+
+    /// Dune by transcode: English DTS 5.1, then English and French TrueHD 7.1, then French
+    /// Dolby Digital+ 7.1, which the stream copies. The server converts the first three to AAC.
+    private func openDune() async throws -> (FakeJellyfinServer, AppWorld, PlayerViewModel) {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Dune", in: "Films", minutes: 155)
+            .streams("Dune", by: .transcode, audio: [
+                Served(language: "eng", title: "English", codec: "dts", channels: 6),
+                Served(language: "eng", title: "English", codec: "truehd", channels: 8),
+                Served(language: "fra", title: "French", codec: "truehd", channels: 8),
+                Served(language: "fra", title: "French", codec: "eac3", channels: 8),
+            ])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Dune", on: den)
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(600), of: Self.duneRuntime)
+        return (den, world, player)
+    }
+
+    private func badges(_ player: PlayerViewModel) -> [[String]] { player.menu(.audio).rows.map(\.badges) }
+    private func audioChip(_ player: PlayerViewModel) -> PlayerChip? { player.chips.first { $0.menu == .audio } }
+
+    @Test("a track converted from 5.1 or less says the channels it is converted to on its badge and on the chip; a 7.1 track says none while the server has not shown what it makes of one")
+    func convertedBadgeSaysTheChannels() async throws {
+        let (_, world, player) = try await openDune()
+
+        #expect(badges(player) == [["→ AAC 5.1"], ["→ AAC"], ["→ AAC"], []])
+        #expect(audioChip(player)?.detail == "5.1")
+
+        // The 5.1 track plays as 5.1, which says nothing of a 7.1 one.
+        try await world.streamIsReady(
+            duration: Self.duneRuntime, tracks: TrackInventory(audio: [], subtitles: [], playingAudioChannels: 6))
+
+        #expect(badges(player) == [["→ AAC 5.1"], ["→ AAC"], ["→ AAC"], []])
+    }
+
+    @Test("a 7.1 track the server converts says no channels on the chip until the engine reports what plays, then says that count, and the film's other 7.1 track follows it")
+    func sevenPointOneSaysWhatTheEngineHears() async throws {
+        let (_, world, player) = try await openDune()
+        let english71 = try #require(player.availableAudioTracks.dropFirst().first)
+
+        await player.selectAudioTrack(english71)
+        try await world.streamPlays(at: .seconds(600), of: Self.duneRuntime)
+        #expect(player.selectedAudioTrack?.id == english71.id)
+        #expect(audioChip(player)?.detail == nil)
+
+        try await world.streamIsReady(
+            duration: Self.duneRuntime, tracks: TrackInventory(audio: [], subtitles: [], playingAudioChannels: 6))
+
+        #expect(audioChip(player)?.detail == "5.1")
+        #expect(badges(player) == [["→ AAC 5.1"], ["→ AAC 5.1"], ["→ AAC 5.1"], []])
+        #expect(player.selectedAudioTrack?.id == english71.id)
+    }
+
+    @Test("the channel count of a 7.1 track the stream copies says nothing of what the server converts a 7.1 track to")
+    func copiedTrackTeachesNothing() async throws {
+        let (_, world, player) = try await openDune()
+        await player.selectAudioTrack(try #require(player.availableAudioTracks.last))
+        try await world.streamPlays(at: .seconds(600), of: Self.duneRuntime)
+
+        try await world.streamIsReady(
+            duration: Self.duneRuntime, tracks: TrackInventory(audio: [], subtitles: [], playingAudioChannels: 8))
+
+        #expect(badges(player) == [["→ AAC 5.1"], ["→ AAC"], ["→ AAC"], []])
+        #expect(audioChip(player)?.detail == "7.1")
     }
 
     private func audio(_ name: String, of player: PlayerViewModel) throws -> AudioTrack {
