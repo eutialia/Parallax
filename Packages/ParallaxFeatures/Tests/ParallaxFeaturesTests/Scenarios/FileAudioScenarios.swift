@@ -52,12 +52,15 @@ struct FileAudioScenarios {
         try await world.until { player.chips.first { $0.menu == .audio }?.label == "Japanese — Commentary" }
     }
 
-    @Test("a track the bridge converts carries → FLAC, and the menu's footnote says some tracks are converted to FLAC on this device")
+    @Test("a track the bridge converts carries → FLAC and its channels, the chip shows them while it plays, and the menu's footnote says some tracks are converted to FLAC on this device")
     func convertedTrackIsMarked() async throws {
-        let (_, player) = try await open()
+        let (world, player) = try await open()
 
         let menu = player.menu(.audio)
-        #expect(menu.rows.filter(\.isEnabled).map(\.badges) == [[], ["→ FLAC"]])
+        #expect(menu.rows.filter(\.isEnabled).map(\.badges) == [[], ["→ FLAC 5.1"]])
+        world.touchControls(for: player).pick(try #require(menu.rows.last))
+        try await world.engine.settle()
+        try await world.until { player.chips.first { $0.menu == .audio }?.detail == "5.1" }
         #expect(menu.footnotes.contains("Some tracks are converted to FLAC on this device."))
         #expect(!menu.footnotes.contains("Lossless and surround tracks are transcoded to AAC on this device."))
     }

@@ -106,7 +106,7 @@ nonisolated extension PlayerMenu {
                 id: .track(track.id),
                 title: track.displayName,
                 detail: audioDetail(track),
-                badges: track.isTranscode ? ["→ \(track.transcodeTarget ?? "AAC")"] : [],
+                badges: track.isTranscode ? [transcodeBadge(track)] : [],
                 isSelected: track.id == selected,
                 isEnabled: !track.isUnsupported,
                 choice: .audio(track)
@@ -120,6 +120,13 @@ nonisolated extension PlayerMenu {
                 ? "Some tracks use a format this device can't decode." : nil,
         ]
         return PlayerMenu(kind: .audio, rows: rows, footnotes: footnotes.compactMap(\.self))
+    }
+
+    /// What a transcoded track is delivered as, and in how many channels when that is known:
+    /// "→ AAC 5.1".
+    private static func transcodeBadge(_ track: AudioTrack) -> String {
+        (["→", track.transcodeTarget ?? "AAC"] + [TrackDisplay.channelLayout(track.transcodeChannels)].compactMap(\.self))
+            .joined(separator: " ")
     }
 
     /// The marker leads: the line truncates, and on a narrow panel "TrueHD · 7.1 · Not supported"

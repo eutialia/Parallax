@@ -1,4 +1,5 @@
 import Foundation
+import ParallaxCore
 
 public struct AudioTrack: Sendable, Hashable {
     public let id: TrackID
@@ -13,6 +14,9 @@ public struct AudioTrack: Sendable, Hashable {
     public let isTranscode: Bool
     /// The delivered codec when transcoding, e.g. "AAC". Nil when not transcoding.
     public let transcodeTarget: String?
+    /// How many channels the track is delivered in when transcoding. Nil when not transcoding,
+    /// and while the count is not known: a server decides it and says so only by playing.
+    public let transcodeChannels: Int?
     /// True when this device cannot decode the track's codec, so picking it would play
     /// silence. The UI shows such a track as unavailable and never offers it for selection,
     /// and automatic language matching skips it.
@@ -25,6 +29,7 @@ public struct AudioTrack: Sendable, Hashable {
         detailLabel: String? = nil,
         isTranscode: Bool = false,
         transcodeTarget: String? = nil,
+        transcodeChannels: Int? = nil,
         isUnsupported: Bool = false
     ) {
         self.id = id
@@ -33,14 +38,16 @@ public struct AudioTrack: Sendable, Hashable {
         self.detailLabel = detailLabel
         self.isTranscode = isTranscode
         self.transcodeTarget = transcodeTarget
+        self.transcodeChannels = transcodeChannels
         self.isUnsupported = isUnsupported
     }
 
-    /// Channel layout only ("7.1"), pulled from `detailLabel`'s "codec · channels" so
-    /// the player's audio chip can read "English 7.1" — channels without the codec the
-    /// menu detail line already carries. Nil when detail is absent (direct-play)
-    /// or codec-only, so the chip falls back to the language name alone.
+    /// The channel layout the track plays in ("7.1"), so the player's audio chip can read
+    /// "English 7.1". A track delivered as stored plays the layout `detailLabel`'s
+    /// "codec · channels" names; a transcoded one plays the layout it is delivered in, which
+    /// can be narrower. Nil when that is not known, so the chip falls back to the name alone.
     public var channelLabel: String? {
+        if isTranscode { return TrackDisplay.channelLayout(transcodeChannels) }
         guard let detailLabel else { return nil }
         let parts = detailLabel.split(separator: "·").map { $0.trimmingCharacters(in: .whitespaces) }
         guard parts.count >= 2, let channels = parts.last, !channels.isEmpty else { return nil }

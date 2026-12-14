@@ -93,6 +93,7 @@ struct FileAudioMenuProperties {
                 #expect(row.detailLabel == Self.detail(audio), "run \(run)")
                 #expect(row.isTranscode == (stream.handling == .converted(to: "flac")), "run \(run)")
                 #expect(row.transcodeTarget == (row.isTranscode ? "FLAC" : nil), "run \(run)")
+                #expect(row.transcodeChannels == (row.isTranscode ? audio.channels : nil), "run \(run)")
             }
             let places = menu.map { row in
                 row.id.fileStreamIndex ?? delivered[kept.firstIndex(of: row)!].audio!.stream
@@ -114,5 +115,18 @@ struct FileAudioMenuProperties {
             #expect(PlayerTrackMenus.fileAudioTracks(engineTracks: engine, delivery: served) == engine)
             #expect(PlayerTrackMenus.fileAudioTracks(engineTracks: engine, delivery: nil) == engine)
         }
+    }
+
+    /// Jellyfin's rule, from its `GetNumAudioChannelsParam`, written as a table.
+    @Test("a track of up to 5.1 is converted to a known channel count; a wider one to whatever the server made of another, and to no known count before that")
+    func transcodeChannels() {
+        let fixed: [Int: Int] = [1: 1, 2: 2, 3: 2, 4: 2, 5: 6, 6: 6]
+        for source in -1...12 {
+            for widest in [nil, 6, 8] as [Int?] {
+                let expected = source <= 0 ? nil : fixed[source] ?? widest
+                #expect(PlayerTrackMenus.transcodeChannels(of: source, widest: widest) == expected, "\(source) \(String(describing: widest))")
+            }
+        }
+        #expect(PlayerTrackMenus.transcodeChannels(of: nil, widest: 6) == nil)
     }
 }

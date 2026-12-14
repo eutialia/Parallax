@@ -52,7 +52,7 @@ final class FakeStage: PlaybackEngineStage {
                 tracks: TrackInventory(audio: [
                     AudioTrack(id: .avKitOption(0), displayName: "English", languageCode: "en", detailLabel: "AAC · Mono"),
                     AudioTrack(id: .avKitOption(1), displayName: "Japanese", languageCode: "ja", detailLabel: "Dolby Digital · 5.1"),
-                ], subtitles: [], selectedAudioID: .avKitOption(0)),
+                ], subtitles: [], selectedAudioID: .avKitOption(0), playingAudioChannels: 1),
                 chapters: asset.listsChapterTrack ? [
                     Chapter(index: 0, name: "Opening", start: .zero),
                     Chapter(index: 1, name: nil, start: .seconds(1)),

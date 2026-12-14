@@ -106,7 +106,7 @@ struct PlayerControlRowScenarios {
         #expect(audio.accessibilityLabel == "Audio")
     }
 
-    @Test("a transcoded film's chips read the server's audio track and channels; its menus mark the AAC re-encode and the burn-in, and say why")
+    @Test("a transcoded film's chips read the server's audio track and the channels it plays in; its menus mark the AAC re-encode and the burn-in, and say why")
     func transcodeChipsAndMenus() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
             .movie("Ran", in: "Films", minutes: 162)
@@ -120,17 +120,19 @@ struct PlayerControlRowScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         try await world.play("Ran", on: den)
         let player = try await world.openPlayer()
+        try await world.streamIsReady(
+            duration: .seconds(162 * 60), tracks: TrackInventory(audio: [], subtitles: [], playingAudioChannels: 6))
         try await world.streamPlays(at: .seconds(10), of: .seconds(162 * 60))
         let japanese = try #require(TrackDisplay.languageName("jpn"))
         let english = try #require(TrackDisplay.languageName("eng"))
 
         #expect(player.chips.map(\.label) == [japanese, "Off", "1×"])
-        #expect(player.chips.map(\.detail) == ["7.1", nil, nil])
+        #expect(player.chips.map(\.detail) == ["5.1", nil, nil])
         #expect(player.chips.map(\.accessibilityLabel) == ["Audio, \(japanese)", "Subtitles, Off", "Playback speed, 1×"])
 
         let audio = player.menu(.audio)
         #expect(audio.rows.map(\.title) == [japanese, english])
-        #expect(audio.rows.map(\.badges) == [["→ AAC"], []])
+        #expect(audio.rows.map(\.badges) == [["→ AAC 5.1"], []])
         #expect(audio.rows.map(\.isSelected) == [true, false])
         #expect(audio.footnotes == ["Lossless and surround tracks are transcoded to AAC on this device."])
 

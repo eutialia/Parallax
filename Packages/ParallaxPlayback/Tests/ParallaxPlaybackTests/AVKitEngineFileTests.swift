@@ -35,7 +35,7 @@ struct AVKitEngineFileTests {
     /// tracks are both Japanese, and AVPlayer lists the second under its language, not its title.
     /// "AVPlayer offers every delivered audio track …" in `MediaDeliveryPlaybackTests` shows each
     /// option plays the playlist at its place.
-    @Test("AVPlayer lists the audio tracks of a bridged file in the order the delivery lists them")
+    @Test("AVPlayer lists the audio tracks of a bridged file in the order the delivery lists them, and the engine reports the channel count of the one it plays")
     func bridgedAudioIsListedInTheDeliverysOrder() async throws {
         let delivered = try await DeliveredFile.start("four-audio-tracks")
         let engine = AVKitEngine(clock: TestClock())
@@ -46,6 +46,8 @@ struct AVKitEngineFileTests {
         #expect(ready.tracks.audio.map(\.displayName) == audio.map { TrackDisplay.languageName($0.language) })
         // The file marks "Surround" as its default, which tells the two Japanese tracks apart.
         #expect(ready.tracks.selectedAudioID == ready.tracks.audio[1].id)
+        // A stream's asset lists no tracks; the count is the playing playlist's.
+        #expect(ready.tracks.playingAudioChannels == audio[1].channels)
         await engine.teardown()
         await delivered.stop()
     }
