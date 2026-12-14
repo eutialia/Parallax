@@ -116,8 +116,7 @@ struct JellyfinTrackMatcherProperties {
     private static func name(_ option: Option, _ streams: [Stream]) -> String {
         JellyfinTrackMatcher.name(
             kind: option.kind, optionDisplayName: option.displayName, optionLanguage: option.spelling,
-            ordinal: option.ordinal, optionCount: option.count,
-            streams: streams.map(\.info), defaultStreamIndex: option.defaultStreamIndex)
+            ordinal: option.ordinal, matched: matched(option, streams))
     }
 
     @Test("an option joins the server stream its language or the server's default makes it, of its own kind, and none when the language is shared")
@@ -133,8 +132,66 @@ struct JellyfinTrackMatcherProperties {
     }
 
     private static func named(_ name: String, _ language: String?, _ kind: AVKitTrackNaming.Kind, in streams: [MediaStreamInfo] = []) -> String {
-        JellyfinTrackMatcher.name(kind: kind, optionDisplayName: name, optionLanguage: language, ordinal: 1, optionCount: 2,
-                                  streams: streams, defaultStreamIndex: nil)
+        JellyfinTrackMatcher.name(
+            kind: kind, optionDisplayName: name, optionLanguage: language, ordinal: 1,
+            matched: JellyfinTrackMatcher.matchedStream(
+                kind: kind, optionLanguage: language, optionCount: 2, streams: streams, defaultStreamIndex: nil))
+    }
+
+    private static func audio(_ index: Int, _ language: String?, title: String? = nil, external: Bool = false) -> MediaStreamInfo {
+        MediaStreamInfo(index: index, kind: .audio, displayTitle: nil, title: title, language: language, codec: "aac", channels: 2,
+                        isExternal: external, isForced: false, isDefault: false)
+    }
+
+    /// AVFoundation lists a file's audio tracks in the file's order, under their languages alone.
+    @Test("audio options, as many as the audio streams the file stores and none in another language than the stream at its place, are those streams in order; otherwise each joins by its own language")
+    func audioOptionsJoinByPlace() {
+        var random = SeededGenerator(seed: 0x70_6C6163)
+        for run in 0..<Self.cases {
+            let count = Int.random(in: 2...4, using: &random)
+            let indexes = Array(Array(0..<12).shuffled(using: &random).prefix(count))
+            let groups = indexes.map { _ in Self.language(&random) }
+            let stored = zip(indexes, groups).map { Self.audio($0, $1?.1, title: "Title \($0)") }
+            let others = [
+                MediaStreamInfo(index: 20, kind: .video, displayTitle: nil, language: nil, codec: "h264", channels: nil,
+                                isExternal: false, isForced: false, isDefault: true),
+                MediaStreamInfo(index: 21, kind: .subtitle, displayTitle: nil, language: "eng", codec: "subrip", channels: nil,
+                                isExternal: false, isForced: false, isDefault: false),
+                Self.audio(22, "eng", external: true),
+            ].filter { _ in Bool.random(using: &random) }
+            let streams = (stored + others).shuffled(using: &random)
+            // The options in the file's order, each spelling its stream's language its own way or not at all.
+            let inOrder = zip(indexes, groups).sorted { $0.0 < $1.0 }.map(\.1)
+            var options: [String?] = inOrder.map { group in
+                guard let group, Bool.random(using: &random) else { return Bool.random(using: &random) ? nil : "und" }
+                return Self.languages[group.0].randomElement(using: &random)!
+            }
+            let byPlace: Bool
+            switch Int.random(in: 0..<3, using: &random) {
+            case 0:
+                byPlace = true
+            case 1:
+                options.removeLast()
+                byPlace = false
+            default:
+                // One option names a language its stream does not.
+                let place = Int.random(in: 0..<count, using: &random)
+                let other = (0..<Self.languages.count - 1).first { $0 != inOrder[place]?.0 }!
+                options[place] = Self.languages[other][0]
+                byPlace = inOrder[place].map { TrackDisplay.languageName($0.1) == nil } ?? true
+            }
+            let joined = JellyfinTrackMatcher.matchedAudioStreams(optionLanguages: options, streams: streams, defaultStreamIndex: nil)
+            let each = options.map {
+                JellyfinTrackMatcher.matchedStream(
+                    kind: .audio, optionLanguage: $0, optionCount: options.count, streams: streams, defaultStreamIndex: nil)
+            }
+
+            #expect(joined == (byPlace ? stored.sorted { $0.index < $1.index } : each), "run \(run): \(options) in \(streams)")
+        }
+        let three = [Self.audio(1, "eng"), Self.audio(2, "eng", title: "Director's Commentary"), Self.audio(3, "eng", title: "Cast")]
+        #expect(JellyfinTrackMatcher.matchedAudioStreams(optionLanguages: ["en", "en", "en"], streams: three, defaultStreamIndex: nil) == three)
+        #expect(JellyfinTrackMatcher.matchedAudioStreams(optionLanguages: ["en", "en"], streams: three, defaultStreamIndex: nil) == [nil, nil])
+        #expect(JellyfinTrackMatcher.matchedAudioStreams(optionLanguages: ["en"], streams: three, defaultStreamIndex: 2) == [three[1]])
     }
 
     private static func stream(_ kind: MediaStreamInfo.Kind, _ language: String, title: String?) -> MediaStreamInfo {

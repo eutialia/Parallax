@@ -37,17 +37,8 @@ public enum JellyfinTrackMatcher {
         optionDisplayName: String,
         optionLanguage: String?,
         ordinal: Int,
-        optionCount: Int,
-        streams: [MediaStreamInfo],
-        defaultStreamIndex: Int?
+        matched: MediaStreamInfo?
     ) -> String {
-        let matched = matchedStream(
-            kind: kind,
-            optionLanguage: optionLanguage,
-            optionCount: optionCount,
-            streams: streams,
-            defaultStreamIndex: defaultStreamIndex
-        )
         guard let own = AVKitTrackNaming.nonGenericDisplayName(optionDisplayName) else {
             return matched?.preferredMenuName() ?? TrackDisplay.languageName(optionLanguage) ?? "\(kind.label) \(ordinal)"
         }
@@ -58,6 +49,29 @@ public enum JellyfinTrackMatcher {
         case .subtitle: TrackDisplay.subtitleName(title: title, language: language)
         }
         return named ?? own
+    }
+
+    /// The server stream of each audio option, in the options' order.
+    ///
+    /// AVFoundation lists a file's audio tracks in the file's order, which is the order the
+    /// server numbers its streams in. So when it lists as many as the file stores, by the
+    /// server's count, and no pair names two different languages, each option is the stream at
+    /// its place: the one join that tells two tracks of one language apart. Otherwise each
+    /// option joins on its own, as `matchedStream` says.
+    static func matchedAudioStreams(
+        optionLanguages: [String?], streams: [MediaStreamInfo], defaultStreamIndex: Int?
+    ) -> [MediaStreamInfo?] {
+        let stored = streams.filter { $0.kind == .audio && !$0.isExternal }.sorted { $0.index < $1.index }
+        let agree = zip(optionLanguages, stored).allSatisfy { option, stream in
+            TrackDisplay.languageName(option) == nil || TrackDisplay.languageName(stream.language) == nil
+                || TrackLanguage.matches(option, stream.language)
+        }
+        if stored.count == optionLanguages.count, agree { return stored }
+        return optionLanguages.map {
+            matchedStream(
+                kind: .audio, optionLanguage: $0, optionCount: optionLanguages.count,
+                streams: streams, defaultStreamIndex: defaultStreamIndex)
+        }
     }
 
     /// The server stream this manifest option corresponds to, when the join is
