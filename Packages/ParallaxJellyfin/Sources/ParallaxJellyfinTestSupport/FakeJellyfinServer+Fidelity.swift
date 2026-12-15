@@ -46,6 +46,8 @@ extension FakeJellyfinServer {
         case hlsMaster
         /// The HLS variant playlist (`/videos/<id>/main.m3u8`).
         case hlsVariant
+        /// Trickplay sprite-sheet tiles (`/Videos/<id>/Trickplay/...`).
+        case trickplay
 
         func matches(_ method: String, _ path: String) -> Bool {
             switch self {
@@ -58,6 +60,7 @@ extension FakeJellyfinServer {
             case .quickConnectSignIn: path == "/Users/AuthenticateWithQuickConnect"
             case .hlsMaster: path.hasSuffix("/master.m3u8")
             case .hlsVariant: path.hasSuffix("/main.m3u8")
+            case .trickplay: path.contains("/Trickplay/")
             }
         }
     }
@@ -90,6 +93,39 @@ extension FakeJellyfinServer {
         var pausedByItemID: [String: Bool] = [:]
     }
 
+    /// One trickplay resolution seeded on a fake item: its grid manifest and the tile JPEGs by
+    /// zero-based tile index.
+    public struct TrickplaySet: Sendable {
+        public let mediaSourceID: String?
+        public let width: Int
+        public let height: Int
+        public let tileWidth: Int
+        public let tileHeight: Int
+        public let thumbnailCount: Int
+        public let intervalMilliseconds: Int
+        public let tiles: [Int: Data]
+
+        public init(
+            mediaSourceID: String? = nil,
+            width: Int,
+            height: Int,
+            tileWidth: Int,
+            tileHeight: Int,
+            thumbnailCount: Int,
+            intervalMilliseconds: Int,
+            tiles: [Int: Data]
+        ) {
+            self.mediaSourceID = mediaSourceID
+            self.width = width
+            self.height = height
+            self.tileWidth = tileWidth
+            self.tileHeight = tileHeight
+            self.thumbnailCount = thumbnailCount
+            self.intervalMilliseconds = intervalMilliseconds
+            self.tiles = tiles
+        }
+    }
+
     struct CatalogExtras {
         var dateAdded: Date?
         var communityRating: Float?
@@ -106,6 +142,7 @@ extension FakeJellyfinServer {
         var hlsSegmentDurations: [Double]?
         var hlsMasterBody: String?
         var hlsVariantBody: String?
+        var trickplay: [TrickplaySet] = []
     }
 
     // MARK: - Reading back
@@ -240,6 +277,14 @@ extension FakeJellyfinServer {
         return self
     }
 
+    /// Seeds one or more trickplay resolutions on `title`. When a set omits `mediaSourceID`, it
+    /// binds to the item's default media source (`source-<itemID>`).
+    @discardableResult
+    public func trickplay(of title: String, _ sets: [TrickplaySet]) -> Self {
+        mutate(title) { $0.extras.trickplay.append(contentsOf: sets) }
+        return self
+    }
+
     /// `username`'s audio settings: the language and whether the server remembers the track a
     /// player picks.
     @discardableResult
@@ -293,6 +338,7 @@ extension FakeJellyfinServer {
         ("GET /videos/\(pathID)/master.m3u8", true, { server, exchange, itemID in server.hlsMaster(of: itemID, exchange) }),
         ("GET /videos/\(pathID)/main.m3u8", true, { server, exchange, itemID in server.hlsVariant(of: itemID, exchange) }),
         ("GET /videos/\(pathID)/hls1/main/\(pathID).mp4", true, { server, exchange, segment in server.hlsSegment(segment, exchange) }),
+        ("GET /Videos/\(pathID)/Trickplay/\(pathID)/\(pathID).jpg", true, { server, exchange, _ in server.trickplayTile(exchange) }),
     ]
 
     var overReportedTotal: Int { state.withLock { $0.fidelity.overReportedTotal } }
@@ -378,6 +424,23 @@ extension FakeJellyfinServer {
         }
         if fields.contains(ItemFields.mediaStreams.rawValue), item.kind == .movie || item.kind == .episode {
             dto.mediaStreams = mediaStreams(of: item)
+        }
+        if fields.contains(ItemFields.trickplay.rawValue), !item.extras.trickplay.isEmpty {
+            var manifest: [String: [String: TrickplayInfoDto]] = [:]
+            for set in item.extras.trickplay {
+                let sourceID = set.mediaSourceID ?? "source-\(item.id)"
+                var widths = manifest[sourceID] ?? [:]
+                widths[String(set.width)] = TrickplayInfoDto(
+                    height: set.height,
+                    interval: set.intervalMilliseconds,
+                    thumbnailCount: set.thumbnailCount,
+                    tileHeight: set.tileHeight,
+                    tileWidth: set.tileWidth,
+                    width: set.width
+                )
+                manifest[sourceID] = widths
+            }
+            dto.trickplay = manifest
         }
         return dto
     }
@@ -546,5 +609,28 @@ extension FakeJellyfinServer {
               state.withLock({ state in state.catalog.contains { $0.id == itemID } })
         else { return StubHTTPTransport.Reply(status: 404) }
         return StubHTTPTransport.Reply(headers: ["Content-Type": "video/mp4"], body: Data("segment-\(segment)".utf8))
+    }
+
+    /// `/Videos/{itemID}/Trickplay/{width}/{index}.jpg?mediaSourceId=...`
+    private func trickplayTile(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        let parts = exchange.path.split(separator: "/").map(String.init)
+        guard parts.count == 5,
+              let width = Int(parts[3]),
+              parts[4].hasSuffix(".jpg"),
+              let tileIndex = Int(parts[4].dropLast(".jpg".count))
+        else { return StubHTTPTransport.Reply(status: 400) }
+        let itemID = parts[1]
+        let requestedSource = exchange.query("mediaSourceId")
+        let tileData: Data? = state.withLock { state in
+            guard let item = state.catalog.first(where: { $0.id == itemID }) else { return nil }
+            let set = item.extras.trickplay.first { set in
+                let sourceID = set.mediaSourceID ?? "source-\(item.id)"
+                let sourceMatches = requestedSource.map { $0 == sourceID } ?? true
+                return sourceMatches && set.width == width
+            }
+            return set?.tiles[tileIndex]
+        }
+        guard let tileData else { return StubHTTPTransport.Reply(status: 404) }
+        return StubHTTPTransport.Reply(headers: ["Content-Type": "image/jpeg"], body: tileData)
     }
 }

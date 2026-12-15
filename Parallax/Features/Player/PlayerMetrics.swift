@@ -122,6 +122,35 @@ struct PlayerMetrics: Equatable {
     }
     var scrubChapterSize: CGFloat { 22 * u }
 
+    // Scrub preview thumbnail card above the playhead during continuous scrubs.
+    /// Landscape iPhone (393pt tall) leaves ~310pt above the bar; 96pt keeps breathing room.
+    /// Apple TV at 180pt gives a 320×180 (16:9) card that still clears the full-HUD centre transport.
+    var scrubPreviewHeight: CGFloat {
+        switch deviceClass {
+        case .phone: 96
+        case .pad: max(96, 144 * u)
+        case .tv: 180
+        }
+    }
+    var scrubPreviewCornerRadius: CGFloat { deviceClass == .phone ? 8 : 12 * u }
+    var scrubPreviewGap: CGFloat { 10 * u }
+
+    /// Size of the preview card for a video with display `aspectRatio` (`width / height`),
+    /// clamped to `0.5...2.5` so extreme or degenerate values cannot blow out the bubble.
+    nonisolated static let scrubPreviewAspectRange: ClosedRange<Double> = 0.5...2.5
+
+    func scrubPreviewSize(aspectRatio: Double) -> CGSize {
+        let clamped: Double
+        if aspectRatio.isFinite, aspectRatio > 0 {
+            clamped = min(max(aspectRatio, Self.scrubPreviewAspectRange.lowerBound),
+                          Self.scrubPreviewAspectRange.upperBound)
+        } else {
+            clamped = 16.0 / 9.0
+        }
+        let h = scrubPreviewHeight
+        return CGSize(width: (h * clamped).rounded(), height: h)
+    }
+
     // Centre transport (big screens; iPhone uses its fixed `phoneTransport*` statics
     // so the shared transport builder reads `m.transport*` for both layouts).
     var transportSkip: CGFloat { deviceClass == .phone ? Self.phoneTransportSkip : 96 * u }

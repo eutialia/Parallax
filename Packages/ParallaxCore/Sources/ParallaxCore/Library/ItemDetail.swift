@@ -14,6 +14,16 @@ public enum ItemDetail: Sendable, Hashable, Identifiable {
         case .episode(let d): return d.episode.id
         }
     }
+
+    /// Trickplay manifests keyed by media source id. Empty for series, seasons, and items
+    /// whose server has no trickplay data.
+    public var trickplay: [String: [TrickplayInfo]] {
+        switch self {
+        case .movie(let d): d.trickplay
+        case .episode(let d): d.trickplay
+        case .series, .season: [:]
+        }
+    }
 }
 
 public struct MovieDetail: Sendable, Hashable {
@@ -26,12 +36,17 @@ public struct MovieDetail: Sendable, Hashable {
     public let directors: [String]
     public let people: [String]   // simplified — full Person type lands in Phase 4
     public let chapters: [Chapter]
+    public let trickplay: [String: [TrickplayInfo]]
 
-    public init(movie: Movie, tagline: String?, studios: [String], directors: [String], people: [String], chapters: [Chapter] = []) {
+    public init(
+        movie: Movie, tagline: String?, studios: [String], directors: [String], people: [String],
+        chapters: [Chapter] = [], trickplay: [String: [TrickplayInfo]] = [:]
+    ) {
         self.movie = movie; self.tagline = tagline
         self.studios = studios; self.directors = directors
         self.people = people
         self.chapters = chapters
+        self.trickplay = trickplay
     }
 
     /// Same detail, updated movie. A mutated copy — NOT an init call listing every field,
@@ -73,9 +88,14 @@ public struct EpisodeDetail: Sendable, Hashable {
     public let episode: Episode
     public let people: [String]
     public let chapters: [Chapter]
+    public let trickplay: [String: [TrickplayInfo]]
 
-    public init(episode: Episode, people: [String], chapters: [Chapter] = []) {
+    public init(
+        episode: Episode, people: [String], chapters: [Chapter] = [],
+        trickplay: [String: [TrickplayInfo]] = [:]
+    ) {
         self.episode = episode; self.people = people
         self.chapters = chapters
+        self.trickplay = trickplay
     }
 }

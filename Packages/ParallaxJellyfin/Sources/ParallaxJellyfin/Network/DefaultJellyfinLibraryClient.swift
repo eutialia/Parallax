@@ -102,7 +102,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         var params = Paths.GetItemsParameters()
         params.userID = userID
         params.ids = [itemID]
-        params.fields = [.overview, .genres, .taglines, .studios, .people, .chapters]
+        params.fields = [.overview, .genres, .taglines, .studios, .people, .chapters, .trickplay]
         let request = Paths.getItems(parameters: params)
         let response = try await client.send(request)
         guard var dto = response.value.items?.first else {

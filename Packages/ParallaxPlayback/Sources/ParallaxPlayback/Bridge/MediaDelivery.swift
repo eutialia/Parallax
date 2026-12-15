@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import ParallaxCore
 import Synchronization
@@ -9,8 +10,11 @@ public struct MediaDelivery: Sendable {
     /// The chapters the file lists, in the player's time. For a file AVPlayer opens itself this
     /// is its `chpl` list alone: a chapter track is AVPlayer's to read.
     public let chapters: [Chapter]
+    /// Upright display aspect ratio (`width / height`) of the video stream, known at open.
+    public let previewAspectRatio: Double?
     private let server: LocalMediaServer
     private let bridge: BridgeSession?
+    private let directPreview: DirectPreviewGenerator?
     private let clock: any Clock<Duration>
 
     private static let probeDeadline: Duration = .seconds(4)
@@ -41,6 +45,21 @@ public struct MediaDelivery: Sendable {
     public func bridgeActivity() async -> BridgeActivity? {
         guard let bridge else { return nil }
         return BridgeActivity(bridge.report(of: await server.records))
+    }
+
+    /// Stable cache key for the scrub preview frame covering `time`: the snapped keyframe index
+    /// on bridged files, or a 2 s bucket on direct-play MP4/MOV files.
+    public func previewBucket(for time: Duration) -> Int64 {
+        if let bridge { return bridge.previewBucket(for: time) }
+        return DirectPreviewGenerator.bucket(for: time)
+    }
+
+    /// Decodes a single SDR upright preview frame near `time` (in player time), reusing the
+    /// delivery's open file handle. Returns nil when cancelled, stopped, or when no frame can be
+    /// decoded at `time` (such as an empty stretch).
+    public func previewFrame(at time: Duration) async -> CGImage? {
+        if let bridge { return await bridge.previewFrame(at: time) }
+        return await directPreview?.frame(at: time)
     }
 
     /// Reading the file produced no verdict, so nothing is known about its format.
@@ -78,8 +97,9 @@ public struct MediaDelivery: Sendable {
         let responder: any MediaResponder
         let facts: DeliveryFacts
         let chapters: [Chapter]
+        let aspectRatio: Double?
         do {
-            (responder, facts, chapters) = try routed.get()
+            (responder, facts, chapters, aspectRatio) = try routed.get()
         } catch let reason as Unplayable {
             throw reason
         } catch {
@@ -87,9 +107,12 @@ public struct MediaDelivery: Sendable {
         }
         let server = LocalMediaServer(responder: responder, clock: clock)
         do {
+            let url = try await server.start()
+            let bridge = responder as? BridgeSession
             return MediaDelivery(
-                url: try await server.start(), facts: facts, chapters: chapters, server: server,
-                bridge: responder as? BridgeSession,
+                url: url, facts: facts, chapters: chapters, previewAspectRatio: aspectRatio,
+                server: server, bridge: bridge,
+                directPreview: bridge == nil ? DirectPreviewGenerator(url: url) : nil,
                 clock: clock)
         } catch {
             await server.stop()
@@ -129,7 +152,7 @@ public struct MediaDelivery: Sendable {
     private static func responder(
         reading file: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
         progress: ListingProgress, clock: some Clock<Duration>
-    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter]) {
+    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter], Double?) {
         let reader = ProbedReader(file)
         let probe = try await MediaProbe.probe(reader)
         reader.stopKeeping()
@@ -150,7 +173,8 @@ public struct MediaDelivery: Sendable {
                 BridgeReport.log.notice(
                     "bridge: opened in \(milliseconds) ms, \(session.keyframes.count) keyframes, "
                         + "\(session.report(of: []).bytesFetched >> 10) KB read")
-                return (session, DeliveryFacts(bridging: session.plan, because: reason), session.chapters)
+                return (session, DeliveryFacts(bridging: session.plan, because: reason), session.chapters,
+                        session.previewAspectRatio)
             } catch let refusal as BridgeRefusal {
                 throw Unplayable.refused(refusal)
             }
@@ -161,7 +185,7 @@ public struct MediaDelivery: Sendable {
                 FileRangeResponder(
                     reader: reader, fileName: fileName,
                     contentType: container == .mov ? "video/quicktime" : "video/mp4"),
-                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0))
+                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0), probe.videoAspectRatio)
         }
     }
 
@@ -170,6 +194,7 @@ public struct MediaDelivery: Sendable {
     /// A bridged delivery then writes what it cost, once its segment reads have returned. A read
     /// parked in a stuck source read is left to the reader's release after 2 s.
     public func stop() async {
+        directPreview?.stop()
         await server.stop()
         bridge?.subtitleLines.finish()
         bridge?.emptyStretches.finish()

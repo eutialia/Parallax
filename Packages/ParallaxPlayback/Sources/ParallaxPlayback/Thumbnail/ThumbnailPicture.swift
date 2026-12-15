@@ -10,10 +10,38 @@ extension MediaDemuxer {
     /// it.
     func picture(near time: Int64) throws -> CGImage {
         let stream = streams[videoStream]
-        let decode = try FirstPicture(stream)
+        let decode = try FirstPicture(stream, preferHardware: false)
         try readVideo(fromKeyframeNear: time, into: decode)
         try decode.finish()
         guard let picture = decode.picture else { throw MediaThumbnailer.Failure.noPicture }
+        return picture
+    }
+
+    /// The first picture decoded from `keyframe`, preferring VideoToolbox hardware decode and
+    /// falling back to software only when hardware decode or color conversion fails (never
+    /// retrying a cancelled read or a share/container read failure).
+    func picture(at keyframe: IndexedKeyframe) throws -> CGImage {
+        let stream = streams[videoStream]
+        if let hardware = try? FirstPicture(stream, preferHardware: true) {
+            do {
+                try readVideo(at: keyframe, into: hardware)
+                try hardware.finish()
+                if let picture = hardware.picture { return picture }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch is MediaDemuxer.ReadFailure {
+                throw MediaThumbnailer.Failure.noPicture
+            } catch is VideoDecoder.Failure {
+                // Hardware decode rejected the stream — fall through to software.
+            } catch is TilePicture.Failure {
+                // Hardware pixel transfer/scaling failed — fall through to software.
+            }
+        }
+        try Task.checkCancellation()
+        let software = try FirstPicture(stream, preferHardware: false)
+        try readVideo(at: keyframe, into: software)
+        try software.finish()
+        guard let picture = software.picture else { throw MediaThumbnailer.Failure.noPicture }
         return picture
     }
 }
@@ -26,8 +54,12 @@ private final class FirstPicture: PacketSink {
     private let parameters: CodecParameters
     private(set) var picture: CGImage?
 
-    init(_ stream: DemuxedStream) throws {
-        decoder = try VideoDecoder(stream.parameters, timedByDecodeOrder: stream.packetTimes == .decodeOnly)
+    init(_ stream: DemuxedStream, preferHardware: Bool) throws {
+        decoder = try VideoDecoder(
+            stream.parameters,
+            timedByDecodeOrder: stream.packetTimes == .decodeOnly,
+            preferHardware: preferHardware
+        )
         parameters = stream.parameters
     }
 
@@ -86,14 +118,42 @@ enum TilePicture {
         return try drawnUpright(image, size: size, turns: turns)
     }
 
+    /// Upright display aspect ratio (`width / height`) derived from stream parameters alone,
+    /// before decoding any frame.
+    static func aspectRatio(of parameters: CodecParameters) -> Double? {
+        let source = parameters.pointer.pointee
+        let width = Int(source.width)
+        let height = Int(source.height)
+        guard width > 0, height > 0 else { return nil }
+        let aspect = source.sample_aspect_ratio
+        let pixelAspect = aspect.num > 0 && aspect.den > 0 ? Double(aspect.num) / Double(aspect.den) : 1.0
+        let turns = quarterTurns(of: parameters)
+        let shown = ThumbnailSize(
+            width: width, height: height, pixelAspect: pixelAspect, turnedAQuarter: turns % 2 == 1
+        ).shown
+        return shown.height > 0 ? Double(shown.width) / Double(shown.height) : nil
+    }
+
+    private static func quarterTurns(of parameters: CodecParameters) -> Int {
+        guard let side = av_packet_side_data_get(
+            parameters.pointer.pointee.coded_side_data,
+            parameters.pointer.pointee.nb_coded_side_data,
+            AV_PKT_DATA_DISPLAYMATRIX
+        ) else { return 0 }
+        return quarterTurns(displayMatrix: side.pointee.data, size: side.pointee.size)
+    }
+
     /// Counterclockwise quarter turns the picture is shown at: a phone's video is stored as the
     /// sensor saw it, with a display matrix that turns it upright. The decoder copies the
     /// stream's matrix onto every frame.
     private static func quarterTurns(of frame: UnsafePointer<AVFrame>) -> Int {
-        guard let side = av_frame_get_side_data(frame, AV_FRAME_DATA_DISPLAYMATRIX), side.pointee.size >= 36 else {
-            return 0
-        }
-        let degrees = av_display_rotation_get(UnsafeRawPointer(side.pointee.data).assumingMemoryBound(to: Int32.self))
+        guard let side = av_frame_get_side_data(frame, AV_FRAME_DATA_DISPLAYMATRIX) else { return 0 }
+        return quarterTurns(displayMatrix: side.pointee.data, size: side.pointee.size)
+    }
+
+    private static func quarterTurns(displayMatrix data: UnsafeMutablePointer<UInt8>?, size: Int) -> Int {
+        guard let data, size >= 36 else { return 0 }
+        let degrees = av_display_rotation_get(UnsafeRawPointer(data).assumingMemoryBound(to: Int32.self))
         guard degrees.isFinite else { return 0 }
         return (Int((degrees / 90).rounded()) % 4 + 4) % 4
     }

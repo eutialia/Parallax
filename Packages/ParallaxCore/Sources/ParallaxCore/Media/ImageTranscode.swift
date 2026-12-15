@@ -85,6 +85,43 @@ public enum ImageTranscode {
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
+
+    /// Decodes `data` eagerly at its stored pixel size, for images whose coordinates are addressed
+    /// in exact pixels (such as a trickplay sprite sheet). Passing `kCGImageSourceShouldCacheImmediately`
+    /// forces JPEG decompression on the caller's background thread instead of lazily during the
+    /// first SwiftUI draw on the main thread. Returns nil if `data` is not a decodable image.
+    public static func decodeImage(from data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceShouldCache: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// Extracts `rect` from `sheet` into an independent sRGB `CGImage` so callers can cache the
+    /// small cell without retaining the entire parent sprite-sheet bitmap in memory.
+    public static func extractCell(from sheet: CGImage, in rect: CGRect) -> CGImage? {
+        let bounds = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
+        let clipped = rect.integral.intersection(bounds)
+        let width = Int(clipped.width)
+        let height = Int(clipped.height)
+        guard !clipped.isNull, width >= 1, height >= 1,
+              let cropped = sheet.cropping(to: clipped),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil,
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: space,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              )
+        else { return nil }
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
 }
 
 /// Errors surfaced by `ImageTranscode`. Carries no image data.

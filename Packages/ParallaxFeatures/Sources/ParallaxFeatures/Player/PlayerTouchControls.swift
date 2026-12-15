@@ -103,7 +103,10 @@ public final class PlayerTouchControls {
         let duration = durationSeconds
         guard player.acceptsPlaybackCommands, duration > 0 else { return }
         if !chrome.dragScrubbing { apply(chrome.scrubDragChanged()) }
-        player.beginPreview(at: CMTime(seconds: fraction * duration, preferredTimescale: 600))
+        player.beginPreview(
+            at: CMTime(seconds: fraction * duration, preferredTimescale: 600),
+            continuous: true
+        )
     }
 
     /// The finger lifted at `fraction` of the bar.
@@ -214,6 +217,7 @@ public final class PlayerTouchControls {
             player.cancelPreview()
             player.endScrubHold()
         case .commitScrub(let generation, let fraction):
+            player.endScrubPreview()
             let target = CMTime(seconds: fraction * durationSeconds, preferredTimescale: 600)
             scrubCommit?.cancel()
             scrubCommit = Task { [weak self, player] in

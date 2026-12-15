@@ -63,9 +63,12 @@ struct PlayerProgressBar: View {
     var chapters: [Double] = []
     /// The parts of the bar (0...1) the file holds no pictures for. Playback jumps over them.
     var emptyStretches: [ClosedRange<Double>] = []
-    /// Big floating time + chapter label above the handle; `.scrub` only.
+    /// Big floating time + chapter label above the handle; `.scrub` (and tvOS full-HUD swipe) only.
     var bubbleTime: String? = nil
     var bubbleChapter: String? = nil
+    /// Scene preview card rendered above `bubbleTime` during continuous scrubs; nil when previews
+    /// are unavailable or on discrete ±10 s steps.
+    var preview: ScrubPreview? = nil
     /// iOS drag handlers (nil on tvOS).
     var onScrubChanged: ((Double) -> Void)? = nil
     var onScrubEnded: ((Double) -> Void)? = nil
@@ -109,12 +112,15 @@ struct PlayerProgressBar: View {
     /// same question; this is the answer, once.
     private var isScrubLine: Bool { mode == .scrub && playhead == .line }
 
+    /// Whether the floating bubble (time, optional chapter, optional preview card) is showing.
+    private var showsFloatingBubble: Bool { !indeterminate && bubbleTime != nil }
+
     var body: some View {
         VStack(spacing: 6 * metrics.u) {
-            // Labels above the track ends. Opacity-hidden in `.scrub` (never a
-            // structural `if`): the row's height is part of the bar's reserved
-            // geometry, and unmounting it would shift the track on the HUD↔scrub
-            // switch — the exact jump `rowHeight` exists to prevent.
+            // Labels above the track ends. Opacity-hidden while the floating bubble is up (never a
+            // structural `if`): the row's height is part of the bar's reserved geometry, and
+            // unmounting it would shift the track on the HUD↔scrub switch — the exact jump
+            // `rowHeight` exists to prevent.
             HStack(alignment: .firstTextBaseline, spacing: metrics.progressRowGap) {
                 Text(elapsed)
                     .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
@@ -126,7 +132,7 @@ struct PlayerProgressBar: View {
                     .contentTransition(.numericText(value: remainingSeconds))
                     .foregroundStyle(.white.opacity(0.62))
             }
-            .opacity(mode == .scrub ? 0 : 1)
+            .opacity(mode == .scrub || showsFloatingBubble ? 0 : 1)
 
             GeometryReader { geo in
                 let w = geo.size.width
@@ -218,11 +224,13 @@ struct PlayerProgressBar: View {
                         }
                     }
 
-                    if !indeterminate, mode == .scrub, let bubbleTime {
+                    if showsFloatingBubble, let bubbleTime {
                         bubble(bubbleTime)
                             .modifier(ClampedBubblePosition(
                                 barWidth: w, playheadX: w * p,
-                                y: -(bubbleHeight / 2 + 14 * metrics.u)))
+                                estimatedWidth: estimatedBubbleWidth,
+                                estimatedHeight: estimatedBubbleHeight,
+                                clearance: 14 * metrics.u))
                     }
                 }
                 .frame(height: rowHeight, alignment: .center)
@@ -306,12 +314,6 @@ struct PlayerProgressBar: View {
         isScrubLine ? 5 * metrics.u : handleWidth / 2
     }
 
-    /// Approximate so the bubble floats just above the handle; `.position` only needs the
-    /// view's centre, and exact height isn't load-bearing here.
-    private var bubbleHeight: CGFloat {
-        metrics.scrubBubbleSize + (bubbleChapter == nil ? 0 : metrics.scrubChapterSize + 10 * metrics.u)
-    }
-
     /// No `.fixedSize()` on the stack: `.position` forwards the bar's width as the
     /// proposal (render-proven — a `frame(maxWidth:)` here filled to it), so the chapter
     /// title truncates with an ellipsis at the bar's span instead of driving the whole
@@ -320,24 +322,61 @@ struct PlayerProgressBar: View {
     /// stack still sizes to content, so the clamp's edge-parking keeps working. The time
     /// keeps its own `.fixedSize()` — a timestamp must never truncate or wrap.
     private func bubble(_ time: String) -> some View {
-        VStack(spacing: 10 * metrics.u) {
-            Text(time)
-                .font(.system(size: metrics.scrubBubbleSize, weight: .bold).monospacedDigit())
-                .contentTransition(.numericText(value: elapsedSeconds))
-                .modifier(OptionalDigitRoll(animation: scrubDigitRoll, value: elapsedSeconds))
-                // White, not the accent: the bubble is the one piece of CONTENT the scrub HUD
-                // exists to show, and it sits over live video behind nothing but a shadow. See
-                // `accent` above for why the artwork band is no contrast floor.
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 20 * metrics.u, y: 2)
-                .fixedSize()
-            if let bubbleChapter {
-                Text(bubbleChapter)
-                    .font(.system(size: metrics.scrubChapterSize, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.74))
-                    .lineLimit(1)
+        VStack(spacing: preview != nil ? metrics.scrubPreviewGap : 10 * metrics.u) {
+            if let preview {
+                previewCard(preview)
+            }
+            VStack(spacing: 10 * metrics.u) {
+                Text(time)
+                    .font(.system(size: metrics.scrubBubbleSize, weight: .bold).monospacedDigit())
+                    .contentTransition(.numericText(value: elapsedSeconds))
+                    .modifier(OptionalDigitRoll(animation: scrubDigitRoll, value: elapsedSeconds))
+                    // White, not the accent: the bubble is the one piece of CONTENT the scrub HUD
+                    // exists to show, and it sits over live video behind nothing but a shadow. See
+                    // `accent` above for why the artwork band is no contrast floor.
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 20 * metrics.u, y: 2)
+                    .fixedSize()
+                if let bubbleChapter {
+                    Text(bubbleChapter)
+                        .font(.system(size: metrics.scrubChapterSize, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.74))
+                        .lineLimit(1)
+                }
             }
         }
+    }
+
+    private var estimatedBubbleWidth: CGFloat {
+        preview.map { metrics.scrubPreviewSize(aspectRatio: $0.aspectRatio).width } ?? 0
+    }
+
+    private var estimatedBubbleHeight: CGFloat {
+        let textHeight = metrics.scrubBubbleSize * 1.2
+            + (bubbleChapter != nil ? 10 * metrics.u + metrics.scrubChapterSize * 1.25 : 0)
+        guard let preview else { return textHeight }
+        return metrics.scrubPreviewSize(aspectRatio: preview.aspectRatio).height
+            + metrics.scrubPreviewGap + textHeight
+    }
+
+    private func previewCard(_ preview: ScrubPreview) -> some View {
+        let size = metrics.scrubPreviewSize(aspectRatio: preview.aspectRatio)
+        let shape = RoundedRectangle(cornerRadius: metrics.scrubPreviewCornerRadius, style: .continuous)
+        return ZStack {
+            shape.fill(.black.opacity(0.65))
+            if let image = preview.image {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(.white.opacity(0.18), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.55), radius: 14 * metrics.u, y: 4 * metrics.u)
+        .accessibilityHidden(true)
     }
 }
 
@@ -508,21 +547,27 @@ private struct ScrubIndicators<Content: View>: View {
 /// (the system players' behavior). Unclamped, the playhead-centred bubble ran past the
 /// screen on portrait iPhone — the 26pt `phonePadX` inset can't absorb half a time
 /// label. A bubble wider than the bar itself (degenerate multitask window) centres.
-/// Owns the measured width so `PlayerProgressBar` keeps its value-only memberwise init
+/// Measures the bubble's full `CGSize` so the vertical gap holds whether the bubble carries
+/// text alone, a chapter caption, or a preview card above it.
+/// Owns the measured size so `PlayerProgressBar` keeps its value-only memberwise init
 /// (a private `@State` on the struct would make that init private to its file).
 private struct ClampedBubblePosition: ViewModifier {
     let barWidth: CGFloat
     let playheadX: CGFloat
-    let y: CGFloat
-    @State private var width: CGFloat = 0
+    let estimatedWidth: CGFloat
+    let estimatedHeight: CGFloat
+    let clearance: CGFloat
+    @State private var size: CGSize = .zero
 
     func body(content: Content) -> some View {
+        let width = size.width > 0 ? size.width : estimatedWidth
+        let height = size.height > 0 ? size.height : estimatedHeight
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .position(x: barWidth > width
                           ? min(max(playheadX, width / 2), barWidth - width / 2)
                           : barWidth / 2,
-                      y: y)
+                      y: -(height / 2 + clearance))
     }
 }
 
@@ -984,5 +1029,65 @@ private func travelBloomColumn(backdrop: Color, caption: String) -> some View {
         .padding(.horizontal, PlayerMetrics.phonePadX)
     }
     .frame(width: 393, height: 760)
+    .environment(\.colorScheme, .dark)
+}
+
+private func previewSampleCGImage() -> CGImage? {
+    let w = 320, h = 180
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          )
+    else { return nil }
+    let colors = [CGColor(red: 0.14, green: 0.34, blue: 0.56, alpha: 1),
+                  CGColor(red: 0.85, green: 0.45, blue: 0.22, alpha: 1)] as CFArray
+    if let grad = CGGradient(colorsSpace: space, colors: colors, locations: [0, 1]) {
+        ctx.drawLinearGradient(grad, start: .zero, end: CGPoint(x: w, y: h), options: [])
+    }
+    return ctx.makeImage()
+}
+
+#Preview("scrub preview card — tvOS (loaded / loading / no trickplay)", traits: .fixedLayout(width: 1200, height: 820)) {
+    let sample = previewSampleCGImage()
+    ZStack {
+        LinearGradient(colors: [.indigo.opacity(0.45), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .ignoresSafeArea()
+        VStack(spacing: 290) {
+            PlayerProgressBar(metrics: .tv, mode: .scrub, playhead: .line, played: 0.62, concrete: 0.28,
+                              buffered: 0.80, elapsed: "1:18:04", remaining: "-0:48:56",
+                              elapsedSeconds: 4684, remainingSeconds: 2936,
+                              chapters: [0.12, 0.41, 0.58, 0.89],
+                              bubbleTime: "1:18:04", bubbleChapter: "Chapter 7 · The Drift",
+                              preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample))
+            PlayerProgressBar(metrics: .tv, mode: .scrub, playhead: .line, played: 0.04, concrete: 0.45,
+                              buffered: 0.60, elapsed: "0:05:10", remaining: "-2:01:50",
+                              elapsedSeconds: 310, remainingSeconds: 7310,
+                              bubbleTime: "0:05:10", bubbleChapter: "Chapter 1 · Opening",
+                              preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: nil))
+        }
+        .padding(.horizontal, 80)
+        .padding(.top, 260)
+    }
+    .frame(width: 1200, height: 820)
+    .environment(\.colorScheme, .dark)
+}
+
+#Preview("scrub preview card — phone landscape", traits: .fixedLayout(width: 852, height: 393)) {
+    let sample = previewSampleCGImage()
+    ZStack {
+        LinearGradient(colors: [.indigo.opacity(0.45), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .ignoresSafeArea()
+        PlayerProgressBar(metrics: .phone, mode: .scrub, playhead: .line, played: 0.55, concrete: 0.25,
+                          buffered: 0.75, elapsed: "0:58:12", remaining: "-0:47:18",
+                          elapsedSeconds: 3492, remainingSeconds: 2838,
+                          chapters: [0.15, 0.5, 0.8],
+                          bubbleTime: "0:58:12", bubbleChapter: "Chapter 4 · Heist",
+                          preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample))
+            .padding(.horizontal, PlayerMetrics.phonePadX)
+            .padding(.bottom, PlayerMetrics.phoneProgressBottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+    .frame(width: 852, height: 393)
     .environment(\.colorScheme, .dark)
 }

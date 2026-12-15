@@ -898,6 +898,9 @@ public final class PlayerViewModel {
     /// See `SeekFlight`. Every transition is a method below; nothing else writes it.
     public private(set) var flight: SeekFlight? {
         didSet {
+            if flight?.stage != .previewing {
+                scrubPreviews.end()
+            }
             if flight?.hold == nil {
                 seekHoldWatchdogTask?.cancel()
                 seekHoldWatchdogTask = nil
@@ -928,6 +931,16 @@ public final class PlayerViewModel {
     /// stays its monochrome white, which is the pre-accent look.
     public var accentHSB: AccentHSB? { accent.hsb }
     private let accent: PlayerAccent
+
+    /// The scene preview card above the scrub playhead during a continuous drag or swipe.
+    /// Nil outside continuous scrubs and when the playing item has no preview source.
+    public var scrubPreview: ScrubPreview? {
+        flight?.stage == .previewing ? scrubPreviews.current : nil
+    }
+    /// Physical pixel height of the scrub preview card, used to pick an appropriate Jellyfin
+    /// trickplay resolution using the item's actual aspect ratio. Defaults to Apple TV's 180 pt × 2x.
+    public var previewTargetPixelHeight: Int = 360
+    private let scrubPreviews = ScrubPreviewLoader()
 
     /// The id requested via `start(itemID:)`, kept so `retry()` can re-fetch when
     /// the original failure was the detail fetch itself (no `playingItem` yet).
@@ -1290,6 +1303,7 @@ public final class PlayerViewModel {
         // Fire-and-forget alongside the resolve: best-effort, never gates playback.
         succession.load(for: item)
         accent.load(for: item)
+        scrubPreviews.reset()
 
         do {
             // fromBeginning short-circuits straight to nil — identical to the "no
@@ -1468,6 +1482,15 @@ public final class PlayerViewModel {
         fileCleanup = fileItem.cleanup
         fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
         fileChapters = fileItem.chapters
+        if let bucket = fileItem.previewBucket, let frame = fileItem.previewFrame {
+            scrubPreviews.configureFile(
+                aspectRatio: fileItem.previewAspectRatio ?? (16.0 / 9.0),
+                bucket: bucket,
+                frame: frame
+            )
+        } else {
+            scrubPreviews.reset()
+        }
         emptyStretchWatch = Task { [weak self] in
             for await stretches in fileItem.emptyStretches() {
                 guard let self else { return }
@@ -1644,6 +1667,16 @@ public final class PlayerViewModel {
         // exit-during-loading usually lands. Bail BEFORE building an engine.
         try checkStillActive(generation: generation)
         self.resolved = resolved
+        if let server {
+            let itemID = item.id
+            let sourceID = resolved.mediaSourceID
+            let sets = item.trickplay[sourceID] ?? []
+            scrubPreviews.configureJellyfin(itemID: itemID, mediaSourceID: sourceID, sets: sets) { width, index in
+                await server.images.trickplayTileData(
+                    itemID: itemID, mediaSourceID: sourceID, width: width, index: index, session: server.session
+                )
+            }
+        }
         subtitleURLs = resolved.subtitleStreamURLs   // Jellyfin: index → authed VTT URL
         reporter.begin(session: resolved)
         currentAudioStreamIndex = audioStreamIndex ?? resolved.defaultAudioStreamIndex
@@ -2025,6 +2058,7 @@ public final class PlayerViewModel {
         // here, and that pick activates the same audio session.
         await audioSession.deactivate()
         teardownReleasedAudio = true
+        scrubPreviews.reset()
         await tearDownSMBBridge()
         await reporter.stopEncodingIfNeeded()
         await reporter.reportStoppedIfNeeded(at: lastPosition)
@@ -2562,10 +2596,21 @@ public final class PlayerViewModel {
     ///
     /// Idempotent: a second begin inside a live preview is an update, so no re-entry into the
     /// gesture can re-anchor the origin the user has been watching.
-    public func beginPreview(at requested: CMTime) {
-        guard flight?.stage != .previewing else { return updatePreview(to: requested) }
-        flight = SeekFlight(id: nextFlightID(), played: concretePosition,
-                            requested: requested, progress: .previewing(over: seekHold))
+    public func beginPreview(at requested: CMTime, continuous: Bool = false) {
+        if flight?.stage == .previewing {
+            updatePreview(to: requested)
+        } else {
+            flight = SeekFlight(id: nextFlightID(), played: concretePosition,
+                                requested: requested, progress: .previewing(over: seekHold))
+        }
+        if continuous, hasKnownDuration {
+            let duration = CMTimeGetSeconds(currentDuration)
+            let seconds = CMTimeGetSeconds(requested)
+            let clamped = seconds.isFinite ? min(max(seconds, 0), duration) : 0
+            scrubPreviews.update(to: .seconds(clamped), targetPixelHeight: previewTargetPixelHeight)
+        } else {
+            scrubPreviews.end()
+        }
     }
 
     /// The preview moved. Same flight, same origin, same identity — only the promise changes.
@@ -2575,12 +2620,20 @@ public final class PlayerViewModel {
                             requested: requested, progress: live.progress)
     }
 
+    /// Clears the floating scrub preview thumbnail and cancels any in-flight preview fetch or
+    /// decode without disturbing the scrubber's seek flight. Called synchronously when a
+    /// continuous drag or swipe commits, before the async `commitSeek` task runs.
+    public func endScrubPreview() {
+        scrubPreviews.end()
+    }
+
     /// The gesture ended without committing — an explicit cancel (tvOS Back out of a swipe
     /// scrub), or a drag released on a player that can't seek. The bar goes back to whatever it
     /// was showing BEFORE the gesture: a still-unlanded commit if one stands (the preview
     /// superseded it, and cancelling hands it back — with the preview's own id, so nothing that
     /// is already drawn restarts), or nothing at all.
     public func cancelPreview() {
+        scrubPreviews.end()
         guard let live = flight, live.stage == .previewing else { return }
         flight = live.hold.map {
             SeekFlight(id: live.id, played: live.played, requested: $0.target, progress: .committed)
@@ -2615,6 +2668,7 @@ public final class PlayerViewModel {
         // unmuting and restarting the audio the exit just ended. The engine's own latch
         // refuses that play; this refuses to issue it at all.
         guard !isExiting else { return }
+        scrubPreviews.end()
         let target = outsideEmptyStretches(target)
         // Publish the destination BEFORE the seek. A commit merged into a reload waits behind
         // `performTranscodeReload`, which raises the `.loading` scrim and drops every engine

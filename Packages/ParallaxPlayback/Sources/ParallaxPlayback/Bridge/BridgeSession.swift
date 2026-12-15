@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import ParallaxCore
 import Synchronization
@@ -23,6 +24,8 @@ struct BridgeSession: MediaResponder {
     let emptyStretches: EmptyStretches
     /// The file's chapters, timed from the first picture.
     let chapters: [Chapter]
+    /// Upright display aspect ratio (`width / height`) of the video stream, known at open.
+    let previewAspectRatio: Double?
 
     /// Reads the file's headers, keyframe list and opening. Throws a `BridgeRefusal` for a file the
     /// bridge cannot deliver, and the reader's own error when a read fails. With
@@ -50,11 +53,51 @@ struct BridgeSession: MediaResponder {
                     decodeOrderShowTimes: decodeOrderShowTimes, subtitleLines: subtitleLines,
                     emptyStretches: emptyStretches),
                 subtitles: demuxer.streams.compactMap(EmbeddedSubtitle.init), subtitleLines: subtitleLines,
-                emptyStretches: emptyStretches, chapters: demuxer.chapters.chapters(from: plan.start))
+                emptyStretches: emptyStretches, chapters: demuxer.chapters.chapters(from: plan.start),
+                previewAspectRatio: TilePicture.aspectRatio(of: demuxer.streams[demuxer.videoStream].parameters))
         } catch let failure
             where failure is MediaDemuxer.OpenFailure || failure is MediaDemuxer.ReadFailure
             || failure is SegmentWriter.Failure {
             throw BridgeRefusal.unreadable(detail: "\(failure)")
+        }
+    }
+
+    /// The keyframe index covering `playerTime` (shifted by `start` into file time): the latest
+    /// keyframe at or before the target, or index 0 when the target precedes every keyframe.
+    static func keyframeIndex(at playerTime: Duration, start: Int64, in keyframes: [IndexedKeyframe]) -> Int? {
+        guard !keyframes.isEmpty else { return nil }
+        let (seconds, attoseconds) = playerTime.components
+        let clampedSeconds = max(0, seconds)
+        let (secNs, overflow1) = clampedSeconds.multipliedReportingOverflow(by: 1_000_000_000)
+        let offsetNs: Int64 = overflow1 ? .max : secNs.addingReportingOverflow(max(0, attoseconds) / 1_000_000_000).partialValue
+        let (target, overflow2) = start.addingReportingOverflow(offsetNs)
+        let fileTime = overflow2 ? Int64.max : target
+
+        var low = 0
+        var high = keyframes.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if keyframes[mid].time <= fileTime {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return max(0, low - 1)
+    }
+
+    func previewBucket(for time: Duration) -> Int64 {
+        Int64(Self.keyframeIndex(at: time, start: plan.start, in: keyframes) ?? 0)
+    }
+
+    func previewFrame(at time: Duration) async -> CGImage? {
+        guard !Task.isCancelled,
+              let index = Self.keyframeIndex(at: time, start: plan.start, in: keyframes)
+        else { return nil }
+        let keyframe = keyframes[index]
+        return try? await demuxers.using { demuxer in
+            try Task.checkCancellation()
+            return try await demuxer.picture(at: keyframe)
         }
     }
 

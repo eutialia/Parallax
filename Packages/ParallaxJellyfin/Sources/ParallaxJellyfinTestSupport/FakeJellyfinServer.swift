@@ -241,6 +241,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
                 registrar.withMutation(of: self, keyPath: \.subtitleRequests) {}
                 registrar.withMutation(of: self, keyPath: \.pings) {}
                 registrar.withMutation(of: self, keyPath: \.encodingKills) {}
+                registrar.withMutation(of: self, keyPath: \.trickplayRequests) {}
             }
             return reply
         }
@@ -518,6 +519,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return state.withLock { $0.subtitleRequests }
     }
 
+    /// Every trickplay sprite-sheet tile requested so far, in order.
+    public var trickplayRequests: [ReceivedRequest] {
+        registrar.access(self, keyPath: \.trickplayRequests)
+        return requests.filter { $0.path.contains("/Trickplay/") }
+    }
+
     /// The server takes a burn-in request for `title` and answers with a stream that has no
     /// subtitle painted in, as Jellyfin does when it can't encode one.
     @discardableResult
@@ -573,6 +580,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
         case playbackInfoOf(String)
         /// Only the item images.
         case images
+        /// Only trickplay sprite-sheet tiles (`/Trickplay/`).
+        case trickplay
         /// Only the favorite writes, marking or unmarking.
         case favorites
         /// Only the search queries (`/Items?searchTerm=`).
@@ -614,6 +623,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
             transport.holdReplies { $0 == path }
         case .images:
             transport.holdReplies { $0.contains("/Images/") }
+        case .trickplay:
+            transport.holdReplies { $0.contains("/Trickplay/") }
         case .favorites:
             let favorites = Self.path(of: Paths.markFavoriteItem(itemID: Self.pathID)).replacing(Self.pathID, with: "")
             transport.holdReplies { $0.hasPrefix(favorites) }

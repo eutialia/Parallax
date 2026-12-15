@@ -46,6 +46,9 @@ public final class PlayerRemoteControls {
         hud.state.showsFloorScrubBar(landing: player.seekSpan != nil || landingLingers,
                                      loading: player.phase == .loading)
     }
+    /// Whether the full-HUD scrubber shows its floating preview bubble (during an analog swipe
+    /// started on the focused HUD scrubber).
+    public var showsHUDScrubBubble: Bool { hud.state.isAnalogScrub }
     /// The bar's head springs for a step or a landing, never under a finger.
     public var animatesDiscreteStep: Bool { hud.state.animatesDiscreteStep(flightAlive: player.flight != nil) }
     /// The paused glyph over the floor: live playback, nothing scrubbing or stalling, no chrome,
@@ -260,10 +263,16 @@ public final class PlayerRemoteControls {
             case .preview(let progress):
                 let duration = durationSeconds
                 guard duration > 0 else { continue }
-                player.beginPreview(at: CMTime(seconds: progress * duration, preferredTimescale: 600))
+                player.beginPreview(
+                    at: CMTime(seconds: progress * duration, preferredTimescale: 600),
+                    continuous: hud.state.isAnalogScrub
+                )
             case .cancelPreview:
                 player.cancelPreview()
-            case .holdStillFrame, .releaseHold, .seek, .togglePlayPause:
+            case .seek:
+                player.endScrubPreview()
+                engineEffects.append(effect)
+            case .holdStillFrame, .releaseHold, .togglePlayPause:
                 engineEffects.append(effect)
             }
         }
