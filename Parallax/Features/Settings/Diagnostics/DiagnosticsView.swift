@@ -101,7 +101,7 @@ struct DiagnosticsContentView: View {
     let onToggleLogging: () -> Void
     let onDeleteLogs: () -> Void
     /// The file Share Logs hands over, written when the share is performed.
-    let export: @Sendable () async throws -> URL
+    nonisolated let export: @Sendable () async throws -> URL
     /// Debug-only probes; both nil in Release, where the section is absent entirely.
     var onFlushSMBConnections: (() -> Void)? = nil
     var onTriggerTestCrash: (() -> Void)? = nil
