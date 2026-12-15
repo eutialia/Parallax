@@ -23,6 +23,11 @@ struct PlayerScrubBar: View {
     /// a spring glides discrete ±steps (click-seek, double-tap). The bubble's digit roll always
     /// runs on `scrubSpring`, so even a 1:1 head keeps its "aliveness".
     var positionAnimation: Animation? = scrubSpring
+    /// Whether the floating bubble above the track (preview card + timestamp + chapter) is shown.
+    /// Defaults to `true` for the touch double-tap burst; tvOS binds this to
+    /// `controls.showsFloorScrubBubble` so the timestamp and preview card dismiss together when the
+    /// seek commits while the track finishes its landing glide.
+    var showsBubble: Bool = true
 
     var body: some View {
         // The timestamp keeps rolling on its OWN transaction (scrubDigitRoll) even when
@@ -33,7 +38,7 @@ struct PlayerScrubBar: View {
         // reporting the exclusion zone would re-declare the preference on every animation
         // tick — see `PullExclusionReporter`.
         PlayerProgressBar(vm: vm, metrics: metrics,
-                          mode: .scrub, playhead: .line, showsBubble: true,
+                          mode: .scrub, playhead: .line, showsBubble: showsBubble,
                           scrubDigitRoll: Self.scrubSpring,
                           reportsPullExclusion: false)
             // Position: a discrete ±step glides to its target; analog swipe tracks the head
@@ -41,6 +46,7 @@ struct PlayerScrubBar: View {
             // desyncs them — worst on the 23.976/24Hz panel Match-Frame-Rate pins for 24p
             // film, where its settle spans ~6 frames (felt as "trails my finger").
             .animation(positionAnimation, value: vm.virtualFraction)
+            .animation(.playerStateCrossfade, value: showsBubble)
             // Pinned to the EXACT spot the full-HUD scrubber rests at (shared
             // `scrubberInsetX`/`scrubberBottom`) so a seek bar and the HUD bar never sit at
             // different heights/widths. Caller mounts this in a safe-area-respecting context

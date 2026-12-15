@@ -63,6 +63,10 @@ private struct LRU<Key: Hashable, Value> {
 @Observable
 @MainActor
 final class ScrubPreviewLoader {
+    /// Quiet settle period after playback begins before background warm-up caches the current
+    /// position's preview frame so startup latency and brief opens pay zero cost.
+    public nonisolated static let warmupDelay: Duration = .milliseconds(1500)
+
     private(set) var current: ScrubPreview?
 
     private enum Source {
@@ -74,6 +78,7 @@ final class ScrubPreviewLoader {
         )
         case file(
             aspectRatio: Double,
+            supportsWarmup: Bool,
             bucket: @Sendable (Duration) -> Int64,
             frame: @Sendable (Duration) async -> CGImage?
         )
@@ -109,9 +114,16 @@ final class ScrubPreviewLoader {
     @ObservationIgnored private var sessionID: UInt64 = 0
     @ObservationIgnored private var scrubGeneration: UInt64 = 0
     @ObservationIgnored private var requestSeq: UInt64 = 0
+    /// Highest `requestSeq` whose image is currently shown in `current` during this scrub.
+    /// Checking `request.seq > displayedSeq` (instead of `== requestSeq`) lets a continuous 60 Hz
+    /// drag publish every decoded frame progressively instead of staying blank while the finger
+    /// keeps moving, while still preventing a slow response from overwriting a newer cache hit.
+    @ObservationIgnored private var displayedSeq: UInt64 = 0
     @ObservationIgnored private var pendingRequest: Request?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var workerID: UInt64 = 0
+    @ObservationIgnored private var warmupTask: Task<Void, Never>?
+    @ObservationIgnored private var didScheduleWarmup = false
 
     /// Compressed Jellyfin sprite-sheet bytes cached per session.
     @ObservationIgnored private var jellyfinTileData = LRU<TileKey, Data>(capacity: maxCachedJellyfinSheets)
@@ -127,6 +139,7 @@ final class ScrubPreviewLoader {
 
     isolated deinit {
         worker?.cancel()
+        warmupTask?.cancel()
     }
 
     /// Installs a Jellyfin trickplay source for `(itemID, mediaSourceID)`. Keeps cached tiles when
@@ -149,21 +162,54 @@ final class ScrubPreviewLoader {
     /// Installs a file-share preview source (bridged or direct-play `MediaDelivery`).
     func configureFile(
         aspectRatio: Double,
+        supportsWarmup: Bool,
         bucket: @escaping @Sendable (Duration) -> Int64,
         frame: @escaping @Sendable (Duration) async -> CGImage?
     ) {
         reset()
         let safeAspect = aspectRatio.isFinite && aspectRatio > 0 ? aspectRatio : (16.0 / 9.0)
-        source = .file(aspectRatio: safeAspect, bucket: bucket, frame: frame)
+        source = .file(aspectRatio: safeAspect, supportsWarmup: supportsWarmup, bucket: bucket, frame: frame)
+    }
+
+    /// Schedules a one-shot low-priority warm-up for the current playback position after
+    /// `warmupDelay` so the very first scrub starts with an image already cached instead of a
+    /// blank card. Runs only for Jellyfin trickplay and bridged files (whose current cluster is
+    /// already hot in `SessionBlockCache`); skipped for direct-play files to avoid eager
+    /// `AVAssetImageGenerator` setup when the user never scrubs.
+    func scheduleWarmup(
+        at position: @escaping @MainActor () -> Duration?,
+        targetPixelHeight: @escaping @MainActor () -> Int,
+        on clock: any Clock<Duration>
+    ) {
+        guard !didScheduleWarmup, !active, let source else { return }
+        switch source {
+        case .jellyfin:
+            break
+        case .file(_, let supportsWarmup, _, _):
+            guard supportsWarmup else { return }
+        }
+        didScheduleWarmup = true
+        let startedSession = sessionID
+        warmupTask?.cancel()
+        warmupTask = Task(priority: .utility) { [weak self] in
+            do { try await clock.sleep(for: Self.warmupDelay) } catch { return }
+            guard let self, !Task.isCancelled, !self.active, self.sessionID == startedSession else { return }
+            guard let time = position() else { return }
+            let height = targetPixelHeight()
+            await self.runWarmup(at: time, targetPixelHeight: height, startedSession: startedSession)
+        }
     }
 
     /// Updates the continuous-scrub preview toward `time`. Cache hits publish synchronously;
-    /// misses enter the single-flight latest-wins loop.
-    func update(to time: Duration, targetPixelHeight: Int) {
+    /// misses seed with a warmed frame from `playbackPosition` when available (avoiding an initial
+    /// dark flash) and enter the single-flight latest-wins loop.
+    func update(to time: Duration, playbackPosition: Duration? = nil, targetPixelHeight: Int) {
         guard let source else {
             current = nil
             return
         }
+        warmupTask?.cancel()
+        warmupTask = nil
         active = true
         requestSeq &+= 1
         let seq = requestSeq
@@ -180,6 +226,7 @@ final class ScrubPreviewLoader {
 
             if let cached = frames.get(frameKey) {
                 pendingRequest = nil
+                displayedSeq = seq
                 current = ScrubPreview(aspectRatio: info.aspectRatio, image: cached)
                 return
             }
@@ -187,26 +234,31 @@ final class ScrubPreviewLoader {
                let extracted = Self.extractCell(cell, from: sheet.image) {
                 frames.set(extracted, for: frameKey)
                 pendingRequest = nil
+                displayedSeq = seq
                 current = ScrubPreview(aspectRatio: info.aspectRatio, image: extracted)
                 return
             }
             if current == nil {
-                current = ScrubPreview(aspectRatio: info.aspectRatio, image: nil)
+                let seed = cachedJellyfinFrame(near: playbackPosition, info: info)
+                current = ScrubPreview(aspectRatio: info.aspectRatio, image: seed)
             }
             guard !failedTiles.contains(tileKey) else { return }
             enqueue(Request(seq: seq, time: time, targetPixelHeight: targetPixelHeight))
 
-        case .file(let aspectRatio, let bucket, _):
+        case .file(let aspectRatio, _, let bucket, _):
             let bucketKey = bucket(time)
             let frameKey = FrameKey.file(bucketKey)
             if let cached = frames.get(frameKey) {
                 pendingRequest = nil
+                displayedSeq = seq
                 let ratio = cached.height > 0 ? Double(cached.width) / Double(cached.height) : aspectRatio
                 current = ScrubPreview(aspectRatio: ratio, image: cached)
                 return
             }
             if current == nil {
-                current = ScrubPreview(aspectRatio: aspectRatio, image: nil)
+                let seed = playbackPosition.flatMap { frames.get(.file(bucket($0))) }
+                let ratio = seed.flatMap { $0.height > 0 ? Double($0.width) / Double($0.height) : nil } ?? aspectRatio
+                current = ScrubPreview(aspectRatio: ratio, image: seed)
             }
             guard !failedBuckets.contains(bucketKey) else { return }
             enqueue(Request(seq: seq, time: time, targetPixelHeight: targetPixelHeight))
@@ -218,6 +270,7 @@ final class ScrubPreviewLoader {
     func end() {
         active = false
         scrubGeneration &+= 1
+        displayedSeq = 0
         pendingRequest = nil
         activeSheet = nil
         worker?.cancel()
@@ -229,12 +282,54 @@ final class ScrubPreviewLoader {
     /// Tears down the item's preview state and drops every cached sheet, frame, and failure mark.
     func reset() {
         end()
+        warmupTask?.cancel()
+        warmupTask = nil
+        didScheduleWarmup = false
         sessionID &+= 1
         source = nil
         jellyfinTileData.removeAll()
         frames.removeAll()
         failedTiles.removeAll()
         failedBuckets.removeAll()
+    }
+
+    // MARK: - Background warm-up
+
+    private func runWarmup(at time: Duration, targetPixelHeight: Int, startedSession: UInt64) async {
+        switch source {
+        case .jellyfin(_, _, let sets, let fetchTile)?:
+            guard let info = Self.selectInfo(from: sets, targetPixelHeight: targetPixelHeight) else { return }
+            let cell = info.cell(atSeconds: Self.seconds(of: time))
+            let frameKey = FrameKey.jellyfin(width: info.width, index: cell.thumbnailIndex)
+            let tileKey = TileKey(width: info.width, tileIndex: cell.tileIndex)
+            guard frames.get(frameKey) == nil, !failedTiles.contains(tileKey) else { return }
+            guard let sheet = await loadSheet(for: tileKey, fetchTile: fetchTile, startedSession: startedSession),
+                  !Task.isCancelled, !active, sessionID == startedSession
+            else { return }
+            if let extracted = await Self.extractCellAsync(cell, from: sheet),
+               !Task.isCancelled, sessionID == startedSession {
+                frames.set(extracted, for: frameKey)
+            }
+
+        case .file(_, let supportsWarmup, let bucket, let frame)?:
+            guard supportsWarmup else { return }
+            let bucketKey = bucket(time)
+            let frameKey = FrameKey.file(bucketKey)
+            guard frames.get(frameKey) == nil, !failedBuckets.contains(bucketKey) else { return }
+            if let decoded = await frame(time),
+               !Task.isCancelled, sessionID == startedSession {
+                frames.set(decoded, for: frameKey)
+            }
+
+        case nil:
+            return
+        }
+    }
+
+    private func cachedJellyfinFrame(near position: Duration?, info: TrickplayInfo) -> CGImage? {
+        guard let position else { return nil }
+        let cell = info.cell(atSeconds: Self.seconds(of: position))
+        return frames.get(.jellyfin(width: info.width, index: cell.thumbnailIndex))
     }
 
     // MARK: - Single-flight worker
@@ -292,11 +387,12 @@ final class ScrubPreviewLoader {
                 }
                 guard active, sessionID == startedSession, scrubGeneration == startedScrub, !Task.isCancelled
                 else { return }
-                if request.seq == requestSeq, let cellImage {
+                if request.seq > displayedSeq, let cellImage {
+                    displayedSeq = request.seq
                     current = ScrubPreview(aspectRatio: info.aspectRatio, image: cellImage)
                 }
 
-            case .file(let aspectRatio, let bucket, let frame)?:
+            case .file(let aspectRatio, _, let bucket, let frame)?:
                 let bucketKey = bucket(request.time)
                 let frameKey = FrameKey.file(bucketKey)
                 let image: CGImage?
@@ -317,7 +413,8 @@ final class ScrubPreviewLoader {
                 }
                 guard active, sessionID == startedSession, scrubGeneration == startedScrub, !Task.isCancelled
                 else { return }
-                if request.seq == requestSeq, let image {
+                if request.seq > displayedSeq, let image {
+                    displayedSeq = request.seq
                     let ratio = image.height > 0 ? Double(image.width) / Double(image.height) : aspectRatio
                     current = ScrubPreview(aspectRatio: ratio, image: image)
                 }

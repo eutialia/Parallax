@@ -364,7 +364,9 @@ struct ScrubPreviewScenarios {
         try await world.streamPlays(at: .seconds(5), of: .seconds(40))
 
         controls.scrubDragged(to: 25.0 / 40.0)
-        try await world.until { player.scrubPreview?.image != nil }
+        // Frame 1 seeds with the cached playback position (5 s, red) while cell 2 (blue) extracts.
+        let seed = player.scrubPreview?.image
+        try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== seed }
         try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
         // Same compressed tile was preserved across the reload: still only 1 fetch.
         #expect(Self.trickplayRequests(on: den).count == 1)
@@ -548,19 +550,34 @@ struct ScrubPreviewScenarios {
         // Only tile 0 is in flight so far (single-flight).
         #expect(den.heldResponseCount == 1)
 
-        // Release tile 0, keep holding subsequent requests -> tile 0 must NOT paint stale red,
-        // and the loop jumps straight to tile 2, skipping tile 1 completely.
+        // Release tile 0, keep holding subsequent requests -> tile 0 paints progressively (red)
+        // so the card doesn't stay black during a fast drag, while the loop skips tile 1 and
+        // immediately fetches tile 2.
         den.answerHeldResponses()
         try await world.until { den.heldResponseCount == 1 }
-        #expect(player.scrubPreview?.image == nil)
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.red)
+        let progressiveImage = player.scrubPreview?.image
 
         den.releaseResponses()
-        try await world.until { player.scrubPreview?.image != nil }
+        try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== progressiveImage }
         try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
         let paths = Self.trickplayRequests(on: den).map(\.path)
         #expect(paths.contains { $0.hasSuffix("/0.jpg") })
         #expect(!paths.contains { $0.hasSuffix("/1.jpg") })
         #expect(paths.contains { $0.hasSuffix("/2.jpg") })
+
+        // Now prove a slow uncached tile (tile 1, green) can NEVER overwrite a newer already-
+        // displayed cached tile (tile 2, blue).
+        den.holdResponses(to: .trickplay)
+        controls.scrubDragged(to: 15.0 / 30.0)
+        try await world.until { den.heldResponseCount == 1 }
+        // Drag onto cached tile 2 -> publishes blue synchronously with a newer seq.
+        controls.scrubDragged(to: 25.0 / 30.0)
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
+        // Releasing tile 1 must NOT clobber blue with stale green.
+        den.releaseResponses()
+        try await Task.sleep(for: .milliseconds(30))
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
         await world.closePlayer()
     }
 
@@ -622,13 +639,15 @@ struct ScrubPreviewScenarios {
         try await Task.sleep(for: .milliseconds(20))
         #expect(den.heldResponseCount == 2)
 
-        // Answering the parked slots drains tile 1 and advances the single worker cleanly to tile 2.
+        // Answering the parked slots drains tile 1 (paints green progressively) and advances the
+        // single worker cleanly to tile 2.
         den.answerHeldResponses()
         try await world.until { den.heldResponseCount == 1 }
-        #expect(player.scrubPreview?.image == nil)
+        let greenImage = try #require(player.scrubPreview?.image)
+        try Self.expectColor(greenImage, closeTo: Self.green)
 
         den.releaseResponses()
-        try await world.until { player.scrubPreview?.image != nil }
+        try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== greenImage }
         try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
 
         // Ending the second scrub clears immediately.
@@ -637,7 +656,44 @@ struct ScrubPreviewScenarios {
         await world.closePlayer()
     }
 
-    @Test("Continuous scrub on Apple TV — both floor swipe and full-HUD scrubber swipe — shows the preview card and timestamp bubble, and hides them when the swipe ends")
+    @Test("After playback settles, background warm-up caches the current position so the first scrub shows an image immediately instead of a black placeholder")
+    func backgroundWarmupSeedsFirstScrubWithoutBlackFlash() async throws {
+        let tile0 = try Self.spriteSheet(cellWidth: 160, cellHeight: 90, tileWidth: 1, tileHeight: 1, colors: [Self.red])
+        let tile1 = try Self.spriteSheet(cellWidth: 160, cellHeight: 90, tileWidth: 1, tileHeight: 1, colors: [Self.green])
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 1)
+            .trickplay(of: "Heat", [
+                .init(width: 160, height: 90, tileWidth: 1, tileHeight: 1,
+                      thumbnailCount: 2, intervalMilliseconds: 10_000, tiles: [0: tile0, 1: tile1]),
+            ])
+        let (world, player, controls) = try await openJellyfinMovie(den, duration: .seconds(20))
+
+        // Before the warm-up settle delay, zero trickplay requests are made.
+        #expect(Self.trickplayRequests(on: den).isEmpty)
+
+        // Once the settle delay elapses, background warm-up fetches tile 0 for the current position (5 s).
+        try await world.clock.waitForSleep(dueIn: .milliseconds(1500))
+        world.clock.advance(by: .milliseconds(1500))
+        try await world.until { Self.trickplayRequests(on: den).count == 1 }
+        // Let the off-main cell extraction finish caching tile 0's cell.
+        try await Task.sleep(for: .milliseconds(30))
+
+        // Now scrub directly to an uncached tile (tile 1, held on the server): frame 1 immediately
+        // seeds with the warmed current-position frame (red) instead of an empty black card.
+        den.holdResponses(to: .trickplay)
+        controls.scrubDragged(to: 15.0 / 20.0)
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.red)
+        let seedImage = player.scrubPreview?.image
+        try await world.until { den.heldResponseCount == 1 }
+
+        // Releasing tile 1 replaces the seed with the target frame (green).
+        den.releaseResponses()
+        try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== seedImage }
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.green)
+        await world.closePlayer()
+    }
+
+    @Test("Continuous scrub on Apple TV — both floor swipe and full-HUD scrubber swipe — shows the preview card and timestamp bubble together, and hides both when the swipe commits or cancels")
     func tvContinuousScrubShowsAndHidesPreview() async throws {
         let tile0 = try Self.spriteSheet(
             cellWidth: 160, cellHeight: 90, tileWidth: 2, tileHeight: 2,
@@ -656,26 +712,44 @@ struct ScrubPreviewScenarios {
         try await world.streamPlays(at: .seconds(5), of: .seconds(40))
         try await world.until { controls.state == .floor }
 
-        // 1. Floor swipe: enters swipeScrub(chrome: false), loads preview, Back cancels and clears.
+        // 1. Floor swipe: enters swipeScrub(chrome: false), shows linked bubble + preview, Back cancels both.
         controls.pan(.swipeHorizontal(deltaProgress: 0.5))
         #expect(controls.state == .swipeScrub(chrome: false))
         #expect(controls.showsFloorScrubBar)
+        #expect(controls.showsFloorScrubBubble)
         try await world.until { player.scrubPreview?.image != nil }
         try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
 
         controls.send(.menu)
         #expect(controls.state == .floor)
+        #expect(!controls.showsFloorScrubBubble)
         #expect(player.scrubPreview == nil)
 
-        // 2. Full-HUD scrubber swipe: shows bubble and preview card, Select commits and hides both.
+        // 2. Floor swipe committed via Select: bubble + preview clear together immediately while the
+        // floor bar finishes its landing glide.
+        controls.pan(.swipeHorizontal(deltaProgress: 0.5))
+        #expect(controls.showsFloorScrubBubble)
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
+
+        controls.send(.select)
+        #expect(controls.state == .floor)
+        #expect(!controls.showsFloorScrubBubble)
+        #expect(player.scrubPreview == nil)
+        try await world.until { world.engine.calls.contains("seek(25.0)") }
+        try await world.streamPlays(at: .seconds(25), of: .seconds(40))
+
+        // 3. Full-HUD scrubber swipe: shows bubble and preview card, Select commits and hides both.
         controls.send(.click(.up))
         #expect(controls.state == .fullHUD)
         #expect(!controls.showsHUDScrubBubble)
         controls.scrubberFocusChanged(true)
-        controls.pan(.swipeHorizontal(deltaProgress: 0.5))
+        controls.pan(.swipeHorizontal(deltaProgress: -0.5))
         #expect(controls.state == .swipeScrub(chrome: true))
         #expect(controls.showsHUDScrubBubble)
-        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
+        // Frame 1 seeds with the cached playback position (25 s, blue) while cell 0 (red) extracts.
+        let hudSeed = player.scrubPreview?.image
+        try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== hudSeed }
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.red)
 
         controls.send(.select)
         #expect(controls.state == .fullHUD)
@@ -684,7 +758,67 @@ struct ScrubPreviewScenarios {
         await world.closePlayer()
     }
 
-    @Test("Discrete ±10 s steps never show the preview card and make zero preview requests")
+    @Test("Apple TV ±10 s click-seek — both on the floor and on the full-HUD scrubber — shows the linked preview card (with placeholder) and timestamp bubble, then hides both together when the seek commits")
+    func tvFloorClickSeekShowsLinkedBubbleAndClearsOnCommit() async throws {
+        let tile0 = try Self.spriteSheet(
+            cellWidth: 160, cellHeight: 90, tileWidth: 2, tileHeight: 2,
+            colors: [Self.red, Self.green, Self.blue, Self.yellow]
+        )
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 1)
+            .trickplay(of: "Heat", [
+                .init(width: 160, height: 90, tileWidth: 2, tileHeight: 2,
+                      thumbnailCount: 4, intervalMilliseconds: 10_000, tiles: [0: tile0]),
+            ])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayer()
+        let controls = world.remoteControls(for: player)
+        try await world.streamPlays(at: .seconds(5), of: .seconds(40))
+        try await world.until { controls.state == .floor }
+
+        // 1. Floor ±10 s click-seek: placeholder immediately, then green, then both clear on commit.
+        den.holdResponses(to: .trickplay)
+        controls.send(.click(.right))
+        #expect(controls.state == .clickSeek)
+        #expect(controls.showsFloorScrubBar)
+        #expect(controls.showsFloorScrubBubble)
+        #expect(player.scrubPreview != nil && player.scrubPreview?.image == nil)
+        try await world.until { den.heldResponseCount == 1 }
+
+        den.releaseResponses()
+        try await world.until { player.scrubPreview?.image != nil }
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.green)
+
+        try await world.clock.waitForSleep(dueIn: SeekCommitCoalescer.interval)
+        world.clock.advance(by: SeekCommitCoalescer.interval)
+        try await world.until { !controls.showsFloorScrubBubble }
+        #expect(player.scrubPreview == nil)
+        try await world.until { world.engine.calls.contains("seek(15.0)") }
+        try await world.streamPlays(at: .seconds(15), of: .seconds(40))
+
+        // 2. Full-HUD focused-scrubber ±10 s click step: shows linked HUD bubble + preview (25 s -> blue),
+        // then clears both together when the debounced seek commits.
+        controls.send(.click(.up))
+        #expect(controls.state == .fullHUD)
+        #expect(!controls.showsHUDScrubBubble)
+        controls.scrubberFocusChanged(true)
+        controls.step(.right)
+        #expect(controls.state == .fullHUD)
+        #expect(controls.showsHUDScrubBubble)
+        let seed = player.scrubPreview?.image
+        try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== seed }
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
+
+        try await world.clock.waitForSleep(dueIn: SeekCommitCoalescer.interval)
+        world.clock.advance(by: SeekCommitCoalescer.interval)
+        try await world.until { !controls.showsHUDScrubBubble }
+        #expect(player.scrubPreview == nil)
+        try await world.until { world.engine.calls.contains("seek(25.0)") }
+        await world.closePlayer()
+    }
+
+    @Test("Touch double-tap and VoiceOver ±10 s steps never show the preview card and make zero preview requests")
     func discreteStepsNeverShowPreview() async throws {
         let tile0 = try Self.spriteSheet(cellWidth: 160, cellHeight: 90, tileWidth: 2, tileHeight: 2,
                                          colors: [Self.red, Self.green, Self.blue, Self.yellow])
@@ -698,9 +832,7 @@ struct ScrubPreviewScenarios {
         try await world.play("Heat", on: den)
         let player = try await world.openPlayer()
         let touch = world.touchControls(for: player)
-        let remote = world.remoteControls(for: player)
         try await world.streamPlays(at: .seconds(5), of: .seconds(40))
-        try await world.until { remote.state == .floor }
 
         // iOS double-tap ±10 s.
         touch.tap(at: Self.rightThird, in: Self.surface)
@@ -709,17 +841,6 @@ struct ScrubPreviewScenarios {
 
         // iOS VoiceOver adjust ±10 s.
         touch.adjustScrubBar(.forward)
-        #expect(player.scrubPreview == nil)
-
-        // tvOS floor click-seek and full-HUD click step.
-        remote.send(.click(.right))
-        #expect(remote.state == .clickSeek)
-        #expect(player.scrubPreview == nil)
-
-        remote.send(.click(.up))
-        #expect(remote.state == .fullHUD)
-        remote.step(.right)
-        #expect(!remote.showsHUDScrubBubble)
         #expect(player.scrubPreview == nil)
 
         for _ in 0..<10 { await Task.yield() }

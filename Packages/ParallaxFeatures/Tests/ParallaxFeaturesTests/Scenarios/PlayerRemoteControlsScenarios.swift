@@ -346,20 +346,21 @@ struct PlayerRemoteControlsScenarios {
         #expect(seeks(world) == ["seek(5110.0)"])
     }
 
-    @Test("a click seek the engine is slow to land stops dimming the picture 4 s after the click")
-    func aSlowClickSeekUndimsAfterFourSeconds() async throws {
+    @Test("a click seek the engine is slow to land stops dimming the picture 2 s after the click")
+    func aSlowClickSeekUndimsAfterTwoSeconds() async throws {
+        let clickIdle = Duration.seconds(2)
         let (world, _, controls) = try await openOnTheFloor(at: .seconds(10))
         world.engine.hold(.seek)
         defer { world.engine.release(.seek) }
 
         controls.send(.click(.right))
-        try await world.clock.waitForSleep(dueIn: Self.idle)
+        try await world.clock.waitForSleep(dueIn: clickIdle)
         try await world.clock.waitForSleep(dueIn: SeekCommitCoalescer.interval)
         world.clock.advance(by: SeekCommitCoalescer.interval)
         try await world.until { self.seeks(world) == ["seek(20.0)"] }
-        try await world.clock.waitForSleep(dueIn: Self.idle - SeekCommitCoalescer.interval)
+        try await world.clock.waitForSleep(dueIn: clickIdle - SeekCommitCoalescer.interval)
         #expect(controls.state.dimsVideo)
-        world.clock.advance(by: Self.idle - SeekCommitCoalescer.interval)
+        world.clock.advance(by: clickIdle - SeekCommitCoalescer.interval)
 
         try await world.until { controls.state == .floor }
         #expect(controls.showsFloorScrubBar)

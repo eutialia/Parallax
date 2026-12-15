@@ -420,7 +420,8 @@ struct PlayerView: View {
             // hand the commit a fade-out where the concrete indicator is supposed to be crossing.
             if showsScrubBar {
                 PlayerScrubBar(metrics: .tv, vm: vm,
-                               positionAnimation: scrubPositionAnimation(controls))
+                               positionAnimation: scrubPositionAnimation(controls),
+                               showsBubble: controls.showsFloorScrubBubble)
                     .transition(.opacity)
             }
 

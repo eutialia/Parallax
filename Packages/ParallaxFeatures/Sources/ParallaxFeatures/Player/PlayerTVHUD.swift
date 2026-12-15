@@ -127,7 +127,7 @@ struct PlayerTVHUD: Equatable, Sendable {
         switch state {
         case .floor: nil
         case .swipeScrub: SeekCommitCoalescer.interval
-        case .clickSeek: .seconds(4)
+        case .clickSeek: .seconds(2)
         case .fullHUD: !interaction.menuOpen && desiredPlaying && !flightAlive ? .seconds(4) : nil
         }
     }
