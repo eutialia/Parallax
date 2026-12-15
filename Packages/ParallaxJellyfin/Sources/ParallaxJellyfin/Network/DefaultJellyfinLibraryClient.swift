@@ -97,26 +97,17 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
     public func getItemDetail(itemID: String) async throws -> BaseItemDto {
         // `Paths.getItem` takes no `fields` parameter, so chapters (and other
         // optional fields like taglines/studios/people) may be absent. Switch to
-        // `Paths.getItems` with an explicit field list so chapters are always
-        // returned when the server has them.
+        // `Paths.getItems` with an explicit field list so chapters, trickplay,
+        // and media streams arrive in a single round-trip (Jellyfin ignores
+        // `.mediaStreams` on series folders, which have no video stream).
         var params = Paths.GetItemsParameters()
         params.userID = userID
         params.ids = [itemID]
-        params.fields = [.overview, .genres, .taglines, .studios, .people, .chapters, .trickplay]
+        params.fields = [.overview, .genres, .taglines, .studios, .people, .chapters, .trickplay, .mediaStreams]
         let request = Paths.getItems(parameters: params)
         let response = try await client.send(request)
-        guard var dto = response.value.items?.first else {
+        guard let dto = response.value.items?.first else {
             throw AppError.unexpected("getItemDetail: no item returned for id \(itemID)", underlying: nil)
-        }
-        // Quality badges and subtitle detection need media streams; series folders
-        // don't carry a single video stream, so skip the heavy field for them.
-        if dto.type == .movie {
-            var streamParams = Paths.GetItemsParameters()
-            streamParams.userID = userID
-            streamParams.ids = [itemID]
-            streamParams.fields = [.mediaStreams]
-            let streamResponse = try await client.send(Paths.getItems(parameters: streamParams))
-            dto.mediaStreams = streamResponse.value.items?.first?.mediaStreams
         }
         return dto
     }

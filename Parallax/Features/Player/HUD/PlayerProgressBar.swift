@@ -13,6 +13,15 @@ import ParallaxFeatures
 /// wherever the finger lands; a plain tap is inert (no jump-to-tap seeking). tvOS
 /// leaves the handlers nil and drives seeking via the remote, so no drag gesture is
 /// attached there.
+/// The floating callout rendered above the scrub playhead: timestamp, optional chapter caption,
+/// and optional scene preview card bundled as one value so every element above the track appears,
+/// tracks, and dismisses together.
+struct ScrubBubble: Equatable {
+    let time: String
+    var chapter: String? = nil
+    var preview: ScrubPreview? = nil
+}
+
 struct PlayerProgressBar: View {
     enum Mode: Equatable { case normal, focused, scrub }
 
@@ -63,12 +72,10 @@ struct PlayerProgressBar: View {
     var chapters: [Double] = []
     /// The parts of the bar (0...1) the file holds no pictures for. Playback jumps over them.
     var emptyStretches: [ClosedRange<Double>] = []
-    /// Big floating time + chapter label above the handle; `.scrub` (and tvOS full-HUD swipe) only.
-    var bubbleTime: String? = nil
-    var bubbleChapter: String? = nil
-    /// Scene preview card rendered above `bubbleTime` during continuous scrubs; nil when previews
-    /// are unavailable or on discrete ±10 s steps.
-    var preview: ScrubPreview? = nil
+    /// Floating callout above the handle (timestamp, optional chapter, optional preview card).
+    /// Bundled as a single optional value so every element above the track appears and dismisses
+    /// as one unit.
+    var bubble: ScrubBubble? = nil
     /// iOS drag handlers (nil on tvOS).
     var onScrubChanged: ((Double) -> Void)? = nil
     var onScrubEnded: ((Double) -> Void)? = nil
@@ -113,7 +120,7 @@ struct PlayerProgressBar: View {
     private var isScrubLine: Bool { mode == .scrub && playhead == .line }
 
     /// Whether the floating bubble (time, optional chapter, optional preview card) is showing.
-    private var showsFloatingBubble: Bool { !indeterminate && bubbleTime != nil }
+    private var showsFloatingBubble: Bool { !indeterminate && bubble != nil }
 
     var body: some View {
         VStack(spacing: 6 * metrics.u) {
@@ -224,12 +231,12 @@ struct PlayerProgressBar: View {
                         }
                     }
 
-                    if showsFloatingBubble, let bubbleTime {
-                        bubble(bubbleTime)
+                    if !indeterminate, let bubble {
+                        bubbleView(bubble)
                             .modifier(ClampedBubblePosition(
                                 barWidth: w, playheadX: w * p,
-                                estimatedWidth: estimatedBubbleWidth,
-                                estimatedHeight: estimatedBubbleHeight,
+                                estimatedWidth: estimatedBubbleWidth(for: bubble),
+                                estimatedHeight: estimatedBubbleHeight(for: bubble),
                                 clearance: 14 * metrics.u))
                             .transition(.opacity)
                     }
@@ -322,13 +329,13 @@ struct PlayerProgressBar: View {
     /// centring fallback would overhang BOTH screen edges (device-caught on iPad). The
     /// stack still sizes to content, so the clamp's edge-parking keeps working. The time
     /// keeps its own `.fixedSize()` — a timestamp must never truncate or wrap.
-    private func bubble(_ time: String) -> some View {
-        VStack(spacing: preview != nil ? metrics.scrubPreviewGap : 10 * metrics.u) {
-            if let preview {
+    private func bubbleView(_ bubble: ScrubBubble) -> some View {
+        VStack(spacing: bubble.preview != nil ? metrics.scrubPreviewGap : 10 * metrics.u) {
+            if let preview = bubble.preview {
                 previewCard(preview)
             }
             VStack(spacing: 10 * metrics.u) {
-                Text(time)
+                Text(bubble.time)
                     .font(.system(size: metrics.scrubBubbleSize, weight: .bold).monospacedDigit())
                     .contentTransition(.numericText(value: elapsedSeconds))
                     .modifier(OptionalDigitRoll(animation: scrubDigitRoll, value: elapsedSeconds))
@@ -338,8 +345,8 @@ struct PlayerProgressBar: View {
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.6), radius: 20 * metrics.u, y: 2)
                     .fixedSize()
-                if let bubbleChapter {
-                    Text(bubbleChapter)
+                if let chapter = bubble.chapter {
+                    Text(chapter)
                         .font(.system(size: metrics.scrubChapterSize, weight: .medium))
                         .foregroundStyle(.white.opacity(0.74))
                         .lineLimit(1)
@@ -348,14 +355,14 @@ struct PlayerProgressBar: View {
         }
     }
 
-    private var estimatedBubbleWidth: CGFloat {
-        preview.map { metrics.scrubPreviewSize(aspectRatio: $0.aspectRatio).width } ?? 0
+    private func estimatedBubbleWidth(for bubble: ScrubBubble) -> CGFloat {
+        bubble.preview.map { metrics.scrubPreviewSize(aspectRatio: $0.aspectRatio).width } ?? 0
     }
 
-    private var estimatedBubbleHeight: CGFloat {
+    private func estimatedBubbleHeight(for bubble: ScrubBubble) -> CGFloat {
         let textHeight = metrics.scrubBubbleSize * 1.2
-            + (bubbleChapter != nil ? 10 * metrics.u + metrics.scrubChapterSize * 1.25 : 0)
-        guard let preview else { return textHeight }
+            + (bubble.chapter != nil ? 10 * metrics.u + metrics.scrubChapterSize * 1.25 : 0)
+        guard let preview = bubble.preview else { return textHeight }
         return metrics.scrubPreviewSize(aspectRatio: preview.aspectRatio).height
             + metrics.scrubPreviewGap + textHeight
     }
@@ -704,7 +711,7 @@ private func indicatorPreviewBar(
                       elapsed: "1:04:18", remaining: "-1:02:42",
                       elapsedSeconds: 3858, remainingSeconds: 3762,
                       chapters: [0.12, 0.41, 0.58, 0.89],
-                      bubbleTime: bubble)
+                      bubble: bubble.map { ScrubBubble(time: $0) })
 }
 
 /// The three accents every state preview is rendered against. Two artwork-plausible hues that
@@ -994,7 +1001,7 @@ private func travelBloomColumn(backdrop: Color, caption: String) -> some View {
                               elapsed: "1:31:10", remaining: "-0:35:50",
                               elapsedSeconds: 5470, remainingSeconds: 2150,
                               chapters: [0.12, 0.27, 0.41, 0.58, 0.74, 0.89],
-                              bubbleTime: "1:31:10", bubbleChapter: "Chapter 7 · The Drift")
+                              bubble: ScrubBubble(time: "1:31:10", chapter: "Chapter 7 · The Drift"))
         }
         .padding(60)
     }
@@ -1016,16 +1023,18 @@ private func travelBloomColumn(backdrop: Color, caption: String) -> some View {
             PlayerProgressBar(metrics: .phone, mode: .scrub, played: 0.003, buffered: 0.1,
                               elapsed: "0:00:21", remaining: "-1:47:52",
                               elapsedSeconds: 21, remainingSeconds: 6472,
-                              bubbleTime: "0:00:21", bubbleChapter: "Chapter 1 · Arrival")
+                              bubble: ScrubBubble(time: "0:00:21", chapter: "Chapter 1 · Arrival"))
             PlayerProgressBar(metrics: .phone, mode: .scrub, played: 0.997, buffered: 1.0,
                               elapsed: "1:47:52", remaining: "-0:00:21",
                               elapsedSeconds: 6472, remainingSeconds: 21,
-                              bubbleTime: "1:47:52", bubbleChapter: "Chapter 12 · Credits")
+                              bubble: ScrubBubble(time: "1:47:52", chapter: "Chapter 12 · Credits"))
             PlayerProgressBar(metrics: .phone, mode: .scrub, played: 0.45, buffered: 0.6,
                               elapsed: "0:48:32", remaining: "-0:59:20",
                               elapsedSeconds: 2912, remainingSeconds: 3560,
-                              bubbleTime: "0:48:32",
-                              bubbleChapter: "Chapter 5 · The Improbably Long Chapter Title That Ran Past Both Screen Edges")
+                              bubble: ScrubBubble(
+                                time: "0:48:32",
+                                chapter: "Chapter 5 · The Improbably Long Chapter Title That Ran Past Both Screen Edges"
+                              ))
         }
         .padding(.horizontal, PlayerMetrics.phonePadX)
     }
@@ -1059,13 +1068,17 @@ private func previewSampleCGImage() -> CGImage? {
                               buffered: 0.80, elapsed: "1:18:04", remaining: "-0:48:56",
                               elapsedSeconds: 4684, remainingSeconds: 2936,
                               chapters: [0.12, 0.41, 0.58, 0.89],
-                              bubbleTime: "1:18:04", bubbleChapter: "Chapter 7 · The Drift",
-                              preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample))
+                              bubble: ScrubBubble(
+                                time: "1:18:04", chapter: "Chapter 7 · The Drift",
+                                preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample)
+                              ))
             PlayerProgressBar(metrics: .tv, mode: .scrub, playhead: .line, played: 0.04, concrete: 0.45,
                               buffered: 0.60, elapsed: "0:05:10", remaining: "-2:01:50",
                               elapsedSeconds: 310, remainingSeconds: 7310,
-                              bubbleTime: "0:05:10", bubbleChapter: "Chapter 1 · Opening",
-                              preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: nil))
+                              bubble: ScrubBubble(
+                                time: "0:05:10", chapter: "Chapter 1 · Opening",
+                                preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: nil)
+                              ))
         }
         .padding(.horizontal, 80)
         .padding(.top, 260)
@@ -1083,8 +1096,10 @@ private func previewSampleCGImage() -> CGImage? {
                           buffered: 0.75, elapsed: "0:58:12", remaining: "-0:47:18",
                           elapsedSeconds: 3492, remainingSeconds: 2838,
                           chapters: [0.15, 0.5, 0.8],
-                          bubbleTime: "0:58:12", bubbleChapter: "Chapter 4 · Heist",
-                          preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample))
+                          bubble: ScrubBubble(
+                            time: "0:58:12", chapter: "Chapter 4 · Heist",
+                            preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample)
+                          ))
             .padding(.horizontal, PlayerMetrics.phonePadX)
             .padding(.bottom, PlayerMetrics.phoneProgressBottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

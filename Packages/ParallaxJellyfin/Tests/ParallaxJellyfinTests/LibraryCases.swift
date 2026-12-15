@@ -157,7 +157,7 @@ struct LibraryCases {
         #expect(detail.movie.hasSubtitles)
     }
 
-    @Test("A show's detail asks the server once; a film's asks again for its streams")
+    @Test("A show's detail and a film's detail each ask the server once")
     func detailRequests() async throws {
         let den = Self.films().library("Shows", of: .shows).series("Severance", in: "Shows", episodes: [2])
         let (library, _) = await Self.library(den)
@@ -167,7 +167,7 @@ struct LibraryCases {
         _ = try await library.detail(for: ItemID(rawValue: den.itemID(of: "Heat")))
 
         #expect(showRequests == 1)
-        #expect(den.requests(to: "/Items").count == 3)
+        #expect(den.requests(to: "/Items").count == 2)
     }
 
     @Test("The detail of an item the server no longer has fails")
