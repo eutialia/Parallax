@@ -22,6 +22,25 @@ public enum ImageURLBuilder {
                        maxWidth: maxWidth, maxHeight: maxHeight, quality: quality)
     }
 
+    /// The trickplay sprite-sheet tile URL for `itemID` at `width` and zero-based tile `index`.
+    public static func trickplayTileURL(
+        serverURL: URL,
+        itemID: ItemID,
+        mediaSourceID: String,
+        width: Int,
+        index: Int
+    ) -> URL? {
+        guard width > 0, index >= 0,
+              let encodedID = percentEncodedSegment(itemID.rawValue),
+              var components = URLComponents(url: serverURL, resolvingAgainstBaseURL: false)
+        else { return nil }
+        let prefix = components.percentEncodedPath
+        let base = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix
+        components.percentEncodedPath = base + "/Videos/\(encodedID)/Trickplay/\(width)/\(index).jpg"
+        components.queryItems = [URLQueryItem(name: "mediaSourceId", value: mediaSourceID)]
+        return components.url
+    }
+
     /// Everything a single path SEGMENT may carry unescaped. `/` is subtracted from the
     /// path-allowed set on purpose: an id containing a slash has to stay ONE segment, or it would
     /// silently address a different item.

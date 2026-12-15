@@ -68,6 +68,7 @@ struct PlayerControlsView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if !os(tvOS)
+    @Environment(\.displayScale) private var displayScale
     /// The rotate button's screen (see `rotateButton`): it exists off regular × regular, and
     /// there a `.compact` vertical size class means landscape, `.regular` means portrait.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -851,7 +852,8 @@ struct PlayerControlsView: View {
             controls.send(.select)
         } label: {
             PlayerProgressBar(vm: vm, metrics: m,
-                              mode: scrubberFocused ? .focused : .normal, showsBubble: false)
+                              mode: scrubberFocused ? .focused : .normal,
+                              showsBubble: controls.showsHUDScrubBubble)
         }
         .buttonStyle(TVQuietButtonStyle(pressedOpacity: 0.9))
         // A VoiceOver user landing on the focusable bar otherwise hears no position; announce it.
@@ -893,6 +895,10 @@ struct PlayerControlsView: View {
             onScrubChanged: { controls.scrubDragged(to: $0) },
             onScrubEnded: { controls.scrubEnded(at: $0) }
         )
+        .onAppear { vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * displayScale)) }
+        .onChange(of: displayScale) { _, scale in
+            vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * scale))
+        }
         // VoiceOver/Switch Control can't drive the drag gesture; expose the bar as an
         // adjustable element so seeking survives the loss of the old UIKit Slider.
         .accessibilityElement()

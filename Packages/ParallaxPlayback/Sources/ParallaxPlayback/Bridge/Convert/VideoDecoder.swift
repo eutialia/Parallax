@@ -17,6 +17,7 @@ final class VideoDecoder {
     private let context: UnsafeMutablePointer<AVCodecContext>
     private let packet: UnsafeMutablePointer<AVPacket>
     private let frame: UnsafeMutablePointer<AVFrame>
+    private let transferredFrame: UnsafeMutablePointer<AVFrame>?
     private let isInterlaced: Bool
     private let timedByDecodeOrder: Bool
     /// The decode times of the packets handed over so far, for `timedByDecodeOrder`.
@@ -26,6 +27,29 @@ final class VideoDecoder {
     /// Whether this build of libavcodec has a software decoder for the stream.
     static func decodes(_ parameters: CodecParameters) -> Bool {
         codec(for: parameters) != nil
+    }
+
+    /// Whether VideoToolbox hardware decoding is worth trying for a single still decode.
+    /// Uses a positive profile allowlist matching what Apple VideoToolbox decodes in silicon
+    /// (excluding interlaced streams, 10-bit / 4:2:2 / 4:4:4 H.264, and HEVC RExt profiles).
+    private static func eligibleForVideoToolbox(_ parameters: CodecParameters) -> Bool {
+        guard !parameters.isInterlaced else { return false }
+        let id = parameters.pointer.pointee.codec_id
+        let profile = parameters.pointer.pointee.profile
+        switch id {
+        case AV_CODEC_ID_HEVC:
+            return profile == AV_PROFILE_UNKNOWN
+                || profile == AV_PROFILE_HEVC_MAIN
+                || profile == AV_PROFILE_HEVC_MAIN_10
+        case AV_CODEC_ID_H264:
+            return profile == AV_PROFILE_UNKNOWN
+                || profile == AV_PROFILE_H264_BASELINE
+                || profile == AV_PROFILE_H264_CONSTRAINED_BASELINE
+                || profile == AV_PROFILE_H264_MAIN
+                || profile == AV_PROFILE_H264_HIGH
+        default:
+            return false
+        }
     }
 
     /// libavcodec's own AV1 decoder only drives a hardware one, so AV1 goes to dav1d.
@@ -39,7 +63,10 @@ final class VideoDecoder {
     /// B-pictures no picture is predicted from, so its decoder holds back one picture and gives
     /// each picture as it is handed the packet stored after the last one shown before it, so
     /// a picture shows at the decode time of the packet before the one that brought it out.
-    init(_ parameters: CodecParameters, timedByDecodeOrder: Bool) throws(Failure) {
+    ///
+    /// With `preferHardware`, attaches a VideoToolbox hardware device context when the stream
+    /// is eligible so 4K H.264 and HEVC keyframes decode in silicon instead of CPU.
+    init(_ parameters: CodecParameters, timedByDecodeOrder: Bool, preferHardware: Bool = false) throws(Failure) {
         guard let codec = Self.codec(for: parameters) else { throw .noDecoder }
         var context = avcodec_alloc_context3(codec)
         guard let allocated = context else { throw .outOfMemory }
@@ -55,25 +82,38 @@ final class VideoDecoder {
         allocated.pointee.pkt_timebase = AVRational(num: 1, den: 1_000_000_000)
         // As many threads as the device has cores.
         allocated.pointee.thread_count = 0
+        var transferred: UnsafeMutablePointer<AVFrame>?
+        if status >= 0, preferHardware, Self.eligibleForVideoToolbox(parameters) {
+            var hwDevice: UnsafeMutablePointer<AVBufferRef>?
+            if av_hwdevice_ctx_create(&hwDevice, AV_HWDEVICE_TYPE_VIDEOTOOLBOX, nil, nil, 0) >= 0,
+               let hwDevice {
+                allocated.pointee.hw_device_ctx = hwDevice
+                transferred = av_frame_alloc()
+            }
+        }
         if status >= 0 { status = avcodec_open2(allocated, codec, nil) }
         guard status >= 0 else {
             var packet: UnsafeMutablePointer<AVPacket>? = packet, frame: UnsafeMutablePointer<AVFrame>? = frame
             av_packet_free(&packet)
             av_frame_free(&frame)
+            av_frame_free(&transferred)
             avcodec_free_context(&context)
             throw .decoder(code: status)
         }
         self.context = allocated
         self.packet = packet
         self.frame = frame
+        self.transferredFrame = transferred
         isInterlaced = parameters.isInterlaced
         self.timedByDecodeOrder = timedByDecodeOrder
     }
 
     deinit {
         var packet: UnsafeMutablePointer<AVPacket>? = packet, frame: UnsafeMutablePointer<AVFrame>? = frame
+        var transferred = transferredFrame
         av_packet_free(&packet)
         av_frame_free(&frame)
+        av_frame_free(&transferred)
         var context: UnsafeMutablePointer<AVCodecContext>? = context
         avcodec_free_context(&context)
     }
@@ -119,7 +159,15 @@ final class VideoDecoder {
                 frame.pointee.pts = frame.pointee.best_effort_timestamp
             }
             guard isInterlaced else {
-                try take(frame)
+                if frame.pointee.format == AV_PIX_FMT_VIDEOTOOLBOX.rawValue, let transferredFrame {
+                    defer { av_frame_unref(transferredFrame) }
+                    guard av_hwframe_transfer_data(transferredFrame, frame, 0) >= 0,
+                          av_frame_copy_props(transferredFrame, frame) >= 0
+                    else { continue }
+                    try take(transferredFrame)
+                } else {
+                    try take(frame)
+                }
                 continue
             }
             if let deinterlacer, deinterlacer.takes(frame) {

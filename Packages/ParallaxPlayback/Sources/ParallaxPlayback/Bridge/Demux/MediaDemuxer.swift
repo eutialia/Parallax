@@ -609,6 +609,22 @@ actor MediaDemuxer {
     /// after the one the read starts at.
     func readVideo(fromKeyframeNear time: Int64, into sink: some PacketSink) throws {
         try seek(toVideoTick: av_rescale_q(time, Self.nanoseconds, timeBase(of: videoStream)))
+        try readVideoFromNextKeyframe(into: sink)
+    }
+
+    /// The video's packets starting at `keyframe` (already indexed by `keyframes()`), handed to
+    /// `sink` until it is satisfied or `VideoSpanRead.runOn` past the keyframe.
+    ///
+    /// A Matroska Cue (or a time-before-decode seek in MPG) can land at the start of a cluster
+    /// that holds an earlier keyframe before `keyframe`; skipping keyframes before
+    /// `spanTime(of: keyframe)` lands on the exact target keyframe.
+    func readVideo(at keyframe: IndexedKeyframe, into sink: some PacketSink) throws {
+        try seek(to: keyframe)
+        let minimumTime = keyframe.time <= start ? Int64.min : spanTime(of: keyframe)
+        try readVideoFromNextKeyframe(minimumTime: minimumTime, into: sink)
+    }
+
+    private func readVideoFromNextKeyframe(minimumTime: Int64 = .min, into sink: some PacketSink) throws {
         let showTimes = videoShowTimes()
         var started = false
         var startTime: Int64?
@@ -623,7 +639,9 @@ actor MediaDemuxer {
                     for timed in showTimes?.finish() ?? [] { try sink.accept(timed) }
                     return
                 }
-                if !started { (started, startTime) = (true, time) }
+                if !started, time.map({ $0 >= minimumTime }) ?? (minimumTime == .min) {
+                    (started, startTime) = (true, time)
+                }
             }
             guard started, !leavesOut(packet, followsEmptyPicture: &followsEmptyPicture) else { continue }
             for timed in timed(packet, by: showTimes) {

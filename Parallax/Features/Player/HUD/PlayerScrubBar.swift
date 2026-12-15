@@ -96,6 +96,7 @@ extension PlayerProgressBar {
             emptyStretches: known ? vm.emptyStretchFractions : [],
             bubbleTime: showsBubble ? readout.bubbleTime : nil,
             bubbleChapter: showsBubble ? readout.bubbleChapter : nil,
+            preview: showsBubble ? vm.scrubPreview : nil,
             onScrubChanged: known ? onScrubChanged : nil,
             onScrubEnded: known ? onScrubEnded : nil,
             scrubDigitRoll: scrubDigitRoll,

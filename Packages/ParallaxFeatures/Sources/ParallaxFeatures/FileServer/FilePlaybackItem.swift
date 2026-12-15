@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import CoreMedia
 import ParallaxCore
@@ -60,6 +61,12 @@ public nonisolated struct FilePlaybackItem: Sendable {
     /// The stretches of the video the file holds no pictures for, all of them each time the
     /// delivery finds one more. Never yields for a file AVPlayer reads as stored.
     public let emptyStretches: @Sendable () -> AsyncStream<[EmptyStretch]>
+    /// Upright display aspect ratio (`width / height`) of the video, known before any scrub runs.
+    public let previewAspectRatio: Double?
+    /// Cache bucket key for the scrub preview at a given player time.
+    public let previewBucket: (@Sendable (Duration) -> Int64)?
+    /// Decodes a single scrub preview frame near a given player time.
+    public let previewFrame: (@Sendable (Duration) async -> CGImage?)?
     /// Stops the local media server and releases its reader when the session ends.
     public let cleanup: @Sendable () async -> Void
 
@@ -75,6 +82,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
         delivery: DeliveryFacts? = nil,
         bridgeActivity: @escaping @Sendable () async -> BridgeActivity? = { nil },
         emptyStretches: @escaping @Sendable () -> AsyncStream<[EmptyStretch]> = { AsyncStream { $0.finish() } },
+        previewAspectRatio: Double? = nil,
+        previewBucket: (@Sendable (Duration) -> Int64)? = nil,
+        previewFrame: (@Sendable (Duration) async -> CGImage?)? = nil,
         cleanup: @escaping @Sendable () async -> Void = {}
     ) {
         self.resumeKey = resumeKey
@@ -88,6 +98,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.delivery = delivery
         self.bridgeActivity = bridgeActivity
         self.emptyStretches = emptyStretches
+        self.previewAspectRatio = previewAspectRatio
+        self.previewBucket = previewBucket
+        self.previewFrame = previewFrame
         self.cleanup = cleanup
     }
 }

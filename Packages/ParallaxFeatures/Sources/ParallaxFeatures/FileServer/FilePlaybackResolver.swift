@@ -81,6 +81,9 @@ public struct FilePlaybackResolver {
             delivery: delivery.facts,
             bridgeActivity: { await delivery.bridgeActivity() },
             emptyStretches: { delivery.emptyStretches },
+            previewAspectRatio: delivery.previewAspectRatio,
+            previewBucket: { delivery.previewBucket(for: $0) },
+            previewFrame: { await delivery.previewFrame(at: $0) },
             cleanup: { await delivery.stop(discardingConnection: true) }
         )
     }

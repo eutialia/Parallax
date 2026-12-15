@@ -56,6 +56,7 @@ public final class FakeWebDAVServer: Sendable {
         var redirectTarget: URL?
         var challenge = #"Basic realm="WebDAV""#
         var failure: StubHTTPTransport.Reply?
+        var getCount = 0
     }
 
     public let dialect: Dialect
@@ -69,7 +70,7 @@ public final class FakeWebDAVServer: Sendable {
         let now = Date(timeIntervalSince1970: 1_705_336_200)
         state = OSAllocatedUnfairLock(initialState: State(nodes: ["": Node(contents: nil, modified: now, created: now)], password: password))
         stub.respond { [state, dialect, username] exchange in
-            state.withLock { Self.answer(exchange, state: $0, dialect: dialect, username: username) }
+            state.withLock { Self.answer(exchange, state: &$0, dialect: dialect, username: username) }
         }
     }
 
@@ -170,6 +171,9 @@ public final class FakeWebDAVServer: Sendable {
     /// How many requests `holdResponses()` has left unanswered so far.
     public var heldResponseCount: Int { stub.heldReplyCount }
 
+    /// How many `GET` reads this server has answered so far.
+    public var readCount: Int { state.withLock { $0.getCount } }
+
     /// Answers every request with `reply` until it is nil again.
     public func failRequests(with reply: StubHTTPTransport.Reply?) {
         state.withLock { $0.failure = reply }
@@ -193,7 +197,7 @@ public final class FakeWebDAVServer: Sendable {
     }
 
     private static func answer(
-        _ exchange: StubHTTPTransport.Exchange, state: State, dialect: Dialect, username: String
+        _ exchange: StubHTTPTransport.Exchange, state: inout State, dialect: Dialect, username: String
     ) -> StubHTTPTransport.Reply {
         if let failure = state.failure { return failure }
         if let target = state.redirectTarget,
@@ -230,9 +234,11 @@ public final class FakeWebDAVServer: Sendable {
         case "HEAD", "GET":
             guard let node = state.nodes[key] else { return reply(404) }
             guard let contents = node.contents else { return reply(200, body: Data("<html></html>".utf8), type: "text/html") }
-            return exchange.method == "HEAD"
-                ? head(of: contents, withLength: state.headHasLength, ranges: state.ranges)
-                : read(contents, range: exchange.headers["Range"], ranges: state.ranges)
+            if exchange.method == "GET" {
+                state.getCount += 1
+                return read(contents, range: exchange.headers["Range"], ranges: state.ranges)
+            }
+            return head(of: contents, withLength: state.headHasLength, ranges: state.ranges)
         default:
             return reply(405)
         }

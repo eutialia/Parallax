@@ -26,4 +26,19 @@ struct PlayerMetricsProperties {
             }
         }
     }
+
+    @Test("scrub preview size stays within clamped aspect ratio bounds and height budget for every device class")
+    func scrubPreviewSize() {
+        let metricsList: [PlayerMetrics] = [.phone, .tv, PlayerMetrics(width: 960), PlayerMetrics(width: 1366)]
+        let aspects: [Double] = [-2, 0, .nan, .infinity, 0.1, 0.5, 9.0 / 16.0, 4.0 / 3.0, 16.0 / 9.0, 2.39, 2.5, 10.0]
+        for metrics in metricsList {
+            for aspect in aspects {
+                let size = metrics.scrubPreviewSize(aspectRatio: aspect)
+                #expect(size.height == metrics.scrubPreviewHeight)
+                let actualAspect = Double(size.width / size.height)
+                #expect(actualAspect >= PlayerMetrics.scrubPreviewAspectRange.lowerBound - 0.02)
+                #expect(actualAspect <= PlayerMetrics.scrubPreviewAspectRange.upperBound + 0.02)
+            }
+        }
+    }
 }
