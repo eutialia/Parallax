@@ -5,7 +5,7 @@ import Testing
 @Suite("Layout metrics")
 @MainActor
 struct AppLayoutProperties {
-    private static let idioms: [AppIdiom] = [.compact, .regular, .tv]
+    private nonisolated static let idioms: [AppIdiom] = [.compact, .regular, .tv]
 
     /// Scroll adjustments either side of zero, with the near misses, a rubber-band's worth of
     /// pull-down and a long feed's worth of scroll.

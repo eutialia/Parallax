@@ -8,11 +8,11 @@ import Testing
 @Suite("The loading ring's arc")
 @MainActor
 struct PlayerScrimRingProperties {
-    private static let period = PlayerScrimRing.dashPeriod
+    private nonisolated static let period = PlayerScrimRing.dashPeriod
 
     /// The ring draws at `timeIntervalSinceReferenceDate`, so the windows start at zero and at
     /// the kind of time a device reads today.
-    private static let windowStarts: [TimeInterval] = [0, period * 7.5, 817_000_000, 817_000_000 + period / 2]
+    private nonisolated static let windowStarts: [TimeInterval] = [0, period * 7.5, 817_000_000, 817_000_000 + period / 2]
 
     /// One-millisecond steps across four cycles, plus the half-cycle and loop seams and a hair
     /// either side of each.

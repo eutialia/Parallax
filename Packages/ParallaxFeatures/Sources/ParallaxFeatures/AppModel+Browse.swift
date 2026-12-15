@@ -76,7 +76,6 @@ extension AppModel {
     /// The launch hold releases once what `launchReveal` covers has settled. Cached content
     /// releases it sooner (see `loadLibraries()` / `loadHome()`).
     func loadSources() async {
-        let token = router.libraryReloadToken
         async let librariesLoaded: Void = loadLibraries()
         await loadHome()
         if launchReveal == .home { releaseLaunchHold() }
