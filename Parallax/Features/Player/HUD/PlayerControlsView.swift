@@ -864,6 +864,7 @@ struct PlayerControlsView: View {
         // this frame plus the displayed fraction.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { scrubberFrame = $0 }
         .animation(.easeOut(duration: 0.15), value: scrubberFocused)
+        .animation(.playerStateCrossfade, value: controls.showsHUDScrubBubble)
         .animation(positionAnimation, value: vm.virtualFraction)
         .onMoveCommand { direction in
             switch direction {

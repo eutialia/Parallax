@@ -46,9 +46,18 @@ public final class PlayerRemoteControls {
         hud.state.showsFloorScrubBar(landing: player.seekSpan != nil || landingLingers,
                                      loading: player.phase == .loading)
     }
-    /// Whether the full-HUD scrubber shows its floating preview bubble (during an analog swipe
-    /// started on the focused HUD scrubber).
-    public var showsHUDScrubBubble: Bool { hud.state.isAnalogScrub }
+    /// Whether the floor scrub bar shows its floating bubble (preview card + timestamp + chapter):
+    /// active while the remote is previewing a floor swipe or ±10 s click-seek, then dismissing as
+    /// one unit the instant the seek commits or cancels (matching iOS drag-scrub).
+    public var showsFloorScrubBubble: Bool {
+        hud.state.dimsVideo && player.isPreviewBubbleActive
+    }
+    /// Whether the full-HUD scrubber shows its floating preview bubble (preview card + timestamp +
+    /// chapter): active during both analog swipes and ±10 s click steps on the focused HUD
+    /// scrubber, then dismissing as one unit when the seek commits or cancels.
+    public var showsHUDScrubBubble: Bool {
+        hud.state.chromeUp && player.isPreviewBubbleActive
+    }
     /// The bar's head springs for a step or a landing, never under a finger.
     public var animatesDiscreteStep: Bool { hud.state.animatesDiscreteStep(flightAlive: player.flight != nil) }
     /// The paused glyph over the floor: live playback, nothing scrubbing or stalling, no chrome,
@@ -265,7 +274,7 @@ public final class PlayerRemoteControls {
                 guard duration > 0 else { continue }
                 player.beginPreview(
                     at: CMTime(seconds: progress * duration, preferredTimescale: 600),
-                    continuous: hud.state.isAnalogScrub
+                    continuous: true
                 )
             case .cancelPreview:
                 player.cancelPreview()

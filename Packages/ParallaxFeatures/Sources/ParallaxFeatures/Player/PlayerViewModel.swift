@@ -899,6 +899,7 @@ public final class PlayerViewModel {
     public private(set) var flight: SeekFlight? {
         didSet {
             if flight?.stage != .previewing {
+                isPreviewBubbleActive = false
                 scrubPreviews.end()
             }
             if flight?.hold == nil {
@@ -935,8 +936,13 @@ public final class PlayerViewModel {
     /// The scene preview card above the scrub playhead during a continuous drag or swipe.
     /// Nil outside continuous scrubs and when the playing item has no preview source.
     public var scrubPreview: ScrubPreview? {
-        flight?.stage == .previewing ? scrubPreviews.current : nil
+        isPreviewBubbleActive ? scrubPreviews.current : nil
     }
+    /// Whether the floating preview bubble (timestamp, chapter, and optional thumbnail card) is
+    /// live for the current scrub gesture. Flips off synchronously on `endScrubPreview()` /
+    /// `cancelPreview()` / `commitSeek` so the timestamp and thumbnail always dismiss together
+    /// even on items without trickplay.
+    public private(set) var isPreviewBubbleActive = false
     /// Physical pixel height of the scrub preview card, used to pick an appropriate Jellyfin
     /// trickplay resolution using the item's actual aspect ratio. Defaults to Apple TV's 180 pt × 2x.
     public var previewTargetPixelHeight: Int = 360
@@ -1485,6 +1491,7 @@ public final class PlayerViewModel {
         if let bucket = fileItem.previewBucket, let frame = fileItem.previewFrame {
             scrubPreviews.configureFile(
                 aspectRatio: fileItem.previewAspectRatio ?? (16.0 / 9.0),
+                supportsWarmup: fileItem.delivery?.bridgedBecause != nil,
                 bucket: bucket,
                 frame: frame
             )
@@ -2603,11 +2610,18 @@ public final class PlayerViewModel {
             flight = SeekFlight(id: nextFlightID(), played: concretePosition,
                                 requested: requested, progress: .previewing(over: seekHold))
         }
+        isPreviewBubbleActive = continuous && hasKnownDuration
         if continuous, hasKnownDuration {
             let duration = CMTimeGetSeconds(currentDuration)
             let seconds = CMTimeGetSeconds(requested)
             let clamped = seconds.isFinite ? min(max(seconds, 0), duration) : 0
-            scrubPreviews.update(to: .seconds(clamped), targetPixelHeight: previewTargetPixelHeight)
+            let played = CMTimeGetSeconds(concretePosition)
+            let clampedPlayed = played.isFinite ? min(max(played, 0), duration) : 0
+            scrubPreviews.update(
+                to: .seconds(clamped),
+                playbackPosition: .seconds(clampedPlayed),
+                targetPixelHeight: previewTargetPixelHeight
+            )
         } else {
             scrubPreviews.end()
         }
@@ -2624,6 +2638,7 @@ public final class PlayerViewModel {
     /// decode without disturbing the scrubber's seek flight. Called synchronously when a
     /// continuous drag or swipe commits, before the async `commitSeek` task runs.
     public func endScrubPreview() {
+        isPreviewBubbleActive = false
         scrubPreviews.end()
     }
 
@@ -2633,6 +2648,7 @@ public final class PlayerViewModel {
     /// superseded it, and cancelling hands it back — with the preview's own id, so nothing that
     /// is already drawn restarts), or nothing at all.
     public func cancelPreview() {
+        isPreviewBubbleActive = false
         scrubPreviews.end()
         guard let live = flight, live.stage == .previewing else { return }
         flight = live.hold.map {
@@ -3436,6 +3452,18 @@ public final class PlayerViewModel {
             publish(position: position, provenance: provenance)
             applyDuration(duration)
             bufferedTo = buffered
+            if hasKnownDuration, !isExiting {
+                scrubPreviews.scheduleWarmup(
+                    at: { [weak self] in
+                        guard let self, self.hasKnownDuration else { return nil }
+                        let dur = CMTimeGetSeconds(self.currentDuration)
+                        let pos = CMTimeGetSeconds(self.concretePosition)
+                        return pos.isFinite ? .seconds(min(max(pos, 0), dur)) : .zero
+                    },
+                    targetPixelHeight: { [weak self] in self?.previewTargetPixelHeight ?? 360 },
+                    on: clock
+                )
+            }
             if provenance == .observed { skipEmptyStretch(at: position) }
             showOnLockScreen(position: currentPosition, duration: duration, playing: true)
             // Jellyfin: report to the server session. SMB: persist the position locally —

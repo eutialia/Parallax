@@ -231,6 +231,7 @@ struct PlayerProgressBar: View {
                                 estimatedWidth: estimatedBubbleWidth,
                                 estimatedHeight: estimatedBubbleHeight,
                                 clearance: 14 * metrics.u))
+                            .transition(.opacity)
                     }
                 }
                 .frame(height: rowHeight, alignment: .center)

@@ -42,7 +42,7 @@ enum ScrubTravel {
     /// Deliberately SHORTER than one comet sweep. The comet is the travel's trail, so the dot
     /// has to arrive while the sweep is still crossing; at parity (and worse, longer) the
     /// comet would run ahead of the thing it is supposed to be following.
-    static let seconds: TimeInterval = ScrubDeltaPulse.sweepSeconds * 0.6
+    static let seconds: TimeInterval = ScrubDeltaPulse.sweepSeconds * 0.42
 
     /// Emphasized decelerate: leaves A immediately (the landing must feel instant) and settles
     /// onto B rather than stopping dead on it.
@@ -65,7 +65,7 @@ enum ScrubTravel {
     static let bloomOnset = 0.7
     /// How long the flare takes to go out once it has peaked. Longer than its rise — light
     /// decays, it doesn't switch off.
-    static let bloomFadeSeconds: TimeInterval = seconds * 0.9
+    static let bloomFadeSeconds: TimeInterval = seconds * 0.65
     static let bloomRise: Animation =
         .easeOut(duration: seconds * (1 - bloomOnset)).delay(seconds * bloomOnset)
     static let bloomFall: Animation = .easeOut(duration: bloomFadeSeconds)
