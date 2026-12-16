@@ -166,14 +166,14 @@ public final class PlayerRemoteControls {
 
     /// An episode jump drops a click-step still waiting to commit, which would seek the new
     /// episode's stream.
-    public func playPreviousEpisode() {
+    public func playPrevious() {
         dropPendingStep()
-        Task { await player.playPreviousEpisode() }
+        Task { await player.playPrevious() }
     }
 
-    public func playNextEpisode() {
+    public func playNext() {
         dropPendingStep()
-        Task { await player.playNextEpisode() }
+        Task { await player.playNext() }
     }
 
     /// Back: closes the open panel, else folds the HUD (or, before anything resolves, exits).

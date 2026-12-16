@@ -525,14 +525,14 @@ struct PlayerRemoteControlsScenarios {
         let (world, player, controls) = try await openSeverance(at: .seconds(600))
         controls.send(.click(.up))
 
-        controls.playNextEpisode()
+        controls.playNext()
         try await world.until { world.engines.count == 2 && world.engine.calls.contains("play") }
         try await world.streamPlays(at: .zero, of: Self.episodeLength)
         try await world.until { player.acceptsPlaybackCommands }
         #expect(controls.state == .fullHUD)
 
         try await world.until { player.nextEpisode?.name == "Severance S1E3" }
-        controls.playNextEpisode()
+        controls.playNext()
         try await world.until { !player.acceptsPlaybackCommands }
         controls.back()
         #expect(controls.state == .floor)
@@ -547,7 +547,7 @@ struct PlayerRemoteControlsScenarios {
         controls.step(.right)
         try #require(player.pendingSeekTarget != nil)
 
-        controls.playPreviousEpisode()
+        controls.playPrevious()
 
         #expect(player.pendingSeekTarget == nil)
         try await world.until {

@@ -489,8 +489,8 @@ struct PlayerTouchControlsScenarios {
         try #require(player.pendingSeekTarget != nil)
 
         switch jump {
-        case .previous: controls.playPreviousEpisode()
-        case .next: controls.playNextEpisode()
+        case .previous: controls.playPrevious()
+        case .next: controls.playNext()
         }
 
         #expect(controls.visible)

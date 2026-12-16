@@ -292,7 +292,7 @@ extension PlayerViewModel {
     public func activateSegmentPrompt() {
         switch segmentPrompt {
         case .skip: Task { await skipActiveSegment() }
-        case .nextEpisode: Task { await playNextEpisode() }
+        case .nextEpisode: Task { await playNext() }
         case nil: return
         }
         segmentPromptGate.expirePrompt()

@@ -23,8 +23,8 @@ struct PlayerWordsScenarios {
         let player = try await world.openPlayer()
         try await world.until { player.nextEpisode != nil }
 
-        #expect(player.previousEpisodeButton == PlayerTransportButton(accessibilityLabel: "Previous episode", isEnabled: false))
-        #expect(player.nextEpisodeButton == PlayerTransportButton(accessibilityLabel: "Next episode", isEnabled: true))
+        #expect(player.previousButton == PlayerTransportButton(accessibilityLabel: "Previous episode", isEnabled: false))
+        #expect(player.nextButton == PlayerTransportButton(accessibilityLabel: "Next episode", isEnabled: true))
         #expect(player.playPauseButton.accessibilityLabel == "Pause")
 
         player.togglePlayPause()
@@ -42,16 +42,16 @@ struct PlayerWordsScenarios {
         let player = try await world.openPlayer()
         try await world.until { player.previousEpisode != nil }
 
-        #expect(player.previousEpisodeButton?.isEnabled == true)
-        #expect(player.nextEpisodeButton?.isEnabled == hasNext)
+        #expect(player.previousButton?.isEnabled == true)
+        #expect(player.nextButton?.isEnabled == hasNext)
     }
 
     @Test("a film's transport is Play or Pause alone, and the scrub bar reads where it stands of the whole")
     func aFilmsTransportAndScrubBar() async throws {
         let (_, player) = try await openRan(at: .seconds(600))
 
-        #expect(player.previousEpisodeButton == nil)
-        #expect(player.nextEpisodeButton == nil)
+        #expect(player.previousButton == nil)
+        #expect(player.nextButton == nil)
         #expect(player.scrubberAccessibilityValue == "10:00 of 2:42:00")
     }
 

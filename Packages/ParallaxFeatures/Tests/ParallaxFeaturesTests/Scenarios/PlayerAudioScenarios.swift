@@ -169,7 +169,7 @@ struct PlayerAudioScenarios {
         await player.selectAudioTrack(Self.french)
         try await world.until { () async -> Bool in den.audioLanguage(of: "ana") == "fra" }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.until { world.engines.count == 2 && world.engine.calls.contains("play") }
         try await engineFinds(found, playing: Self.english, in: world, of: .seconds(50 * 60))
 

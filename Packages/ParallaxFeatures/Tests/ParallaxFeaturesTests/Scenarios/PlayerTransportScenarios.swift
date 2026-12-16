@@ -379,7 +379,7 @@ struct PlayerTransportScenarios {
         #expect(surface.freezes == 1)
         #expect(surface.unfreezes == 0)
 
-        try await world.ends(Task { await player.playNextEpisode() })
+        try await world.ends(Task { await player.playNext() })
 
         #expect(player.title == "2. Severance S1E2")
         #expect(surface.unfreezes == 1)

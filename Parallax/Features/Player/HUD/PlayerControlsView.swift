@@ -534,7 +534,7 @@ struct PlayerControlsView: View {
 
                 // Centre transport — always mounted, visibility via opacity/disable (never
                 // an `if` on existence). The prev/next pair is gated by the STABLE
-                // `supportsEpisodeNavigation`, so removing a just-pressed, focused button
+                // `supportsListNavigation`, so removing a just-pressed, focused button
                 // mid-flight can't corrupt the tvOS focus engine (the untracked-press
                 // assert); disabling a still-mounted button is safe.
                 FoldClearingCenter(footprint: m.transportFootprint) {
@@ -683,16 +683,16 @@ struct PlayerControlsView: View {
 
     /// Centre transport cluster — previous episode · play/pause · next episode (the ±10s
     /// skip is gesture-only: iOS double-tap thirds · tvOS scrubber move/pan). Movies
-    /// (`!supportsEpisodeNavigation`) show play/pause ALONE; episodic content keeps
+    /// (`!supportsListNavigation`) show play/pause ALONE; episodic content keeps
     /// prev/next, disabled at the series boundaries so the focus engine skips the dead side.
     @ViewBuilder
     private func transportCluster(_ m: PlayerMetrics) -> some View {
         GlassEffectContainer(spacing: Space.s8) {
             HStack(spacing: m.transportGap) {
-                if let previous = vm.previousEpisodeButton {
+                if let previous = vm.previousButton {
                     PlayerRoundButton(systemImage: "backward.end.fill", size: m.transportSkip, iconScale: 0.42,
                                       isEnabled: previous.isEnabled,
-                                      accessibilityLabel: previous.accessibilityLabel) { controls.playPreviousEpisode() }
+                                      accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
                 }
                 // Intent, not the engine mirror: it flips on the press frame and no beat can
                 // move it, so the glyph stops flickering through a scrub commit's transient
@@ -700,10 +700,10 @@ struct PlayerControlsView: View {
                 PlayerRoundButton(systemImage: vm.desiredPlaying ? "pause.fill" : "play.fill", size: m.transportPlay,
                                   iconScale: 0.46,
                                   accessibilityLabel: vm.playPauseButton.accessibilityLabel) { controls.togglePlayPause() }
-                if let next = vm.nextEpisodeButton {
+                if let next = vm.nextButton {
                     PlayerRoundButton(systemImage: "forward.end.fill", size: m.transportSkip, iconScale: 0.42,
                                       isEnabled: next.isEnabled,
-                                      accessibilityLabel: next.accessibilityLabel) { controls.playNextEpisode() }
+                                      accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
                 }
             }
         }

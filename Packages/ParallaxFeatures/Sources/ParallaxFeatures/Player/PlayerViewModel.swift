@@ -788,6 +788,12 @@ public final class PlayerViewModel {
     var sessionEnd: SessionEnd?
     /// The replay in flight (`retry()`, an episode handoff), which `close()` cancels and joins.
     var replaying: Task<Void, Never>?
+    /// The switch to another video in flight, and the one chosen after it while it was opening.
+    var switching: PlaybackStart?
+    var queuedSwitch: PlaybackStart?
+    @ObservationIgnored let shareFolder: ShareFolder?
+    /// The share film playing, or opening. Nil on every Jellyfin session.
+    var playingVideo: Item?
     /// The exit fence: the in-flight start path bails at its next checkpoint instead of
     /// resurrecting playback after dismissal or across a replay's teardown.
     var isExiting: Bool { isClosed || sessionEnd != nil }
@@ -916,7 +922,7 @@ public final class PlayerViewModel {
     enum PlaybackStart {
         case itemID(ItemID, fromBeginning: Bool)
         case item(ItemDetail, fromBeginning: Bool)
-        case file(() async throws -> FilePlaybackItem)
+        case file(Item)
     }
     /// The current session's start, which `retry()` replays, "Play from Beginning" included.
     var currentStart: PlaybackStart?
@@ -980,8 +986,10 @@ public final class PlayerViewModel {
         warmTranscode: @escaping @Sendable (URL, Double) async -> Void = { _, _ in },
         httpUserAgent: String? = nil,
         fileResumeStore: FileResumeStore,
+        shareFolder: ShareFolder? = nil,
         openLog: DiagnosticsChannel
     ) {
+        self.shareFolder = shareFolder
         self.deviceProfileBuilder = deviceProfileBuilder
         self.clock = clock
         self.elapsed = clock.stopwatch()
@@ -1043,10 +1051,55 @@ public final class PlayerViewModel {
     /// Previous/next episode in airing order (`.none` for movies and at the
     /// series' first/last episode). Source for the prev/next buttons + autoplay.
     var adjacentEpisodes: AdjacentEpisodes { succession.adjacentEpisodes }
-    public var nextEpisode: Episode? { adjacentEpisodes.next }
-    public var previousEpisode: Episode? { adjacentEpisodes.previous }
-    /// Whether the playing item is episodic, so the prev/next transport is meaningful.
-    public var supportsEpisodeNavigation: Bool { succession.supportsEpisodeNavigation }
+    public var nextEpisode: Episode? {
+        if case .episode(let episode) = nextInList { episode } else { nil }
+    }
+    public var previousEpisode: Episode? {
+        if case .episode(let episode) = previousInList { episode } else { nil }
+    }
+    /// Whether the prev/next transport shows: for an episode, and for a share film whose folder
+    /// held other videos when the player opened. Stable for the session, so a focused button
+    /// never unmounts mid-press on tvOS.
+    public var supportsListNavigation: Bool {
+        succession.supportsEpisodeNavigation || shareFolder?.hadNeighbours == true
+    }
+
+    // MARK: - The list around the playing video
+
+    /// A video the player can switch to: an episode of the playing series, or a film in the
+    /// playing film's share folder.
+    public nonisolated enum PlaylistEntry: Hashable, Sendable {
+        case episode(Episode)
+        case video(Item)
+
+        public var id: ItemID {
+            switch self {
+            case .episode(let episode): episode.id
+            case .video(let video): video.id
+            }
+        }
+    }
+
+    /// Where a share film plays from: the videos of the folder it was picked in, in that folder's
+    /// order, and how to open any of them.
+    struct ShareFolder {
+        /// The folder's videos as last listed. Empty for a film played without its folder.
+        let videos: @MainActor () -> [Item]
+        let open: @MainActor (Item) async throws -> FilePlaybackItem
+        /// The folder held more than the one video when the player opened.
+        let hadNeighbours: Bool
+    }
+
+    public var previousInList: PlaylistEntry? { neighbours.previous }
+    public var nextInList: PlaylistEntry? { neighbours.next }
+
+    private var neighbours: (previous: PlaylistEntry?, next: PlaylistEntry?) {
+        guard let shareFolder else {
+            return (adjacentEpisodes.previous.map(PlaylistEntry.episode), adjacentEpisodes.next.map(PlaylistEntry.episode))
+        }
+        guard let playingVideo else { return (nil, nil) }
+        return shareFolder.videos().map(PlaylistEntry.video).neighbours(of: playingVideo.id)
+    }
     /// A natural end-of-video with nowhere to advance (a movie or a series finale), which
     /// closes the player instead of stranding a paused glyph on the final frame.
     public var playbackDidComplete: Bool { succession.playbackDidComplete }

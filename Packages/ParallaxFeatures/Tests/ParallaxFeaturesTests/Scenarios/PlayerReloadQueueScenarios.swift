@@ -399,7 +399,7 @@ struct PlayerReloadQueueScenarios {
         let switching = Task { await player.selectAudioTrack(german) }
         try await world.until { den.heldResponseCount == 1 }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.streamPlays(at: .seconds(1), of: Self.episodeRuntime)
         den.releaseResponses()
         await switching.value
@@ -417,7 +417,7 @@ struct PlayerReloadQueueScenarios {
         let switching = Task { await player.selectAudioTrack(german) }
         try await world.until { () async -> Bool in outgoing.hasParked(.pause) }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.streamPlays(at: .seconds(1), of: Self.episodeRuntime)
         outgoing.release(.pause)
         await switching.value

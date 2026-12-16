@@ -179,9 +179,6 @@ public final class FileBrowseViewModel {
     /// Tells the app this level is live, so foreground refresh and offline recovery can reach it.
     private let onOpen: (FileBrowseViewModel) -> Void
     private var source: FileSource?
-    /// Raw directory entries from the latest browse listing, forwarded to playback so sidecar
-    /// subtitles match in memory without re-listing the folder over the network.
-    private var listedEntries: [FileEntry]?
     private var loadTask: Task<Void, Never>?
     /// The level's one open, kept after it settles so later calls do nothing. `openGeneration`
     /// lets a replaced open tell it is no longer the current one.
@@ -334,7 +331,6 @@ public final class FileBrowseViewModel {
         folders = []
         media = []
         artwork = [:]
-        listedEntries = nil
         listing = .idle
         setup = .opening
         await open()
@@ -364,9 +360,9 @@ public final class FileBrowseViewModel {
         tileRevision += 1
     }
 
-    /// Plays a browsed file through the app's one player.
+    /// Plays a browsed file through the app's one player, with this folder's videos around it.
     public func play(_ item: Item) {
-        playback.playFile(item, ref: path.ref, directoryEntries: listedEntries)
+        playback.playFile(item, ref: path.ref, folder: path)
     }
 
     /// Viewport-ahead prefetch: when the media tile at `index` materialises, hands the level's
@@ -477,8 +473,8 @@ public final class FileBrowseViewModel {
         folders = listing.folders
         media = listing.media
         artwork = listing.artwork
-        listedEntries = listing.entries
         shownSort = listing.sort
+        listings.store(listing, for: path)
         prefetchedThrough = -1
     }
 }

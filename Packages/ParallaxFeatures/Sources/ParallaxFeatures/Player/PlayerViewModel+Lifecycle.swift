@@ -263,15 +263,10 @@ extension PlayerViewModel {
     }
 
     public func retry() async {
-        let start = currentStart
-        await replay(origin: .retry) {
-            switch start {
-            case .file(let resolve): await self.start(resolvingFile: resolve)
-            case .item(let item, let fromBeginning): await self.start(item: item, fromBeginning: fromBeginning)
-            case .itemID(let id, let fromBeginning): await self.start(itemID: id, fromBeginning: fromBeginning)
-            case nil: Log.playback.error("retry() had no item or id to replay")
-            }
+        guard let start = currentStart else {
+            return Log.playback.error("retry() had no item or id to replay")
         }
+        await replay(origin: .retry) { await self.begin(start) }
     }
 
     /// Tears the session down and starts a fresh one on this view model, as one task `close()`
