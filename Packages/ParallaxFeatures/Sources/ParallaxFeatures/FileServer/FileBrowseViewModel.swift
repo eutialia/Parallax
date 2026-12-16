@@ -149,10 +149,11 @@ public final class FileBrowseViewModel {
         set {
             guard newValue != shownSort else { return }
             shownSort = newValue
+            listings.choose(newValue, for: path)
             load()
         }
     }
-    private var shownSort = BrowseSort.default
+    private var shownSort: BrowseSort
 
     // Picker lenses over the value-type `sort` (mirrors `LibraryGridViewModel`): views bind to
     // `$model.sortField` / `$model.sortDirection`, each setter writes back through `sort` so its
@@ -174,6 +175,7 @@ public final class FileBrowseViewModel {
     private let artworkProvider: MediaArtworkProvider
     private let resumeStore: FileResumeStore
     private let playback: PlaybackPresenter
+    private let listings: FolderListings
     /// Tells the app this level is live, so foreground refresh and offline recovery can reach it.
     private let onOpen: (FileBrowseViewModel) -> Void
     private var source: FileSource?
@@ -213,6 +215,7 @@ public final class FileBrowseViewModel {
         artworkProvider: MediaArtworkProvider,
         resumeStore: FileResumeStore,
         playback: PlaybackPresenter,
+        listings: FolderListings,
         lifecycle: DiagnosticsChannel,
         clock: any Clock<Duration>,
         onOpen: @escaping (FileBrowseViewModel) -> Void
@@ -224,6 +227,8 @@ public final class FileBrowseViewModel {
         self.artworkProvider = artworkProvider
         self.resumeStore = resumeStore
         self.playback = playback
+        self.listings = listings
+        self.shownSort = listings.sort(of: path)
         self.onOpen = onOpen
     }
 

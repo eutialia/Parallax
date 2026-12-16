@@ -1,3 +1,7 @@
+import Foundation
+import ParallaxCore
+import ParallaxFeatures
+import ParallaxFileBrowse
 import Testing
 
 /// Moving between the videos around the one playing, and the share folder's list over time.
@@ -38,6 +42,43 @@ struct PlayerPlaylistScenarios {
           .disabled("Pending"))
     func listFollowsTheFolder() async throws {}
 
-    @Test("a folder's sort is remembered until the app quits", .disabled("Pending"))
-    func folderRemembersItsSort() async throws {}
+    @Test("a folder's sort is remembered until the app quits")
+    func folderRemembersItsSort() async throws {
+        let (world, folder) = try await Self.folder(of: ["Beta.mp4", "Alpha.mp4", "Gamma.mp4"])
+        #expect(folder.media.map(\.displayTitle) == ["Gamma", "Alpha", "Beta"])
+
+        folder.sortField = .name
+        try await world.until { folder.media.map(\.displayTitle) == ["Alpha", "Beta", "Gamma"] }
+        let reopened = await world.openFileFolder(AppWorld.smbRef, share: "Media")
+        try await world.until { reopened.media.count == 3 }
+        #expect(reopened.sort == BrowseSort(field: .name, direction: .ascending))
+        #expect(reopened.media.map(\.displayTitle) == ["Alpha", "Beta", "Gamma"])
+
+        await world.relaunch()
+        let afterQuit = await world.openFileFolder(AppWorld.smbRef, share: "Media")
+        try await world.until { afterQuit.media.count == 3 }
+        #expect(afterQuit.sort == .default)
+        #expect(afterQuit.media.map(\.displayTitle) == ["Gamma", "Alpha", "Beta"])
+    }
+
+    // MARK: - Helpers
+
+    /// A share folder of twelve-second films, created a day apart in the order given, launched
+    /// and open on screen in its default order, newest first.
+    static func folder(of names: [String]) async throws -> (AppWorld, FileBrowseViewModel) {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        let film = try Self.film()
+        world.nas.setFolder(names.enumerated().map { day, name in
+            FileEntry(name: name, isDirectory: false, size: Int64(film.count), modifiedAt: nil,
+                      createdAt: Date(timeIntervalSince1970: Double(day) * 86_400))
+        }, share: "Media")
+        names.forEach { world.nas.setContents(film, atPath: $0) }
+        let folder = await world.openFileFolder(AppWorld.smbRef, share: "Media")
+        try await world.until { folder.media.count == names.count }
+        return (world, folder)
+    }
+
+    private static func film() throws -> Data {
+        try Data(contentsOf: try #require(Bundle.module.url(forResource: "Fixtures/numbered-h264", withExtension: "mp4")))
+    }
 }
