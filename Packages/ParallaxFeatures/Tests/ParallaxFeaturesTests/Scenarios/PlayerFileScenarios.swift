@@ -32,4 +32,19 @@ struct PlayerFileScenarios {
         try await world.streamPlays(at: .seconds(1), of: Self.length)
         #expect(player.phase == .playing)
     }
+
+    @Test("Try Again pressed twice opens the film once")
+    func doubleRetryOpensOnce() async throws {
+        let world = try await launch()
+        world.nas.setFileSizeOutcome(.fails(FileShareError.notFound))
+        try await world.playSMBFilm()
+
+        let player = try await world.openPlayerToItsError()
+        world.nas.setFileSizeOutcome(.fromContents)
+        async let first: Void = player.retry()
+        async let second: Void = player.retry()
+        _ = await (first, second)
+
+        #expect(world.engines.count == 1)
+    }
 }

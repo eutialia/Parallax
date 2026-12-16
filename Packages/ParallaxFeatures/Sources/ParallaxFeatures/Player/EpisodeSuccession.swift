@@ -4,7 +4,7 @@ import ParallaxCore
 import ParallaxJellyfin
 
 /// The playing item's intro/outro segments and its previous/next episodes, fetched best-effort
-/// beside the stream, and the latch that keeps two episode swaps from overlapping.
+/// beside the stream.
 @Observable
 @MainActor
 final class EpisodeSuccession {
@@ -15,9 +15,6 @@ final class EpisodeSuccession {
     /// series' first/last episode). Source for the prev/next buttons + autoplay.
     private(set) var adjacentEpisodes: AdjacentEpisodes = .none
     @ObservationIgnored private var segmentsTask: Task<Void, Never>?
-    /// Serializes episode swaps so a double-press — or an auto-advance racing a
-    /// manual Next — can't kick off two overlapping reloads.
-    private(set) var isAdvancing = false
     /// Whether the playing item is episodic (part of a series), so the prev/next
     /// transport is meaningful. False for movies — the centre cluster then shows
     /// play/pause alone. Set once per item from its type and stable across an
@@ -83,14 +80,6 @@ final class EpisodeSuccession {
             self?.segments = resolvedSegments
             self?.adjacentEpisodes = neighbors
         }
-    }
-
-    /// Runs one episode swap, unless another is already running.
-    func advance(_ swap: () async -> Void) async {
-        guard !isAdvancing else { return }
-        isAdvancing = true
-        defer { isAdvancing = false }
-        await swap()
     }
 
     /// The video ended with nowhere to advance.
