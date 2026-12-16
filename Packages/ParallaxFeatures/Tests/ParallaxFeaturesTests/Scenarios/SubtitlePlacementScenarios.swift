@@ -38,23 +38,25 @@ struct SubtitlePlacementScenarios {
 
     @Test("an ASS subtitle from the server draws on the film's picture, at the film's own size, and my lift leaves it where its author put it")
     func authoredDrawsOnThePicture() async throws {
-        let (_, player) = try await pickTheServersSubtitle(.ass(Self.ass))
+        let (world, player) = try await pickTheServersSubtitle(.ass(Self.ass))
 
         let placement = player.subtitlePlacement(on: Self.window, style: Self.raised)
 
         #expect(placement.canvas == SubtitleDriver.Canvas(
             rect: CGRect(x: 0, y: 296, width: 768, height: 432), storage: CGSize(width: 1920, height: 1080)))
         #expect(placement.lift == 0)
+        await world.closePlayer()
     }
 
     @Test("an SRT subtitle from the server draws across the whole window, letterbox bands included, and rises by my lift")
     func convertedDrawsOnTheWindow() async throws {
-        let (_, player) = try await pickTheServersSubtitle(.srt(Self.srt))
+        let (world, player) = try await pickTheServersSubtitle(.srt(Self.srt))
 
         let placement = player.subtitlePlacement(on: Self.window, style: Self.raised)
 
         #expect(placement.canvas == SubtitleDriver.Canvas(rect: CGRect(origin: .zero, size: Self.window), storage: nil))
         #expect(placement.lift == 0.12 * 1024)
+        await world.closePlayer()
     }
 
     @Test("an ASS subtitle beside an SMB film, whose picture size the share doesn't report, draws across the whole window, and my lift leaves it where its author put it")

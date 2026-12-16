@@ -92,7 +92,7 @@ struct PlayerRemoteControlsScenarios {
 
     @Test("Back closes an open menu first, then folds the HUD to the floor")
     func backPeelsOneLayer() async throws {
-        let (_, _, controls) = try await openPlaying()
+        let (world, _, controls) = try await openPlaying()
         controls.open(.speed)
 
         controls.back()
@@ -101,6 +101,7 @@ struct PlayerRemoteControlsScenarios {
 
         controls.back()
         #expect(controls.state == .floor)
+        await world.closePlayer()
     }
 
     @Test("a click on the empty surface under the HUD closes the open menu and the debug sheet, and the HUD folds 4 s later")
@@ -465,7 +466,7 @@ struct PlayerRemoteControlsScenarios {
 
     @Test("folding the HUD closes the debug sheet and forgets the scrubber's focus, so summoned again a swipe scrubs nothing until the scrubber has focus")
     func foldForgetsWhatWasOpen() async throws {
-        let (_, player, controls) = try await openPlaying()
+        let (world, player, controls) = try await openPlaying()
         controls.scrubberFocusChanged(true)
         controls.debugSheetChanged(open: true)
         controls.debugSheetChanged(open: false)
@@ -480,6 +481,7 @@ struct PlayerRemoteControlsScenarios {
         controls.pan(.swipeHorizontal(deltaProgress: 0.25))
         #expect(controls.state == .fullHUD)
         #expect(player.flight == nil)
+        await world.closePlayer()
     }
 
     // MARK: - Before and between streams

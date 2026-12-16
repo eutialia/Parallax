@@ -275,13 +275,14 @@ struct PlayerTouchControlsScenarios {
 
     @Test("each panel tells VoiceOver which menu it is")
     func eachPanelIsNamedForVoiceOver() async throws {
-        let (_, _, controls) = try await openHeat()
+        let (world, _, controls) = try await openHeat()
 
         for (kind, name) in [(PlayerTrackMenuKind.audio, "Audio"), (.subtitles, "Subtitles"),
                              (.speed, "Playback speed"), (.chapters, "Chapters")] {
             controls.open(kind)
             #expect(controls.interaction.panel?.kind.accessibilityTitle == name)
         }
+        await world.closePlayer()
     }
 
     @Test("Picture in Picture from the top bar hands the picture to the system and starts the controls' 3 s again")

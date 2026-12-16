@@ -65,7 +65,7 @@ struct SubtitleFileScenarios {
 
     @Test("an SMB film's own ASS and SRT subtitles are on the menu by the names and flags the file gives them, ahead of the files beside it, and none is on")
     func theFilmsSubtitlesAreListed() async throws {
-        let (_, player) = try await openHeat(beside: ["Heat.en.srt": Self.beside])
+        let (world, player) = try await openHeat(beside: ["Heat.en.srt": Self.beside])
 
         let english = try #require(TrackDisplay.languageName("en"))
         #expect(player.availableSubtitleTracks.map(\.displayName) == ["ASS", "SRT", english])
@@ -75,6 +75,7 @@ struct SubtitleFileScenarios {
         #expect(player.availableSubtitleTracks.map(\.isForced) == [false, true, false])
         #expect(player.selectedSubtitleTrack == nil)
         #expect(player.subtitleRenderer == nil)
+        await world.closePlayer()
     }
 
     @Test("picking one of the film's own subtitles draws each of its lines for its own time, once the engine has fetched the pictures they are stored beside")

@@ -48,11 +48,12 @@ struct PlayerWordsScenarios {
 
     @Test("a film's transport is Play or Pause alone, and the scrub bar reads where it stands of the whole")
     func aFilmsTransportAndScrubBar() async throws {
-        let (_, player) = try await openRan(at: .seconds(600))
+        let (world, player) = try await openRan(at: .seconds(600))
 
         #expect(player.previousButton == nil)
         #expect(player.nextButton == nil)
         #expect(player.scrubberAccessibilityValue == "10:00 of 2:42:00")
+        await world.closePlayer()
     }
 
     @Test("the scrub bar reads nothing before the film's length is known")
