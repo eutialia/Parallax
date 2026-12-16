@@ -2,6 +2,7 @@ import Foundation
 import ParallaxCore
 import ParallaxFeatures
 import ParallaxFileBrowse
+import ParallaxJellyfinTestSupport
 import ParallaxPlayback
 import Testing
 
@@ -63,9 +64,25 @@ struct PlayerPlaylistScenarios {
         await world.closePlayer()
     }
 
-    @Test("next on a season's last episode plays the next season's first, and previous on a first episode plays the previous season's last",
-          .disabled("Pending"))
-    func crossSeasonNeighbours() async throws {}
+    @Test("next on a season's last episode plays the next season's first, and previous on a first episode plays the previous season's last")
+    func crossSeasonNeighbours() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2, 2])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Severance S1E2")), in: try await world.session(on: den))
+        let player = try await world.openPlayer()
+        try await world.until { player.nextEpisode?.name == "Severance S2E1" }
+        #expect(player.previousEpisode?.name == "Severance S1E1")
+
+        await player.playNext()
+        try await Self.plays("1. Severance S2E1", player, world, engine: 2)
+        try await world.until { player.previousEpisode?.name == "Severance S1E2" }
+        #expect(player.nextEpisode?.name == "Severance S2E2")
+
+        await player.playPrevious()
+        try await Self.plays("2. Severance S1E2", player, world, engine: 3)
+        await world.closePlayer()
+    }
 
     @Test("after a switch the title, chapters, audio and subtitles are the new item's, and closing refreshes both items' tiles")
     func switchCarriesTheNewItem() async throws {
