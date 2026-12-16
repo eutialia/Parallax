@@ -39,7 +39,7 @@ struct ScrubIndicatorState {
 ///
 /// It's a separate view because `PlayerProgressBar` must stay a pure value type: a private
 /// `@State` on the struct would make its memberwise init file-private, and the
-/// `init(vm:)` convenience in `PlayerScrubBar.swift` is built on that init.
+/// `init(vm:)` convenience in `PlayerProgressBar+Model.swift` is built on that init.
 struct ScrubIndicators<Content: View>: View {
     /// The concrete indicator's fraction while a gesture previews a seek; nil on the
     /// single-indicator bar. Already clamped.

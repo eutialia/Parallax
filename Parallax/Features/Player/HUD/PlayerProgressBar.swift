@@ -26,9 +26,8 @@ struct PlayerProgressBar: View {
 
     /// The playhead's form while scrubbing — and with it the form of the virtual indicator
     /// that ghosts it, since a ghost is only legible as a ghost of something. Every scrub
-    /// surface uses the tall pill (`.line`): the iOS drag and the mini bar (`PlayerScrubBar`,
-    /// the read-only dome-riding one) both morph into it, which is the grammar the bar shipped
-    /// with. `.dot` keeps the bead through the scrub, and is what the diagnostic previews use
+    /// surface uses the tall pill (`.line`): a finger, a double-tap burst, a swipe and a click
+    /// step all morph the bar into it, which is the grammar the bar shipped with. `.dot` keeps the bead through the scrub, and is what the diagnostic previews use
     /// to show the two side by side. Only `.scrub` reads this at all: `.normal` and `.focused`
     /// are the dot everywhere.
     enum Playhead: Equatable { case dot, line }
@@ -86,12 +85,10 @@ struct PlayerProgressBar: View {
     /// ambient behavior (iOS drag, the full-HUD scrubber), so those paths are untouched.
     var scrubDigitRoll: Animation? = nil
     /// Whether this instance reports itself to `PlayerPullToDismiss`'s no-pull exclusion zone
-    /// (iOS only — see `pullToDismissExclusion` below). True for the interactive HUD bar, the
-    /// only one a finger can actually grab. `PlayerScrubBar`'s read-only, `allowsHitTesting(false)`
-    /// dome-riding bar sets this false: nothing can start a drag there, so a zone was always inert,
-    /// and that bar rides `PlayerControlsView.seekScrubBar`'s `TimelineView(.animation)` — reporting
-    /// from inside it re-declared the preference on every seek-flash tick and tripped SwiftUI's
-    /// "PullExclusionZonesKey tried to update multiple times per frame".
+    /// (iOS only — see `pullToDismissExclusion` below). False while the bar rides a double-tap
+    /// dome over the hidden chrome: nothing can start a drag there, so a zone is inert, and the
+    /// dome's `TimelineView(.animation)` would re-declare the preference on every tick and trip
+    /// SwiftUI's "PullExclusionZonesKey tried to update multiple times per frame".
     var reportsPullExclusion: Bool = true
 
     /// The hue every PROVISIONAL element of the bar is painted in — the ghost handle, the span

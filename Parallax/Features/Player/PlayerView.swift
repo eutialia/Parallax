@@ -361,9 +361,9 @@ struct PlayerView: View {
     // MARK: - tvOS floor / swipe-scrub / full-HUD surface
 
     /// The tvOS playback surface: a raw remote-input adapter under the HUD, which is
-    /// hidden on the floor, a lone scrub bar while the floor click- or swipe-scrubs, and
-    /// the full chrome whenever `hudState.chromeUp` — `.fullHUD` plus a swipe that began on its
-    /// scrubber. All input flows adapter → `send` → reducer → `apply`.
+    /// hidden on the floor, and the controls whenever `hudState.chromeUp` — `.fullHUD` plus a
+    /// swipe that began on its scrubber — or the floor's lone bar shows, for which the controls
+    /// show their bar alone. All input flows adapter → `send` → reducer → `apply`.
     @ViewBuilder
     private func tvPlaybackSurface(_ vm: PlayerViewModel) -> some View {
         if let controls {
@@ -399,10 +399,10 @@ struct PlayerView: View {
 
             // Dim the video while scrubbing so the lone progress bar reads clearly (the
             // design's brightness drop; saturation isn't feasible on a hardware layer).
-            Color.black.opacity(hudState.dimsVideo ? 0.5 : 0)
+            Color.black.opacity(controls.dimsVideo ? 0.5 : 0)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-                .animation(.easeInOut(duration: 0.45), value: hudState.dimsVideo)
+                .animation(.easeInOut(duration: 0.45), value: controls.dimsVideo)
 
             // Paused status — dim + flat center glyph. Mounted for the whole eligible
             // window (`showsPausedOverlay`) and fed the live pause intent; the overlay owns
@@ -413,33 +413,24 @@ struct PlayerView: View {
                     .transition(.opacity)
             }
 
-            // One pattern, one view identity across every floor state that shows it: swipeScrub↔
-            // clickSeek↔the landing floor must NOT cross-fade separate bars — the one bar reads
-            // its two indicators off the model, so the hand-offs are position changes, not
-            // remounts. Hoisted out of the switch for exactly that reason: a per-case bar would
-            // hand the commit a fade-out where the concrete indicator is supposed to be crossing.
-            if showsScrubBar {
-                PlayerScrubBar(metrics: .tv, vm: vm,
-                               positionAnimation: scrubPositionAnimation(controls),
-                               showsBubble: controls.showsFloorScrubBubble)
-                    .transition(.opacity)
-            }
-
-            if hudState.chromeUp {
-                // Back handling lives INSIDE the controls (one root handler that
-                // closes an open panel before folding).
+            // One view identity across every state that shows the bar: swipeScrub↔clickSeek↔the
+            // landing floor↔the HUD must NOT cross-fade separate bars — the one bar reads its two
+            // indicators off the model, so the hand-offs are position changes, not remounts. Back
+            // handling lives INSIDE the controls (one root handler that closes an open panel
+            // before folding).
+            if hudState.chromeUp || showsScrubBar {
                 PlayerControlsView(vm: vm, controls: controls,
                                    positionAnimation: scrubPositionAnimation(controls))
                     .transition(.opacity)
             }
         }
-        // Key the cross-fades on what actually changes on screen, not on `hudState`: these two
-        // flags cover every kind change (floor↔scrub flips `hudState.dimsVideo`, scrub↔HUD flips both,
-        // floor↔HUD flips `hudState.chromeUp`), and swipeScrub↔clickSeek shares one bar identity above,
-        // so it needs no transition at all.
-        .animation(.playerStateCrossfade, value: hudState.dimsVideo)
-        // The lone bar now outlives `hudState.dimsVideo` — it stays for the landing on the floor —
-        // so its own fade needs its own key.
+        // Key the cross-fades on what actually changes on screen, not on `hudState`: these
+        // flags cover every kind change (a scrub flips the dim, floor↔HUD flips
+        // `hudState.chromeUp`), and every scrub shares one bar identity above, so it needs no
+        // transition at all.
+        .animation(.playerStateCrossfade, value: controls.dimsVideo)
+        // The lone bar outlives the dim — it stays for the landing on the floor — so its own fade
+        // needs its own key.
         .animation(.playerStateCrossfade, value: showsScrubBar)
         // Fast ease-out so a Menu press mid-reveal feels instant — the chrome is
         // opacity-driven and the animation retargets from its current value.
@@ -455,7 +446,7 @@ struct PlayerView: View {
     /// The position animation every tvOS bar rides: 1:1 under an analog swipe (the displayed
     /// head must equal what the commit lands on), a spring for a discrete step and the landing.
     private func scrubPositionAnimation(_ controls: PlayerRemoteControls) -> Animation? {
-        controls.animatesDiscreteStep ? PlayerScrubBar.scrubSpring : nil
+        controls.animatesDiscreteStep ? PlayerProgressBar.stepSpring : nil
     }
     #endif
 }

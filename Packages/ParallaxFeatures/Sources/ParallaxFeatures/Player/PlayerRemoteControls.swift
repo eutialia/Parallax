@@ -41,6 +41,11 @@ public final class PlayerRemoteControls {
     /// The raw remote adapter owns the presses on the floor's surfaces. Under the chrome the focus
     /// engine drives, and under the switch-failure scrim its buttons must be able to take focus.
     public var takesRemotePresses: Bool { !hud.state.chromeUp && player.trackSwitchFailure == nil }
+    /// A swipe or a step on the HUD's bar owns the screen: every other control hides and takes no
+    /// focus, and the picture dims, until the seek lands or is cancelled.
+    public var barOwnsScreen: Bool { hud.scrubbingBar }
+    /// The picture dims under every scrub: the floor's lone bar and the HUD's.
+    public var dimsVideo: Bool { hud.state.dimsVideo || hud.scrubbingBar }
     /// The lone bar on the floor: while it scrubs, and through a seek's landing.
     public var showsFloorScrubBar: Bool {
         hud.state.showsFloorScrubBar(landing: player.seekSpan != nil || landingLingers,
@@ -88,7 +93,10 @@ public final class PlayerRemoteControls {
             if watch.playing != last.playing, hud.state == .fullHUD {
                 if watch.playing { restartIdleTimer() } else { idleTimer?.cancel() }
             }
-            if last.flightAlive, !watch.flightAlive, hud.state.chromeUp { restartIdleTimer() }
+            if last.flightAlive, !watch.flightAlive {
+                hud.seekSettled()
+                if hud.state.chromeUp { restartIdleTimer() }
+            }
             if watch.landing != last.landing { landingChanged(watch.landing) }
         }
         idleTimer?.cancel()
