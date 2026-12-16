@@ -42,18 +42,19 @@ struct SMBArtworkScenarios {
 
     @Test("a file's tile reads its name and its size from the listing, and its length once its thumbnail is grabbed")
     func fileTileReadsSizeThenLength() async throws {
-        let (world, provider, heat, ref) = try await Self.openHeat()
+        let (world, _, heat, ref) = try await Self.openHeat()
+        let folder = await world.openFileFolder(ref, share: "Media")
+        try await world.until { folder.media.count == 1 }
         // The system's own words for a file's size, which differ by platform ("4 KB", "4 kB").
         let size = Int64(4096).formatted(.byteCount(style: .file))
-        let before = TileText.file(heat, duration: nil)
+        let before = FileTile(listed: heat).text
         #expect(before.title == "Heat")
         #expect(before.showsTitleUnderArt)
         #expect(before.line?.leading == size)
         #expect(before.line?.trailing == nil)
         #expect(before.accessibilityLabel == "Heat, \(size)")
 
-        let artwork = await provider.artwork(for: heat, ref: ref, sidecar: nil)
-        let after = TileText.file(heat, duration: artwork.duration)
+        let after = await folder.tile(for: heat).text
 
         #expect(after.line?.trailing == "<1m")
         #expect(after.accessibilityLabel == "Heat, \(size), <1m")

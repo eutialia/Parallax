@@ -1039,6 +1039,11 @@ ffmpeg -v error -y -i "$OUT/numbered-h264-cover-base.mp4" -i "$covers/cover.png"
 mkvmerge --quiet --deterministic 0 -o "$OUT/numbered-h264-cover.mkv" \
     --attachment-mime-type image/png --attachment-name cover.png --attach-file "$covers/cover.png" \
     "$OUT/numbered-h264-silent.mkv"
+# The app's own scenarios play a numbered film AVPlayer reads as stored, one the bridge
+# delivers, and one whose tile is its cover.
+scenario_fixtures="${OUT%/Packages/*}/Packages/ParallaxFeatures/Tests/ParallaxFeaturesTests/Fixtures"
+cp "$OUT/numbered-h264-cover-base.mp4" "$scenario_fixtures/numbered-h264.mp4"
+cp "$OUT/numbered-h264-cover.mp4" "$OUT/numbered-h264-silent.mkv" "$OUT/four-audio-tracks.mkv" "$scenario_fixtures/"
 rm -r "$covers" "$OUT/numbered-h264-cover-base.mp4"
 # Sixteen fonts, 2.8 MB, ahead of the clusters as mkvmerge stores them and as a subtitled anime
 # release carries them.

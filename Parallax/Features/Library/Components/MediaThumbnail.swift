@@ -102,7 +102,7 @@ struct MediaThumbnail: View {
         .tvPosterHighlight(cornerRadius: Radius.tile)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(watched.accessibilityValue)
+        .accessibilityValue(watched.accessibilityValue(beside: footer))
     }
 
     #if os(tvOS)

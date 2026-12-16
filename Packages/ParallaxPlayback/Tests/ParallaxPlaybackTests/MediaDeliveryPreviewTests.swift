@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ParallaxCore
+import ParallaxCoreTestSupport
 import ParallaxPlayback
 import Testing
 
@@ -101,6 +102,25 @@ struct MediaDeliveryPreviewTests {
             let n4 = try #require(later.number)
             #expect(n4 - n0 == 96, "expected +96 frames (4 s) from \(n0), got \(n4)")
         }
+    }
+
+    @Test("A bridged preview frame whose read the share stops answering is given up at its deadline, and the delivery still stops")
+    func aStalledBridgedFrameIsGivenUpAtItsDeadline() async throws {
+        // `four-audio-tracks` opens on blocks 0, 3 and 5; its keyframe at 1.5 s is in block 1.
+        let reader = HoldingReader(
+            try BridgeFixture.data("four-audio-tracks"), holdingReadsStartingIn: 262_144..<786_432)
+        let clock = TestClock()
+        let delivered = try await DeliveredFile.start(reading: reader, named: "four-audio-tracks", clock: clock)
+        #expect(delivered.delivery.facts.bridgedBecause != nil)
+
+        let frame = Task { await delivered.delivery.previewFrame(at: .seconds(1.5), within: .seconds(10)) }
+        await reader.waitForHeldRead()
+        try await clock.waitForSleep(dueIn: .seconds(10))
+        clock.advance(by: .seconds(10))
+
+        #expect(await frame.value == nil)
+        await delivered.stop()
+        await reader.release()
     }
 
     @Test("MediaDelivery produces an accurate preview frame for a direct-play MP4 and reports its upright aspect ratio from the file header before any scrub runs")

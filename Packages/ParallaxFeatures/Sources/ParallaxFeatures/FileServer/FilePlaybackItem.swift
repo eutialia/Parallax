@@ -67,6 +67,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
     public let previewBucket: (@Sendable (Duration) -> Int64)?
     /// Decodes a single scrub preview frame near a given player time.
     public let previewFrame: (@Sendable (Duration) async -> CGImage?)?
+    /// Keeps the picture at a position, in seconds, as the film's tile while it is stopped there.
+    /// Runs before `cleanup`, while the delivery can still read the file.
+    public let keepResumeFrame: @Sendable (Double) async -> Void
     /// Stops the local media server and releases its reader when the session ends.
     public let cleanup: @Sendable () async -> Void
 
@@ -85,6 +88,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         previewAspectRatio: Double? = nil,
         previewBucket: (@Sendable (Duration) -> Int64)? = nil,
         previewFrame: (@Sendable (Duration) async -> CGImage?)? = nil,
+        keepResumeFrame: @escaping @Sendable (Double) async -> Void = { _ in },
         cleanup: @escaping @Sendable () async -> Void = {}
     ) {
         self.resumeKey = resumeKey
@@ -101,6 +105,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.previewAspectRatio = previewAspectRatio
         self.previewBucket = previewBucket
         self.previewFrame = previewFrame
+        self.keepResumeFrame = keepResumeFrame
         self.cleanup = cleanup
     }
 }

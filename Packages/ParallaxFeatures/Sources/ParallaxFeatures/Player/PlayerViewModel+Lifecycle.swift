@@ -173,11 +173,12 @@ extension PlayerViewModel {
         cancelTranscodeWarmup()
         seekCommits.cancel()
         // Final local-resume write for SMB sessions — no throttle, and BEFORE teardown
-        // zeroes currentPosition. The store's own rules turn a <5s or ≥95%-of-known-
-        // duration position into a clear. Skipped at exactly zero: a session that never
+        // zeroes currentPosition. The store's own rules turn a <5s position into a clear and a
+        // ≥95%-of-known-duration one into finished. Skipped at exactly zero: a session that never
         // produced a beat (failed load, exit during resolve) must not wipe the stored
         // resume it was about to honor — the Jellyfin analog of reportStoppedIfNeeded's
         // open-session gate. Nil after: the session is over.
+        var resumeFrame: (position: Double, keep: @Sendable (Double) async -> Void)?
         if let session = fileSession {
             // Captured before clearing: the terminal write below needs the key.
             let resumeKey = session.resumeKey
@@ -185,11 +186,12 @@ extension PlayerViewModel {
             // save so it can't outrun this terminal write.
             await clearSMBSession()
             if CMTimeGetSeconds(currentPosition) > 0 {
-                await fileResumeStore.save(
+                let saved = await fileResumeStore.save(
                     position: currentPosition,
                     duration: hasKnownDuration ? currentDuration : nil,
                     for: resumeKey
                 )
+                resumeFrame = saved?.resumePosition.map { ($0, session.keepResumeFrame) }
             }
         }
         transportTask?.cancel()
@@ -203,6 +205,9 @@ extension PlayerViewModel {
         await audioSession.deactivate()
         teardownReleasedAudio = true
         scrubPreviews.reset()
+        // After the engine has let go of the link and before the delivery stops: the frame is
+        // read through the delivery.
+        if let resumeFrame { await resumeFrame.keep(resumeFrame.position) }
         await tearDownSMBBridge()
         await reporter.stopEncodingIfNeeded()
         await reporter.reportStoppedIfNeeded(at: lastPosition)

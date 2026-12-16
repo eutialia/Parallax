@@ -54,7 +54,7 @@ final class AppWorld {
     private static func temporaryDirectory(in storage: URL) -> URL {
         storage.appending(path: "tmp", directoryHint: .isDirectory)
     }
-    private var thumbnailCacheDirectory: URL {
+    var thumbnailCacheDirectory: URL {
         storageDirectory.appending(path: "Caches/SMBThumbnails", directoryHint: .isDirectory)
     }
     /// A file on a saved server, as the thumbnail cache names its files: by server, share, path,

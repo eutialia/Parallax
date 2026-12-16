@@ -172,6 +172,7 @@ public final class FileBrowseViewModel {
 
     private let openShare: (FileServerRef, _ share: String) async throws -> any FileShare
     private let artworkProvider: MediaArtworkProvider
+    private let resumeStore: FileResumeStore
     private let playback: PlaybackPresenter
     /// Tells the app this level is live, so foreground refresh and offline recovery can reach it.
     private let onOpen: (FileBrowseViewModel) -> Void
@@ -210,6 +211,7 @@ public final class FileBrowseViewModel {
         path: FileBrowsePath,
         openShare: @escaping (FileServerRef, _ share: String) async throws -> any FileShare,
         artworkProvider: MediaArtworkProvider,
+        resumeStore: FileResumeStore,
         playback: PlaybackPresenter,
         lifecycle: DiagnosticsChannel,
         clock: any Clock<Duration>,
@@ -220,6 +222,7 @@ public final class FileBrowseViewModel {
         self.path = path
         self.openShare = openShare
         self.artworkProvider = artworkProvider
+        self.resumeStore = resumeStore
         self.playback = playback
         self.onOpen = onOpen
     }
@@ -330,6 +333,30 @@ public final class FileBrowseViewModel {
         listing = .idle
         setup = .opening
         await open()
+    }
+
+    /// Moves on each time a player session ends, so every tile on screen reads its picture and
+    /// progress again: the session may have moved both.
+    public private(set) var tileRevision = 0
+
+    /// A video's tile: its own thumbnail, generated on a miss, or the picture where it was
+    /// stopped; and how far it has been watched.
+    public func tile(for item: Item) async -> FileTile {
+        let ref = path.ref
+        let sidecar = artwork[item.id]
+        let own = await artworkProvider.artwork(for: item, ref: ref, sidecar: sidecar)
+        // After the thumbnail, which waits out a playback while generation is held.
+        let progress = await resumeStore.progress(for: FileResumeKey(server: ref.id, item: item.id))
+        let resumeFrame: ArtworkSource? = if let position = progress?.resumePosition {
+            await artworkProvider.resumeFrame(of: item, ref: ref, sidecar: sidecar, at: position)
+        } else {
+            nil
+        }
+        return FileTile(item: item, artwork: own, resumeFrame: resumeFrame, progress: progress)
+    }
+
+    func playbackEnded() {
+        tileRevision += 1
     }
 
     /// Plays a browsed file through the app's one player.

@@ -50,14 +50,16 @@ public nonisolated struct TileText: Equatable, Sendable {
         )
     }
 
-    /// A file-server film: its size from the listing, and its length once its thumbnail has read it.
-    public static func file(_ item: Item, duration: Duration?) -> TileText {
+    /// A file-server film: its size from the listing, and its length once its thumbnail has read it,
+    /// or the minutes left and the bar while it is partway.
+    static func file(_ item: Item, duration: Duration?, minutesLeft: Int?, progress: Double?) -> TileText {
         let size: String? = if case .movie(let movie) = item, let bytes = movie.size {
             bytes.formatted(.byteCount(style: .file))
         } else {
             nil
         }
-        return underArt(item.displayTitle, leading: size, trailing: duration?.compactRuntimeLabel)
+        let time = minutesLeft.flatMap { $0 > 0 ? "\($0) min left" : nil } ?? duration?.compactRuntimeLabel
+        return underArt(item.displayTitle, leading: size, trailing: time, progress: progress)
     }
 
     private static func footer(caption: String?, progress: Double?) -> Footer? {

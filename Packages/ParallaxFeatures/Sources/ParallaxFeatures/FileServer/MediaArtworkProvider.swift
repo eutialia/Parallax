@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import os
 import OSLog
@@ -91,6 +92,10 @@ public actor MediaArtworkProvider {
     /// deadline, so a silent share ends here too; reaching it never blames the file.
     private static let generationTimeout: TimeInterval = 15
 
+    /// A resume frame is one keyframe the delivery usually holds already, read as the player
+    /// closes, so it gets the sidecar's bound.
+    private static let resumeFrameTimeout: TimeInterval = 10
+
     /// Sidecar reads are bounded tighter: a poster is small, and a sidecar that can't stream in ~10s
     /// is a wedge worth abandoning to the thumbnailer.
     private static let sidecarReadTimeout: TimeInterval = 10
@@ -170,6 +175,48 @@ public actor MediaArtworkProvider {
         return await hold(generation, key: key, visible: true)
     }
 
+    /// The picture of `item` where it was stopped `position` seconds in, when one was kept for
+    /// that exact position and the film's thumbnail is a frame of it rather than a poster. A
+    /// thumbnail stored before kinds were kept is made again, once, to learn which it is.
+    func resumeFrame(of item: Item, ref: FileServerRef, sidecar: FileEntry?, at position: Double) async -> ArtworkSource? {
+        guard let key = thumbnailKey(for: item, ref: ref),
+              let url = await cache.resumeFrame(for: key, at: position),
+              let thumbnail = await cache.existing(for: key)
+        else { return nil }
+        let kind = if let known = thumbnail.kind {
+            known
+        } else {
+            await relearnedKind(of: key, item: item, ref: ref, sidecar: sidecar)
+        }
+        return kind == .frame ? .local(url) : nil
+    }
+
+    /// Makes `key`'s thumbnail again for what it shows, or nil when it could not be made.
+    private func relearnedKind(
+        of key: FileThumbnailKey, item: Item, ref: FileServerRef, sidecar: FileEntry?
+    ) async -> ThumbnailKind? {
+        guard !Task.isCancelled, await !isNegativelyCached(key) else { return nil }
+        let generation = claim(key: key, item: item, ref: ref, sidecar: sidecar, replacingUnknownKind: true)
+        _ = await hold(generation, key: key, visible: true)
+        return await cache.kind(key)
+    }
+
+    /// Keeps the picture `frame` decodes as `item`'s resume frame at `position` seconds. Kept for a
+    /// poster too: a film played before its thumbnail was made cannot know it has one, so
+    /// `resumeFrame` is where a poster wins. `frame` gives up at the deadline it is handed: the
+    /// player is closing, and a share that stopped answering must not hold the tile's update or
+    /// the delivery open.
+    func keepResumeFrame(
+        of item: Item, ref: FileServerRef, at position: Double,
+        frame: @Sendable (Duration) async -> CGImage?
+    ) async {
+        guard let key = thumbnailKey(for: item, ref: ref) else { return }
+        guard let image = await frame(.seconds(Self.resumeFrameTimeout)),
+              let heic = try? await ImageTranscode.encodeHEIC(image)
+        else { return }
+        await cache.storeResumeFrame(heic, at: position, for: key)
+    }
+
     /// Warms a viewport-ahead SLICE of a browsed folder — the view hands over ~a dozen rows past the
     /// tile that just appeared, NOT the whole listing (explicit user policy, perception over
     /// completeness: scroll landings stay warm while a huge directory never fetches wall-to-wall).
@@ -202,10 +249,11 @@ public actor MediaArtworkProvider {
     /// Joins `key`'s pending generation, or starts one, and counts one more claim on it. Synchronous,
     /// so a generation never exists without a claim. Every claim is released by exactly one `hold`.
     private func claim(
-        key: FileThumbnailKey, item: Item, ref: FileServerRef, sidecar: FileEntry?
+        key: FileThumbnailKey, item: Item, ref: FileServerRef, sidecar: FileEntry?, replacingUnknownKind: Bool = false
     ) -> Task<MediaArtwork, Never> {
         let generation = pending[key]?.task ?? Task { [self] in
-            let artwork = await generate(key: key, item: item, ref: ref, sidecar: sidecar)
+            let artwork = await generate(
+                key: key, item: item, ref: ref, sidecar: sidecar, replacingUnknownKind: replacingUnknownKind)
             // Only the release that removed this generation's entry cancels it, so an uncancelled
             // one still owns `pending[key]`; a cancelled one's slot may hold its replacement.
             if !Task.isCancelled { pending[key] = nil }
@@ -303,7 +351,7 @@ public actor MediaArtworkProvider {
     /// (sidecar → thumbnailer), then release with a completion outcome that feeds the
     /// host's AIMD window. Never throws.
     private func generate(
-        key: FileThumbnailKey, item: Item, ref: FileServerRef, sidecar: FileEntry?
+        key: FileThumbnailKey, item: Item, ref: FileServerRef, sidecar: FileEntry?, replacingUnknownKind: Bool
     ) async -> MediaArtwork {
         // A bad ItemID or a lost password slot is not a decode failure and says nothing about the
         // link: nothing is poisoned and no permit is taken.
@@ -323,7 +371,7 @@ public actor MediaArtworkProvider {
             return .none
         }
         let (result, outcome) = await generateHoldingPermit(
-            key: key, ctx: ctx, share: share, sidecar: sidecar, link: link)
+            key: key, ctx: ctx, share: share, sidecar: sidecar, link: link, replacingUnknownKind: replacingUnknownKind)
         // No link class here: `link` was read before the (possibly minute-long) pipeline ran, and
         // the gate re-seeds only on a fresh arrival — see `ThumbnailGate.signal`.
         await gate.signal(host: host, outcome: outcome)
@@ -344,13 +392,13 @@ public actor MediaArtworkProvider {
     /// so without these checks a withdrawn generation would walk the rest of the ladder over the file server.
     private func generateHoldingPermit(
         key: FileThumbnailKey, ctx: FileSourceContext, share: any FileShare, sidecar: FileEntry?,
-        link: LinkClass?
+        link: LinkClass?, replacingUnknownKind: Bool
     ) async -> (MediaArtwork, ThumbnailFetchOutcome) {
         // Yield the uplink to playback first; the re-checks below run AFTER the hold.
         await awaitPlaybackIdle()
         guard !Task.isCancelled else { return (.none, .inconclusive) }
 
-        if let hit = await cache.existing(for: key) {
+        if let hit = await cache.existing(for: key), !replacingUnknownKind || hit.kind != nil {
             return (MediaArtwork(source: .local(hit.url), duration: hit.duration), .inconclusive)
         }
         if await isNegativelyCached(key) { return (.none, .inconclusive) }
@@ -373,6 +421,9 @@ public actor MediaArtworkProvider {
             }
         }
         guard !Task.isCancelled else { return (.none, .inconclusive) }
+        // The poster beside it may be what is cached: a frame must not replace it because the
+        // link failed it this once.
+        if replacingUnknownKind, sidecarTransportFault { return (.none, .transportFailure) }
 
         let grab = await thumbnail(
             ctx: ctx, share: share, key: key, fileName: fileName, link: link,
@@ -438,7 +489,7 @@ public actor MediaArtworkProvider {
             // Clean lifecycle → the pooled connection checks back in reusable.
             await reader.close()
             let elapsed = elapsed() - start
-            guard let cached = await cache.store(heic, duration: nil, for: key) else {
+            guard let cached = await cache.store(heic, duration: nil, kind: .poster, for: key) else {
                 // A write failure — not a decode failure, and the read itself worked. Fall through
                 // without poisoning and without blaming the link.
                 Self.log.info("thumbnail sidecar store failed: \(fileName, privacy: .public) [\(Self.context(link), privacy: .public)] — thumbnailer fallback")
@@ -482,7 +533,7 @@ public actor MediaArtworkProvider {
             Self.log.info("thumbnail generated: \(fileName, privacy: .public) [tier=thumbnailer \(Self.context(link), privacy: .public)] in \(elapsed.formattedSeconds, privacy: .public)")
             // A nil from store() is a WRITE failure, not a decode failure — return .none but do NOT
             // poison the key, so the next scroll retries instead of hiding a decodable file.
-            guard let cached = await cache.store(frame.data, duration: frame.duration, for: key) else {
+            guard let cached = await cache.store(frame.data, duration: frame.duration, kind: frame.isCover ? .poster : .frame, for: key) else {
                 return ThumbnailAttempt(artwork: .none, outcome: .success, madeAThumbnail: true)
             }
             return ThumbnailAttempt(

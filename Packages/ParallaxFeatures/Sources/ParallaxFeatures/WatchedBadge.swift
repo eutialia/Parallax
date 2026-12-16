@@ -26,6 +26,15 @@ public nonisolated enum WatchedBadge: Equatable, Sendable {
         return min(max(fraction, 0.05), 1)
     }
 
+    /// What VoiceOver says of a tile wearing this badge and `footer` on its art: the badge's
+    /// value, or with no badge, the bar's.
+    public func accessibilityValue(beside footer: TileText.Footer?) -> String {
+        switch (self, footer?.progress) {
+        case (.none, let progress?): WatchedBadge.inProgress(progress).accessibilityValue
+        default: accessibilityValue
+        }
+    }
+
     /// A title started reads at least 1%, and one not finished at most 99%: rounding would say
     /// 0% under a drawn ring, or 100% without the check.
     public var accessibilityValue: String {

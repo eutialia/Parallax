@@ -158,15 +158,18 @@ public final class AppModel {
     }
 
     public func makeFileBrowse(_ path: FileBrowsePath) -> FileBrowseViewModel {
-        FileBrowseViewModel(
+        let level = FileBrowseViewModel(
             path: path,
             openShare: services.openShare,
             artworkProvider: services.mediaArtworkProvider,
+            resumeStore: services.fileResumeStore,
             playback: playback,
             lifecycle: services.diagnosticsLog.channel(category: "AppLifecycle"),
             clock: clock,
             onOpen: { [weak self] in self?.trackFileLevel($0) }
         )
+        playbackRefreshScreens.track(level) { $0.playbackEnded() }
+        return level
     }
 
     public func makePasswordRecovery(

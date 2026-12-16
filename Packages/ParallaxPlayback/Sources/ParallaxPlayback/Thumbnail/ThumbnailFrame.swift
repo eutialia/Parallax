@@ -7,9 +7,12 @@ import Foundation
 public struct ThumbnailFrame: Sendable {
     public let data: Data
     public let duration: Duration?
+    /// The picture is the file's own cover art, a poster, rather than a frame of its video.
+    public let isCover: Bool
 
-    public init(data: Data, duration: Duration?) {
+    public init(data: Data, duration: Duration?, isCover: Bool) {
         self.data = data
         self.duration = duration
+        self.isCover = isCover
     }
 }
