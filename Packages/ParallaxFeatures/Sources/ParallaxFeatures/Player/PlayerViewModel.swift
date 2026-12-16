@@ -20,12 +20,15 @@ struct FileSessionState {
     var lastResumeWrite: Duration?
     /// The newest throttled save spawned by `saveSMBResumeThrottled`. Each save awaits the one
     /// before it, so saves land in spawn order and an older position never overwrites a newer
-    /// one. A stale save must not outrun a terminal write: `stop()` and `.ended` await the chain
-    /// (via `clearSMBSession()`) before their own save/clear, so a delayed beat can never land on
-    /// the store actor AFTER the terminal write and resurrect a resume.
+    /// one. A stale save must not outrun the terminal write: the teardown awaits the chain (via
+    /// `clearSMBSession()`) before it, so a delayed beat can never land on the store actor AFTER
+    /// the terminal write and resurrect a resume.
     var resumeSaveTask: Task<Void, Never>?
     /// `FilePlaybackItem.keepResumeFrame`, run when the session ends stopped partway.
     let keepResumeFrame: @Sendable (Double) async -> Void
+    /// The film played to its end, so the teardown marks it finished instead of saving where it
+    /// stopped.
+    var playedToEnd = false
 }
 
 @Observable

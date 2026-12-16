@@ -350,6 +350,10 @@ extension PlayerViewModel {
             // into the next episode: one cover, no pause scrim, and (on the floor) no HUD.
             let advanceTarget = canAutoAdvance ? adjacentEpisodes.next?.id : nil
             let endedSession = sessionGeneration
+            // The teardown the close or the advance runs marks the file finished instead of
+            // saving where it stopped. Marking it here raced the close, which could count the
+            // session ended before the mark landed.
+            fileSession?.playedToEnd = true
             if advanceTarget != nil {
                 coverLoading()
             } else if !isExiting {
@@ -360,15 +364,8 @@ extension PlayerViewModel {
                 // in the gap before the dismiss lands.
                 succession.complete()
             }
-            // SMB mirror of the stop report: a finished file restarts fresh. Clear the
-            // session (nil'ing the id) BEFORE marking it finished so stop()'s final save (the
-            // dismiss lands right after) can't resurrect a position over it;
-            // `clearSMBSession` also awaits a stale throttled save so it can't outrun it.
-            if let session = fileSession {
-                let resumeKey = session.resumeKey
-                await clearSMBSession()
-                await fileResumeStore.finish(resumeKey)
-            }
+            // Here rather than in the advance's teardown, so the swap never waits on the server:
+            // a Next pressed while this report is on its way plays at once.
             await reporter.reportStoppedIfNeeded(at: lastPosition)
             // Deferred onto a fresh task so the in-flight `.ended` beat unwinds the engine's
             // state loop before the swap tears it down. Only while this episode's session still
