@@ -318,13 +318,17 @@ struct ScrubPreviewScenarios {
         controls.scrubDragged(to: 45.0 / 60.0)
         try await world.until { den.heldResponseCount == 1 }
         den.releaseResponses()
-        try await Task.sleep(for: .milliseconds(30))
+        // A held request reaches the server's log only once its released reply is computed, on
+        // the loading thread.
+        try await world.until { Self.trickplayRequests(on: den).count == 2 }
         #expect(player.phase == .playing)
         #expect(player.scrubPreview?.image === keptImage)
 
         // Scrubbing again inside the same 404 tile must not re-fetch it.
         let requestsBeforeRetry = Self.trickplayRequests(on: den).count
         controls.scrubDragged(to: 55.0 / 60.0)
+        // A re-fetch would be sent a beat later; waiting this out is what lets "no new request"
+        // mean something.
         try await Task.sleep(for: .milliseconds(30))
         #expect(player.scrubPreview?.image === keptImage)
         #expect(Self.trickplayRequests(on: den).count == requestsBeforeRetry)
