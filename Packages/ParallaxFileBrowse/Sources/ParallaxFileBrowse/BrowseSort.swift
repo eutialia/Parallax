@@ -42,7 +42,8 @@ public struct BrowseSort: Sendable, Hashable {
 extension BrowseSort {
     /// Orders entries by the selected field/direction. A missing timestamp is treated as unknown and
     /// always sorts LAST (in either direction) so dateless rows don't masquerade as the newest or
-    /// oldest; equal keys fall back to name A→Z for a stable, predictable order.
+    /// oldest; equal keys fall back to name A→Z, and names equal but for case to their exact
+    /// spelling, so the order never depends on the order the share listed them in.
     public func sorted(_ entries: [FileEntry]) -> [FileEntry] {
         entries.sorted(by: precedes)
     }
@@ -60,7 +61,7 @@ extension BrowseSort {
 
     private func orderedByName(_ a: FileEntry, _ b: FileEntry) -> Bool {
         let cmp = a.name.localizedCaseInsensitiveCompare(b.name)
-        guard cmp != .orderedSame else { return false }
+        guard cmp != .orderedSame else { return a.name < b.name }
         return direction == .ascending ? cmp == .orderedAscending : cmp == .orderedDescending
     }
 
@@ -86,6 +87,7 @@ extension BrowseSort {
     }
 
     private func nameAscending(_ a: FileEntry, _ b: FileEntry) -> Bool {
-        a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        let cmp = a.name.localizedCaseInsensitiveCompare(b.name)
+        return cmp == .orderedSame ? a.name < b.name : cmp == .orderedAscending
     }
 }
