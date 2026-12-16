@@ -911,18 +911,15 @@ public final class PlayerViewModel {
     public var previewTargetPixelHeight: Int = 360
     let scrubPreviews = ScrubPreviewLoader()
 
-    /// The id requested via `start(itemID:)`, kept so `retry()` can re-fetch when
-    /// the original failure was the detail fetch itself (no `playingItem` yet).
-    var pendingItemID: ItemID?
-    /// The restart intent ("Play from Beginning") of the CURRENT/most recent
-    /// `start(itemID:)`/`start(item:)` call — kept so `retry()` replays the same
-    /// intent instead of silently falling back to resume-from-saved-position on
-    /// a failed restart. Set at the top of both entry points; reset with the rest
-    /// of the per-session state in `stop()`.
-    var pendingFromBeginning = false
-    /// The SMB resolve closure for the current local session (nil for Jellyfin), kept so
-    /// `retry()` can replay the SMB path — which sets neither `playingItem` nor `pendingItemID`.
-    var fileResolve: (() async throws -> FilePlaybackItem)?
+    /// How the playing video was asked for, as far as its start got: an id until its detail
+    /// arrives, then the detail, so Try Again asks again without fetching what it already has.
+    enum PlaybackStart {
+        case itemID(ItemID, fromBeginning: Bool)
+        case item(ItemDetail, fromBeginning: Bool)
+        case file(() async throws -> FilePlaybackItem)
+    }
+    /// The current session's start, which `retry()` replays, "Play from Beginning" included.
+    var currentStart: PlaybackStart?
     /// Stops the SMB delivery and releases its reader when the current session ends (nil on
     /// every Jellyfin session). An orphaned delivery holds an SMB connection and a
     /// LAN-reachable file URL, so it must die with the session: `tearDownSMBBridge()` runs

@@ -56,8 +56,7 @@ extension PlayerViewModel {
         claimStart(generation, cold: false)
         diagnostics.armOpen()
         coverLoading()
-        pendingItemID = itemID
-        pendingFromBeginning = fromBeginning
+        currentStart = .itemID(itemID, fromBeginning: fromBeginning)
         do {
             guard let server else { throw AppError.playback(.unsupportedFormat(reason: nil)) }
             var prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>?
@@ -115,7 +114,7 @@ extension PlayerViewModel {
         defer { endColdStart(generation) }
         coverLoading()
         didApplyPreferredTracks = false
-        pendingFromBeginning = fromBeginning
+        currentStart = .item(item, fromBeginning: fromBeginning)
         playingItem = item
         // The chapter set just changed; refresh the derived fractions against whatever
         // duration is known (still the previous item's during an episode→episode swap —
@@ -239,9 +238,7 @@ extension PlayerViewModel {
         claimStart(generation, cold: false)
         diagnostics.armOpen()
         coverLoading()
-        // Kept so the failure scrim's "Try again" can replay the SMB path (retry() otherwise
-        // reads only the Jellyfin playingItem/pendingItemID, which this path never sets).
-        fileResolve = resolve
+        currentStart = .file(resolve)
         do {
             async let audioActivation: Void = activateAudioSession()
             let item: FilePlaybackItem

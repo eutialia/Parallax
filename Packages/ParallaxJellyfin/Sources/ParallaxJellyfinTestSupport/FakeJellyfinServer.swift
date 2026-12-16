@@ -590,6 +590,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
         case hlsPlaylists
         /// Only the HLS media segments (`/hls1/`).
         case hlsSegments
+        /// Only the item detail lookup (`/Items?ids=`).
+        case itemDetail
         /// Both the item detail lookup (`/Items?ids=`) and PlaybackInfo negotiations.
         case itemDetailOrPlaybackInfo
     }
@@ -638,6 +640,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
             transport.holdReplies { $0.hasSuffix(".m3u8") }
         case .hlsSegments:
             transport.holdReplies { $0.contains("/hls1/") }
+        case .itemDetail:
+            let items = Self.path(of: Paths.getItems())
+            transport.holdReplies(toURLs: { url in
+                url.path == items
+                    && (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).contains { $0.name == "ids" }
+            })
         case .itemDetailOrPlaybackInfo:
             let items = Self.path(of: Paths.getItems())
             transport.holdReplies(toURLs: { url in

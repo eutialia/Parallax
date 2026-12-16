@@ -212,9 +212,7 @@ extension PlayerViewModel {
         await reporter.reportStoppedIfNeeded(at: lastPosition)
         playingItem = nil
         accent.reset()
-        pendingItemID = nil
-        pendingFromBeginning = false
-        fileResolve = nil
+        currentStart = nil
         currentAudioStreamIndex = nil
         currentSubtitleStreamIndex = nil
         // A reload in flight is abandoned by reloadTranscode's exit fence; clear the intent
@@ -265,17 +263,14 @@ extension PlayerViewModel {
     }
 
     public func retry() async {
-        let item = playingItem
-        let id = pendingItemID
-        let smb = fileResolve
-        // Captured before resetForReplay() clears it (same pattern as item/id above) —
-        // a retry after a failed restart must stay a restart, not quietly resume.
-        let fromBeginning = pendingFromBeginning
+        let start = currentStart
         await replay(origin: .retry) {
-            if let smb { await self.start(resolvingFile: smb) }
-            else if let item { await self.start(item: item, fromBeginning: fromBeginning) }
-            else if let id { await self.start(itemID: id, fromBeginning: fromBeginning) }
-            else { Log.playback.error("retry() had no item or id to replay") }
+            switch start {
+            case .file(let resolve): await self.start(resolvingFile: resolve)
+            case .item(let item, let fromBeginning): await self.start(item: item, fromBeginning: fromBeginning)
+            case .itemID(let id, let fromBeginning): await self.start(itemID: id, fromBeginning: fromBeginning)
+            case nil: Log.playback.error("retry() had no item or id to replay")
+            }
         }
     }
 
