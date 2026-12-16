@@ -328,4 +328,16 @@ struct PlayerControlRowScenarios {
 
         try await world.until { world.engine.calls.contains("seek(3600.0)") }
     }
+
+    // MARK: - What the chips read, as the shelf leaves them
+
+    @Test("the Subtitles chip shows only its symbol while off, and with a track on reads its name with SDH, Forced, or Forced · SDH beside it",
+          .disabled("Pending"))
+    func subtitlesChipReadsItsTrack() async throws {}
+
+    @Test("the Speed chip shows only its symbol at 1x and reads the rate at any other speed", .disabled("Pending"))
+    func speedChipReadsOffDefault() async throws {}
+
+    @Test("VoiceOver reads every chip in full, Off and 1x included", .disabled("Pending"))
+    func chipsReadInFull() async throws {}
 }

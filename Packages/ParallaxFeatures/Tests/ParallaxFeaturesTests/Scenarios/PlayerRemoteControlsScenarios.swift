@@ -662,4 +662,16 @@ struct PlayerRemoteControlsScenarios {
 
         #expect(world.app.playback.request == nil)
     }
+
+    // MARK: - The shelf
+
+    @Test("Back with the shelf open closes it, focus on the tab that opened it, and leaves the HUD up", .disabled("Pending"))
+    func backClosesTheShelf() async throws {}
+
+    @Test("moving up out of the open shelf closes it", .disabled("Pending"))
+    func moveUpClosesTheShelf() async throws {}
+
+    @Test("while the HUD's scrubber previews a swipe or a click step, everything but the bar hides and takes no focus and the picture dims, and the HUD returns when the seek lands or is cancelled",
+          .disabled("Pending"))
+    func hudScrubLeavesTheBarAlone() async throws {}
 }
