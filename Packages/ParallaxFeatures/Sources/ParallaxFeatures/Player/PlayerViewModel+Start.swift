@@ -37,12 +37,11 @@ extension PlayerViewModel {
     /// Tears the current session down and replays this same player surface with a
     /// different item — the in-player episode handoff. Reuses `retry()`'s reset
     /// sequence (closes the encode job, clears the per-session fences) so the new
-    /// episode starts clean on the reused view model.
+    /// episode starts clean on the reused view model. A double press, or an auto-advance racing
+    /// a manual Next, starts one swap: `replay` runs one at a time.
     func replacePlayback(with id: ItemID) async {
-        guard !succession.isAdvancing, !isExiting else { return }
-        await succession.advance {
-            await replay(origin: .advance) { await self.start(itemID: id) }
-        }
+        guard !isExiting else { return }
+        await replay(origin: .advance) { await self.start(itemID: id) }
     }
 
     /// Direct-play entry: fetch the item's detail, then play. The frosted reload
