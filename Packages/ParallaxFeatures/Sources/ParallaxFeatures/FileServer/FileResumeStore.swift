@@ -17,13 +17,27 @@ public nonisolated struct FileResumeKey: Hashable, Sendable {
     fileprivate var stored: String { "\(server.rawValue)\n\(item.rawValue)" }
 }
 
-/// Local resume positions for file-server playback, which no server holds, keyed by server and
+/// How far a file-server film has been watched.
+public nonisolated enum FileProgress: Equatable, Sendable {
+    /// Stopped `position` seconds into a film `length` seconds long, or of unknown length.
+    case partway(position: Double, length: Double?)
+    /// Played to its end, or closed past `FileResumeStore.completionFraction` of a known length.
+    case finished
+
+    /// Where playback resumes: the position while partway, nothing once finished.
+    public var resumePosition: Double? {
+        guard case .partway(let position, _) = self else { return nil }
+        return position
+    }
+}
+
+/// Local watch progress for file-server playback, which no server holds, keyed by server and
 /// item.
-/// UserDefaults-backed: positions are tiny, and the 500-entry LRU cap bounds growth.
-/// Mirrors `ResumePolicy`'s rules: nothing below 5s (a misclick isn't progress),
-/// cleared at ≥95% of a KNOWN duration (a finished film restarts from the top).
-/// A nil/indefinite duration skips the 95% rule — an incomplete file's estimated
-/// runtime must never wipe real progress.
+/// UserDefaults-backed: entries are tiny, and two LRU caps bound growth, one for films partway
+/// and a larger one for films finished, so finishing a film never pushes out a position.
+/// Mirrors `ResumePolicy`'s rules: nothing below 5s is progress (a misclick isn't), and a film
+/// closed at ≥95% of a KNOWN length is finished, so it restarts from the top. A nil/indefinite
+/// length never finishes a film, so an incomplete file's estimated runtime can't end real progress.
 ///
 /// An `actor` (not `@MainActor`): UserDefaults is thread-safe, the resolver calls in
 /// from off-main, and the VM's beat handler fire-and-forgets writes into it.
@@ -33,12 +47,14 @@ public actor FileResumeStore {
     private let now: @Sendable () -> Date
 
     /// Storage shape: one dictionary under `file.resume.v2`, entry per server and item —
-    /// `["pos": seconds, "at": epochSeconds]`. `at` orders LRU eviction.
+    /// `["pos": seconds, "len": seconds, "at": epochSeconds]` partway (`len` only when known),
+    /// `["done": 1, "at": epochSeconds]` finished. `at` orders LRU eviction.
     private static let key = "file.resume.v2"
     /// Where SMB positions were kept by item alone, before they carried their server. The first
     /// SMB server to ask for one takes it.
     private static let itemOnlyKey = "smb.resume.v1"
-    static let maxEntries = 500
+    static let maxPartway = 500
+    static let maxFinished = 2000
     static let minimumProgressSeconds: Double = 5
     static let completionFraction: Double = 0.95
 
@@ -47,11 +63,16 @@ public actor FileResumeStore {
         self.now = now
     }
 
-    /// The saved resume offset, or nil when the item has none (never saved,
-    /// cleared as finished, or evicted).
+    /// The saved resume offset, or nil when the item has none (never saved, finished, or
+    /// evicted).
     public func resumeTime(for key: FileResumeKey) -> CMTime? {
-        guard let seconds = (entries()[key.stored] ?? adoptItemOnlyEntry(for: key))?["pos"], seconds > 0 else { return nil }
+        guard let seconds = progress(for: key)?.resumePosition, seconds > 0 else { return nil }
         return CMTime(seconds: seconds, preferredTimescale: 600)
+    }
+
+    /// How far the item has been watched, or nil when it never was (or was evicted).
+    public func progress(for key: FileResumeKey) -> FileProgress? {
+        (entries()[key.stored] ?? adoptItemOnlyEntry(for: key)).flatMap(Self.progress(of:))
     }
 
     /// Moves an SMB item's position from where it was kept by item alone to `key`.
@@ -70,27 +91,64 @@ public actor FileResumeStore {
         return entry
     }
 
-    /// Writes the position when `keeps` it, evicting the oldest entries past the cap, and clears the
-    /// entry otherwise.
-    public func save(position: CMTime, duration: CMTime?, for key: FileResumeKey) {
+    /// Records the film stopped at `position` and returns what it now holds for `key`: partway,
+    /// finished, or nothing.
+    @discardableResult
+    public func save(position: CMTime, duration: CMTime?, for key: FileResumeKey) -> FileProgress? {
         let seconds = CMTimeGetSeconds(position)
-        let total = duration.flatMap { $0.isNumeric ? CMTimeGetSeconds($0) : nil }
-        guard Self.keeps(position: seconds, of: total) else {
-            clear(key)
-            return
-        }
-        var all = entries()
-        all[key.stored] = ["pos": seconds, "at": now().timeIntervalSince1970]
-        defaults.set(Self.newest(Self.maxEntries, of: all), forKey: Self.key)
+        let length = duration.flatMap { $0.isNumeric ? CMTimeGetSeconds($0) : nil }
+        let saved = Self.progress(after: seconds, of: length, was: progress(for: key))
+        write(saved, for: key)
+        return saved
     }
 
-    /// Whether a position `seconds` into a file `duration` seconds long is worth resuming: at or past
-    /// the floor, and short of the completion fraction when the duration is known. An unknown
-    /// duration never clears, so an incomplete file's estimated runtime cannot wipe real progress.
-    nonisolated static func keeps(position seconds: Double, of duration: Double?) -> Bool {
-        guard seconds.isFinite, seconds >= minimumProgressSeconds else { return false }
-        guard let duration, duration > 0 else { return true }
-        return seconds / duration < completionFraction
+    /// Records the film as played to its end.
+    public func finish(_ key: FileResumeKey) {
+        write(.finished, for: key)
+    }
+
+    /// Forgets everything saved for the film.
+    public func clear(_ key: FileResumeKey) {
+        write(nil, for: key)
+    }
+
+    /// What a film holds after it stops `seconds` into a film `length` seconds long, when it held
+    /// `previous` before: finished at the completion fraction of a known length, partway past the
+    /// floor, and otherwise nothing, except that a glance at a finished film leaves it finished.
+    nonisolated static func progress(after seconds: Double, of length: Double?, was previous: FileProgress?) -> FileProgress? {
+        let known = length.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        if seconds.isFinite, let known, seconds / known >= completionFraction { return .finished }
+        if seconds.isFinite, seconds >= minimumProgressSeconds { return .partway(position: seconds, length: known) }
+        return previous == .finished ? .finished : nil
+    }
+
+    private nonisolated static func progress(of entry: [String: Double]) -> FileProgress? {
+        if entry["done"] != nil { return .finished }
+        guard let position = entry["pos"], position > 0 else { return nil }
+        return .partway(position: position, length: entry["len"])
+    }
+
+    private func write(_ progress: FileProgress?, for key: FileResumeKey) {
+        var all = entries()
+        let stamp = now().timeIntervalSince1970
+        switch progress {
+        case .partway(let position, let length):
+            all[key.stored] = ["pos": position, "at": stamp].merging(length.map { ["len": $0] } ?? [:]) { $1 }
+        case .finished:
+            all[key.stored] = ["done": 1, "at": stamp]
+        case nil:
+            guard all.removeValue(forKey: key.stored) != nil else { return }
+        }
+        defaults.set(Self.kept(all, partway: Self.maxPartway, finished: Self.maxFinished), forKey: Self.key)
+    }
+
+    /// The `partway` newest of `entries` still partway, and the `finished` newest finished.
+    nonisolated static func kept(
+        _ entries: [String: [String: Double]], partway: Int, finished: Int
+    ) -> [String: [String: Double]] {
+        let done = entries.filter { $0.value["done"] != nil }
+        return newest(partway, of: entries.filter { $0.value["done"] == nil })
+            .merging(newest(finished, of: done)) { $1 }
     }
 
     /// The `cap` most recently stamped of `entries`.
@@ -98,12 +156,6 @@ public actor FileResumeStore {
         guard entries.count > cap else { return entries }
         return Dictionary(
             uniqueKeysWithValues: entries.sorted { ($0.value["at"] ?? 0) > ($1.value["at"] ?? 0) }.prefix(cap).map { ($0.key, $0.value) })
-    }
-
-    public func clear(_ key: FileResumeKey) {
-        var all = entries()
-        guard all.removeValue(forKey: key.stored) != nil else { return }
-        defaults.set(all, forKey: Self.key)
     }
 
     private func entries() -> [String: [String: Double]] {

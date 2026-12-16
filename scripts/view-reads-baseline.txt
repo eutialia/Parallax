@@ -34,7 +34,6 @@ Packages/ParallaxJellyfin/Sources/ParallaxJellyfin/Services/LANServerDiscovery.s
 Packages/ParallaxPlayback/Sources/ParallaxPlayback/Engine/AVPlayerHosting.swift AVPlayerHosting.avPlayer
 Packages/ParallaxFeatures/Sources/ParallaxFeatures/AppServices.swift AppServices.imagePipelineFactory
 Packages/ParallaxSubtitles/Sources/ParallaxSubtitles/SubtitleFontBundle.swift SubtitleFontBundle.warmUp()
-Packages/ParallaxCore/Sources/ParallaxCore/Library/ArtworkSource.swift ArtworkSource.none
 
 # A phase no end can observe: the player is handed to its view only as it starts, which leaves
 # idle before the first suspension. The view's case exists so its switch is exhaustive.

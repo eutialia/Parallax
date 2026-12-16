@@ -27,6 +27,15 @@ nonisolated struct FileThumbnailKey: Hashable, Sendable {
 nonisolated struct CachedThumbnail: Sendable, Equatable {
     let url: URL
     let duration: Duration?
+    /// What the image shows, or nil for one stored before kinds were kept or whose marker failed
+    /// to write.
+    let kind: ThumbnailKind?
+}
+
+/// What a cached thumbnail shows: a frame of the video, or a poster (the file's cover art or an
+/// image beside it).
+nonisolated enum ThumbnailKind: String, Sendable, CaseIterable {
+    case frame, poster
 }
 
 /// Disk-backed store of locally generated file-server thumbnails — a PURE storage layer (no generation,
@@ -39,9 +48,11 @@ nonisolated struct CachedThumbnail: Sendable, Equatable {
 /// LRU eviction. A DELIBERATE exception to delete-over-deprecate — the cost of deletion falls on the
 /// user's bandwidth, not the codebase.
 ///
-/// Three data kinds ride each key's base name:
+/// Four data kinds ride each key's base name:
 ///  - `.heic`/`.png` — the image itself (the eviction unit).
 ///  - `.dur` — the source duration in milliseconds (best-effort; absence just yields nil duration).
+///  - `.frame` or `.poster` — an empty marker saying what the image shows. Neither, for an image
+///    stored before kinds were kept.
 ///  - `.failures` — a PERSISTENT failure marker (attempt count + last-attempt epoch) so a file the
 ///    thumbnailer can't decode isn't re-attempted (and re-charged the full timeout) on every launch. The
 ///    size+mtime in the base name means a changed file self-invalidates its marker along with its
@@ -105,9 +116,57 @@ actor FileThumbnailCache {
             let url = directory.appendingPathComponent("\(base).\(ext)")
             guard fileManager.fileExists(atPath: url.path) else { continue }
             touchAccessDate(url)
-            return CachedThumbnail(url: url, duration: readDuration(base: base))
+            return CachedThumbnail(url: url, duration: readDuration(base: base), kind: kind(base: base))
         }
         return nil
+    }
+
+    /// What `key`'s thumbnail shows, when that is known.
+    func kind(_ key: FileThumbnailKey) -> ThumbnailKind? {
+        kind(base: Self.baseName(for: key))
+    }
+
+    // MARK: - Resume frames
+
+    /// The picture of `key`'s film where it was stopped `position` seconds in, if one was kept
+    /// for that exact position. Each position names its own file, so a newer stop is a new image
+    /// to whatever shows it rather than a changed one behind the same URL.
+    func resumeFrame(for key: FileThumbnailKey, at position: Double) -> URL? {
+        let url = resumeFrameURL(base: Self.baseName(for: key), at: position)
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        touchAccessDate(url)
+        return url
+    }
+
+    /// Keeps `data` as the picture of `key`'s film at `position`, in place of any it held for
+    /// another position. A film has one stopping point, so one resume frame.
+    func storeResumeFrame(_ data: Data, at position: Double, for key: FileThumbnailKey) {
+        let base = Self.baseName(for: key)
+        let prefix = Self.resumeFramePrefix(base: base)
+        let url = resumeFrameURL(base: base, at: position)
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return
+        }
+        let stale = (try? fileManager.contentsOfDirectory(atPath: directory.path))?
+            .filter { $0.hasPrefix(prefix) && $0 != url.lastPathComponent } ?? []
+        stale.forEach { try? fileManager.removeItem(at: directory.appendingPathComponent($0)) }
+        writesSinceSweep += 1
+        if writesSinceSweep >= Self.sweepInterval {
+            writesSinceSweep = 0
+            sweep()
+        }
+    }
+
+    private static func resumeFramePrefix(base: String) -> String { "\(base)-resume-" }
+
+    /// `<base>-resume-<milliseconds>.heic`.
+    private func resumeFrameURL(base: String, at position: Double) -> URL {
+        let milliseconds = Int64((position * 1000).rounded())
+        return directory.appendingPathComponent(
+            "\(Self.resumeFramePrefix(base: base))\(milliseconds).\(Self.currentImageExtension)")
     }
 
     /// Renames a thumbnail written before names carried their server, with its duration, to the
@@ -137,10 +196,9 @@ actor FileThumbnailCache {
     /// returning the cached record, or nil if the image write fails (createDirectory /
     /// atomic-write error). A nil here means a STORAGE failure, NOT a generation failure — the caller
     /// already produced valid bytes — so the caller must not treat it as a reason to negative-cache
-    /// the key. No partial file is left behind on failure. A failure marker left beside the image is
-    /// never read again, since a hit returns first, and the sweep drops it with the image or after
-    /// its week.
-    func store(_ data: Data, duration: Duration?, for key: FileThumbnailKey) -> CachedThumbnail? {
+    /// the key. No partial file is left behind on failure. A failure marker for the key goes, as
+    /// does a legacy PNG of it.
+    func store(_ data: Data, duration: Duration?, kind: ThumbnailKind, for key: FileThumbnailKey) -> CachedThumbnail? {
         let base = Self.baseName(for: key)
         let url = directory.appendingPathComponent("\(base).\(Self.currentImageExtension)")
         do {
@@ -149,6 +207,13 @@ actor FileThumbnailCache {
         } catch {
             return nil
         }
+        // A legacy PNG left beside it would age out first and take this image's sidecars with it.
+        Self.imageExtensions.filter { $0 != Self.currentImageExtension }.forEach {
+            try? fileManager.removeItem(at: directory.appendingPathComponent("\(base).\($0)"))
+        }
+        removeFailure(base: base)
+        removeKind(base: base)
+        let storedKind = fileManager.createFile(atPath: kindURL(base: base, kind).path, contents: nil) ? kind : nil
         // Persist the duration sidecar and report back ONLY what actually reached disk: a failed
         // sidecar write means a later `existing(for:)` reads nil, so store() must return nil too —
         // otherwise the same key shows a duration now and none after a scroll-off/scroll-back.
@@ -177,7 +242,7 @@ actor FileThumbnailCache {
             writesSinceSweep = 0
             sweep()
         }
-        return CachedThumbnail(url: url, duration: persistedDuration)
+        return CachedThumbnail(url: url, duration: persistedDuration, kind: storedKind)
     }
 
     // MARK: - Failure markers
@@ -298,6 +363,18 @@ actor FileThumbnailCache {
         try? fileManager.removeItem(at: failURL(base: base))
     }
 
+    private func kindURL(base: String, _ kind: ThumbnailKind) -> URL {
+        directory.appendingPathComponent("\(base).\(kind.rawValue)")
+    }
+
+    private func kind(base: String) -> ThumbnailKind? {
+        ThumbnailKind.allCases.first { fileManager.fileExists(atPath: kindURL(base: base, $0).path) }
+    }
+
+    private func removeKind(base: String) {
+        ThumbnailKind.allCases.forEach { try? fileManager.removeItem(at: kindURL(base: base, $0)) }
+    }
+
     /// Stamps `url`'s access date to now so a hit counts as "recently used" for `sweep()`.
     private func touchAccessDate(_ url: URL) {
         var values = URLResourceValues()
@@ -359,6 +436,7 @@ actor FileThumbnailCache {
             let base = (file.url.lastPathComponent as NSString).deletingPathExtension
             removeDuration(base: base)
             removeFailure(base: base)
+            removeKind(base: base)
         }
     }
 

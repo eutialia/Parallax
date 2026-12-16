@@ -19,6 +19,9 @@ nonisolated struct FileDelivery: Sendable {
 
     func previewBucket(for time: Duration) -> Int64 { delivery.previewBucket(for: time) }
     func previewFrame(at time: Duration) async -> CGImage? { await delivery.previewFrame(at: time) }
+    func previewFrame(at time: Duration, within deadline: Duration) async -> CGImage? {
+        await delivery.previewFrame(at: time, within: deadline)
+    }
 
     func bridgeActivity() async -> BridgeActivity? { await delivery.bridgeActivity() }
 

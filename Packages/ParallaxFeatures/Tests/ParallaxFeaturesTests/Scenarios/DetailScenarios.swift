@@ -326,7 +326,8 @@ extension DetailScenarios {
         #expect(detail.playedToggle.isSelected)
     }
 
-    @Test("a series page shelves only the seasons with episodes, and each episode tile shows its number, check, progress and time")
+    // Changed: VoiceOver read nothing of an episode's bar; it reads how much is watched.
+    @Test("a series page shelves only the seasons with episodes, and each episode tile shows its number, check, progress and time, and VoiceOver reads the check or how much is watched")
     func seasonShelvesAndEpisodeTiles() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
             .series("Severance", in: "Shows", episodes: [3, 0, 1])
@@ -346,6 +347,7 @@ extension DetailScenarios {
         ])
         #expect(tiles.map(\.text.footer?.caption) == [nil, nil, nil, nil])
         #expect(tiles.map(\.text.footer?.progress) == [nil, 0.4, nil, nil])
+        #expect(tiles.map { $0.badge.accessibilityValue(beside: $0.text.footer) } == ["Watched", "40% watched", "", ""])
     }
 
     @Test("an overview that is only a line break counts as none: the placeholder on a wide page, nothing on a phone, and no section when nothing else is there")

@@ -347,7 +347,7 @@ extension PlayerViewModel {
         }
         // The local-resume session: progress beats + stop()'s final write persist positions
         // under `itemID` (exactly where the resolver's startTime came from).
-        fileSession = FileSessionState(resumeKey: fileItem.resumeKey)
+        fileSession = FileSessionState(resumeKey: fileItem.resumeKey, keepResumeFrame: fileItem.keepResumeFrame)
         do {
             if !audioActivated {
                 try await activateAudioSession()

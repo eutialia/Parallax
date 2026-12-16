@@ -361,13 +361,13 @@ extension PlayerViewModel {
                 succession.complete()
             }
             // SMB mirror of the stop report: a finished file restarts fresh. Clear the
-            // session (nil'ing the id) BEFORE the store clear so stop()'s final save (the
-            // dismiss lands right after) can't resurrect the position this just cleared;
+            // session (nil'ing the id) BEFORE marking it finished so stop()'s final save (the
+            // dismiss lands right after) can't resurrect a position over it;
             // `clearSMBSession` also awaits a stale throttled save so it can't outrun it.
             if let session = fileSession {
                 let resumeKey = session.resumeKey
                 await clearSMBSession()
-                await fileResumeStore.clear(resumeKey)
+                await fileResumeStore.finish(resumeKey)
             }
             await reporter.reportStoppedIfNeeded(at: lastPosition)
             // Deferred onto a fresh task so the in-flight `.ended` beat unwinds the engine's

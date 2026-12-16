@@ -24,6 +24,8 @@ struct FileSessionState {
     /// (via `clearSMBSession()`) before their own save/clear, so a delayed beat can never land on
     /// the store actor AFTER the terminal write and resurrect a resume.
     var resumeSaveTask: Task<Void, Never>?
+    /// `FilePlaybackItem.keepResumeFrame`, run when the session ends stopped partway.
+    let keepResumeFrame: @Sendable (Double) async -> Void
 }
 
 @Observable

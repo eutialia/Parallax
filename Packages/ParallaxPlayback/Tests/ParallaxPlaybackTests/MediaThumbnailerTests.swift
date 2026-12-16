@@ -20,8 +20,10 @@ struct MediaThumbnailerTests {
             ("numbered-rv20.rm", 0),
           ])
     func everyContainerGetsAThumbnail(file: String, keyframe: Int) async throws {
-        let picture = try await TilePixels(Self.thumbnail(file))
+        let frame = try await Self.thumbnail(file)
+        let picture = try TilePixels(frame)
         #expect(picture.number == keyframe, "\(picture.levels(rowsAboveTheMiddle: 0))")
+        #expect(!frame.isCover)
     }
 
     @Test("each of those thumbnails carries the file's length", arguments: [
@@ -68,10 +70,12 @@ struct MediaThumbnailerTests {
     }
 
     /// The cover is 300 by 450 in one flat colour, and the video 160 by 90.
-    @Test("an MP4 or an MKV with cover art gets that picture as its thumbnail, not a frame",
+    @Test("an MP4 or an MKV with cover art gets that picture as its thumbnail, not a frame, and says it is a cover",
           arguments: ["numbered-h264-cover.mp4", "numbered-h264-cover.mkv"])
     func coverArtIsTheThumbnail(file: String) async throws {
-        let picture = try await TilePixels(Self.thumbnail(file))
+        let frame = try await Self.thumbnail(file)
+        #expect(frame.isCover)
+        let picture = try TilePixels(frame)
         try #require(picture.size.width == 300 && picture.size.height == 450, "\(picture.size)")
         let (red, green, blue) = picture.colour(x: 150, y: 225)
         #expect(abs(red - 0xC0) <= 8 && abs(green - 0x30) <= 8 && abs(blue - 0x20) <= 8, "\((red, green, blue))")

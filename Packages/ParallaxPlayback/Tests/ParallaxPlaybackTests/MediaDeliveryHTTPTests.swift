@@ -501,7 +501,7 @@ private func boxTypes(in data: Data) -> [String]? {
 }
 
 /// Serves `data`, holding every read that starts in `held` until released.
-private actor HoldingReader: RandomAccessReading {
+actor HoldingReader: RandomAccessReading {
     private let backing: InMemoryRandomAccessReader
     private let range: Range<UInt64>
     private var held: [CheckedContinuation<Void, Never>] = []

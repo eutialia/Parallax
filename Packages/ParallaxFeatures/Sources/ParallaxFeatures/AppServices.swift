@@ -160,17 +160,18 @@ public struct AppServices {
         smbDiscovery = SMBBonjourDiscovery(browse: environment.browseSMBServices)
         let resumeStore = FileResumeStore(defaults: defaults, now: environment.now)
         fileResumeStore = resumeStore
-        filePlaybackResolver = FilePlaybackResolver(
-            serverStore: store, connections: shares, resumeStore: resumeStore, clock: environment.clock,
-            deviceProfileBuilder: profileBuilder
-        )
-        mediaArtworkProvider = MediaArtworkProvider(
+        let artworkProvider = MediaArtworkProvider(
             thumbnailer: environment.thumbnailer,
             serverStore: store,
             connections: shares,
             cacheDirectory: environment.cachesDirectory.appending(path: "SMBThumbnails", directoryHint: .isDirectory),
             clock: environment.clock,
             now: environment.now
+        )
+        mediaArtworkProvider = artworkProvider
+        filePlaybackResolver = FilePlaybackResolver(
+            serverStore: store, connections: shares, resumeStore: resumeStore, artworkProvider: artworkProvider,
+            clock: environment.clock, deviceProfileBuilder: profileBuilder
         )
     }
 }

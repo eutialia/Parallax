@@ -18,6 +18,8 @@ public struct FilePlaybackResolver {
     /// resolve.
     let connections: FileShares
     let resumeStore: FileResumeStore
+    /// Keeps the picture where a film was stopped as its tile.
+    let artworkProvider: MediaArtworkProvider
     /// The delivery's probe deadline sleeps on it.
     let clock: any Clock<Duration>
     /// Its `avPlayer` support decides which probed files AVPlayer can read as they are.
@@ -84,6 +86,11 @@ public struct FilePlaybackResolver {
             previewAspectRatio: delivery.previewAspectRatio,
             previewBucket: { delivery.previewBucket(for: $0) },
             previewFrame: { await delivery.previewFrame(at: $0) },
+            keepResumeFrame: { [artworkProvider] seconds in
+                await artworkProvider.keepResumeFrame(of: item, ref: ref, at: seconds) {
+                    await delivery.previewFrame(at: .seconds(seconds), within: $0)
+                }
+            },
             cleanup: { await delivery.stop(discardingConnection: true) }
         )
     }

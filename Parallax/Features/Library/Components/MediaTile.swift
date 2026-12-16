@@ -97,7 +97,7 @@ struct MediaTile: View {
     /// onto every sibling and fetch twice (the reason `FileThumbnailTile` was stuck with the
     /// contained form, costing it the tvOS caption nudge).
     func lockup(
-        thumbnailTaskID: ItemID,
+        thumbnailTaskID: AnyHashable,
         thumbnailTask: @escaping @MainActor () async -> Void
     ) -> Lockup {
         Lockup(tile: self, thumbnailTaskID: thumbnailTaskID, thumbnailTask: thumbnailTask)
@@ -107,7 +107,7 @@ struct MediaTile: View {
         let tile: MediaTile
         /// See `lockup(thumbnailTaskID:thumbnailTask:)` — a per-thumbnail async load, kept OFF the
         /// tuple so it runs once.
-        var thumbnailTaskID: ItemID? = nil
+        var thumbnailTaskID: AnyHashable? = nil
         var thumbnailTask: (@MainActor () async -> Void)? = nil
 
         // The tvOS-sibling / iOS-contained split lives in `TileLockup`. The thumbnail and metadata
@@ -122,7 +122,7 @@ struct MediaTile: View {
                         tile.metadataRow
                     }
                 },
-                taskID: thumbnailTaskID.map(AnyHashable.init),
+                taskID: thumbnailTaskID,
                 task: thumbnailTask
             )
         }

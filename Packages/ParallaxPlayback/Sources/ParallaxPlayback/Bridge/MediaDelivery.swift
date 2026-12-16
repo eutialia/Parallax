@@ -62,6 +62,15 @@ public struct MediaDelivery: Sendable {
         return await directPreview?.frame(at: time)
     }
 
+    /// `previewFrame(at:)`, or nil once `deadline` passes on the delivery's clock. The read is
+    /// left behind rather than waited for: a bridged read waits on the share and does not see
+    /// cancellation, and closing the reader is what ends it.
+    public func previewFrame(at time: Duration, within deadline: Duration) async -> CGImage? {
+        guard case .success(let image)? = await Self.race(against: deadline, on: clock, { await previewFrame(at: time) })
+        else { return nil }
+        return image
+    }
+
     /// Reading the file produced no verdict, so nothing is known about its format.
     public enum ProbeFailure: Error {
         case timedOut

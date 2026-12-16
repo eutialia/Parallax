@@ -3,9 +3,6 @@ import ParallaxCore
 import ParallaxFileBrowse
 import ParallaxJellyfin
 import ParallaxFeatures
-#if DEBUG
-import ParallaxPlayback  // preview-only: builds a real MediaArtworkProvider for the stub grid
-#endif
 
 extension View {
     /// The single `FileBrowsePath` navigation-destination registration for a stack: drilling into a
@@ -168,9 +165,9 @@ private struct FileBrowseLevelView: View {
                 FileBrowseGrid(
                     folders: model.folderGroup,
                     videos: model.videoGroup,
-                    artwork: model.artwork,
                     level: path,
-                    artworkProvider: app.services.mediaArtworkProvider,
+                    tileRevision: model.tileRevision,
+                    tile: { await model.tile(for: $0) },
                     onMediaTileAppeared: { model.prefetchWindow(from: $0, lookahead: prefetchLookahead) },
                     onPlay: { model.play($0) }
                 )
@@ -210,12 +207,12 @@ private struct FileBrowseLevelView: View {
 struct FileBrowseGrid: View {
     let folders: RowGroup<FileEntry>?
     let videos: RowGroup<Item>?
-    /// Strict per-item sidecar-image matches (keyed by `ItemID`); threaded into each tile so the
-    /// provider prefers a real poster over a frame-grab. Only matched items appear.
-    var artwork: [ItemID: FileEntry] = [:]
     /// The level being shown.
     let level: FileBrowsePath
-    let artworkProvider: MediaArtworkProvider
+    /// Moves on when a player session ends; each tile then reads itself again.
+    let tileRevision: Int
+    /// A video's picture, words, and progress.
+    let tile: @MainActor (Item) async -> FileTile
     /// Fired when a media tile materialises in the lazy grid (its index in `videos`) — drives the
     /// owner's viewport-ahead prefetch window. Optional so previews need no prefetch plumbing.
     var onMediaTileAppeared: ((Int) -> Void)? = nil
@@ -259,7 +256,7 @@ struct FileBrowseGrid: View {
                             Button { onPlay(item) } label: {
                                 // `.lockup()`: sibling label children on tvOS so the filename
                                 // nudges clear of the focus lift (contained on iOS).
-                                FileThumbnailTile(item: item, ref: level.ref, provider: artworkProvider, sidecar: artwork[item.id], aspectRatio: MediaImage.landscape)
+                                FileThumbnailTile(item: item, revision: tileRevision, load: { await tile($0) }, aspectRatio: MediaImage.landscape)
                                     .lockup()
                             }
                             // Same artwork-tile idiom as the library grid/search results — press-scale
@@ -370,8 +367,8 @@ struct FolderBrowseCard: View {
 #if DEBUG
 /// Stub-data host for the browse grid (no network, no environment): a directory of season folders + a
 /// wall of episodes so the dense 4-up landscape layout (folders on top, then media), both cell
-/// kinds, and the column density are all verifiable. Media tiles show the gray placeholder — the
-/// real provider is wired but never resolves a frame-grab without a file-server connection. The
+/// kinds, and the column density are all verifiable. Media tiles show the gray placeholder, with the
+/// third one partway and the fifth finished, so the bar and the check render too. The
 /// `appIdiom: .regular` injection forces the iPad column count (the "4-up not 2-up" fix).
 private struct FileBrowseGridPreview: View {
     private let ref = FileServerRef(
@@ -402,19 +399,14 @@ private struct FileBrowseGridPreview: View {
                     folders: RowGroup(title: "Folders", rows: folders),
                     videos: RowGroup(title: "Videos", rows: media),
                     level: FileBrowsePath(ref: ref, share: "Media", path: "Anime"),
-                    artworkProvider: MediaArtworkProvider(
-                        thumbnailer: MediaThumbnailer(),
-                        serverStore: ServerStore(
-                            settings: SettingsStore(defaults: .standard),
-                            keychain: Keychain(service: "preview"),
-                            snapshots: SnapshotStore()
-                        ),
-                        connections: FileShares(
-                            smb: .live(clock: ContinuousClock()), webDAV: WebDAVConnections(configuration: .ephemeral)),
-                        cacheDirectory: .temporaryDirectory,
-                        clock: ContinuousClock(),
-                        now: { Date() }
-                    ),
+                    tileRevision: 0,
+                    tile: { item in
+                        switch media.firstIndex(of: item) {
+                        case 2: FileTile.preview(item, length: .seconds(5400), progress: .partway(position: 2000, length: 5400))
+                        case 4: FileTile.preview(item, length: .seconds(720), progress: .finished)
+                        default: FileTile(listed: item)
+                        }
+                    },
                     onPlay: { _ in }
                 )
                 .padding(Space.s16)
