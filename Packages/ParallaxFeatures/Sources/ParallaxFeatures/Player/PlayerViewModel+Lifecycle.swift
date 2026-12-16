@@ -80,8 +80,7 @@ extension PlayerViewModel {
     public func beginExit() {
         guard !isClosed else { return }
         isClosed = true
-        cancelTranscodeWarmup()
-        seekCommits.cancel()
+        cancelPendingCommands()
         freezeVideoSurface()
         // The seek is over too: `seek(to:)` and `commitSeek` both fence on `isExiting`, so
         // nothing can land this flight any more — and the surfaces stay mounted for the whole
@@ -91,14 +90,15 @@ extension PlayerViewModel {
         flight = nil
         stall.clear()
         isHoldingStillFrame = false
-        // A transport command armed just before the fence is still pending its hop to the
-        // engine; `setPlaying`'s guard only covers commands that arrive after. The task
-        // re-checks `Task.isCancelled` before it touches the engine, so cancelling here
-        // is what stops an in-flight play from resuming audio into the dismissal.
-        transportTask?.cancel()
-        transportTask = nil
         let engine = engine
         Task { await engine?.pause() }
+    }
+
+    /// Drops the transcode warmup and a pending seek. A transport command still on its hop to the
+    /// engine needs nothing here: it checks the exit fence itself before it touches the engine.
+    func cancelPendingCommands() {
+        cancelTranscodeWarmup()
+        seekCommits.cancel()
     }
 
     /// Bails the start path when the player is exiting (`beginExit()`/`stop()`) or
@@ -132,7 +132,7 @@ extension PlayerViewModel {
         replay?.cancel()
         let released = Task {
             await replay?.value
-            let settled = Observations { self.teardownReleasedAudio && self.audioSession.isIdle }
+            let settled = Observations { self.sessionEnd?.releasedAudio == true && self.audioSession.isIdle }
             for await isSettled in settled where isSettled {
                 break
             }
@@ -163,14 +163,13 @@ extension PlayerViewModel {
     /// returning before it is done. The teardown runs outside the caller's cancellation: the
     /// host calls this from a cancelled task, and nothing here may be cut short.
     public func stop() async {
-        let teardown = stopping ?? Task { await self.tearDownSession() }
-        stopping = teardown
-        await teardown.value
+        let end = sessionEnd ?? SessionEnd(teardown: Task { await self.tearDownSession() })
+        sessionEnd = end
+        await end.teardown.value
     }
 
     func tearDownSession() async {
-        cancelTranscodeWarmup()
-        seekCommits.cancel()
+        cancelPendingCommands()
         // Final local-resume write for SMB sessions — no throttle, and BEFORE teardown
         // zeroes currentPosition. A film that played to its end is marked finished. Otherwise the
         // store's own rules turn a <5s position into a clear and a ≥95%-of-known-duration one into
@@ -196,8 +195,6 @@ extension PlayerViewModel {
                 resumeFrame = saved?.resumePosition.map { ($0, session.keepResumeFrame) }
             }
         }
-        transportTask?.cancel()
-        transportTask = nil
         nowPlaying.clear()
         // Drains every engine teardown this session started, including one a track switch
         // left running, so nothing that re-reads `engine` can poke one that is winding down.
@@ -205,7 +202,7 @@ extension PlayerViewModel {
         // Before anything that waits on the network: the presenter holds the next pick until
         // here, and that pick activates the same audio session.
         await audioSession.deactivate()
-        teardownReleasedAudio = true
+        sessionEnd?.releasedAudio = true
         scrubPreviews.reset()
         // After the engine has let go of the link and before the delivery stops: the frame is
         // read through the delivery.
@@ -305,8 +302,7 @@ extension PlayerViewModel {
     func resetForReplay() async -> Bool {
         await stop()
         guard !isClosed else { return false }
-        stopping = nil
-        teardownReleasedAudio = false
+        sessionEnd = nil
         // Release any held frame THROUGH the action, not by clearing the flag alone: on
         // an in-place retry the host UIView survives, and a flag-only reset would strand
         // the pinned snapshot over the replayed video (the beat-side unfreeze guards on
