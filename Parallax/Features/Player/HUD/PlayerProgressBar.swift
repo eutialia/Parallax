@@ -4,9 +4,8 @@ import ParallaxFeatures
 /// The single layered progress bar for every platform and state — replaces the iOS
 /// `Slider`, the tvOS focusable bar, and the old `ScrubBar`. Monochrome white over the
 /// video scrim, panel-less. The track runs the full row width with the time labels
-/// ABOVE its two ends (the tvOS system player's title-above-scrubber anatomy); during
-/// `.scrub` the labels fade out — the floating bubble carries the time, and near either
-/// end it would collide with them. Visual only: `played` is a 0...1 fraction the caller
+/// UNDER its two ends, so the chips above the bar and the tabs below the times each keep
+/// one side; during `.scrub` the labels fade out — the floating bubble carries the time. Visual only: `played` is a 0...1 fraction the caller
 /// supplies (live playback, a drag preview, or the reducer's scrub head). When
 /// `onScrubChanged`/`onScrubEnded` are set (iOS), a drag anywhere on the bar scrubs
 /// RELATIVE to the current position — grabbing the bar is grabbing the handle, from
@@ -110,9 +109,7 @@ struct PlayerProgressBar: View {
     /// Reserve the tallest handle of ANY mode, not just the current one, so the row —
     /// and with it the track's vertical center — is identical across normal/focused/
     /// scrub and the HUD↔scrub switch can't shift the bar.
-    private var rowHeight: CGFloat {
-        max(trackH + 22 * metrics.u, metrics.handleDiameterFocused + 6 * metrics.u)
-    }
+    private var rowHeight: CGFloat { metrics.progressTrackRowHeight }
 
     /// The scrub handle's tall-pill form: `.scrub` on a line-grammar surface, where the
     /// playhead is a vertical sliver rather than a bead. Three geometry properties asked the
@@ -123,24 +120,7 @@ struct PlayerProgressBar: View {
     private var showsFloatingBubble: Bool { !indeterminate && bubble != nil }
 
     var body: some View {
-        VStack(spacing: 6 * metrics.u) {
-            // Labels above the track ends. Opacity-hidden while the floating bubble is up (never a
-            // structural `if`): the row's height is part of the bar's reserved geometry, and
-            // unmounting it would shift the track on the HUD↔scrub switch — the exact jump
-            // `rowHeight` exists to prevent.
-            HStack(alignment: .firstTextBaseline, spacing: metrics.progressRowGap) {
-                Text(elapsed)
-                    .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: elapsedSeconds))
-                    .foregroundStyle(.white)
-                Spacer(minLength: 0)
-                Text(remaining)
-                    .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: remainingSeconds))
-                    .foregroundStyle(.white.opacity(0.62))
-            }
-            .opacity(mode == .scrub || showsFloatingBubble ? 0 : 1)
-
+        VStack(spacing: metrics.progressLabelGap) {
             GeometryReader { geo in
                 let w = geo.size.width
                 let p = played.unitClamped
@@ -249,24 +229,42 @@ struct PlayerProgressBar: View {
                 #else
                 // Hit area only — visuals unchanged. The bar row is ~22-32pt;
                 // the extension reaches the HIG 44pt touch floor and covers the
-                // (non-interactive, scrub-faded) time labels above, so a grab
-                // aimed slightly high still starts the scrub. TOP-only by
-                // construction: the chips sit directly below with almost no
-                // clearance (phone: the rows already touch).
-                .contentShape(TopExtendedRectangle(
-                    topExtension: max(28 * metrics.u, 44 - rowHeight)))
+                // (non-interactive, scrub-faded) time labels below, so a grab
+                // aimed slightly low still starts the scrub. BOTTOM-only by
+                // construction: the chips sit directly above.
+                .contentShape(BottomExtendedRectangle(bottomExtension: grabExtension))
                 // Same reach as the hit shape above: a drag that starts where a
                 // scrub CAN start must never become a pull-to-dismiss.
-                .pullToDismissExclusion(
-                    extendingTop: max(28 * metrics.u, 44 - rowHeight),
-                    active: reportsPullExclusion
-                )
+                .pullToDismissExclusion(extendingBottom: grabExtension, active: reportsPullExclusion)
                 #endif
                 .modifier(ScrubGesture(width: w, played: p,
                                        onChanged: onScrubChanged, onEnded: onScrubEnded))
             }
             .frame(height: rowHeight)
+
+            // Labels under the track ends. Opacity-hidden while the floating bubble is up (never a
+            // structural `if`): the row's height is part of the bar's reserved geometry, and
+            // unmounting it would shift the track on the HUD↔scrub switch — the exact jump
+            // `rowHeight` exists to prevent.
+            HStack(alignment: .firstTextBaseline, spacing: metrics.progressRowGap) {
+                Text(elapsed)
+                    .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
+                    .contentTransition(.numericText(value: elapsedSeconds))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 0)
+                Text(remaining)
+                    .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
+                    .contentTransition(.numericText(value: remainingSeconds))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+            .frame(height: metrics.timeRowHeight)
+            .opacity(mode == .scrub || showsFloatingBubble ? 0 : 1)
         }
+    }
+
+    /// How far the grab reaches below the track: over the times, and at least to the 44pt floor.
+    private var grabExtension: CGFloat {
+        max(metrics.progressLabelGap + metrics.timeRowHeight, 44 - rowHeight)
     }
 
     private var handleWidth: CGFloat {

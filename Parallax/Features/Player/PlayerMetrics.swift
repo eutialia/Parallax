@@ -73,6 +73,7 @@ struct PlayerMetrics: Equatable {
     /// iPhone diverges — its top bar (`phoneTopBarTop`) and chip row (`phoneChipRowBottom`)
     /// are authored independently.
     var topBarTop: CGFloat { deviceClass == .phone ? Self.phoneTopBarTop : 54 * u }
+    /// Where the row under the bar's times rests.
     var controlRowBottom: CGFloat { deviceClass == .phone ? Self.phoneChipRowBottom : 54 * u }
     /// 24 at u=1.0 — the HIG's spacing floor for bezel-less controls, so a focused
     /// chip's 1.06 lift + shadow clears its neighbour instead of crowding it.
@@ -101,6 +102,21 @@ struct PlayerMetrics: Equatable {
 
     // Progress
     var trackHeight: CGFloat { 8 * u }
+    /// The track's row, sized for the tallest handle of any mode, so the track's centre holds
+    /// still across normal, focused and scrub.
+    var progressTrackRowHeight: CGFloat { max(trackHeight + 22 * u, handleDiameterFocused + 6 * u) }
+    var progressLabelGap: CGFloat { 6 * u }
+    /// The times' row under the track. Fixed, so the bar's height is known to everything that
+    /// stacks on it.
+    var timeRowHeight: CGFloat { (timeLabelSize * 1.25).rounded(.up) }
+    /// The whole bar: the track's row and the times under it.
+    var progressHeight: CGFloat { progressTrackRowHeight + progressLabelGap + timeRowHeight }
+    /// The chips rest this far above the bar.
+    var chipBarGap: CGFloat { deviceClass == .phone ? 8 : 16 * u }
+    var chipsBottom: CGFloat { scrubberBottom + progressHeight + chipBarGap }
+    /// The Skip and Next Episode button rests above the chips, so the two never meet when the
+    /// controls come up under it.
+    var segmentPromptBottom: CGFloat { chipsBottom + chipHeight + (deviceClass == .phone ? 10 : 24 * u) }
     var progressRowGap: CGFloat { 20 * u }
     /// 24 at u=1.0 — above the HIG's 23pt tvOS text floor (the old 20 sat below it).
     var timeLabelSize: CGFloat { 24 * u }
@@ -276,8 +292,8 @@ struct PlayerMetrics: Equatable {
     static let phoneTopBarGap: CGFloat = 14
     static let phoneTransportGap: CGFloat = 46
     static let phoneChipRowGap: CGFloat = 8
-    static let phoneChipRowBottom: CGFloat = 20
-    static let phoneProgressBottom: CGFloat = 64
+    static let phoneChipRowBottom: CGFloat = 8
+    static let phoneProgressBottom: CGFloat = 40
     static let phoneCloseSize: CGFloat = 44
     static let phoneTransportPlay: CGFloat = 84
     static let phoneTransportSkip: CGFloat = 58

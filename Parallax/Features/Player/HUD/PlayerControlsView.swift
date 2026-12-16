@@ -21,9 +21,9 @@ import ParallaxFeatures
 /// Music-style collapse corner), the AirPlay/PiP pill top-right, chips + scrubber
 /// alone at the bottom. (The HIG's "AirPlay lower-right" line lost to Apple's own TV
 /// app, which clusters these accessories at the top — and the bottom row needed the
-/// room once the controls grew to TV-app scale.) tvOS keeps Close in the bottom
-/// control row: its real exit is the remote's Back, and the chevron stays near the
-/// scrubber's focus geography.
+/// room once the controls grew to TV-app scale.) The chips sit above the bar at its
+/// trailing end and open their menus in place; the times sit under it. tvOS has no
+/// Close: the remote's Back closes.
 ///
 /// Controls auto-hide after 3s of inactivity on iOS (suspended while a menu is open
 /// or playback is paused); tap anywhere to toggle — instantly, every tap. Double-tap the
@@ -57,8 +57,8 @@ struct PlayerControlsView: View {
     /// the safe-area-bounded top bar away from the rigidly-translating card. See
     /// `PlayerPullToDismiss`.
     let pullDragging: Bool
-    #endif
     let onDismiss: () -> Void
+    #endif
     #if DEBUG
     /// Preview-only: forces the big (iPad-scale) layout at this width regardless of the
     /// running device, so a `#Preview` can render BOTH HUD variants on one iPhone-sim
@@ -135,8 +135,8 @@ struct PlayerControlsView: View {
     /// Which track chip holds focus (tvOS; inert on touch — bound via `tvFocused`).
     /// Written when a panel closes (focus returns to the chip that opened it — Back
     /// must peel one layer, not strand focus) and by the chip row's `defaultFocus`
-    /// (focus moving down from the scrubber lands on the chip nearest the playhead,
-    /// not the geometric screen-center pick).
+    /// (focus moving up from the scrubber lands on the chip nearest the playhead,
+    /// not the geometric pick).
     @FocusState private var chipFocus: PlayerTrackMenuKind?
     /// Centre transport visibility: the controls' `showsTransport`.
     private var showsCenterTransport: Bool { controls.showsTransport }
@@ -600,8 +600,8 @@ struct PlayerControlsView: View {
 
     // MARK: - Shared HUD builders
 
-    /// Top bar — Close · title · AirPlay/PiP pill (tvOS: title only; Close stays in the
-    /// bottom chip row and the pill doesn't exist there).
+    /// Top bar — Close · title · AirPlay/PiP pill (tvOS: title only; Back closes and the pill
+    /// doesn't exist there).
     @ViewBuilder
     private func topBar(_ m: PlayerMetrics, topInset: CGFloat, dragging: Bool) -> some View {
         HStack(spacing: m.topBarGap) {
@@ -709,29 +709,23 @@ struct PlayerControlsView: View {
         }
     }
 
-    /// Control row — chips on the track's left end (tvOS keeps Close leading, see the
-    /// header note). NO `GlassEffectContainer`: the container renders member glass in its
-    /// own layer and reads markedly glassier than the standalone top-bar buttons (and on
-    /// tvOS a focused chip's lift left the container-drawn capsule behind as a ghost).
+    /// Control row — chips above the track's trailing end, each opening its menu in place. NO
+    /// `GlassEffectContainer`: the container renders member glass in its own layer and reads
+    /// markedly glassier than the standalone top-bar buttons (and on tvOS a focused chip's lift
+    /// left the container-drawn capsule behind as a ghost).
     @ViewBuilder
     private func chipRow(_ m: PlayerMetrics) -> some View {
         HStack(spacing: m.chipRowGap) {
-            #if os(tvOS)
-            PlayerRoundButton(systemImage: "chevron.down", size: m.closeSize, iconScale: 0.46,
-                              accessibilityLabel: "Close") { onDismiss() }
-            chips(m)
-            #else
-            chips(m)
-            #endif
             Spacer(minLength: 0)
+            chips(m)
         }
         .padding(.horizontal, m.padX)
-        .padding(.bottom, m.controlRowBottom)
+        .padding(.bottom, m.chipsBottom)
         #if os(tvOS)
-        // Focus moving DOWN from the full-width scrubber lands on the chip nearest the
+        // Focus moving UP from the full-width scrubber lands on the chip nearest the
         // playhead dot — where the user is already looking — not the engine's geometric
-        // pick (the screen-center speed chip). The section makes the row one focus target;
-        // `userInitiated` priority makes the preference win user-driven entry too.
+        // pick. The section makes the row one focus target; `userInitiated` priority makes
+        // the preference win user-driven entry too.
         .focusSection()
         .defaultFocus($chipFocus, playheadChip, priority: .userInitiated)
         // A chip gaining/losing focus is HUD navigation — re-arm the auto-hide (these moves
@@ -761,7 +755,7 @@ struct PlayerControlsView: View {
 
     #if os(tvOS)
     /// The chip whose center sits nearest the playhead dot — the `defaultFocus`
-    /// target when focus moves down from the scrubber. Falls back to the speed chip
+    /// target when focus moves up from the scrubber. Falls back to the speed chip
     /// (always present) before geometry lands.
     private var playheadChip: PlayerTrackMenuKind {
         let progress = vm.virtualFraction
