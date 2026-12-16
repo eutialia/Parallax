@@ -27,10 +27,15 @@ import ParallaxFeatures
 ///
 /// Controls auto-hide after 3s of inactivity on iOS (suspended while a menu is open
 /// or playback is paused); tap anywhere to toggle — instantly, every tap. Double-tap the
-/// outer thirds to skip ±10s: the `PlayerSeekFlash` dome is the affordance and the shared
-/// `PlayerScrubBar` rides its bottom, and the pair's second tap HIDES the chrome so the
-/// HUD never conflicts with them — see `PlayerTouchChrome.tap`. tvOS visibility is
-/// `PlayerRemoteControls`' (this view is mounted only in `.fullHUD`).
+/// outer thirds to skip ±10s: the `PlayerSeekFlash` dome is the affordance and the bar
+/// rides its bottom alone, and the pair's second tap HIDES the chrome so the HUD never
+/// conflicts with them — see `PlayerTouchChrome.tap`. tvOS visibility is
+/// `PlayerRemoteControls`': this view is mounted while the HUD is up or the floor's lone bar
+/// shows, and only the bar shows for the latter.
+///
+/// One bar serves every scrub: a finger, a double-tap, a swipe or a click step. While one
+/// runs, the bar is the only thing that shows or takes input; everything else fades as one
+/// group and stays mounted, so the tvOS focus engine keeps its map.
 ///
 /// On iOS the chrome is mounted from `.loading` onward — the player is operable while
 /// the stream resolves/buffers (Close, tap-to-toggle, track chips as their lists
@@ -76,13 +81,24 @@ struct PlayerControlsView: View {
     #endif
 
     #if os(tvOS)
-    /// tvOS visibility is the reducer's: this view is mounted only while the chrome is up.
-    private var controlsVisible: Bool { true }
+    /// tvOS visibility is the reducer's: the HUD is up, or this view is mounted for the floor's
+    /// lone bar alone.
+    private var controlsVisible: Bool { controls.state.chromeUp }
     /// The remote's scrubs are the reducer's `swipeScrub`; no finger ever holds this bar.
     private var dragScrubbing: Bool { false }
+    /// Everything but the bar shows and takes input.
+    private var restVisible: Bool { controls.state.chromeUp && !controls.barOwnsScreen }
+    /// The bar shows: with the HUD, and on the floor while it scrubs or lands.
+    private var barVisible: Bool { controls.state.chromeUp || controls.showsFloorScrubBar }
+    /// The bar is being scrubbed: it takes its line playhead and its bubble.
+    private var barScrubbing: Bool { !controls.state.chromeUp || controls.barOwnsScreen }
     #else
     private var controlsVisible: Bool { controls.visible }
     private var dragScrubbing: Bool { controls.dragScrubbing }
+    private var restVisible: Bool { controls.visible && !controls.dragScrubbing }
+    /// The double-tap burst draws the bar alone over the hidden chrome.
+    private var barVisible: Bool { controls.visible || controls.shownBurst != nil }
+    private var barScrubbing: Bool { controls.dragScrubbing || (!controls.visible && controls.shownBurst != nil) }
     #endif
     private var interaction: PlayerHUDInteraction { controls.interaction }
     private var debugSheet: Binding<Bool> {
@@ -164,19 +180,25 @@ struct PlayerControlsView: View {
     /// Directional reveal offset for a chrome section (see `PlayerMetrics.hudSlide`):
     /// the section parks at `distance` while hidden and rides the same retargetable
     /// 0.15s curve as the fade, so a mid-animation tap reverses position and opacity
-    /// together. Zero under Reduce Motion (crossfade only) — and always zero on
-    /// tvOS, where `controlsVisible` is pinned true and the reducer owns visibility.
-    private func revealOffset(_ distance: CGFloat) -> CGFloat {
-        (controlsVisible || reduceMotion) ? 0 : distance
+    /// together. Zero under Reduce Motion (crossfade only) and on tvOS, where the reducer
+    /// owns visibility and the view mounts with it.
+    private func revealOffset(_ distance: CGFloat, visible: Bool) -> CGFloat {
+        #if os(tvOS)
+        0
+        #else
+        (visible || reduceMotion) ? 0 : distance
+        #endif
     }
 
     var body: some View {
         ZStack {
             #if os(tvOS)
-            Color.clear
-                .contentShape(.rect)
-                .onTapGesture { controls.closeAll() }
-                .ignoresSafeArea()
+            if restVisible {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { controls.closeAll() }
+                    .ignoresSafeArea()
+            }
             #else
             // Tap surface: ONE single-tap recognizer, zero recognition delay — every
             // tap-up toggles the chrome the instant it lands, so a lone edge tap flicks
@@ -193,11 +215,10 @@ struct PlayerControlsView: View {
                                 .onEnded { value in controls.tap(at: value.location, in: geo.size) }
                         )
                     // Hidden the moment playback drops out (track switch → loading
-                    // scrim) instead of lingering its 0.9s tail over the new scrim. The
-                    // scrub bar that rides this dome is a SIBLING (`seekScrubBar` below) so
-                    // it can sit in the safe area at the HUD scrubber's exact spot — this
-                    // full-bleed layer is the dome only, gated in lockstep with the bar
-                    // (`shownBurst`) so the two always show and hide together.
+                    // scrim) instead of lingering its 0.9s tail over the new scrim. The bar
+                    // that rides this dome is the HUD's own, at its own spot in the safe area;
+                    // this full-bleed layer is the dome only, gated on the same `shownBurst`
+                    // so the two always show and hide together.
                     if let flash = controls.shownBurst {
                         PlayerSeekFlash(
                             direction: flash.direction, label: flash.label,
@@ -217,26 +238,11 @@ struct PlayerControlsView: View {
             .ignoresSafeArea()
             #endif
 
-            // Always mounted, opacity-driven: a tap mid-fade RETARGETS the running
-            // animation from its current value, so show/hide reverses instantly.
+            // Always mounted, opacity-driven per section: a tap mid-fade RETARGETS the
+            // running animation from its current value, so show/hide reverses instantly.
             // The old structural `if` + transition re-inserted the subtree and
             // replayed the whole curve on every quick second tap.
             chromeLayer
-                .opacity(controlsVisible ? 1 : 0)
-                .allowsHitTesting(controlsVisible)
-
-            #if !os(tvOS)
-            // The scrub bar riding the double-tap dome — the SAME `PlayerProgressBar(.scrub)`
-            // the tvOS seek shows. A safe-area SIBLING (not inside the full-bleed dome
-            // layer), so it pins to the HUD scrubber's EXACT height/width via the shared
-            // `scrubberInsetX`/`scrubberBottom`. Faded on the dome's own envelope so it
-            // shows/hides WITH the scrim. Never with the chrome (`shownBurst`): the full-HUD
-            // scrubber sits at the IDENTICAL rect.
-            if let flash = controls.shownBurst {
-                seekScrubBar(flash)
-                    .latchedSides(hudInsets)
-            }
-            #endif
         }
         .animation(.chromeToggle, value: controlsVisible)
         .animation(.playerStateCrossfade, value: dragScrubbing)
@@ -266,12 +272,13 @@ struct PlayerControlsView: View {
         ZStack {
             // While a finger scrubs, the gradient scrim gives way to the uniform dim
             // of tvOS swipe-scrub so the lone bar reads clearly over the paused frame.
+            // tvOS dims the picture itself (`PlayerRemoteControls.dimsVideo`).
             if dragScrubbing {
                 Color.black.opacity(0.5)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             } else {
-                scrim
+                scrim.opacity(restVisible ? 1 : 0)
             }
             Group {
                 #if os(tvOS)
@@ -334,8 +341,11 @@ struct PlayerControlsView: View {
                                 : .spring(duration: 0.35, bounce: 0.15), value: openMenu)
         #if os(tvOS)
         // The raw input adapter that held focus on the floor is unmounted when the HUD
-        // appears; claim focus for the scrubber rather than letting the engine pick.
+        // appears; claim focus for the scrubber rather than letting the engine pick. The view
+        // may already be mounted for the floor's lone bar, where nothing in it takes focus,
+        // so the HUD coming up claims it too.
         .defaultFocus($scrubberFocused, true)
+        .onChange(of: controls.state.chromeUp) { _, up in if up { scrubberFocused = true } }
         #endif
     }
 
@@ -526,77 +536,95 @@ struct PlayerControlsView: View {
 
     @ViewBuilder
     private func bigControls(_ m: PlayerMetrics, topInset: CGFloat = 0, dragging: Bool = false) -> some View {
-        // Everything but the progress row vanishes while a finger drag-scrubs, leaving
-        // the lone bar over the dim — the same collapse as tvOS swipe-scrub.
-        if !dragScrubbing {
-            Group {
-                topBar(m, topInset: topInset, dragging: dragging)
+        // Everything but the bar fades while it is scrubbed, leaving the lone bar over the dim.
+        Group {
+            topBar(m, topInset: topInset, dragging: dragging)
 
-                // Centre transport — always mounted, visibility via opacity/disable (never
-                // an `if` on existence). The prev/next pair is gated by the STABLE
-                // `supportsListNavigation`, so removing a just-pressed, focused button
-                // mid-flight can't corrupt the tvOS focus engine (the untracked-press
-                // assert); disabling a still-mounted button is safe.
-                FoldClearingCenter(footprint: m.transportFootprint) {
-                    transportCluster(m)
-                        #if os(tvOS)
-                        // Sized to the cluster ITSELF, before the full-bleed centering frame:
-                        // the focus engine picks the nearest focusable along a straight line, so
-                        // a screen-spanning section would distort up/down travel between the
-                        // scrubber, chips, and this cluster. One stable unit also stops the
-                        // engine dropping focus to the scrubber when the glyph re-renders.
-                        .focusSection()
-                        #endif
-                }
-                .opacity(showsCenterTransport ? 1 : 0)
-                .disabled(!showsCenterTransport)
-                .allowsHitTesting(showsCenterTransport)
-                .animation(.playerStateCrossfade, value: showsCenterTransport)
-
-                chipRow(m)
+            // Centre transport — always mounted, visibility via opacity/disable (never
+            // an `if` on existence). The prev/next pair is gated by the STABLE
+            // `supportsListNavigation`, so removing a just-pressed, focused button
+            // mid-flight can't corrupt the tvOS focus engine (the untracked-press
+            // assert); disabling a still-mounted button is safe.
+            FoldClearingCenter(footprint: m.transportFootprint) {
+                transportCluster(m)
+                    #if os(tvOS)
+                    // Sized to the cluster ITSELF, before the full-bleed centering frame:
+                    // the focus engine picks the nearest focusable along a straight line, so
+                    // a screen-spanning section would distort up/down travel between the
+                    // scrubber, chips, and this cluster. One stable unit also stops the
+                    // engine dropping focus to the scrubber when the glyph re-renders.
+                    .focusSection()
+                    #endif
             }
-            .transition(.opacity)
-        }
+            .opacity(showsCenterTransport ? 1 : 0)
+            .disabled(!showsCenterTransport)
+            .allowsHitTesting(showsCenterTransport)
+            .animation(.playerStateCrossfade, value: showsCenterTransport)
 
-        // Progress — anchored bottom; persists through the drag-scrub collapse. Placement
-        // is the shared `scrubberInsetX`/`scrubberBottom` (== `padX`/`progressBottom` on
-        // big screens) so the double-tap seek bar can pin to this exact spot.
-        scrubber(m)
-            .padding(.horizontal, m.scrubberInsetX)
-            .padding(.bottom, m.scrubberBottom)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .offset(y: revealOffset(m.hudSlide))
+            chipRow(m)
+        }
+        .modifier(RestOfTheControls(visible: restVisible))
+
+        bar(m)
     }
 
     @ViewBuilder
     private func phoneControls(topInset: CGFloat, dragging: Bool) -> some View {
         let m = PlayerMetrics.phone
-        // Same drag-scrub collapse as the big layout: only the progress row survives.
-        if !dragScrubbing {
-            Group {
-                topBar(m, topInset: topInset, dragging: dragging)
+        // Same collapse as the big layout: only the bar survives a scrub.
+        Group {
+            topBar(m, topInset: topInset, dragging: dragging)
 
-                // Centre transport — iPhone mounts it conditionally (no focus engine to
-                // strand), so it pops in/out with `showsCenterTransport` rather than the
-                // big layout's opacity fade.
-                if showsCenterTransport {
-                    FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
-                }
-
-                chipRow(m)
+            // Centre transport — iPhone mounts it conditionally (no focus engine to
+            // strand), so it pops in/out with `showsCenterTransport` rather than the
+            // big layout's opacity fade.
+            if showsCenterTransport {
+                FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
             }
-            .transition(.opacity)
-        }
 
-        // Progress — persists through the drag-scrub collapse. Placement is the shared
-        // `scrubberInsetX`/`scrubberBottom` (== the phone statics) so the double-tap seek
-        // bar can pin to this exact spot.
+            chipRow(m)
+        }
+        .modifier(RestOfTheControls(visible: restVisible))
+
+        bar(m)
+    }
+
+    /// The one bar, anchored bottom at `scrubberInsetX`/`scrubberBottom`. It survives every
+    /// scrub's collapse, and shows alone for one that starts with the controls hidden: the
+    /// double-tap burst on touch, which fades it on the dome's own envelope, and the floor's
+    /// swipe and click steps on tvOS.
+    @ViewBuilder
+    private func bar(_ m: PlayerMetrics) -> some View {
+        #if os(tvOS)
         scrubber(m)
             .padding(.horizontal, m.scrubberInsetX)
             .padding(.bottom, m.scrubberBottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .offset(y: revealOffset(m.hudSlide))
+            .opacity(barVisible ? 1 : 0)
+        #else
+        let burst = controlsVisible ? nil : controls.shownBurst
+        // Ticks only while a burst fades the bar; paused, it re-renders only on a change.
+        TimelineView(.animation(paused: reduceMotion || burst == nil)) { context in
+            scrubber(m)
+                .padding(.horizontal, m.scrubberInsetX)
+                .padding(.bottom, m.scrubberBottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .opacity(barOpacity(burst: burst, at: context.date))
+        }
+        .allowsHitTesting(controlsVisible)
+        .offset(y: revealOffset(m.hudSlide, visible: barVisible))
+        #endif
     }
+
+    #if !os(tvOS)
+    private func barOpacity(burst: PlayerSeekBurst?, at date: Date) -> Double {
+        if controlsVisible { return 1 }
+        guard let burst else { return 0 }
+        return reduceMotion ? 1 : PlayerSeekFlash.envelope(
+            sinceBurstStart: date.timeIntervalSince(burst.burstStart),
+            sinceLastTap: date.timeIntervalSince(burst.lastTap))
+    }
+    #endif
 
     // MARK: - Shared HUD builders
 
@@ -631,7 +659,7 @@ struct PlayerControlsView: View {
         // tvOS keeps the plain safe-area path (no status bar): `dragging` false, `topInset` 0.
         .padding(.top, m.topBarTop + (dragging ? 0 : topInset))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .offset(y: revealOffset(-m.hudSlide))
+        .offset(y: revealOffset(-m.hudSlide, visible: controlsVisible))
         #if !os(tvOS)
         .ignoresSafeArea(edges: dragging ? [] : .top)
         #endif
@@ -734,7 +762,7 @@ struct PlayerControlsView: View {
         .onChange(of: chipFocus) { _, _ in controls.noteActivity() }
         #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .offset(y: revealOffset(m.hudSlide))
+        .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
     }
 
     // MARK: - Chips (shared)
@@ -834,10 +862,14 @@ struct PlayerControlsView: View {
             controls.send(.select)
         } label: {
             PlayerProgressBar(vm: vm, metrics: m,
-                              mode: scrubberFocused ? .focused : .normal,
-                              showsBubble: controls.showsHUDScrubBubble)
+                              mode: barScrubbing ? .scrub : scrubberFocused ? .focused : .normal,
+                              playhead: .line,
+                              showsBubble: controls.showsHUDScrubBubble || controls.showsFloorScrubBubble,
+                              scrubDigitRoll: PlayerProgressBar.stepSpring)
         }
         .buttonStyle(TVQuietButtonStyle(pressedOpacity: 0.9))
+        // On the floor the raw remote adapter owns every press; the bar takes no focus there.
+        .disabled(!controls.state.chromeUp)
         // A VoiceOver user landing on the focusable bar otherwise hears no position; announce it.
         .accessibilityLabel("Playback position")
         .accessibilityValue(Text(positionValue))
@@ -846,7 +878,7 @@ struct PlayerControlsView: View {
         // this frame plus the displayed fraction.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { scrubberFrame = $0 }
         .animation(.easeOut(duration: 0.15), value: scrubberFocused)
-        .animation(.playerStateCrossfade, value: controls.showsHUDScrubBubble)
+        .animation(.playerStateCrossfade, value: controls.showsHUDScrubBubble || controls.showsFloorScrubBubble)
         .animation(positionAnimation, value: vm.virtualFraction)
         .onMoveCommand { direction in
             switch direction {
@@ -868,16 +900,24 @@ struct PlayerControlsView: View {
         // The drag's preview (`vm.beginPreview`) splits the head in two for its length: the
         // pill stays on the frame the entry pause is holding and a ghost of it rides the finger,
         // so the played fill never claims a position the video isn't at.
+        // The burst's steps glide the head and roll the bubble's digits; a finger pins it 1:1.
+        let bursting = barScrubbing && !dragScrubbing
         PlayerProgressBar(
             vm: vm, metrics: m,
-            mode: dragScrubbing ? .scrub : .normal, playhead: .line, showsBubble: dragScrubbing,
+            mode: barScrubbing ? .scrub : .normal, playhead: .line, showsBubble: barScrubbing,
+            scrubDigitRoll: bursting ? PlayerProgressBar.stepSpring : nil,
             // The ambient `.animation(value: dragScrubbing)` covers the entry flip
             // symmetrically with the release; a grab-side "missing" morph on device was a
             // Debug-build frame drop (the chrome collapse lands on the same frame), not an
             // API asymmetry — don't wrap this in withAnimation again.
             onScrubChanged: { controls.scrubDragged(to: $0) },
-            onScrubEnded: { controls.scrubEnded(at: $0) }
+            onScrubEnded: { controls.scrubEnded(at: $0) },
+            // A burst's bar takes no touch, and the dome's ticks would re-declare the zone
+            // every frame.
+            reportsPullExclusion: controlsVisible
         )
+        .animation(bursting ? PlayerProgressBar.stepSpring : nil, value: vm.virtualFraction)
+        .animation(.playerStateCrossfade, value: barScrubbing)
         .onAppear { vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * displayScale)) }
         .onChange(of: displayScale) { _, scale in
             vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * scale))
@@ -893,31 +933,6 @@ struct PlayerControlsView: View {
         }
         #endif
     }
-
-    // MARK: - Double-tap seek (touch platforms)
-
-    #if !os(tvOS)
-    /// The scrub bar riding the double-tap dome. Mounted in the body's safe-area context
-    /// (a SIBLING of the controls, NOT inside the full-bleed dome), so `PlayerScrubBar`'s
-    /// shared `scrubberInsetX`/`scrubberBottom` resolve to the HUD scrubber's exact screen
-    /// spot — same height, same width. The bar opacity rides the dome's own
-    /// `PlayerSeekFlash.envelope` (keyed off the burst clock) so the two fade as one.
-    @ViewBuilder
-    private func seekScrubBar(_ flash: PlayerSeekBurst) -> some View {
-        // iPad metrics ride `hudPhysicalMax` (the physical-bounds probe, populated
-        // `initial: true` on appear — always > 0 by the time a seek can run); `PlayerScrubBar`
-        // self-pins to the safe-area bottom, so no GeometryReader is needed here.
-        let m = isPad ? PlayerMetrics(width: hudPhysicalMax) : .phone
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let fade = reduceMotion ? 1.0 : PlayerSeekFlash.envelope(
-                sinceBurstStart: context.date.timeIntervalSince(flash.burstStart),
-                sinceLastTap: context.date.timeIntervalSince(flash.lastTap))
-            PlayerScrubBar(metrics: m, vm: vm)
-                .opacity(fade)
-        }
-        .allowsHitTesting(false)
-    }
-    #endif
 
     // MARK: - Track menus
 
@@ -1003,6 +1018,21 @@ private struct TrackPresentation<MenuContent: View>: ViewModifier {
             get: { isPresented && (hSize == .regular) == whenRegular },
             set: { isPresented = $0 }
         )
+    }
+}
+
+/// Everything in the controls but the bar: it fades as one group, and while hidden takes no
+/// touch, and on tvOS no focus, while staying mounted so the focus engine keeps its map.
+private struct RestOfTheControls: ViewModifier {
+    let visible: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            #if os(tvOS)
+            .disabled(!visible)
+            #endif
     }
 }
 

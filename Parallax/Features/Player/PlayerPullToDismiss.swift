@@ -202,33 +202,31 @@ private struct PullExclusionReporter: ViewModifier {
     /// shape (the scrub bar's `BottomExtendedRectangle`) so the exclusion covers
     /// exactly what the finger can grab, not just what's drawn.
     let extendingBottom: CGFloat
-    /// False for a bar nothing can touch (`allowsHitTesting(false)`) — skips tracking
-    /// entirely rather than just reporting an empty zone. Load-bearing beyond the no-op:
-    /// `PlayerScrubBar`'s dome-riding readout rides `PlayerControlsView.seekScrubBar`'s
-    /// `TimelineView(.animation)`, which re-renders this subtree on every seek-flash tick.
-    /// Left tracking, `onGeometryChange`'s `action` re-sets `zone` (even to the SAME value)
-    /// and `.preference` re-declares on every one of those ticks — several landing inside a
-    /// single SwiftUI commit trips "Bound preference PullExclusionZonesKey tried to update
-    /// multiple times per frame". Gating the whole geometry/preference chain out here (not
-    /// just narrowing what it reports) is what stops the tick-driven redeclaration.
+    /// False for a bar nothing can touch (`allowsHitTesting(false)`): it reports no zone and
+    /// stops tracking its frame. Load-bearing beyond the no-op: the bar riding a double-tap dome
+    /// sits in `PlayerControlsView.bar`'s `TimelineView(.animation)`, which re-renders this
+    /// subtree on every seek-flash tick. Left tracking, `onGeometryChange`'s `action` re-set
+    /// `zone` on those ticks, and several landing inside a single SwiftUI commit tripped "Bound
+    /// preference PullExclusionZonesKey tried to update multiple times per frame". Inactive, the
+    /// tracked value is a constant, so the action cannot fire.
+    ///
+    /// One chain for both states, never an `if`: a branch here gave the scrub track a new
+    /// identity every time the controls showed or hid, and inside that animated change SwiftUI
+    /// crossfaded two copies of the track.
     var active: Bool = true
     @State private var zone: CGRect = .null
 
     func body(content: Content) -> some View {
-        if active {
-            content
-                .onGeometryChange(for: CGRect.self) {
-                    $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace))
-                } action: { frame in
-                    zone = CGRect(
-                        x: frame.minX, y: frame.minY,
-                        width: frame.width, height: frame.height + extendingBottom
-                    )
-                }
-                .preference(key: PullExclusionZonesKey.self, value: zone.isNull ? [] : [zone])
-        } else {
-            content
-        }
+        content
+            .onGeometryChange(for: CGRect.self) {
+                active ? $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace)) : .null
+            } action: { frame in
+                zone = frame.isNull ? .null : CGRect(
+                    x: frame.minX, y: frame.minY,
+                    width: frame.width, height: frame.height + extendingBottom
+                )
+            }
+            .preference(key: PullExclusionZonesKey.self, value: zone.isNull ? [] : [zone])
     }
 }
 

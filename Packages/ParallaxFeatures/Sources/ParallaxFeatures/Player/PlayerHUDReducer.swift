@@ -53,6 +53,12 @@ nonisolated enum PlayerEffect: Equatable, Sendable {
     case exit
 }
 
+extension PlayerEffect {
+    var isPreview: Bool {
+        if case .preview = self { true } else { false }
+    }
+}
+
 nonisolated struct ReduceContext: Equatable, Sendable {
     /// The fraction the bar is showing — the model's virtual position: a live preview's target
     /// while one is up, otherwise the published clock. Every step and swipe accumulates on it.
@@ -180,7 +186,7 @@ extension PlayerHUDState {
     }
 
     /// The floor's transient scrub surfaces — the ones that dim the video under the lone bar.
-    nonisolated public var dimsVideo: Bool {
+    nonisolated var dimsVideo: Bool {
         switch self { case .swipeScrub(chrome: false), .clickSeek: true; default: false }
     }
 

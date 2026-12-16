@@ -11,8 +11,7 @@ import ParallaxFeatures
 /// infinite march) while only the ripple re-blooms per tap; the fade-out runs
 /// `PlayerSeekFlash.duration` after the last tap, when the owner clears the state.
 ///
-/// The shared `PlayerScrubBar` riding the bottom during a double-tap burst is a SIBLING
-/// (owned by `PlayerControlsView`, pinned to the HUD scrubber's exact spot), faded on
+/// The HUD's bar rides the bottom alone during a double-tap burst, at its own spot, faded on
 /// this dome's `envelope` — exposed `static` — so the two show and hide together.
 ///
 /// App target only: pure SwiftUI, no platform conditionals (the double-tap gesture
@@ -152,9 +151,9 @@ struct PlayerSeekFlash: View {
 
     /// Dome + content visibility: rise once at the burst's start, hold while taps
     /// keep landing, fall in the tail after the LAST tap — so a repeat tap extends
-    /// the flash instead of blinking it back to frame zero. `static` so the shared
-    /// `PlayerScrubBar` riding the bottom can fade on the IDENTICAL curve (it shows and
-    /// hides WITH this dome — see `PlayerControlsView`'s seek-bar overlay).
+    /// the flash instead of blinking it back to frame zero. `static` so the bar riding the
+    /// bottom can fade on the IDENTICAL curve (it shows and hides WITH this dome — see
+    /// `PlayerControlsView.bar`).
     static func envelope(sinceBurstStart: TimeInterval, sinceLastTap: TimeInterval) -> Double {
         let rise = min(sinceBurstStart / (0.15 * duration), 1)
         let fallStart = 0.6 * duration

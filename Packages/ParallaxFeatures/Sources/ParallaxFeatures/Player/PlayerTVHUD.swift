@@ -12,12 +12,16 @@ struct PlayerTVHUD: Equatable, Sendable {
             guard !state.chromeUp else { return }
             interaction = PlayerHUDInteraction()
             scrubberFocused = false
+            scrubbingBar = false
         }
     }
     var interaction = PlayerHUDInteraction()
     /// The full HUD's scrubber holds focus, as the controls report it. Gates window-level pans
     /// into analog scrub; on any other focused control a swipe stays with the focus engine.
     var scrubberFocused = false
+    /// A swipe or a step on the bar is under way, from its first preview until its seek lands,
+    /// the preview is cancelled, or the HUD folds. The bar owns the screen meanwhile.
+    private(set) var scrubbingBar = false
     /// The first accepted command has landed. The initial-load chrome (the full HUD over the
     /// loading scrim) hands off to the clean floor exactly once; later loading dips keep
     /// whatever HUD state the user is in, so an open menu survives a track-switch re-buffer.
@@ -100,12 +104,22 @@ struct PlayerTVHUD: Equatable, Sendable {
         case .keep: []
         }
         state = next
+        if effects.contains(.cancelPreview) {
+            scrubbingBar = false
+        } else if effects.contains(where: \.isPreview) {
+            scrubbingBar = true
+        }
         let batch: [PlayerTVHUDEffect] = effects.isEmpty ? [] : [.player(effects)]
         // A preview outside an analog scrub is a click step: (re)arm the one debounced commit.
         let clickSteps: [PlayerTVHUDEffect] = next.isAnalogScrub ? [] : effects.compactMap {
             if case .preview(let target) = $0 { .scheduleClickSeek(progress: target) } else { nil }
         }
         return pending + batch + clickSteps + [.restartIdleTimer]
+    }
+
+    /// The seek a scrub on the HUD's bar made has landed, or its preview was dropped.
+    mutating func seekSettled() {
+        scrubbingBar = false
     }
 
     /// Whether a window-level pan reaches `send`. On the floor's states every pan does. Under the

@@ -246,7 +246,7 @@ struct PlayerRemoteControlsScenarios {
 
         controls.pan(.swipeHorizontal(deltaProgress: 0.25))
 
-        #expect(controls.state.dimsVideo)
+        #expect(controls.dimsVideo)
         #expect(!controls.state.chromeUp)
         #expect(controls.showsFloorScrubBar)
         #expect(!controls.animatesDiscreteStep)
@@ -322,7 +322,7 @@ struct PlayerRemoteControlsScenarios {
         let (world, _, controls) = try await openOnTheFloor(at: .seconds(10))
         controls.send(.click(.right))
         controls.send(.click(.right))
-        #expect(controls.state.dimsVideo)
+        #expect(controls.dimsVideo)
 
         controls.send(.menu)
 
@@ -362,10 +362,11 @@ struct PlayerRemoteControlsScenarios {
         world.clock.advance(by: SeekCommitCoalescer.interval)
         try await world.until { self.seeks(world) == ["seek(20.0)"] }
         try await world.clock.waitForSleep(dueIn: clickIdle - SeekCommitCoalescer.interval)
-        #expect(controls.state.dimsVideo)
+        #expect(controls.dimsVideo)
         world.clock.advance(by: clickIdle - SeekCommitCoalescer.interval)
 
         try await world.until { controls.state == .floor }
+        #expect(!controls.dimsVideo)
         #expect(controls.showsFloorScrubBar)
     }
 
@@ -382,7 +383,6 @@ struct PlayerRemoteControlsScenarios {
         controls.pan(.swipeHorizontal(deltaProgress: 0.25))
 
         #expect(controls.state.chromeUp)
-        #expect(!controls.state.dimsVideo)
         #expect(!controls.showsFloorScrubBar)
         #expect(!controls.animatesDiscreteStep)
         controls.pan(.swipeVertical)
@@ -424,6 +424,7 @@ struct PlayerRemoteControlsScenarios {
         controls.back()
 
         #expect(controls.state == .floor)
+        #expect(!controls.dimsVideo)
         try await world.until { self.seeks(world) == ["seek(0.0)"] }
     }
 
@@ -675,7 +676,36 @@ struct PlayerRemoteControlsScenarios {
     @Test("moving up out of the open shelf closes it", .disabled("Pending"))
     func moveUpClosesTheShelf() async throws {}
 
-    @Test("while the HUD's scrubber previews a swipe or a click step, everything but the bar hides and takes no focus and the picture dims, and the HUD returns when the seek lands or is cancelled",
-          .disabled("Pending"))
-    func hudScrubLeavesTheBarAlone() async throws {}
+    @Test("while the HUD's scrubber previews a swipe or a click step, everything but the bar hides and takes no focus and the picture dims, and the HUD returns when the seek lands or is cancelled")
+    func hudScrubLeavesTheBarAlone() async throws {
+        let (world, player, controls) = try await openPlaying()
+        controls.scrubberFocusChanged(true)
+        #expect(!controls.barOwnsScreen)
+        #expect(!controls.dimsVideo)
+
+        controls.pan(.swipeHorizontal(deltaProgress: 0.1))
+        #expect(controls.barOwnsScreen)
+        #expect(controls.dimsVideo)
+        controls.send(.select)
+        try await world.until { player.flight == nil }
+        #expect(!controls.barOwnsScreen)
+        #expect(!controls.dimsVideo)
+        #expect(controls.state == .fullHUD)
+
+        controls.step(.right)
+        #expect(controls.barOwnsScreen)
+        #expect(controls.dimsVideo)
+        try await world.clock.waitForSleep(dueIn: SeekCommitCoalescer.interval)
+        world.clock.advance(by: SeekCommitCoalescer.interval)
+        try await world.until { player.flight == nil }
+        #expect(!controls.barOwnsScreen)
+
+        controls.pan(.swipeHorizontal(deltaProgress: 0.1))
+        #expect(controls.barOwnsScreen)
+        controls.back()
+        #expect(!controls.barOwnsScreen)
+        #expect(!controls.dimsVideo)
+        #expect(controls.state == .fullHUD)
+        await world.closePlayer()
+    }
 }
