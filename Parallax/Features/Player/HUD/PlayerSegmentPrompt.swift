@@ -93,16 +93,13 @@ struct PlayerSegmentPrompt: View {
         #endif
     }
 
-    // MARK: Placement — pinned just above the scrubber's remaining-time label.
+    // MARK: Placement — pinned above the chips' row.
 
     private func trailingInset(_ m: PlayerMetrics) -> CGFloat {
         m.padX
     }
     private func bottomInset(_ m: PlayerMetrics) -> CGFloat {
-        switch m.deviceClass {
-        case .phone: PlayerMetrics.phoneProgressBottom + 58
-        case .pad, .tv: m.progressBottom + 84 * m.u
-        }
+        m.segmentPromptBottom
     }
 }
 

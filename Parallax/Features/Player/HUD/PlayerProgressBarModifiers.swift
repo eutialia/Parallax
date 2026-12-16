@@ -30,15 +30,15 @@ struct ClampedBubblePosition: ViewModifier {
     }
 }
 
-/// The scrub bar's hit region: the row's rect grown UPWARD only. Out-of-bounds
+/// The scrub bar's hit region: the row's rect grown DOWNWARD only, over the times. Out-of-bounds
 /// hits are delivered because no ancestor in the bar's chain clips — adding a
 /// `.clipped()`/`.clipShape` anywhere above the scrubber would silently kill
 /// the extra grab zone.
-struct TopExtendedRectangle: Shape {
-    var topExtension: CGFloat
+struct BottomExtendedRectangle: Shape {
+    var bottomExtension: CGFloat
     func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY - topExtension,
-                    width: rect.width, height: rect.height + topExtension))
+        Path(CGRect(x: rect.minX, y: rect.minY,
+                    width: rect.width, height: rect.height + bottomExtension))
     }
 }
 

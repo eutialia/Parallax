@@ -198,10 +198,10 @@ private struct PullExclusionZonesKey: PreferenceKey {
 }
 
 private struct PullExclusionReporter: ViewModifier {
-    /// Extra reach above the layout frame, matching the view's extended hit
-    /// shape (the scrub bar's `TopExtendedRectangle`) so the exclusion covers
+    /// Extra reach below the layout frame, matching the view's extended hit
+    /// shape (the scrub bar's `BottomExtendedRectangle`) so the exclusion covers
     /// exactly what the finger can grab, not just what's drawn.
-    let extendingTop: CGFloat
+    let extendingBottom: CGFloat
     /// False for a bar nothing can touch (`allowsHitTesting(false)`) — skips tracking
     /// entirely rather than just reporting an empty zone. Load-bearing beyond the no-op:
     /// `PlayerScrubBar`'s dome-riding readout rides `PlayerControlsView.seekScrubBar`'s
@@ -221,8 +221,8 @@ private struct PullExclusionReporter: ViewModifier {
                     $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace))
                 } action: { frame in
                     zone = CGRect(
-                        x: frame.minX, y: frame.minY - extendingTop,
-                        width: frame.width, height: frame.height + extendingTop
+                        x: frame.minX, y: frame.minY,
+                        width: frame.width, height: frame.height + extendingBottom
                     )
                 }
                 .preference(key: PullExclusionZonesKey.self, value: zone.isNull ? [] : [zone])
@@ -247,8 +247,8 @@ extension View {
     /// Mark this view's touch target as no-pull territory (see `PlayerPullToDismiss`).
     /// `active: false` for a bar that's `allowsHitTesting(false)` — nothing can start a
     /// drag there, so it has no exclusion to report; see `PullExclusionReporter`.
-    func pullToDismissExclusion(extendingTop: CGFloat = 0, active: Bool = true) -> some View {
-        modifier(PullExclusionReporter(extendingTop: extendingTop, active: active))
+    func pullToDismissExclusion(extendingBottom: CGFloat = 0, active: Bool = true) -> some View {
+        modifier(PullExclusionReporter(extendingBottom: extendingBottom, active: active))
     }
 }
 #endif

@@ -429,7 +429,7 @@ struct PlayerView: View {
                 // Back handling lives INSIDE the controls (one root handler that
                 // closes an open panel before folding).
                 PlayerControlsView(vm: vm, controls: controls,
-                                   positionAnimation: scrubPositionAnimation(controls)) { exitPlayer() }
+                                   positionAnimation: scrubPositionAnimation(controls))
                     .transition(.opacity)
             }
         }

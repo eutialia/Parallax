@@ -90,7 +90,7 @@ struct PlayerRemoteControlsScenarios {
         try await world.until { controls.state == .floor }
     }
 
-    @Test("Back closes an open menu first, then folds the HUD to the floor")
+    @Test("Back closes an open menu first, then folds the HUD to the floor, then closes the player")
     func backPeelsOneLayer() async throws {
         let (world, _, controls) = try await openPlaying()
         controls.open(.speed)
@@ -101,7 +101,9 @@ struct PlayerRemoteControlsScenarios {
 
         controls.back()
         #expect(controls.state == .floor)
-        await world.closePlayer()
+
+        controls.back()
+        try await world.until { world.app.playback.request == nil }
     }
 
     @Test("a click on the empty surface under the HUD closes the open menu and the debug sheet, and the HUD folds 4 s later")
