@@ -24,7 +24,7 @@ struct SubtitleSMBScenarios {
 
     @Test("an SMB film's subtitle menu lists each subtitle file named for it, by its language")
     func subtitleFilesAreListedByLanguage() async throws {
-        let (_, player) = try await openHeat(beside: ["Heat.en.srt": Self.line, "Heat.ja.srt": Self.line])
+        let (world, player) = try await openHeat(beside: ["Heat.en.srt": Self.line, "Heat.ja.srt": Self.line])
 
         let english = try #require(TrackDisplay.languageName("en"))
         let japanese = try #require(TrackDisplay.languageName("ja"))
@@ -32,26 +32,29 @@ struct SubtitleSMBScenarios {
         #expect(player.availableSubtitleTracks.map(\.languageCode) == ["en", "ja"])
         #expect(player.availableSubtitleTracks.allSatisfy { $0.isExternal && !$0.isBurnedIn })
         #expect(player.selectedSubtitleTrack == nil)
+        await world.closePlayer()
     }
 
     @Test("an SMB film's subtitle menu lists SRT, ASS and WebVTT files and leaves VobSub out")
     func onlyDrawableFilesAreListed() async throws {
-        let (_, player) = try await openHeat(beside: [
+        let (world, player) = try await openHeat(beside: [
             "Heat.en.srt": Self.line, "Heat.fr.ass": Self.line, "Heat.de.vtt": Self.line,
             "Heat.ja.idx": Self.line, "Heat.ja.sub": Self.line,
         ])
 
         #expect(Set(player.availableSubtitleTracks.map(\.languageCode)) == ["en", "fr", "de"])
+        await world.closePlayer()
     }
 
     @Test("an SMB film's subtitle menu lists no file that isn't named for it")
     func unrelatedFilesAreNotListed() async throws {
-        let (_, player) = try await openHeat(beside: [
+        let (world, player) = try await openHeat(beside: [
             "Heat.en.srt": Self.line, "Ran.mp4": AppWorld.mp4Bytes, "Ran.ja.srt": Self.line,
             "Other.srt": Self.line, "readme.txt": Self.line,
         ])
 
         #expect(player.availableSubtitleTracks.map(\.languageCode) == ["en"])
+        await world.closePlayer()
     }
 
     @Test("picking an SMB subtitle file reads that file off the share and draws it")

@@ -30,7 +30,7 @@ struct FileAudioScenarios {
 
     @Test("each audio row of a bridged film says what its track is made of, and the audio chip shows the playing track's channels")
     func rowsSayWhatTheTrackIsMadeOf() async throws {
-        let (_, player) = try await open()
+        let (world, player) = try await open()
 
         let menu = player.menu(.audio)
         let delivered = menu.rows.filter(\.isEnabled)
@@ -39,6 +39,7 @@ struct FileAudioScenarios {
         let chip = try #require(player.chips.first { $0.menu == .audio })
         #expect(chip.label == "English")
         #expect(chip.detail == "5.1")
+        await world.closePlayer()
     }
 
     @Test("each audio row of a bridged film is named by its language, and a track the file titles Commentary carries that after its language")
@@ -86,12 +87,13 @@ struct FileAudioScenarios {
 
     @Test("when the engine lists another number of audio tracks than the bridge delivered, each row shows as the engine gave it, with no detail")
     func unpairedRowsShowNoDetail() async throws {
-        let (_, player) = try await open(engineFinds: [Self.english])
+        let (world, player) = try await open(engineFinds: [Self.english])
 
         let menu = player.menu(.audio)
         #expect(menu.rows.filter(\.isEnabled).map(\.title) == ["English"])
         #expect(menu.rows.filter(\.isEnabled).map(\.detail) == [nil])
         #expect(menu.rows.filter(\.isEnabled).map(\.badges) == [[]])
         #expect(menu.rows.filter { !$0.isEnabled }.map(\.detail) == ["Not supported · TTA · Mono"])
+        await world.closePlayer()
     }
 }

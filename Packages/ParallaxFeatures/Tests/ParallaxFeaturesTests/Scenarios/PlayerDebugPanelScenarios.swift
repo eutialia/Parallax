@@ -51,7 +51,7 @@ struct PlayerDebugPanelScenarios {
 
     @Test("an MP4 on a share reads as direct, with each stream copied and no bridge section")
     func directFile() async throws {
-        let (_, player) = try await openSMBFilm()
+        let (world, player) = try await openSMBFilm()
 
         let panel = await player.debugPanel()
 
@@ -60,6 +60,7 @@ struct PlayerDebugPanelScenarios {
         #expect(rows("Streams", of: panel) == ["Video: h264, copied", "Audio: aac, copied"])
         #expect(rows("Bridge", of: panel).isEmpty)
         #expect(panel.problems.isEmpty)
+        await world.closePlayer()
     }
 
     @Test("a Matroska film reads as bridged with its container as the reason, and the bridge section counts what AVPlayer fetched")
@@ -87,7 +88,7 @@ struct PlayerDebugPanelScenarios {
                 FakeJellyfinServer.AudioTrack(language: "jpn", title: "Japanese"),
                 FakeJellyfinServer.AudioTrack(language: "eng", title: "English", codec: "dts", channels: 6),
             ])
-        let (_, player) = try await openRan(on: den)
+        let (world, player) = try await openRan(on: den)
 
         let panel = await player.debugPanel()
 
@@ -96,6 +97,7 @@ struct PlayerDebugPanelScenarios {
         #expect(rows("Streams", of: panel) == [
             "Video: h264 · 1920×1080", "Audio 1: Japanese · aac · 2 ch", "Audio 2: English · dts · 6 ch",
         ])
+        await world.closePlayer()
     }
 
     @Test("a transcode says it is still asking until the server's job answers, then names what the job converts and why")
