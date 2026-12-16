@@ -721,17 +721,7 @@ struct PlayerControlsView: View {
                               accessibilityLabel: "Close") { onDismiss() }
             chips(m)
             #else
-            // Labeled row while it fits (any orientation), icon-only only under real
-            // overflow: `ViewThatFits` prefers the first (labeled) candidate and drops to
-            // the second (icon-only) when the labeled chips can't fit the width — a narrow
-            // portrait phone with the full audio+subtitles+speed+chapters set. Each
-            // candidate wraps the loose chips in its own `HStack` so they lay out
-            // horizontally inside `ViewThatFits` (which arranges candidates, not their
-            // contents).
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: m.chipRowGap) { chips(m) }
-                HStack(spacing: m.chipRowGap) { chips(m, iconOnly: true) }
-            }
+            chips(m)
             #endif
             Spacer(minLength: 0)
         }
@@ -783,15 +773,13 @@ struct PlayerControlsView: View {
     #endif
 
     /// The model's chips (`PlayerViewModel.chips`): absent until playback is ready, then a
-    /// complete set, so the row lays out once in its final shape. `iconOnly` drops each chip's
-    /// text (iOS overflow fallback; see `chipRow`'s `ViewThatFits`). Always `false` on tvOS —
-    /// the TV chip row has room to spare.
+    /// complete set, so the row lays out once in its final shape.
     @ViewBuilder
-    private func chips(_ m: PlayerMetrics, iconOnly: Bool = false) -> some View {
+    private func chips(_ m: PlayerMetrics) -> some View {
         ForEach(vm.chips) { chip in
             PlayerGlassChip(systemImage: Self.glyph(chip.menu), label: chip.label, sub: chip.detail,
                             isActive: openMenu?.kind == chip.menu, isVacated: isVacated(chip.menu),
-                            iconOnly: iconOnly, isLoading: chip.isLoading, failureTick: chip.failureCount,
+                            isLoading: chip.isLoading, failureTick: chip.failureCount,
                             metrics: m, accessibilityLabel: chip.accessibilityLabel) {
                 controls.open(chip.menu)
             }
@@ -799,8 +787,8 @@ struct PlayerControlsView: View {
             .tvFocused($chipFocus, equals: chip.menu)
         }
         #if DEBUG
-        PlayerGlassChip(systemImage: "ladybug", label: "Debug",
-                        isActive: debugHUD, iconOnly: iconOnly, metrics: m, accessibilityLabel: "Debug info") {
+        PlayerGlassChip(systemImage: "ladybug", label: nil,
+                        isActive: debugHUD, metrics: m, accessibilityLabel: "Debug info") {
             controls.debugSheetChanged(open: true)
         }
         .trackPresentation(isPresented: debugSheet) { debugMenuList }
@@ -1144,19 +1132,16 @@ private struct PlayerControlsPreviewHost: View {
 #Preview("HUD — phone") { PlayerControlsPreviewHost(bigWidth: nil) }
 #Preview("HUD — big (iPad)") { PlayerControlsPreviewHost(bigWidth: 1180) }
 
-// Orientation-v2 render checks (iPhone sim destination). Portrait at the phone's true
-// ~393pt width: the labeled audio+subtitles+speed+chapters(+Debug) row can't fit, so
-// `chipRow`'s `ViewThatFits` drops to the ICON-ONLY fallback — and the top bar carries the
-// iPhone-only rotate control. Landscape (~852pt): the same set fits, so the row stays
-// fully LABELED (the `ViewThatFits` primary) with the rotate control still present.
-#Preview("HUD — phone portrait (icon-only overflow)", traits: .fixedLayout(width: 393, height: 852)) {
+// iPhone render checks at the phone's true portrait (~393pt) and landscape (~852pt) widths,
+// both with the iPhone-only rotate control in the top bar.
+#Preview("HUD — phone portrait", traits: .fixedLayout(width: 393, height: 852)) {
     // `.fixedLayout` canvases don't derive a size class from their aspect, so inject the
     // ones the rotate button reads (iPhone portrait == compact × regular → offers landscape).
     PlayerControlsPreviewHost(bigWidth: nil)
         .environment(\.horizontalSizeClass, .compact)
         .environment(\.verticalSizeClass, .regular)
 }
-#Preview("HUD — phone landscape (labeled)", traits: .fixedLayout(width: 852, height: 393)) {
+#Preview("HUD — phone landscape", traits: .fixedLayout(width: 852, height: 393)) {
     // iPhone landscape == `.compact` → the rotate button offers portrait.
     PlayerControlsPreviewHost(bigWidth: nil)
         .environment(\.horizontalSizeClass, .compact)
