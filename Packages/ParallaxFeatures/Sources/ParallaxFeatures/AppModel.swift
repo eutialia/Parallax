@@ -44,6 +44,7 @@ public final class AppModel {
     let recoverableScreens = RecoverableScreens()
     let playbackRefreshScreens = PlaybackRefreshScreens()
     @ObservationIgnored var fileLevels: [WeakLevel] = []
+    @ObservationIgnored let folderListings = FolderListings()
 
     /// Sessions whose access token the server itself rejected (HTTP 401). A stream rather than a
     /// direct call so the network layer never has to know about the router or the main actor, and
@@ -164,6 +165,7 @@ public final class AppModel {
             artworkProvider: services.mediaArtworkProvider,
             resumeStore: services.fileResumeStore,
             playback: playback,
+            listings: folderListings,
             lifecycle: services.diagnosticsLog.channel(category: "AppLifecycle"),
             clock: clock,
             onOpen: { [weak self] in self?.trackFileLevel($0) }
