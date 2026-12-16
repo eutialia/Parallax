@@ -778,17 +778,19 @@ public final class PlayerViewModel {
     /// The player was closed (`beginExit()`). Terminal: nothing reopens it, so a replay whose
     /// teardown the close landed in never starts its next item.
     var isClosed = false
-    /// The session's teardown, running or done. Every `stop()` joins it; `resetForReplay`
-    /// clears it for the fresh session.
-    var stopping: Task<Void, Never>?
+    /// The session's end, once begun: its teardown, running or done, which every `stop()` joins,
+    /// and whether that teardown has drained the engines and deactivated audio yet.
+    /// `resetForReplay` clears it for the fresh session.
+    struct SessionEnd {
+        let teardown: Task<Void, Never>
+        var releasedAudio = false
+    }
+    var sessionEnd: SessionEnd?
     /// The replay in flight (`retry()`, an episode handoff), which `close()` cancels and joins.
     var replaying: Task<Void, Never>?
-    /// The current teardown has drained the engines and deactivated audio. `resetForReplay`
-    /// lowers it for the fresh session.
-    var teardownReleasedAudio = false
     /// The exit fence: the in-flight start path bails at its next checkpoint instead of
     /// resurrecting playback after dismissal or across a replay's teardown.
-    var isExiting: Bool { isClosed || stopping != nil }
+    var isExiting: Bool { isClosed || sessionEnd != nil }
     /// The newest start this view model has begun: the session generation it starts into, and
     /// whether its cold start is still executing. A replay can begin a start while the one it
     /// superseded is still suspended in its resolve, so every unwind a start owes — ending its
@@ -816,7 +818,7 @@ public final class PlayerViewModel {
     /// A start's failure reaches the surface only while its session is the one on screen. Once a
     /// teardown is running, a replay or the exit owns what the surface shows next.
     func failStart(_ error: AppError, generation: Int) {
-        guard isNewestStart(generation), stopping == nil else { return }
+        guard isNewestStart(generation), sessionEnd == nil else { return }
         surface = .failed(error)
     }
 
