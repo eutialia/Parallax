@@ -70,7 +70,7 @@ struct PlayerControlRowScenarios {
         try await enginePlays(Self.fileAudio, picking: Self.french, in: world)
 
         #expect(player.chips.map(\.menu) == [.audio, .subtitles, .speed, .chapters])
-        #expect(player.chips.map(\.label) == ["French", "Off", "1×", "Chapters"])
+        #expect(player.chips.map(\.label) == ["French", nil, nil, "Chapters"])
         #expect(player.chips.map(\.detail) == ["5.1", nil, nil, nil])
         #expect(player.chips.map(\.accessibilityLabel) == [
             "Audio, French", "Subtitles, Off", "Playback speed, 1×", "Chapters",
@@ -88,7 +88,7 @@ struct PlayerControlRowScenarios {
         try await enginePlays([], picking: nil, in: world)
 
         #expect(player.chips.map(\.menu) == [.speed])
-        #expect(player.chips.map(\.label) == ["1×"])
+        #expect(player.chips.map(\.label) == [nil])
     }
 
     @Test("audio tracks with none playing yet read Audio on the chip and to VoiceOver alike")
@@ -126,7 +126,7 @@ struct PlayerControlRowScenarios {
         let japanese = try #require(TrackDisplay.languageName("jpn"))
         let english = try #require(TrackDisplay.languageName("eng"))
 
-        #expect(player.chips.map(\.label) == [japanese, "Off", "1×"])
+        #expect(player.chips.map(\.label) == [japanese, nil, nil])
         #expect(player.chips.map(\.detail) == ["5.1", nil, nil])
         #expect(player.chips.map(\.accessibilityLabel) == ["Audio, \(japanese)", "Subtitles, Off", "Playback speed, 1×"])
 
@@ -152,7 +152,7 @@ struct PlayerControlRowScenarios {
         let english = try #require(TrackDisplay.languageName("en"))
 
         #expect(player.chips.map(\.menu) == [.audio, .subtitles, .speed])
-        #expect(player.chips.map(\.label) == ["English", "Off", "1×"])
+        #expect(player.chips.map(\.label) == ["English", nil, nil])
         #expect(player.chips.map(\.detail) == ["Stereo", nil, nil])
 
         let subtitles = player.menu(.subtitles)
@@ -262,7 +262,7 @@ struct PlayerControlRowScenarios {
         controls.pick(try row("Off", in: player.menu(.subtitles)))
 
         try await world.until { player.subtitleRenderer == nil }
-        #expect(player.chips.map(\.label).dropFirst().first == "Off")
+        #expect(player.chips.map(\.label).dropFirst().first == .some(nil))
     }
 
     @Test("a subtitle still on its way spins its row and its chip, and VoiceOver hears it loading")
@@ -299,7 +299,7 @@ struct PlayerControlRowScenarios {
 
         try await world.until { player.chips.first { $0.menu == .subtitles }?.failureCount == 1 }
         let chip = try #require(player.chips.first { $0.menu == .subtitles })
-        #expect(chip.label == "Off")
+        #expect(chip.label == nil)
         #expect(!chip.isLoading)
         #expect(chip.accessibilityLabel == "Subtitles, Off")
     }
@@ -331,13 +331,60 @@ struct PlayerControlRowScenarios {
 
     // MARK: - What the chips read, as the shelf leaves them
 
-    @Test("the Subtitles chip shows only its symbol while off, and with a track on reads its name with SDH, Forced, or Forced · SDH beside it",
-          .disabled("Pending"))
-    func subtitlesChipReadsItsTrack() async throws {}
+    @Test("the Subtitles chip shows only its symbol while off, and with a track on reads its name with SDH, Forced, or Forced · SDH beside it")
+    func subtitlesChipReadsItsTrack() async throws {
+        let (world, player) = try await Self.openShareFilmWithTaggedSubtitles()
+        #expect(Self.chip(.subtitles, of: player)?.label == nil)
+        #expect(Self.chip(.subtitles, of: player)?.detail == nil)
 
-    @Test("the Speed chip shows only its symbol at 1x and reads the rate at any other speed", .disabled("Pending"))
-    func speedChipReadsOffDefault() async throws {}
+        for (track, tags) in zip(Self.taggedSubtitles, [nil, "SDH", "Forced", "Forced · SDH"]) {
+            await player.selectSubtitleTrack(track)
+            #expect(Self.chip(.subtitles, of: player)?.label == "English")
+            #expect(Self.chip(.subtitles, of: player)?.detail == tags)
+        }
+        await world.closePlayer()
+    }
 
-    @Test("VoiceOver reads every chip in full, Off and 1x included", .disabled("Pending"))
-    func chipsReadInFull() async throws {}
+    @Test("the Speed chip shows only its symbol at 1x and reads the rate at any other speed")
+    func speedChipReadsOffDefault() async throws {
+        let (world, player) = try await Self.openShareFilmWithTaggedSubtitles()
+        #expect(Self.chip(.speed, of: player)?.label == nil)
+
+        await player.setPlaybackRate(1.5)
+        #expect(Self.chip(.speed, of: player)?.label == "1.5×")
+
+        await player.setPlaybackRate(1)
+        #expect(Self.chip(.speed, of: player)?.label == nil)
+        await world.closePlayer()
+    }
+
+    @Test("VoiceOver reads every chip in full, Off and 1x included")
+    func chipsReadInFull() async throws {
+        let (world, player) = try await Self.openShareFilmWithTaggedSubtitles()
+        #expect(Self.chip(.subtitles, of: player)?.accessibilityLabel == "Subtitles, Off")
+        #expect(Self.chip(.speed, of: player)?.accessibilityLabel == "Playback speed, 1×")
+
+        await player.selectSubtitleTrack(Self.taggedSubtitles[3])
+        #expect(Self.chip(.subtitles, of: player)?.accessibilityLabel == "Subtitles, English, Forced · SDH")
+        await world.closePlayer()
+    }
+
+    /// Four English subtitle tracks AVPlayer finds in a share film: plain, SDH, forced, and both.
+    private static let taggedSubtitles = [(false, false), (false, true), (true, false), (true, true)].enumerated().map {
+        SubtitleTrack(id: .avKitOption($0.offset), displayName: "English", languageCode: "en",
+                      isForced: $0.element.0, isSDH: $0.element.1)
+    }
+
+    private static func openShareFilmWithTaggedSubtitles() async throws -> (AppWorld, PlayerViewModel) {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.playSMBFilm()
+        let player = try await world.openPlayer()
+        try await world.streamIsReady(duration: runtime, tracks: TrackInventory(audio: [], subtitles: taggedSubtitles))
+        try await world.streamPlays(at: .seconds(10), of: runtime)
+        return (world, player)
+    }
+
+    private static func chip(_ menu: PlayerTrackMenuKind, of player: PlayerViewModel) -> PlayerChip? {
+        player.chips.first { $0.menu == menu }
+    }
 }

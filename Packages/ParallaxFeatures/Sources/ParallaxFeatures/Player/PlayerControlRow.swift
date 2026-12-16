@@ -6,8 +6,11 @@ import ParallaxPlayback
 /// One chip in the player's control row: the menu it opens and what it reads.
 public nonisolated struct PlayerChip: Equatable, Identifiable, Sendable {
     public let menu: PlayerTrackMenuKind
-    public let label: String
-    /// The smaller line beside the label: the audio track's channel layout.
+    /// What the chip reads beside its symbol. Nil when the symbol says it all: subtitles off,
+    /// normal speed.
+    public let label: String?
+    /// The dimmed words beside the label: the audio track's channel layout, or whether a
+    /// subtitle track is Forced or SDH.
     public let detail: String?
     public let accessibilityLabel: String
     /// The pick behind the chip is still loading.
@@ -214,18 +217,23 @@ extension PlayerViewModel {
             isLoading: false,
             failureCount: 0
         )
-        let subtitleName = selectedSubtitleTrack?.displayName ?? "Off"
+        let subtitleTags = selectedSubtitleTrack.flatMap { track in
+            let tags = [track.isForced ? "Forced" : nil, track.isSDH ? "SDH" : nil].compactMap(\.self)
+            return tags.isEmpty ? nil : tags.joined(separator: " · ")
+        }
+        let subtitleWords = ([selectedSubtitleTrack?.displayName ?? "Off"] + [subtitleTags].compactMap(\.self))
+            .joined(separator: ", ")
         let loading = loadingSubtitleTrackID != nil
         let subtitles = availableSubtitleTracks.isEmpty ? nil : PlayerChip(
             menu: .subtitles,
-            label: subtitleName,
-            detail: nil,
-            accessibilityLabel: loading ? "Subtitles, \(subtitleName), loading" : "Subtitles, \(subtitleName)",
+            label: selectedSubtitleTrack?.displayName,
+            detail: subtitleTags,
+            accessibilityLabel: loading ? "Subtitles, \(subtitleWords), loading" : "Subtitles, \(subtitleWords)",
             isLoading: loading,
             failureCount: subtitleFetchFailureTick
         )
         let rate = PlayerMenu.rateLabel(playbackRate)
-        let speed = PlayerChip(menu: .speed, label: rate, detail: nil,
+        let speed = PlayerChip(menu: .speed, label: playbackRate == 1 ? nil : rate, detail: nil,
                                accessibilityLabel: "Playback speed, \(rate)", isLoading: false, failureCount: 0)
         let chapters = chapters.isEmpty ? nil : PlayerChip(
             menu: .chapters, label: "Chapters", detail: nil, accessibilityLabel: "Chapters",

@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Pill control for Audio / Subtitles / Speed / Chapters. Liquid Glass off-state with
+/// Pill control for Audio / Subtitles / Speed / Chapters: a capsule when it reads words, a circle
+/// when it shows only its symbol. Liquid Glass off-state with
 /// a white hairline; solid-white on-state with dark ink label (the active/menu-open
 /// look). All sizes scale via `metrics`. `tvChipButton()` supplies the tvOS focus lift
 /// (no system platter) and `.plain` on iOS.
 struct PlayerGlassChip: View {
     let systemImage: String
-    let label: String
+    let label: String?
     var sub: String? = nil
     var isActive: Bool = false
     /// The chip has vacated its spot for the inline track panel (iOS): content goes
@@ -16,11 +17,6 @@ struct PlayerGlassChip: View {
     /// focus-ghost class of bug; the chip row's container is gone, but identity
     /// keeps this correct regardless of future containment).
     var isVacated: Bool = false
-    /// Icon-only rendering (iOS chip-row overflow fallback): the primary `label` and the
-    /// `sub` caption are dropped, leaving just the glyph in a tight capsule. The full label
-    /// is retained as `accessibilityLabel`, so VoiceOver is unaffected. `chipRow`'s
-    /// `ViewThatFits` selects this only when the labeled row can't fit the width.
-    var iconOnly: Bool = false
     /// Work the chip already committed to is still in flight (a sidecar subtitle being
     /// fetched — a cold embedded Jellyfin stream is extracted server-side and can take
     /// seconds). The glyph slot spins, the label keeps naming the TARGET, and the button
@@ -118,7 +114,7 @@ struct PlayerGlassChip: View {
                         .opacity(isLoading ? 1 : 0)
                 }
                 .animation(.default, value: isLoading)
-            if !iconOnly {
+            if let label {
                 Text(label)
                     .font(.system(size: metrics.chipFontSize, weight: .semibold))
                     .lineLimit(1)
@@ -131,9 +127,10 @@ struct PlayerGlassChip: View {
             }
         }
         .foregroundStyle(fg)
-        .frame(height: metrics.chipHeight)
-        .padding(.horizontal, metrics.chipPadX)
+        .frame(minWidth: label == nil ? metrics.chipHeight : nil, minHeight: metrics.chipHeight, maxHeight: metrics.chipHeight)
+        .padding(.horizontal, label == nil ? 0 : metrics.chipPadX)
         .background(Capsule().fill(.white.opacity(0.93)).opacity(platter ? 1 : 0))
+        .animation(.organicSettle, value: label)
     }
 
     /// The capsule's material: glass + dim + hairline, with the platter/vacated
@@ -189,7 +186,7 @@ struct PlayerGlassChip: View {
                             metrics: .phone, accessibilityLabel: "Subtitles") {}
             PlayerGlassChip(systemImage: "captions.bubble", label: "Chinese (Simplified)",
                             isLoading: true, metrics: .phone, accessibilityLabel: "Subtitles") {}
-            PlayerGlassChip(systemImage: "timer", label: "1×",
+            PlayerGlassChip(systemImage: "timer", label: nil,
                             metrics: .phone, accessibilityLabel: "Speed") {}
             PlayerGlassChip(systemImage: "list.bullet", label: "Chapters",
                             metrics: .phone, accessibilityLabel: "Chapters") {}
