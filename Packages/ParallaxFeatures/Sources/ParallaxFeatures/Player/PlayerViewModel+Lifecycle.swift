@@ -42,8 +42,7 @@ extension PlayerViewModel {
     /// The single teardown path for the SMB resume session: nils the whole value — dropping
     /// the id, the trust bit, and the throttle clock together — BEFORE awaiting the in-flight
     /// save, so a concurrent throttled beat can't spawn a new save during the await and the
-    /// terminal write that follows at the call site (`stop()` saves, `.ended` clears) can't be
-    /// outrun by a stale one. Idempotent: a nil session is a no-op. The caller captures the id
+    /// terminal write the teardown makes next can't be outrun by a stale one. Idempotent: a nil session is a no-op. The caller captures the id
     /// it needs FIRST, since this clears it. (The SMB bridge cleanup is separate — see
     /// `tearDownSMBBridge`; it's torn down after engine teardown, not with the session.)
     func clearSMBSession() async {
@@ -173,8 +172,9 @@ extension PlayerViewModel {
         cancelTranscodeWarmup()
         seekCommits.cancel()
         // Final local-resume write for SMB sessions — no throttle, and BEFORE teardown
-        // zeroes currentPosition. The store's own rules turn a <5s position into a clear and a
-        // ≥95%-of-known-duration one into finished. Skipped at exactly zero: a session that never
+        // zeroes currentPosition. A film that played to its end is marked finished. Otherwise the
+        // store's own rules turn a <5s position into a clear and a ≥95%-of-known-duration one into
+        // finished. Skipped at exactly zero: a session that never
         // produced a beat (failed load, exit during resolve) must not wipe the stored
         // resume it was about to honor — the Jellyfin analog of reportStoppedIfNeeded's
         // open-session gate. Nil after: the session is over.
@@ -185,7 +185,9 @@ extension PlayerViewModel {
             // Clears the session (id + throttle clock) and awaits a stale throttled
             // save so it can't outrun this terminal write.
             await clearSMBSession()
-            if CMTimeGetSeconds(currentPosition) > 0 {
+            if session.playedToEnd {
+                await fileResumeStore.finish(resumeKey)
+            } else if CMTimeGetSeconds(currentPosition) > 0 {
                 let saved = await fileResumeStore.save(
                     position: currentPosition,
                     duration: hasKnownDuration ? currentDuration : nil,
