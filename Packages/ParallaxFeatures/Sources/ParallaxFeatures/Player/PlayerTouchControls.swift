@@ -139,16 +139,16 @@ public final class PlayerTouchControls {
         player.togglePlayPause()
     }
 
-    public func playPreviousEpisode() {
+    public func playPrevious() {
         reveal()
         apply(chrome.dropBurst())
-        Task { await player.playPreviousEpisode() }
+        Task { await player.playPrevious() }
     }
 
-    public func playNextEpisode() {
+    public func playNext() {
         reveal()
         apply(chrome.dropBurst())
-        Task { await player.playNextEpisode() }
+        Task { await player.playNext() }
     }
 
     public func startPiP() {

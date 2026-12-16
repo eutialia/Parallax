@@ -877,7 +877,7 @@ struct ScrubPreviewScenarios {
 
         // Advance to episode 2 while holding tile responses.
         den.holdResponses(to: .trickplay)
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.streamPlays(at: .zero, of: .seconds(60))
 
         controls.scrubDragged(to: 0.1)

@@ -170,7 +170,7 @@ struct PlayerSegmentScenarios {
     }
 
     @Test("in an outro the button reads Next Episode with the episode it rolls into, and pressing it plays that episode")
-    func nextEpisodeButtonNamesTheEpisode() async throws {
+    func nextButtonNamesTheEpisode() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
             .series("Severance", in: "Shows", episodes: [2])
             .outro(of: "Severance S1E1", from: 2900, to: 3000)
@@ -198,10 +198,10 @@ struct PlayerSegmentScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         try await world.play("Severance S1E2", on: den)
         let player = try await world.openPlayer()
-        #expect(player.supportsEpisodeNavigation)
+        #expect(player.supportsListNavigation)
         try await world.until { player.previousEpisode?.name == "Severance S1E1" && player.nextEpisode != nil }
 
-        await player.playPreviousEpisode()
+        await player.playPrevious()
 
         try await world.until { player.title == "1. Severance S1E1" && world.engines.count == 2 }
         #expect(den.playbackRequests.map(\.item) == ["Severance S1E2", "Severance S1E1"])

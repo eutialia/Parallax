@@ -94,7 +94,7 @@ struct PlayerPresenterScenarios {
         let player = try await world.openPlayerMidSlide()
         try await world.until { player.nextEpisode?.name == "Severance S1E2" }
 
-        try await world.ends(Task { await player.playNextEpisode() })
+        try await world.ends(Task { await player.playNext() })
 
         #expect(player.title == "2. Severance S1E2")
         #expect(world.engines.engines.allSatisfy { !$0.calls.contains("play") })
@@ -287,7 +287,7 @@ struct PlayerPresenterScenarios {
         let player = try #require(shown.player)
         world.audioSession.deactivation.arm()
 
-        let skipping = Task { await player.playNextEpisode() }
+        let skipping = Task { await player.playNext() }
         await waitUntil("the skip's teardown never reached the audio session") { world.audioSession.deactivation.parkedCount == 1 }
         den.timeOutHeldResponses()
         await waitUntil("the first episode's open never failed") { world.audioSession.deactivation.parkedCount == 2 }

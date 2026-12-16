@@ -21,7 +21,7 @@ struct PlayerSpeedScenarios {
 
         await player.setPlaybackRate(1.5)
         #expect(world.engine.rate == 1.5)
-        await player.playNextEpisode()
+        await player.playNext()
 
         try await world.until { world.engines.count == 2 && world.engine.rate == 1.5 }
         #expect(player.playbackRate == 1.5)

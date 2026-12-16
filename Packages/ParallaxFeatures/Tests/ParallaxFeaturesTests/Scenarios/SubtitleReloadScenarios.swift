@@ -402,7 +402,7 @@ struct SubtitleReloadScenarios {
         let picking = Task { await player.selectSubtitleTrack(french) }
         try await world.until { () async -> Bool in outgoing.hasParked(.subtitleTrack) }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.streamPlays(at: .seconds(1), of: .seconds(50 * 60))
         outgoing.release(.subtitleTrack)
         await picking.value

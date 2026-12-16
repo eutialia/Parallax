@@ -20,8 +20,8 @@ extension AppModel {
         let hold = playback.holdDevice()
         defer { playback.releaseDevice(hold) }
         let vm = switch request.target {
-        case .file(let item, let ref, _):
-            makeFilePlayer(item: item, ref: ref)
+        case .file(_, let ref, let folder):
+            makeFilePlayer(ref: ref, folder: folder)
         case .detail(_, let session), .itemID(_, let session, _):
             await makeJellyfinPlayer(session: session)
         }
@@ -33,10 +33,8 @@ extension AppModel {
         playback.whenPresentationSettles(for: request.id) { [weak vm] in vm?.presentationSettled() }
         install(vm)
         switch request.target {
-        case .file(let item, let ref, let directoryEntries):
-            await vm.start(resolvingFile: { [resolver = services.filePlaybackResolver] in
-                try await resolver.resolve(item, ref: ref, directoryEntries: directoryEntries)
-            })
+        case .file(let item, _, _):
+            await vm.start(file: item)
         case .detail(let detail, _):
             await vm.start(item: detail)
         case .itemID(let itemID, _, let fromBeginning):
@@ -52,10 +50,9 @@ extension AppModel {
         endedPlayerSessions += 1
     }
 
-    /// A server-less player reporting to no one, which resolves the file under the veil.
-    private func makeFilePlayer(
-        item: Item, ref: FileServerRef
-    ) -> PlayerViewModel {
+    /// A server-less player reporting to no one, which resolves the file under the veil. Its list
+    /// is the videos of `folder` as last listed, so a new listing reaches it.
+    private func makeFilePlayer(ref: FileServerRef, folder: FileBrowsePath?) -> PlayerViewModel {
         // Sidecar subtitles are named by a `ShareFileURL` (the local server serves only the video
         // file), which an HTTP fetch can't open: they go through the resolver, which keeps the
         // Keychain out of the player, and everything else over HTTP.
@@ -75,6 +72,14 @@ extension AppModel {
                 return await Self.fetchSubtitle(url, over: session, clock: clock)
             },
             fileResumeStore: services.fileResumeStore,
+            shareFolder: PlayerViewModel.ShareFolder(
+                videos: { [listings = folderListings] in folder.flatMap { listings.listing(of: $0)?.media } ?? [] },
+                open: { [listings = folderListings] video in
+                    let entries = folder.flatMap { listings.listing(of: $0)?.entries }
+                    return try await resolver.resolve(video, ref: ref, directoryEntries: entries)
+                },
+                hadNeighbours: (folder.flatMap { folderListings.listing(of: $0)?.media.count } ?? 0) > 1
+            ),
             openLog: services.diagnosticsLog.channel(category: "PlayerOpen")
         )
     }

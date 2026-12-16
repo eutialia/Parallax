@@ -35,7 +35,7 @@ struct PlayerChapterScenarios {
         #expect(player.chapterFractions == [0, 0.5])
         try await world.until { player.nextEpisode != nil }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.until { player.title == "2. Severance S1E2" && world.engines.count == 2 }
         #expect(player.chapterFractions.isEmpty)
         try await world.streamPlays(at: .seconds(10), of: .seconds(3000))

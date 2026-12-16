@@ -31,7 +31,7 @@ struct PlayerAccentScenarios {
         try await world.until { player.nextEpisode != nil }
         den.holdResponses(to: .images)
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.until { den.heldResponseCount == 1 }
         #expect(player.accentHSB == nil)
         den.releaseResponses()
@@ -48,7 +48,7 @@ struct PlayerAccentScenarios {
         let player = try await world.openPlayer()
         try await world.until { player.nextEpisode != nil && den.heldResponseCount == 1 }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.until { player.title == "2. Severance S1E2" && world.engine.calls.contains("play") }
         den.releaseResponses()
 

@@ -242,7 +242,7 @@ struct PlayerScenarios {
         world.streamEnds()
         try await world.until { den.heldResponseCount == 1 }
 
-        await player.playNextEpisode()
+        await player.playNext()
         try await world.until { world.engines.count == 2 && world.engine.calls.contains("play") }
         try await world.streamPlays(at: .seconds(60), of: .seconds(50 * 60))
         let cleared = world.nowPlaying.clearCount
@@ -636,7 +636,7 @@ struct PlayerScenarios {
         world.playerSlidesIn()
         try await world.until { den.heldResponseCount == 1 && player?.nextEpisode?.name == "Severance S1E2" }
 
-        let skipping = Task { await player?.playNextEpisode() }
+        let skipping = Task { await player?.playNext() }
         try await world.until { den.heldResponseCount == 2 }
         den.releaseResponses()
         await skipping.value

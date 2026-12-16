@@ -51,16 +51,20 @@ extension PlayerViewModel {
         PlayerTransportButton(accessibilityLabel: desiredPlaying ? "Pause" : "Play", isEnabled: true)
     }
 
-    /// Previous Episode, on an episode only; it can't be pressed on the first one.
-    public var previousEpisodeButton: PlayerTransportButton? {
-        guard supportsEpisodeNavigation else { return nil }
-        return PlayerTransportButton(accessibilityLabel: "Previous episode", isEnabled: previousEpisode != nil)
+    /// Previous, on an episode or a share film with other videos beside it; it can't be pressed
+    /// on the list's first.
+    public var previousButton: PlayerTransportButton? {
+        guard supportsListNavigation else { return nil }
+        return PlayerTransportButton(accessibilityLabel: shareFolder == nil ? "Previous episode" : "Previous video",
+                                     isEnabled: previousInList != nil)
     }
 
-    /// Next Episode, on an episode only; it can't be pressed on the last one.
-    public var nextEpisodeButton: PlayerTransportButton? {
-        guard supportsEpisodeNavigation else { return nil }
-        return PlayerTransportButton(accessibilityLabel: "Next episode", isEnabled: nextEpisode != nil)
+    /// Next, on an episode or a share film with other videos beside it; it can't be pressed on
+    /// the list's last.
+    public var nextButton: PlayerTransportButton? {
+        guard supportsListNavigation else { return nil }
+        return PlayerTransportButton(accessibilityLabel: shareFolder == nil ? "Next episode" : "Next video",
+                                     isEnabled: nextInList != nil)
     }
 
     /// The scrub bar's VoiceOver value: where the bar's head is, of the whole. Empty until the

@@ -16,32 +16,60 @@ extension PlayerViewModel {
         await commitSeek(to: CMTime(seconds: segment.endSeconds, preferredTimescale: 600))
     }
 
-    /// Play the next episode now (the outro button, or the prev/next transport).
-    public func playNextEpisode() async {
-        guard let next = adjacentEpisodes.next else { return }
-        await replacePlayback(with: next.id)
+    /// Play the next video in the list now (the outro button, or the prev/next transport).
+    public func playNext() async {
+        guard let next = nextInList else { return }
+        await play(next)
     }
 
-    /// Play the previous episode now (the prev transport button).
-    public func playPreviousEpisode() async {
-        guard let previous = adjacentEpisodes.previous else { return }
-        await replacePlayback(with: previous.id)
+    /// Play the previous video in the list now (the prev transport button).
+    public func playPrevious() async {
+        guard let previous = previousInList else { return }
+        await play(previous)
     }
 
-    /// Whether a natural end-of-video should roll into the next episode: a next episode
-    /// exists and the player is neither exiting nor already torn down. No-op for movies
-    /// and finales. Read synchronously at `.ended` to capture the advance target and
-    /// raise the loading veil before the paused scrim can flash.
-    var canAutoAdvance: Bool { !isExiting && adjacentEpisodes.next != nil }
+    /// Plays `entry` in this player in place of the video playing now.
+    public func play(_ entry: PlaylistEntry) async {
+        switch entry {
+        case .episode(let episode): await replacePlayback(with: .itemID(episode.id, fromBeginning: false))
+        case .video(let video): await replacePlayback(with: .file(video))
+        }
+    }
 
-    /// Tears the current session down and replays this same player surface with a
-    /// different item — the in-player episode handoff. Reuses `retry()`'s reset
-    /// sequence (closes the encode job, clears the per-session fences) so the new
-    /// episode starts clean on the reused view model. A double press, or an auto-advance racing
-    /// a manual Next, starts one swap: `replay` runs one at a time.
-    func replacePlayback(with id: ItemID) async {
-        guard !isExiting else { return }
-        await replay(origin: .advance) { await self.start(itemID: id) }
+    /// Whether a natural end-of-video should roll into the next video: one exists and the player
+    /// is neither exiting nor already torn down. Read synchronously at `.ended` to capture the
+    /// advance target and raise the loading veil before the paused scrim can flash.
+    var canAutoAdvance: Bool { !isExiting && nextInList != nil }
+
+    /// Tears the current session down and replays this same player surface with a different
+    /// video. Reuses `retry()`'s reset sequence (closes the encode job, clears the per-session
+    /// fences) so the new video starts clean on the reused view model. A switch chosen while
+    /// another is still opening ends that open and plays the newest instead.
+    func replacePlayback(with start: PlaybackStart) async {
+        guard !isClosed else { return }
+        if switching != nil {
+            queuedSwitch = start
+            replaying?.cancel()
+            await stop()
+            return
+        }
+        var next: PlaybackStart? = start
+        while let start = next, !isClosed {
+            switching = start
+            await replay(origin: .advance) { await self.begin(start) }
+            next = queuedSwitch
+            queuedSwitch = nil
+        }
+        switching = nil
+    }
+
+    /// Runs the start `start` describes.
+    func begin(_ start: PlaybackStart) async {
+        switch start {
+        case .file(let item): await self.start(file: item)
+        case .item(let item, let fromBeginning): await self.start(item: item, fromBeginning: fromBeginning)
+        case .itemID(let id, let fromBeginning): await self.start(itemID: id, fromBeginning: fromBeginning)
+        }
     }
 
     /// Direct-play entry: fetch the item's detail, then play. The frosted reload
@@ -232,18 +260,19 @@ extension PlayerViewModel {
     /// Delegation, not duplication: `start(fileItem:)` owns the `isStartingPlayback`
     /// guard and the real `loadAndPlay`. Audio-session activation overlaps the file
     /// resolve so both finish before the engine starts.
-    func start(resolvingFile resolve: @escaping () async throws -> FilePlaybackItem) async {
-        guard !isClosed else { return }
+    func start(file video: Item) async {
+        guard !isClosed, let shareFolder else { return }
         let generation = sessionGeneration
         claimStart(generation, cold: false)
         diagnostics.armOpen()
         coverLoading()
-        currentStart = .file(resolve)
+        currentStart = .file(video)
+        playingVideo = video
         do {
             async let audioActivation: Void = activateAudioSession()
             let item: FilePlaybackItem
             do {
-                item = try await diagnostics.timingResolve(route: { _ in .smb }, resolve)
+                item = try await diagnostics.timingResolve(route: { _ in .smb }) { try await shareFolder.open(video) }
             } catch {
                 try await audioActivation
                 throw error

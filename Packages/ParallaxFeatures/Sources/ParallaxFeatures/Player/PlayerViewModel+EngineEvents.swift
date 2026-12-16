@@ -348,7 +348,7 @@ extension PlayerViewModel {
             // paused scrim before the next episode loaded (device-reported "pauses then
             // advances"). The veil then rides continuously through `resetForReplay`/`start`
             // into the next episode: one cover, no pause scrim, and (on the floor) no HUD.
-            let advanceTarget = canAutoAdvance ? adjacentEpisodes.next?.id : nil
+            let advanceTarget = canAutoAdvance ? nextInList : nil
             let endedSession = sessionGeneration
             // The teardown the close or the advance runs marks the file finished instead of
             // saving where it stopped. Marking it here raced the close, which could count the
@@ -372,7 +372,7 @@ extension PlayerViewModel {
             // stands: a Next pressed during the stop report has already swapped it out, and
             // advancing again would reopen the episode it is playing.
             if let advanceTarget, endedSession == sessionGeneration {
-                Task { [weak self] in await self?.replacePlayback(with: advanceTarget) }
+                Task { [weak self] in await self?.play(advanceTarget) }
             }
         case .failed(let error):
             isPlaying = false
