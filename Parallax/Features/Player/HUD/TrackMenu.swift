@@ -38,9 +38,9 @@ private struct TrackMenuRowFocus: ViewModifier {
     }
 }
 
-/// Fixed row metrics that can't ride the semantic text styles: tvOS renders those
-/// ~1.5× (10-foot UI), so the iOS-tuned check column and badge box clipped their
-/// own glyphs there (the "funky" audio badge).
+/// Row metrics per platform, drawn near the size of the chip a menu opens from. tvOS has no
+/// Dynamic Type and its semantic text styles run ~1.5× (10-foot UI), so its sizes are fixed;
+/// touch uses the semantic styles a step under the system menu's.
 private enum MenuMetrics {
     /// Selected / focused row platter radius, CONCENTRIC with the panel: `Radius.panel` minus
     /// `TrackMenuPanel`'s `Space.s8` content inset. At the first/last row the platter sits in the
@@ -50,20 +50,28 @@ private enum MenuMetrics {
     /// Dim for a row that can't be picked (a codec the engine has no decoder for). The
     /// `.plain`/quiet button styles don't dim their own label, so the row draws it.
     static let unavailableOpacity: Double = 0.4
-    /// Indeterminate spinner size for the check column. tvOS renders the column 34pt for
-    /// the 10-foot UI, so the smallest control size would be a speck in it.
     #if os(tvOS)
-    static let spinnerControlSize: ControlSize = .regular
-    static let checkColumn: CGFloat = 34
-    static let badgeRadius: CGFloat = 9
-    static let badgePadX: CGFloat = 10
-    static let badgePadY: CGFloat = 5
+    static let spinnerControlSize: ControlSize = .small
+    static let checkColumn: CGFloat = 26
+    static let badgeRadius: CGFloat = 7
+    static let badgePadX: CGFloat = 8
+    static let badgePadY: CGFloat = 4
+    static let titleFont = Font.system(size: 24, weight: .semibold)
+    static let detailFont = Font.system(size: 20)
+    static let checkFont = Font.system(size: 22, weight: .bold)
+    static let badgeFont = Font.system(size: 19, weight: .bold)
+    static let footnoteFont = Font.system(size: 18)
     #else
     static let spinnerControlSize: ControlSize = .small
-    static let checkColumn: CGFloat = 22
-    static let badgeRadius: CGFloat = 6
-    static let badgePadX: CGFloat = 7
-    static let badgePadY: CGFloat = 4
+    static let checkColumn: CGFloat = 20
+    static let badgeRadius: CGFloat = 5
+    static let badgePadX: CGFloat = 6
+    static let badgePadY: CGFloat = 3
+    static let titleFont = Font.footnote.weight(.semibold)
+    static let detailFont = Font.caption2
+    static let checkFont = Font.footnote.weight(.bold)
+    static let badgeFont = Font.caption2.weight(.bold)
+    static let footnoteFont = Font.caption2
     #endif
 }
 
@@ -92,7 +100,7 @@ private struct MenuCheckColumn: View {
                     .transition(.opacity)
             } else if isSelected {
                 Image(systemName: "checkmark")
-                    .font(.subheadline.weight(.bold))
+                    .font(MenuMetrics.checkFont)
                     .foregroundStyle(Color.label)
                     .transition(.opacity)
             }
@@ -114,12 +122,12 @@ private struct MenuRowTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name)
-                .font(.callout.weight(.semibold))
+                .font(MenuMetrics.titleFont)
                 .foregroundStyle(Color.label)
                 .lineLimit(1)
             if let detail {
                 Text(detail)
-                    .font(.caption)
+                    .font(MenuMetrics.detailFont)
                     .foregroundStyle(Color.secondaryLabel)
                     .lineLimit(1)
             }
@@ -135,7 +143,7 @@ private struct MenuMiniBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.bold))
+            .font(MenuMetrics.badgeFont)
             .tracking(0.3)
             .foregroundStyle(Color.label)
             .padding(.horizontal, MenuMetrics.badgePadX)
@@ -151,10 +159,10 @@ private struct MenuFootnote: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s8) {
             Image(systemName: "bolt.fill")
-                .font(.caption2)
+                .font(MenuMetrics.footnoteFont)
                 .foregroundStyle(Color.tertiaryLabel)
             Text(text)
-                .font(.caption2)
+                .font(MenuMetrics.footnoteFont)
                 .foregroundStyle(Color.tertiaryLabel)
                 // Wrap, never truncate: an HStack proposes its ideal width and
                 // a Text can answer with one ellipsized line.
@@ -464,7 +472,7 @@ struct TrackMenuPanel<Content: View>: View {
     // audio row's name + detail + "→ AAC" badge has the least room — so the specimen proves
     // the compact phone panel doesn't truncate.
     #if os(tvOS)
-    .frame(width: 480)
+    .frame(width: 384)
     #else
     .frame(width: 256)
     #endif

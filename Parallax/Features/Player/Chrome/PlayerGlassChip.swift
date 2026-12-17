@@ -76,7 +76,7 @@ struct PlayerGlassChip: View {
     #if !os(tvOS)
     /// Vertical transparent padding that lifts the chip's tap target to the 44pt HIG minimum without
     /// resizing the glass capsule (see the iOS branch of `body`). 0 once the chip is already ≥44pt.
-    private var iOSHitSlop: CGFloat { max(0, (44 - metrics.chipHeight) / 2) }
+    private var iOSHitSlop: CGFloat { max(0, (PlayerMetrics.tapTarget - metrics.chipHeight) / 2) }
     #endif
 
     /// tvOS shows the active chip on a frosted tinted-glass base (the platter is focus's);

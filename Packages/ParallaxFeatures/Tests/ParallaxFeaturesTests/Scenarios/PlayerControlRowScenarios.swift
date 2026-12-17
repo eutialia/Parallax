@@ -342,6 +342,20 @@ struct PlayerControlRowScenarios {
         await world.closePlayer()
     }
 
+    @Test("on an iPhone held upright every chip shows only its symbol, a track on or a speed changed, and VoiceOver still reads it in full")
+    func narrowChipsShowSymbols() async throws {
+        let (world, player) = try await Self.openShareFilmWithTaggedSubtitles()
+        await player.selectSubtitleTrack(Self.taggedSubtitles[3])
+        await player.setPlaybackRate(1.5)
+
+        let narrow = player.chips(narrow: true)
+        #expect(narrow.map(\.menu) == player.chips.map(\.menu))
+        #expect(narrow.allSatisfy { $0.label == nil && $0.detail == nil })
+        #expect(narrow.map(\.accessibilityLabel) == ["Subtitles, English, Forced · SDH", "Playback speed, 1.5×"])
+        #expect(player.chips(narrow: false) == player.chips)
+        await world.closePlayer()
+    }
+
     /// Four English subtitle tracks AVPlayer finds in a share film: plain, SDH, forced, and both.
     private static let taggedSubtitles = [(false, false), (false, true), (true, false), (true, true)].enumerated().map {
         SubtitleTrack(id: .avKitOption($0.offset), displayName: "English", languageCode: "en",
