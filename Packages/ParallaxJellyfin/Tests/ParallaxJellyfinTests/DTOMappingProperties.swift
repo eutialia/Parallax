@@ -47,7 +47,7 @@ struct DTOMappingProperties {
         ].compactMap(\.self)
     }
 
-    private static let kinds: [ImageKind] = [.primary, .logo, .thumb, .banner, .art, .disc]
+    private static let kinds: [ImageKind] = [.primary, .logo, .thumb, .banner, .art, .disc, .chapter(index: 0)]
         + (-1...4).map { .backdrop(index: $0) }
 
     @Test("each kind maps exactly when the item is that kind and carries the ids and name that kind needs")
@@ -184,6 +184,7 @@ struct DTOMappingProperties {
         let kept = (dto.chapters ?? []).enumerated().filter { $0.element.startPositionTicks != nil }
         return chapters.count == kept.count && zip(chapters, kept).allSatisfy { chapter, source in
             chapter.index == source.offset && chapter.name == source.element.name
+                && chapter.imageTag?.rawValue == source.element.imageTag
                 && isTicks(chapter.start, source.element.startPositionTicks)
         }
     }

@@ -1,18 +1,30 @@
+import CoreGraphics
 import Foundation
 import ParallaxCore
 import ParallaxJellyfin
 
-/// A chapter in the Chapters shelf: a box reading its place, and under it what it is called and
-/// where it starts.
+/// A chapter in the Chapters shelf: its picture, and under it what it is called and where it
+/// starts.
 public nonisolated struct PlayerChapterCard: Equatable, Identifiable, Sendable {
     public let id: Chapter.ID
     /// The chapter's name, then its start, "1:02:10".
     public let text: TileText
     /// The playhead is in this chapter.
     public let isSelected: Bool
+    /// Nil when there is no picture to show: the card shows a plain box reading `number`.
+    public let picture: PlayerChapterPicture?
     /// Its place in the film, "1" for the first.
     public let number: String
     let chapter: Chapter
+}
+
+/// What a chapter card shows.
+public nonisolated enum PlayerChapterPicture: Equatable, Sendable {
+    /// The picture the server made of the chapter.
+    case image(ImageRef)
+    /// The film's frame at the chapter's start, which `PlayerViewModel.chapterFrame(for:pixelHeight:)`
+    /// reads: a Jellyfin trickplay frame, or a frame decoded from a share film.
+    case frame
 }
 
 /// The Episodes shelf: the series' seasons, the one shown, and the episodes of each season asked
@@ -83,17 +95,29 @@ extension PlayerViewModel {
         return episode.id == playingEntryID ? tile.playing() : tile
     }
 
-    /// The Chapters shelf, the chapter under the playhead selected, its start after "Playing".
+    /// The Chapters shelf, the chapter under the playhead selected, its start after "Playing". A chapter's picture is the
+    /// one the server made of it, else the film's frame at its start.
     public var chapterCards: [PlayerChapterCard] {
         let current = currentChapterID
+        let itemID = playingItem?.id
+        let frame: PlayerChapterPicture? = scrubPreviews.offersFrames ? .frame : nil
         return chapters.enumerated().map { place, chapter in
+            var picture = frame
+            if let itemID, let tag = chapter.imageTag {
+                picture = .image(ImageRef(itemID: itemID, kind: .chapter(index: chapter.index), tag: tag))
+            }
             let text = TileText.underArt(
                 PlayerMenu.chapterName(chapter), leading: formatPlaybackTime(chapter.start.fractionalSeconds), trailing: nil)
             let isSelected = chapter.id == current
             return PlayerChapterCard(
                 id: chapter.id, text: isSelected ? text.playing() : text,
-                isSelected: isSelected, number: String(place + 1), chapter: chapter)
+                isSelected: isSelected, picture: picture, number: String(place + 1), chapter: chapter)
         }
+    }
+
+    /// The film's frame at `card`'s start, for a card `pixelHeight` pixels tall.
+    public func chapterFrame(for card: PlayerChapterCard, pixelHeight: Int) async -> CGImage? {
+        await scrubPreviews.still(at: card.chapter.start, targetPixelHeight: pixelHeight)
     }
 
     /// A shelf opened. The Videos shelf lists the folder again, so a file added or removed since

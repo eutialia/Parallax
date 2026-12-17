@@ -70,7 +70,7 @@ public struct Episode: Sendable, Hashable, Codable, Identifiable {
         case .primary:
             guard let tag = primaryTag else { return nil }
             return ImageRef(itemID: id, kind: .primary, tag: tag, blurHash: blurHashes[tag])
-        case .backdrop, .logo, .thumb, .banner, .art, .disc:
+        case .backdrop, .logo, .thumb, .banner, .art, .disc, .chapter:
             return nil
         }
     }

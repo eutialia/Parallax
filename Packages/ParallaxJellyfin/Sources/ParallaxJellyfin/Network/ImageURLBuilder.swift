@@ -15,8 +15,9 @@ public enum ImageURLBuilder {
     ) -> URL? {
         guard let encodedID = percentEncodedSegment(ref.itemID.rawValue) else { return nil }
         var path = "/Items/\(encodedID)/Images/\(ref.kind.pathSegment)"
-        if case .backdrop(let index) = ref.kind {
-            path += "/\(index)"
+        switch ref.kind {
+        case .backdrop(let index), .chapter(let index): path += "/\(index)"
+        case .primary, .logo, .thumb, .banner, .art, .disc: break
         }
         return makeURL(serverURL: serverURL, path: path, tag: ref.tag.rawValue,
                        maxWidth: maxWidth, maxHeight: maxHeight, quality: quality)

@@ -28,7 +28,7 @@ struct ScrubPreviewScenarios {
 
     /// Encodes a `tileWidth × tileHeight` sprite sheet where each cell is painted its own solid RGB
     /// color (0...255), so a test can verify both the tile fetched and the exact cropped cell.
-    private static func spriteSheet(
+    static func spriteSheet(
         cellWidth: Int, cellHeight: Int, tileWidth: Int, tileHeight: Int,
         colors: [(r: UInt8, g: UInt8, b: UInt8)]
     ) throws -> Data {
@@ -57,7 +57,7 @@ struct ScrubPreviewScenarios {
         return bytes as Data
     }
 
-    private static func centerRGB(of image: CGImage) throws -> (r: Int, g: Int, b: Int) {
+    static func centerRGB(of image: CGImage) throws -> (r: Int, g: Int, b: Int) {
         var pixel = [UInt8](repeating: 0, count: 4)
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let ok = pixel.withUnsafeMutableBytes { buf -> Bool in
@@ -91,7 +91,7 @@ struct ScrubPreviewScenarios {
         return bytes
     }
 
-    private static func expectColor(_ image: CGImage, closeTo expected: (r: UInt8, g: UInt8, b: UInt8)) throws {
+    static func expectColor(_ image: CGImage, closeTo expected: (r: UInt8, g: UInt8, b: UInt8)) throws {
         let actual = try centerRGB(of: image)
         #expect(
             abs(actual.r - Int(expected.r)) <= 8
@@ -116,10 +116,10 @@ struct ScrubPreviewScenarios {
         return (world, player, controls)
     }
 
-    private static let red: (r: UInt8, g: UInt8, b: UInt8) = (220, 40, 40)
-    private static let green: (r: UInt8, g: UInt8, b: UInt8) = (40, 200, 60)
-    private static let blue: (r: UInt8, g: UInt8, b: UInt8) = (40, 90, 230)
-    private static let yellow: (r: UInt8, g: UInt8, b: UInt8) = (235, 210, 40)
+    static let red: (r: UInt8, g: UInt8, b: UInt8) = (220, 40, 40)
+    static let green: (r: UInt8, g: UInt8, b: UInt8) = (40, 200, 60)
+    static let blue: (r: UInt8, g: UInt8, b: UInt8) = (40, 90, 230)
+    static let yellow: (r: UInt8, g: UInt8, b: UInt8) = (235, 210, 40)
     private static let purple: (r: UInt8, g: UInt8, b: UInt8) = (170, 50, 210)
     private static let cyan: (r: UInt8, g: UInt8, b: UInt8) = (40, 210, 220)
 

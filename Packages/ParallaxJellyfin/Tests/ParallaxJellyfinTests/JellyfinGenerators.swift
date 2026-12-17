@@ -90,6 +90,7 @@ enum Gen {
         var chapter = ChapterInfo()
         chapter.name = maybe(pick(["Opening", "Act 2", ""], &random), &random)
         chapter.startPositionTicks = maybe(ticks(&random), &random, nilOneIn: 4)
+        chapter.imageTag = maybe(pick(["9f2c41", "a0"], &random), &random)
         return chapter
     }
 

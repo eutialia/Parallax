@@ -66,7 +66,7 @@ public struct Movie: Sendable, Hashable, Codable, Identifiable {
         case .backdrop(let i): tag = backdropTags.indices.contains(i) ? backdropTags[i] : nil
         case .logo: tag = logoTag
         case .thumb: tag = thumbTag
-        case .banner, .art, .disc: tag = nil
+        case .banner, .art, .disc, .chapter: tag = nil
         }
         guard let tag else { return nil }
         return ImageRef(itemID: id, kind: kind, tag: tag, blurHash: blurHashes[tag])

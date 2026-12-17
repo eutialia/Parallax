@@ -28,7 +28,7 @@ enum Gen {
 
     /// Every kind, with backdrop indices at and around the ends of a list of `backdrops`.
     static func imageKinds(backdrops: Int) -> [ImageKind] {
-        [.primary, .logo, .thumb, .banner, .art, .disc]
+        [.primary, .logo, .thumb, .banner, .art, .disc, .chapter(index: 0)]
             + Set([-1, 0, 1, backdrops - 1, backdrops, backdrops + 1, 99]).sorted().map { .backdrop(index: $0) }
     }
 

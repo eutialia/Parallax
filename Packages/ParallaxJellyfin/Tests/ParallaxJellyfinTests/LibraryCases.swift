@@ -136,11 +136,12 @@ struct LibraryCases {
 
     // MARK: - Details
 
-    @Test("A film's detail carries its tagline, chapters in order, picture size and subtitles badge")
+    @Test("A film's detail carries its tagline, chapters in order with the pictures the server made of them, picture size and subtitles badge")
     func filmDetail() async throws {
         let den = Self.films()
             .tagline(of: "Heat", "A Los Angeles crime saga")
             .chapters(of: "Heat", [("Opening", 0), ("The Bank", 3_600), ("Airport", 9_000)])
+            .chapterImages(of: "Heat", ["c0", nil, "c2"])
             .streams("Heat", subtitles: [.init(language: "eng", title: "English", .srt("1\n"))])
         let (library, _) = await Self.library(den)
 
@@ -153,6 +154,7 @@ struct LibraryCases {
         #expect(detail.chapters.map(\.name) == ["Opening", "The Bank", "Airport"])
         #expect(detail.chapters.map(\.index) == [0, 1, 2])
         #expect(detail.chapters.map(\.start) == [.zero, .seconds(3_600), .seconds(9_000)])
+        #expect(detail.chapters.map(\.imageTag) == [ImageTag(rawValue: "c0"), nil, ImageTag(rawValue: "c2")])
         #expect(detail.movie.width == 1920)
         #expect(detail.movie.hasSubtitles)
     }

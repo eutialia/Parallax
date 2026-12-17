@@ -369,6 +369,61 @@ struct PlayerShelfScenarios {
         try await world.closesPlayer()
     }
 
+    @Test("a Jellyfin chapter's picture is its chapter image, else the trickplay frame at its start")
+    func jellyfinChapterPictures() async throws {
+
+        typealias Sheet = ScrubPreviewScenarios
+        let tile = try Sheet.spriteSheet(
+            cellWidth: 160, cellHeight: 90, tileWidth: 2, tileHeight: 2,
+            colors: [Sheet.red, Sheet.green, Sheet.blue, Sheet.yellow])
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 1)
+            .chapters(of: "Heat", [("Opening", 0), ("Heist", 15), ("Escape", 25)])
+            .chapterImages(of: "Heat", [nil, "c1", nil])
+            .trickplay(of: "Heat", [
+                .init(width: 160, height: 90, tileWidth: 2, tileHeight: 2,
+                      thumbnailCount: 4, intervalMilliseconds: 10_000, tiles: [0: tile]),
+            ])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(5), of: .seconds(40))
+
+        let cards = player.chapterCards
+        let heat = ItemID(rawValue: den.itemID(of: "Heat"))
+        #expect(cards.map(\.picture) == [
+            .frame, .image(ImageRef(itemID: heat, kind: .chapter(index: 1), tag: ImageTag(rawValue: "c1"))), .frame,
+        ])
+        let frame = try #require(await player.chapterFrame(for: cards[2], pixelHeight: 90))
+        try Sheet.expectColor(frame, closeTo: Sheet.blue)
+        try await world.closesPlayer()
+    }
+
+    @Test("a share film's chapter picture is the frame at the chapter's start")
+    func shareChapterPictures() async throws {
+
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.playSMBFilm(named: "Heat.mkv", contents: try Self.fixture("chaptered", "mkv"))
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .zero, of: .seconds(3))
+
+        let cards = player.chapterCards
+        #expect(cards.map(\.picture) == [.frame, .frame, .frame])
+        let frame = try #require(await player.chapterFrame(for: cards[2], pixelHeight: 90))
+        #expect(frame.width > 0 && frame.height > 0)
+        try await world.closesPlayer()
+    }
+
+    @Test("when no chapter has a picture, each card shows a plain box")
+    func chapterPlainCards() async throws {
+
+        let (world, player, _) = try await playHeat()
+        let cards = player.chapterCards
+        #expect(cards.map(\.picture) == [nil, nil])
+        #expect(await player.chapterFrame(for: cards[0], pixelHeight: 90) == nil)
+        try await world.closesPlayer()
+    }
+
     // MARK: Seasons
 
     @Test("a series with more than one season offers a season menu that reads the playing episode's season; it opens a panel of the seasons over the shelf with the shown one ticked, and picking another closes the panel, shows that season's episodes and names it without changing what plays; the menu shows only beside the open Episodes shelf")
@@ -487,6 +542,10 @@ struct PlayerShelfScenarios {
     // MARK: - Helpers
 
     /// Heat ten seconds in, with two chapters, and the touch controls over it.
+    private static func fixture(_ name: String, _ type: String) throws -> Data {
+        try Data(contentsOf: try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: type)))
+    }
+
     private func playHeat() async throws -> (AppWorld, PlayerViewModel, PlayerTouchControls) {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
             .movie("Heat", in: "Films", minutes: 170)
