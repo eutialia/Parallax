@@ -133,6 +133,8 @@ extension FakeJellyfinServer {
         var hasArtwork = false
         var artwork: Data?
         var chapters: [(name: String?, seconds: Int)] = []
+        /// The server's picture tag for each chapter, in order; nil where it made none.
+        var chapterImageTags: [String?] = []
         var transcodeReasons = ["ContainerNotSupported"]
         var transcodeJob: TranscodeJob?
         var tagline: String?
@@ -220,6 +222,14 @@ extension FakeJellyfinServer {
     @discardableResult
     public func chapters(of title: String, _ chapters: [(name: String?, seconds: Int)]) -> Self {
         mutate(title) { $0.extras.chapters = chapters }
+        return self
+    }
+
+    /// The server made a picture of `title`'s chapters, each tagged as `tags` has it in chapter
+    /// order; a nil tag is a chapter it made no picture of.
+    @discardableResult
+    public func chapterImages(of title: String, _ tags: [String?]) -> Self {
+        mutate(title) { $0.extras.chapterImageTags = tags }
         return self
     }
 
@@ -410,7 +420,11 @@ extension FakeJellyfinServer {
             dto.dateCreated = item.extras.dateAdded
         }
         if fields.contains(ItemFields.chapters.rawValue), !item.extras.chapters.isEmpty {
-            dto.chapters = item.extras.chapters.map { ChapterInfo(name: $0.name, startPositionTicks: $0.seconds * 10_000_000) }
+            let tags = item.extras.chapterImageTags
+            dto.chapters = item.extras.chapters.enumerated().map { index, chapter in
+                ChapterInfo(imageTag: tags.indices.contains(index) ? tags[index] : nil,
+                            name: chapter.name, startPositionTicks: chapter.seconds * 10_000_000)
+            }
         }
         if fields.contains(ItemFields.taglines.rawValue) {
             dto.taglines = item.extras.tagline.map { [$0] } ?? []

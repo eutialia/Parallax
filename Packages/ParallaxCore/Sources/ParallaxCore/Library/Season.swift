@@ -30,7 +30,7 @@ public struct Season: Sendable, Hashable, Identifiable {
         switch kind {
         case .primary: tag = primaryTag
         case .thumb: tag = thumbTag
-        case .backdrop, .logo, .banner, .art, .disc: tag = nil
+        case .backdrop, .logo, .banner, .art, .disc, .chapter: tag = nil
         }
         guard let tag else { return nil }
         return ImageRef(itemID: id, kind: kind, tag: tag, blurHash: blurHashes[tag])

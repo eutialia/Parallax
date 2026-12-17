@@ -166,7 +166,9 @@ struct PlayerShelf: View {
             ForEach(cards) { card in
                 Button { seek(card) } label: {
                     TileLockup(
-                        artwork: PlayerChapterPicture(card: card, metrics: metrics),
+                        artwork: PlayerChapterPicture(card: card, session: session, metrics: metrics) {
+                            await vm.chapterFrame(for: $0, pixelHeight: $1)
+                        },
                         caption: { MediaTile.metadataRow(card.text) },
                         accessibility: .flatten(label: card.text.accessibilityLabel)
                     )
@@ -208,25 +210,57 @@ struct PlayerShelf: View {
     }
 }
 
-/// A chapter's picture: a plain box reading the chapter's place. The chapter under the playhead
-/// wears the playing mark.
+/// A chapter's picture: the server's, else the film's frame at its start, else a plain box
+/// reading the chapter's place. The chapter under the playhead wears the playing mark.
 struct PlayerChapterPicture: View {
     let card: PlayerChapterCard
+    let session: Session?
     let metrics: PlayerMetrics
+    let frame: (PlayerChapterCard, Int) async -> CGImage?
+
+    @Environment(\.displayScale) private var displayScale
+    @State private var frameImage: CGImage?
+
+    private var height: CGFloat { metrics.shelfCardWidth / MediaImage.landscape }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
         ZStack {
             Color.artworkPlaceholder
-            Text(card.number)
-                .font(.system(size: metrics.shelfCardWidth * 0.17, weight: .light).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
+            picture
         }
-        .frame(width: metrics.shelfCardWidth, height: metrics.shelfCardWidth / MediaImage.landscape)
+        .frame(width: metrics.shelfCardWidth, height: height)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.separator, lineWidth: 1))
         .playingMark(card.isSelected)
         .contentShape(shape)
         .tvPosterHighlight(cornerRadius: Radius.tile)
+        .task(id: card.id) {
+            guard card.picture == .frame else { return }
+            frameImage = await frame(card, Int((height * displayScale).rounded(.up)))
+        }
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        switch card.picture {
+        case .image(let ref)?:
+            if let session {
+                MediaImage(jellyfin: ref, session: session, maxWidth: Int(metrics.shelfCardWidth * 3),
+                           aspectRatio: MediaImage.landscape, renderPointWidth: metrics.shelfCardWidth)
+            }
+        case .frame?:
+            if let frameImage {
+                Image(decorative: frameImage, scale: displayScale)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: metrics.shelfCardWidth, height: height)
+                    .clipped()
+            }
+        case nil:
+            Text(card.number)
+                .font(.system(size: metrics.shelfCardWidth * 0.17, weight: .light).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.75))
+        }
     }
 }

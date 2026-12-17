@@ -16,7 +16,8 @@ extension BaseItemDto {
             .reduce(into: [String]()) { acc, name in if !acc.contains(name) { acc.append(name) } }
         let mappedChapters: [Chapter] = (chapters ?? []).enumerated().compactMap { i, ch in
             guard let ticks = ch.startPositionTicks else { return nil }
-            return Chapter(index: i, name: ch.name, start: .microseconds(ticks / 10))
+            return Chapter(index: i, name: ch.name, start: .microseconds(ticks / 10),
+                           imageTag: ch.imageTag.map(ImageTag.init(rawValue:)))
         }
         let mappedTrickplay = Self.mapTrickplay(trickplay)
 

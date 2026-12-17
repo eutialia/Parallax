@@ -8,12 +8,15 @@ public struct Chapter: Sendable, Hashable, Identifiable {
     public let index: Int
     public let name: String?
     public let start: Duration
+    /// The server's picture of the chapter, when it has made one.
+    public let imageTag: ImageTag?
 
     public var id: Int { index }
 
-    public init(index: Int, name: String?, start: Duration) {
+    public init(index: Int, name: String?, start: Duration, imageTag: ImageTag? = nil) {
         self.index = index
         self.name = name
         self.start = start
+        self.imageTag = imageTag
     }
 }

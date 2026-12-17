@@ -28,7 +28,8 @@ struct ImageURLBuilderProperties {
 
     private static func kind(_ random: inout SeededGenerator) -> ImageKind {
         Gen.pick([.primary, .logo, .thumb, .banner, .art, .disc, .backdrop(index: 0), .backdrop(index: 1),
-                  .backdrop(index: 2), .backdrop(index: 99), .backdrop(index: -1)], &random)
+                  .backdrop(index: 2), .backdrop(index: 99), .backdrop(index: -1),
+                  .chapter(index: 0), .chapter(index: 1), .chapter(index: 41)], &random)
     }
 
     private static func wireSegments(_ kind: ImageKind) -> [String] {
@@ -40,6 +41,7 @@ struct ImageURLBuilderProperties {
         case .banner: ["Banner"]
         case .art: ["Art"]
         case .disc: ["Disc"]
+        case .chapter(let index): ["Chapter", String(index)]
         }
     }
 

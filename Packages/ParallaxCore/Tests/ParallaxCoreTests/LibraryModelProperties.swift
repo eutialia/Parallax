@@ -39,7 +39,7 @@ struct LibraryModelProperties {
                 case .backdrop(let index): Self.backdrop(movie.backdropTags, index)
                 case .logo: movie.logoTag
                 case .thumb: movie.thumbTag
-                case .banner, .art, .disc: nil
+                case .banner, .art, .disc, .chapter: nil
                 }
             }
         }
@@ -58,7 +58,7 @@ struct LibraryModelProperties {
                 case .logo: series.logoTag
                 case .thumb: series.thumbTag
                 case .banner: series.bannerTag
-                case .art, .disc: nil
+                case .art, .disc, .chapter: nil
                 }
             }
         }

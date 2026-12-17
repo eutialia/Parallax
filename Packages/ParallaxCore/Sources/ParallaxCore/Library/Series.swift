@@ -57,7 +57,7 @@ public struct Series: Sendable, Hashable, Codable, Identifiable {
         case .logo: tag = logoTag
         case .thumb: tag = thumbTag
         case .banner: tag = bannerTag
-        case .art, .disc: tag = nil
+        case .art, .disc, .chapter: tag = nil
         }
         guard let tag else { return nil }
         return ImageRef(itemID: id, kind: kind, tag: tag, blurHash: blurHashes[tag])

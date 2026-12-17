@@ -109,7 +109,9 @@ final class ScrubPreviewLoader {
     /// 569×320 file-share keyframes).
     private static let maxCachedFrames = 48
 
-    @ObservationIgnored private var source: Source?
+    private var source: Source?
+    /// A source is installed, so a frame can be read at any time: trickplay, or the share's file.
+    var offersFrames: Bool { source != nil }
     @ObservationIgnored private var active = false
     @ObservationIgnored private var sessionID: UInt64 = 0
     @ObservationIgnored private var scrubGeneration: UInt64 = 0
@@ -291,6 +293,43 @@ final class ScrubPreviewLoader {
         frames.removeAll()
         failedTiles.removeAll()
         failedBuckets.removeAll()
+    }
+
+    /// The frame at `time`, for a picture that is not a scrub's: a chapter card. It shares the
+    /// scrub's caches, so a frame either one read is there for the other.
+    func still(at time: Duration, targetPixelHeight: Int) async -> CGImage? {
+        let startedSession = sessionID
+        switch source {
+        case .jellyfin(_, _, let sets, let fetchTile)?:
+            guard let info = Self.selectInfo(from: sets, targetPixelHeight: targetPixelHeight) else { return nil }
+            let cell = info.cell(atSeconds: Self.seconds(of: time))
+            let frameKey = FrameKey.jellyfin(width: info.width, index: cell.thumbnailIndex)
+            if let cached = frames.get(frameKey) { return cached }
+            let tileKey = TileKey(width: info.width, tileIndex: cell.tileIndex)
+            guard !failedTiles.contains(tileKey),
+                  let sheet = await loadSheet(for: tileKey, fetchTile: fetchTile, startedSession: startedSession),
+                  let extracted = await Self.extractCellAsync(cell, from: sheet),
+                  sessionID == startedSession
+            else { return nil }
+            frames.set(extracted, for: frameKey)
+            return extracted
+
+        case .file(_, _, let bucket, let frame)?:
+            let bucketKey = bucket(time)
+            if let cached = frames.get(.file(bucketKey)) { return cached }
+            guard !failedBuckets.contains(bucketKey) else { return nil }
+            let decoded = await frame(time)
+            guard sessionID == startedSession else { return nil }
+            if let decoded {
+                frames.set(decoded, for: .file(bucketKey))
+            } else {
+                failedBuckets.insert(bucketKey)
+            }
+            return decoded
+
+        case nil:
+            return nil
+        }
     }
 
     // MARK: - Background warm-up
