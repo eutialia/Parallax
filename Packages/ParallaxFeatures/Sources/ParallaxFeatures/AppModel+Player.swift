@@ -78,10 +78,18 @@ extension AppModel {
                     let entries = folder.flatMap { listings.listing(of: $0)?.entries }
                     return try await resolver.resolve(video, ref: ref, directoryEntries: entries)
                 },
-                hadNeighbours: (folder.flatMap { folderListings.listing(of: $0)?.media.count } ?? 0) > 1
+                hadNeighbours: (folder.flatMap { folderListings.listing(of: $0)?.media.count } ?? 0) > 1,
+                relist: { [weak self] in self?.folderLevel(folder)?.refresh() },
+                tile: { [weak self] video in await self?.folderLevel(folder)?.tile(for: video) ?? FileTile(listed: video) }
             ),
             openLog: services.diagnosticsLog.channel(category: "PlayerOpen")
         )
+    }
+
+    /// The folder screen showing `folder`, which stays mounted under the player.
+    private func folderLevel(_ folder: FileBrowsePath?) -> FileBrowseViewModel? {
+        guard let folder else { return nil }
+        return fileLevels.compactMap(\.level).first { $0.path == folder }
     }
 
     /// The per-session factories (playback info, library repo) are resolved here, once the

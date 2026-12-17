@@ -53,7 +53,7 @@ public nonisolated struct PlayerMenuRow: Equatable, Identifiable, Sendable {
         case subtitlesOff
         case track(TrackID)
         case rate(Double)
-        case chapter(Chapter.ID)
+        case season(ItemID)
     }
 
     /// What picking the row does.
@@ -61,17 +61,13 @@ public nonisolated struct PlayerMenuRow: Equatable, Identifiable, Sendable {
         case audio(AudioTrack)
         case subtitle(SubtitleTrack?)
         case rate(Float)
-        case chapter(Chapter)
+        case season(ItemID)
     }
 
     public let id: ID
     public let title: String
     /// The line under the title: what the track is made of.
     public let detail: String?
-    /// The chapter's number, in the column where the other menus tick.
-    public let number: String?
-    /// The chapter's start, at the row's end.
-    public let time: String?
     /// Facts that bear on the choice: Forced, SDH, a burn-in, a transcode's cost.
     public let badges: [String]
     public let isSelected: Bool
@@ -82,15 +78,13 @@ public nonisolated struct PlayerMenuRow: Equatable, Identifiable, Sendable {
     let choice: Choice
 
     init(
-        id: ID, title: String, detail: String? = nil, number: String? = nil, time: String? = nil,
+        id: ID, title: String, detail: String? = nil,
         badges: [String] = [], isSelected: Bool, isEnabled: Bool = true, isLoading: Bool = false,
         choice: Choice
     ) {
         self.id = id
         self.title = title
         self.detail = detail
-        self.number = number
-        self.time = time
         self.badges = badges
         self.isSelected = isSelected
         self.isEnabled = isEnabled
@@ -103,6 +97,14 @@ public nonisolated struct PlayerMenuRow: Equatable, Identifiable, Sendable {
 }
 
 nonisolated extension PlayerMenu {
+    /// The series' seasons, the one the Episodes shelf shows ticked.
+    static func seasons(_ seasons: [Season], shown: ItemID?) -> PlayerMenu {
+        PlayerMenu(kind: .seasons, rows: seasons.map { season in
+            PlayerMenuRow(id: .season(season.id), title: season.name, isSelected: season.id == shown,
+                          choice: .season(season.id))
+        })
+    }
+
     public static func audio(_ tracks: [AudioTrack], selected: TrackID?) -> PlayerMenu {
         let rows = tracks.map { track in
             PlayerMenuRow(
@@ -172,19 +174,6 @@ nonisolated extension PlayerMenu {
         })
     }
 
-    public static func chapters(_ chapters: [Chapter], current: Chapter.ID?) -> PlayerMenu {
-        PlayerMenu(kind: .chapters, rows: chapters.map { chapter in
-            PlayerMenuRow(
-                id: .chapter(chapter.id),
-                title: chapterName(chapter),
-                number: "\(chapter.index + 1)",
-                time: formatPlaybackTime(chapter.start.fractionalSeconds),
-                isSelected: chapter.id == current,
-                choice: .chapter(chapter)
-            )
-        })
-    }
-
     /// "1.5×": the speed chip and the speed menu read one label.
     static func rateLabel(_ rate: Float) -> String {
         Double(rate).formatted(.number.precision(.fractionLength(0...2))) + "×"
@@ -206,7 +195,7 @@ extension PlayerViewModel {
 
     /// The control row's chips. The row appears once the player accepts commands, as one complete
     /// set: lists that land at different beats of a load must not insert chips one by one. Audio
-    /// and Subtitles show only when there are tracks, Chapters only when there are chapters.
+    /// and Subtitles show only when there are tracks.
     public var chips: [PlayerChip] {
         guard acceptsPlaybackCommands else { return [] }
         let audio = availableAudioTracks.isEmpty ? nil : PlayerChip(
@@ -235,10 +224,7 @@ extension PlayerViewModel {
         let rate = PlayerMenu.rateLabel(playbackRate)
         let speed = PlayerChip(menu: .speed, label: playbackRate == 1 ? nil : rate, detail: nil,
                                accessibilityLabel: "Playback speed, \(rate)", isLoading: false, failureCount: 0)
-        let chapters = chapters.isEmpty ? nil : PlayerChip(
-            menu: .chapters, label: "Chapters", detail: nil, accessibilityLabel: "Chapters",
-            isLoading: false, failureCount: 0)
-        return [audio, subtitles, speed, chapters].compactMap(\.self)
+        return [audio, subtitles, speed].compactMap(\.self)
     }
 
     /// The menu a chip opens, as its panel lists it.
@@ -250,8 +236,8 @@ extension PlayerViewModel {
             .subtitles(availableSubtitleTracks, selected: selectedSubtitleTrack?.id, loading: loadingSubtitleTrackID)
         case .speed:
             .speed(Self.playbackRates, selected: playbackRate)
-        case .chapters:
-            .chapters(chapters, current: currentChapterID)
+        case .seasons:
+            .seasons(seasonShelf?.seasons ?? [], shown: seasonShelf?.shown)
         }
     }
 
@@ -261,13 +247,13 @@ extension PlayerViewModel {
         if case .subtitle(let track) = row.choice { armSubtitleFetchIndicator(for: track) }
     }
 
-    /// Does what the row says: switches the track, sets the speed, or seeks to the chapter.
+    /// Does what the row says: switches the track, sets the speed or shows the season.
     func choose(_ row: PlayerMenuRow) async {
         switch row.choice {
         case .audio(let track): await selectAudioTrack(track)
         case .subtitle(let track): await selectSubtitleTrack(track)
         case .rate(let rate): await setPlaybackRate(rate)
-        case .chapter(let chapter): await seekToChapter(chapter)
+        case .season(let season): showSeason(season)
         }
     }
 }

@@ -128,7 +128,10 @@ struct MediaTile: View {
         }
     }
 
-    private var metadataRow: some View {
+    private var metadataRow: some View { Self.metadataRow(text) }
+
+    /// The title row under the art, for a caption drawn beside art that isn't a `MediaThumbnail`.
+    static func metadataRow(_ text: TileText) -> some View {
         VStack(alignment: .leading, spacing: Self.metadataLineSpacing) {
             Text(text.title)
                 .font(Self.metadataTitleFont)

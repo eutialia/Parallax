@@ -226,15 +226,26 @@ public final class SeriesDetailViewModel {
 
         /// What the tile reads: the episode and its time under the art, and only the bar on it.
         public var text: TileText { .underArt(title, leading: caption, trailing: nil, progress: progress) }
+
+        init(_ episode: Episode) {
+            title = episode.indexedNameCaption
+            badge = episode.userData.played ? .watched : .none
+            progress = episode.shelfPlaybackProgress
+            caption = episode.timeCaption()
+        }
+
+        private init(title: String, badge: WatchedBadge, progress: Double?, caption: String?) {
+            (self.title, self.badge, self.progress, self.caption) = (title, badge, progress, caption)
+        }
+
+        /// The card of the episode now playing: its time reads after "Playing".
+        func playing() -> EpisodeTile {
+            EpisodeTile(title: title, badge: badge, progress: progress, caption: TileText.playingLine(caption))
+        }
     }
 
     public func tile(for episode: Episode) -> EpisodeTile {
-        EpisodeTile(
-            title: episode.indexedNameCaption,
-            badge: episode.userData.played ? .watched : .none,
-            progress: episode.shelfPlaybackProgress,
-            caption: episode.timeCaption()
-        )
+        EpisodeTile(episode)
     }
 
     /// First playable episode — S1 E1 in the common case, skipping Specials

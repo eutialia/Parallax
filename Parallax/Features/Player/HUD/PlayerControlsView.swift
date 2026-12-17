@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import CoreMedia
+import ParallaxJellyfin
 import ParallaxPlayback
 import ParallaxFeatures
 
@@ -42,6 +43,8 @@ import ParallaxFeatures
 /// populate). Engine-backed transport waits for the player to accept commands.
 struct PlayerControlsView: View {
     @Bindable var vm: PlayerViewModel
+    /// The Jellyfin session the Episodes shelf's pictures load from; nil for a share film.
+    let session: Session?
     #if os(tvOS)
     /// The HUD, its panels and its idle timer, owned by `PlayerView`. The focused scrubber's
     /// steps, Select, focus and every focus move under the chrome report to it: in `.fullHUD`
@@ -154,6 +157,24 @@ struct PlayerControlsView: View {
     /// (focus moving up from the scrubber lands on the chip nearest the playhead,
     /// not the geometric pick).
     @FocusState private var chipFocus: PlayerTrackMenuKind?
+    /// What in the tab row holds focus (tvOS). Up out of the cards lands on the open tab, and so
+    /// does Back as it closes the shelf.
+    @FocusState private var rowFocus: PlayerShelfRowFocus?
+    /// The model's open shelf.
+    private var openShelf: PlayerShelfTab? { interaction.shelf }
+    /// The shelf the layout shows. It opens and closes on the settle spring, and switches from one
+    /// tab to another at once, as the cards do.
+    @State private var shownShelf: PlayerShelfTab?
+    /// Counts the shelf's opens and closes. Each holds every touch for `shelfSettle`, while the
+    /// controls are in flight.
+    /// The shelf's room, from its sizer: how far the bottom controls sink while it is closed.
+    @State private var shelfHeight: CGFloat = 0
+    @State private var shelfMove = 0
+    @State private var shelfMoving = false
+    /// How long `organicSettle` takes to look still.
+    private static let shelfSettle: Duration = .milliseconds(450)
+    /// The top bar shows with the rest of the controls, and gives way to an open shelf.
+    private var topBarVisible: Bool { restVisible && shownShelf == nil }
     /// Centre transport visibility: the controls' `showsTransport`.
     private var showsCenterTransport: Bool { controls.showsTransport }
     /// Deliberately device-based, not `@Environment(\.appIdiom)` (which is size-class
@@ -260,8 +281,11 @@ struct PlayerControlsView: View {
         // closes (focus back to its chip); otherwise the HUD folds to the floor.
         .onExitCommand {
             returnFocusToOpeningChip()
+            let closingShelf = openMenu == nil ? openShelf : nil
             controls.back()
+            if let closingShelf { rowFocus = .tab(closingShelf) }
         }
+        .onChange(of: rowFocus) { _, _ in controls.noteActivity() }
         #endif
     }
 
@@ -273,7 +297,9 @@ struct PlayerControlsView: View {
             // While a finger scrubs, the gradient scrim gives way to the uniform dim
             // of tvOS swipe-scrub so the lone bar reads clearly over the paused frame.
             // tvOS dims the picture itself (`PlayerRemoteControls.dimsVideo`).
-            if dragScrubbing {
+            // An open shelf takes the same dim: its cards and the lifted bar sit over mid-frame,
+            // where the gradient is clear.
+            if dragScrubbing || shownShelf != nil {
                 Color.black.opacity(0.5)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -304,7 +330,7 @@ struct PlayerControlsView: View {
             // focus containment (disabled views can't take focus, so the engine
             // resolves into the panel and stays there); on touch the catcher below
             // already swallows taps, and disabling also hides the dead chrome from
-            // VoiceOver. No style here reads `isEnabled` — visually inert.
+            // VoiceOver. Disabled glass only stops answering presses; nothing here dims for it.
             .disabled(openMenu != nil)
 
             // Track menus present INLINE: a corner-aligned panel over the chrome
@@ -323,6 +349,14 @@ struct PlayerControlsView: View {
             if let panel = openMenu, let chip = chipFrames[panel.kind] {
                 inlineTrackPanel(panel.kind, chip: chip)
             }
+            #if !os(tvOS)
+            if shelfMoving {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture {}
+                    .ignoresSafeArea()
+            }
+            #endif
         }
         .coordinateSpace(name: "hud")
         .onGeometryChange(for: CGSize.self) { $0.size } action: { hudSize = $0 }
@@ -339,6 +373,25 @@ struct PlayerControlsView: View {
         #endif
         .animation(reduceMotion ? .easeOut(duration: 0.15)
                                 : .spring(duration: 0.35, bounce: 0.15), value: openMenu)
+        .onChange(of: openShelf, initial: true) { old, new in
+            guard old == nil || new == nil, old != new else {
+                shownShelf = new
+                return
+            }
+            shelfMove += 1
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .organicSettle) { shownShelf = new }
+        }
+        #if !os(tvOS)
+        // Timed, not hung on the animation's completion: a completion that never came would
+        // leave the player deaf to touch.
+        .task(id: shelfMove) {
+            guard shelfMove > 0 else { return }
+            shelfMoving = true
+            try? await Task.sleep(for: Self.shelfSettle)
+            // A newer move's task owns the flag now.
+            if !Task.isCancelled { shelfMoving = false }
+        }
+        #endif
         #if os(tvOS)
         // The raw input adapter that held focus on the floor is unmounted when the HUD
         // appears; claim focus for the scrubber rather than letting the engine pick. The view
@@ -422,14 +475,13 @@ struct PlayerControlsView: View {
     }
 
     /// Panel width per menu kind — the content decides (speed is a column of
-    /// numbers, chapters carry timecodes and long names), and tvOS scales up:
+    /// numbers), and tvOS scales up:
     /// the menus ride semantic text styles, which render ~1.5× at 10 feet.
     private func panelWidth(_ kind: PlayerTrackMenuKind) -> CGFloat {
         let base: CGFloat
         switch kind {
-        case .speed: base = 200
+        case .speed, .seasons: base = 200
         case .audio, .subtitles: base = 320
-        case .chapters: base = 360
         }
         #if os(tvOS)
         return base * 1.5
@@ -537,59 +589,138 @@ struct PlayerControlsView: View {
     @ViewBuilder
     private func bigControls(_ m: PlayerMetrics, topInset: CGFloat = 0, dragging: Bool = false) -> some View {
         // Everything but the bar fades while it is scrubbed, leaving the lone bar over the dim.
-        Group {
-            topBar(m, topInset: topInset, dragging: dragging)
+        topBar(m, topInset: topInset, dragging: dragging)
+            .modifier(RestOfTheControls(visible: topBarVisible))
 
-            // Centre transport — always mounted, visibility via opacity/disable (never
+        // Centre transport — always mounted, visibility via opacity/disable (never
             // an `if` on existence). The prev/next pair is gated by the STABLE
             // `supportsListNavigation`, so removing a just-pressed, focused button
             // mid-flight can't corrupt the tvOS focus engine (the untracked-press
             // assert); disabling a still-mounted button is safe.
-            FoldClearingCenter(footprint: m.transportFootprint) {
-                transportCluster(m)
-                    #if os(tvOS)
-                    // Sized to the cluster ITSELF, before the full-bleed centering frame:
-                    // the focus engine picks the nearest focusable along a straight line, so
-                    // a screen-spanning section would distort up/down travel between the
-                    // scrubber, chips, and this cluster. One stable unit also stops the
-                    // engine dropping focus to the scrubber when the glyph re-renders.
-                    .focusSection()
-                    #endif
-            }
-            .opacity(showsCenterTransport ? 1 : 0)
-            .disabled(!showsCenterTransport)
-            .allowsHitTesting(showsCenterTransport)
-            .animation(.playerStateCrossfade, value: showsCenterTransport)
-
-            chipRow(m)
+        FoldClearingCenter(footprint: m.transportFootprint) {
+            transportCluster(m)
+                #if os(tvOS)
+                // As wide as the screen and as tall as the cluster, before the full-bleed
+                // centering frame. The chips sit at the trailing end of the row under it, and
+                // the engine looks straight up from the focused chip: a section only as wide
+                // as the cluster is not there to be found. A full-height one would swallow
+                // travel between the scrubber, the chips and the top bar. One stable unit also
+                // stops the engine dropping focus to the scrubber when the glyph re-renders.
+                .frame(maxWidth: .infinity)
+                .focusSection()
+                #endif
         }
+        .opacity(showsCenterTransport ? 1 : 0)
+        .disabled(!showsCenterTransport)
+        .allowsHitTesting(showsCenterTransport)
+        .animation(.playerStateCrossfade, value: showsCenterTransport)
         .modifier(RestOfTheControls(visible: restVisible))
 
-        bar(m)
+        bottomStack(m)
     }
 
     @ViewBuilder
     private func phoneControls(topInset: CGFloat, dragging: Bool) -> some View {
         let m = PlayerMetrics.phone
         // Same collapse as the big layout: only the bar survives a scrub.
-        Group {
-            topBar(m, topInset: topInset, dragging: dragging)
+        topBar(m, topInset: topInset, dragging: dragging)
+            .modifier(RestOfTheControls(visible: topBarVisible))
 
-            // Centre transport — iPhone mounts it conditionally (no focus engine to
-            // strand), so it pops in/out with `showsCenterTransport` rather than the
-            // big layout's opacity fade.
+        // Centre transport — iPhone mounts it conditionally (no focus engine to
+        // strand), so it pops in/out with `showsCenterTransport` rather than the
+        // big layout's opacity fade.
+        ZStack {
             if showsCenterTransport {
                 FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
+                    .modifier(RestOfTheControls(visible: restVisible))
             }
-
-            chipRow(m)
         }
-        .modifier(RestOfTheControls(visible: restVisible))
+        // Scoped to the transport: an ambient animation here would also fade the tab marks,
+        // which change at once.
+        .animation(.playerStateCrossfade, value: showsCenterTransport)
 
-        bar(m)
+        bottomStack(m)
     }
 
-    /// The one bar, anchored bottom at `scrubberInsetX`/`scrubberBottom`. It survives every
+    /// The bottom of the controls, stacked up from the edge: the shelf, the tabs, the bar with
+    /// its times, and the chips. The shelf's room is always in the stack; closed, the whole stack
+    /// sinks by it, which puts the tabs at the edge and the room below the screen. Opening and
+    /// closing move that one offset, and the geometry group makes the stack the thing that moves:
+    /// without it each drawn view animates its own frame, and a card inserted mid-flight has no
+    /// frame to animate from, so it lands where the shelf will stop while the tabs are still
+    /// under it. The tab row holds its height with no tabs, so the bar rests at `scrubberBottom`
+    /// either way.
+    private func bottomStack(_ m: PlayerMetrics) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            chipRow(m)
+                .modifier(ShelfInert(inert: shownShelf != nil))
+                .modifier(RestOfTheControls(visible: restVisible))
+                .padding(.bottom, m.chipBarGap)
+            bar(m)
+                .padding(.bottom, m.barTabGap)
+            shelfArea(m)
+                .modifier(RestOfTheControls(visible: restVisible))
+        }
+        .padding(.bottom, m.tabRowBottom)
+        .geometryGroup()
+        .offset(y: shownShelf == nil ? shelfHeight + m.shelfGap : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    /// The tabs under the bar's times, and the shelf the open one shows under them.
+    private func shelfArea(_ m: PlayerMetrics) -> some View {
+        let tabs = controls.shelfTabs
+        // The tabs mark the shown shelf, not the model's: their marks switch at once, but only
+        // inside the update that moves the row.
+        let seasonMenuTitle = shownShelf == .episodes ? controls.seasonMenuTitle : nil
+        return VStack(alignment: .leading, spacing: m.shelfGap) {
+            PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus,
+                            choose: { controls.choose($0) }) {
+                // Mounted from the first time Episodes opens, and hidden rather than removed, so
+                // it never arrives mid-move. Vacated while its panel is up, as a chip is.
+                if vm.seasonShelf != nil {
+                    let shows = seasonMenuTitle != nil && !isVacated(.seasons)
+                    PlayerGlassChip(systemImage: nil, label: seasonMenuTitle ?? "", trailingSystemImage: "chevron.down",
+                                    isVacated: !shows, metrics: m,
+                                    accessibilityLabel: PlayerTrackMenuKind.seasons.accessibilityTitle) {
+                        controls.open(.seasons)
+                    }
+                    .modifier(TrackChipAnchor(kind: .seasons, frames: $chipFrames))
+                    .tvFocused($rowFocus, equals: .seasons)
+                    .disabled(!shows)
+                }
+            }
+            .frame(height: m.tabHeight)
+            .padding(.horizontal, m.padX)
+            #if os(tvOS)
+            // Up out of the open shelf lands on its own tab, not the nearest word.
+            .focusSection()
+            .defaultFocus($rowFocus, (openShelf ?? tabs.first).map { .tab($0) }, priority: .userInitiated)
+            #endif
+            PlayerShelfSizer(metrics: m)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shelfHeight = $0 }
+                .overlay(alignment: .topLeading) {
+                    if let tab = shownShelf {
+                        PlayerShelf(tab: tab, vm: vm, session: session, metrics: m,
+                                    play: { controls.play($0) }, seek: { controls.seek(to: $0) })
+                            .id(tab)
+                            #if !os(tvOS)
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 24).onEnded { drag in
+                                    let down = drag.translation.height
+                                    if down > 40, down > abs(drag.translation.width) { controls.closeShelf() }
+                                }
+                            )
+                            #endif
+                            .transition(.opacity)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
+    }
+
+    /// The one bar, inset by `scrubberInsetX` and resting at `scrubberBottom`. It survives every
     /// scrub's collapse, and shows alone for one that starts with the controls hidden: the
     /// double-tap burst on touch, which fades it on the dome's own envelope, and the floor's
     /// swipe and click steps on tvOS.
@@ -598,20 +729,18 @@ struct PlayerControlsView: View {
         #if os(tvOS)
         scrubber(m)
             .padding(.horizontal, m.scrubberInsetX)
-            .padding(.bottom, m.scrubberBottom)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .opacity(barVisible ? 1 : 0)
+            .modifier(ShelfInert(inert: shownShelf != nil))
         #else
         let burst = controlsVisible ? nil : controls.shownBurst
         // Ticks only while a burst fades the bar; paused, it re-renders only on a change.
         TimelineView(.animation(paused: reduceMotion || burst == nil)) { context in
             scrubber(m)
                 .padding(.horizontal, m.scrubberInsetX)
-                .padding(.bottom, m.scrubberBottom)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .opacity(barOpacity(burst: burst, at: context.date))
         }
         .allowsHitTesting(controlsVisible)
+        .modifier(ShelfInert(inert: shownShelf != nil))
         .offset(y: revealOffset(m.hudSlide, visible: barVisible))
         #endif
     }
@@ -748,7 +877,6 @@ struct PlayerControlsView: View {
             chips(m)
         }
         .padding(.horizontal, m.padX)
-        .padding(.bottom, m.chipsBottom)
         #if os(tvOS)
         // Focus moving UP from the full-width scrubber lands on the chip nearest the
         // playhead dot — where the user is already looking — not the engine's geometric
@@ -761,7 +889,6 @@ struct PlayerControlsView: View {
         // sentinel that feeds the timer otherwise).
         .onChange(of: chipFocus) { _, _ in controls.noteActivity() }
         #endif
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
     }
 
@@ -822,7 +949,7 @@ struct PlayerControlsView: View {
         case .audio: "waveform"
         case .subtitles: "captions.bubble"
         case .speed: "timer"
-        case .chapters: "list.bullet"
+        case .seasons: "chevron.down"
         }
     }
 
@@ -869,7 +996,7 @@ struct PlayerControlsView: View {
         }
         .buttonStyle(TVQuietButtonStyle(pressedOpacity: 0.9))
         // On the floor the raw remote adapter owns every press; the bar takes no focus there.
-        .disabled(!controls.state.chromeUp)
+        .disabled(!controls.state.chromeUp || controls.shelfOwnsScreen)
         // A VoiceOver user landing on the focusable bar otherwise hears no position; announce it.
         .accessibilityLabel("Playback position")
         .accessibilityValue(Text(positionValue))
@@ -973,8 +1100,10 @@ struct PlayerControlsView: View {
     /// panel takes it away, and SwiftUI drops a `FocusState` whose focused view is gone.
     private func returnFocusToOpeningChip() {
         #if os(tvOS)
-        if let kind = openMenu?.kind {
-            chipFocus = vm.chips.contains { $0.menu == kind } ? kind : .speed
+        switch openMenu?.kind {
+        case .seasons?: rowFocus = .seasons
+        case let kind?: chipFocus = vm.chips.contains { $0.menu == kind } ? kind : .speed
+        case nil: break
         }
         #endif
     }
@@ -1018,6 +1147,19 @@ private struct TrackPresentation<MenuContent: View>: ViewModifier {
             get: { isPresented && (hSize == .regular) == whenRegular },
             set: { isPresented = $0 }
         )
+    }
+}
+
+/// While a shelf is open, everything but the tabs and the shelf dims and takes no input. Disabled,
+/// not just untouchable: interactive glass answers a long press under `allowsHitTesting(false)`.
+private struct ShelfInert: ViewModifier {
+    let inert: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(inert ? 0.35 : 1)
+            .allowsHitTesting(!inert)
+            .disabled(inert)
     }
 }
 
@@ -1132,6 +1274,7 @@ private extension View {
 // and is verified headless).
 private struct PlayerControlsPreviewHost: View {
     let bigWidth: CGFloat?
+    var shelf: PlayerShelfTab? = nil
     @State private var vm = PlayerViewModel.previewPlaying()
     @State private var controls: PlayerTouchControls?
 
@@ -1141,6 +1284,7 @@ private struct PlayerControlsPreviewHost: View {
             if let controls {
                 PlayerControlsView(
                     vm: vm,
+                    session: nil,
                     controls: controls,
                     pullDragging: false,
                     onDismiss: {},
@@ -1148,13 +1292,25 @@ private struct PlayerControlsPreviewHost: View {
                 )
             }
         }
-        .onAppear { controls = .preview(for: vm) }
+        .onAppear {
+            let made = PlayerTouchControls.preview(for: vm)
+            if let shelf { made.choose(shelf) }
+            controls = made
+        }
         .environment(\.colorScheme, .dark)
     }
 }
 
 #Preview("HUD — phone") { PlayerControlsPreviewHost(bigWidth: nil) }
 #Preview("HUD — big (iPad)") { PlayerControlsPreviewHost(bigWidth: 1180) }
+#Preview("HUD — big (iPad), Chapters open", traits: .fixedLayout(width: 1180, height: 820)) {
+    PlayerControlsPreviewHost(bigWidth: 1180, shelf: .chapters)
+}
+#Preview("HUD — phone landscape, Chapters open", traits: .fixedLayout(width: 852, height: 393)) {
+    PlayerControlsPreviewHost(bigWidth: nil, shelf: .chapters)
+        .environment(\.horizontalSizeClass, .compact)
+        .environment(\.verticalSizeClass, .compact)
+}
 
 // iPhone render checks at the phone's true portrait (~393pt) and landscape (~852pt) widths,
 // both with the iPhone-only rotate control in the top bar.

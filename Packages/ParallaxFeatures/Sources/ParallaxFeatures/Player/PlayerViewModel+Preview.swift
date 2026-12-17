@@ -63,8 +63,7 @@ extension PlayerViewModel {
                                      detailLabel: "SRT · External", isExternal: true)
         vm.availableSubtitleTracks = [subtitle]
         vm.selectedSubtitleTrack = subtitle
-        // A chaptered movie so the HUD previews render the full chip set (audio +
-        // subtitles + speed + chapters) — the input the icon-only overflow fallback needs.
+        // A chaptered movie so the HUD previews render the Chapters tab and its shelf.
         // `playingItem` is the only source of `chapters` (a computed pass-through); the
         // display title still comes from `itemTitle` above, so this doesn't disturb it.
         let movie = Movie(

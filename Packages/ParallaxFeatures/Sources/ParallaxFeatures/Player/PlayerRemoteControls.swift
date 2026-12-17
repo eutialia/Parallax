@@ -38,6 +38,14 @@ public final class PlayerRemoteControls {
 
     public var state: PlayerHUDState { hud.state }
     public var interaction: PlayerHUDInteraction { hud.interaction }
+    /// The shelf's tabs, each only when its list has something in it.
+    public var shelfTabs: [PlayerShelfTab] { player.shelfTabs }
+    /// The season menu beside the tabs, reading the shown season, while the Episodes shelf is open
+    /// on a series with more than one season. Nil hides it.
+    public var seasonMenuTitle: String? { hud.interaction.shelf == .episodes ? player.seasonShelf?.menuTitle : nil }
+    /// An open shelf owns the screen: the title and the centre transport hide, and the chips and
+    /// the bar dim and take no focus.
+    public var shelfOwnsScreen: Bool { hud.interaction.shelf != nil }
     /// The raw remote adapter owns the presses on the floor's surfaces. Under the chrome the focus
     /// engine drives, and under the switch-failure scrim its buttons must be able to take focus.
     public var takesRemotePresses: Bool { !hud.state.chromeUp && player.trackSwitchFailure == nil }
@@ -74,8 +82,9 @@ public final class PlayerRemoteControls {
     /// The segment button shows over the clean floor only.
     public var segmentPromptEnabled: Bool { hud.state == .floor }
     /// The centre transport: out until the stream plays and while the stall ring holds its spot.
-    /// A scrub on the focused scrubber keeps the chrome up, so it never blinks out under one.
-    public var showsTransport: Bool { player.phase == .playing && !player.showsStallScrim }
+    /// A scrub on the focused scrubber keeps the chrome up, so it never blinks out under one. An
+    /// open shelf takes its place.
+    public var showsTransport: Bool { player.phase == .playing && !player.showsStallScrim && !shelfOwnsScreen }
 
     // MARK: The player's life
 
@@ -98,6 +107,8 @@ public final class PlayerRemoteControls {
                 if hud.state.chromeUp { restartIdleTimer() }
             }
             if watch.landing != last.landing { landingChanged(watch.landing) }
+            // A shelf whose tab has gone closes with it.
+            if let shelf = hud.interaction.shelf, !watch.tabs.contains(shelf) { closeShelf() }
         }
         idleTimer?.cancel()
         landingTimer?.cancel()
@@ -110,11 +121,13 @@ public final class PlayerRemoteControls {
         let playing: Bool
         let flightAlive: Bool
         let landing: Bool
+        let tabs: [PlayerShelfTab]
     }
 
     private func watch() -> Watch {
         Watch(failed: player.phase.isFailed, accepts: player.acceptsPlaybackCommands,
-              playing: player.desiredPlaying, flightAlive: player.flight != nil, landing: player.seekSpan != nil)
+              playing: player.desiredPlaying, flightAlive: player.flight != nil, landing: player.seekSpan != nil,
+              tabs: player.shelfTabs)
     }
 
     private func landingChanged(_ landing: Bool) {
@@ -184,9 +197,45 @@ public final class PlayerRemoteControls {
         Task { await player.playNext() }
     }
 
-    /// Back: closes the open panel, else folds the HUD (or, before anything resolves, exits).
+    /// Back: closes the open panel or shelf, else folds the HUD (or, before anything resolves,
+    /// exits).
     public func back() {
-        if hud.interaction.panel != nil { closeMenu() } else { send(.menu) }
+        if hud.interaction.panel != nil {
+            closeMenu()
+        } else if hud.interaction.shelf != nil {
+            closeShelf()
+        } else {
+            send(.menu)
+        }
+    }
+
+    /// A tab under the bar opens its shelf, in place of another's; the open shelf's own tab
+    /// closes it.
+    public func choose(_ tab: PlayerShelfTab) {
+        guard hud.interaction.shelf != tab else { closeShelf(); return }
+        update { $0.interaction.panel = nil; $0.interaction.shelf = tab; return [] }
+        player.shelfOpened(tab)
+    }
+
+    private func closeShelf() {
+        update { $0.interaction.shelf = nil; return [] }
+    }
+
+    /// An episode or video card: it plays at once, and the shelf closes. A step still waiting to
+    /// commit would seek the new item's stream. The card of what is playing does nothing.
+    public func play(_ entry: PlayerViewModel.PlaylistEntry) {
+        guard entry.id != player.playingEntryID else { return }
+        closeShelf()
+        dropPendingStep()
+        Task { await player.play(entry) }
+    }
+
+    /// A chapter card: playback seeks to its start, and the shelf closes. A step still waiting to
+    /// commit would land after it and drag playback back.
+    public func seek(to card: PlayerChapterCard) {
+        closeShelf()
+        dropPendingStep()
+        Task { await player.seekToChapter(card.chapter) }
     }
 
     public func open(_ menu: PlayerTrackMenuKind) {
@@ -206,14 +255,14 @@ public final class PlayerRemoteControls {
         update { $0.interaction.debugOpen = open; return [] }
     }
 
-    /// Picks `row` and closes its panel. An audio switch or a chapter jump drops a click-step
-    /// still waiting to commit, which would land after it and drag playback back.
+    /// Picks `row` and closes its panel. An audio switch drops a click-step still waiting to
+    /// commit, which would land after it and drag playback back.
     public func pick(_ row: PlayerMenuRow) {
         player.armIndicator(for: row)
         closeMenu()
         switch row.choice {
-        case .audio, .chapter: dropPendingStep()
-        case .subtitle, .rate: break
+        case .audio: dropPendingStep()
+        case .subtitle, .rate, .season: break
         }
         Task { await player.choose(row) }
     }

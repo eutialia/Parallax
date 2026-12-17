@@ -794,6 +794,11 @@ public final class PlayerViewModel {
     @ObservationIgnored let shareFolder: ShareFolder?
     /// The share film playing, or opening. Nil on every Jellyfin session.
     var playingVideo: Item?
+    /// The share list as it stood when the playing film started.
+    @ObservationIgnored var videosAtStart: [Item] = []
+    /// The Episodes shelf: the playing series' seasons, the one shown, and the episodes of each
+    /// season asked for.
+    public internal(set) var seasonShelf: PlayerSeasonShelf?
     /// The exit fence: the in-flight start path bails at its next checkpoint instead of
     /// resurrecting playback after dismissal or across a replay's teardown.
     var isExiting: Bool { isClosed || sessionEnd != nil }
@@ -1088,6 +1093,18 @@ public final class PlayerViewModel {
         let open: @MainActor (Item) async throws -> FilePlaybackItem
         /// The folder held more than the one video when the player opened.
         let hadNeighbours: Bool
+        /// Lists the folder again in the background; the new listing reaches `videos`.
+        let relist: @MainActor () -> Void
+        /// A video's tile, as the folder's grid shows it.
+        let tile: @MainActor (Item) async -> FileTile
+    }
+
+    /// The share list: the folder's videos as last listed, with the playing film kept in the place
+    /// it had when it started if its file has since left the folder.
+    var listedVideos: [Item] {
+        let listed = shareFolder?.videos() ?? []
+        guard let playingVideo else { return listed }
+        return listed.keeping(playingVideo, placedAsIn: videosAtStart)
     }
 
     public var previousInList: PlaylistEntry? { neighbours.previous }
@@ -1098,7 +1115,7 @@ public final class PlayerViewModel {
             return (adjacentEpisodes.previous.map(PlaylistEntry.episode), adjacentEpisodes.next.map(PlaylistEntry.episode))
         }
         guard let playingVideo else { return (nil, nil) }
-        return shareFolder.videos().map(PlaylistEntry.video).neighbours(of: playingVideo.id)
+        return listedVideos.map(PlaylistEntry.video).neighbours(of: playingVideo.id)
     }
     /// A natural end-of-video with nowhere to advance (a movie or a series finale), which
     /// closes the player instead of stranding a paused glyph on the final frame.

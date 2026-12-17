@@ -32,6 +32,14 @@ public final class PlaybackPresenter {
 
         public let id = UUID()
         public let target: Target
+
+        /// The Jellyfin session this plays from; nil for a share film.
+        public var session: Session? {
+            switch target {
+            case .detail(_, let session), .itemID(_, let session, _): session
+            case .file: nil
+            }
+        }
     }
 
     public private(set) var request: Request?

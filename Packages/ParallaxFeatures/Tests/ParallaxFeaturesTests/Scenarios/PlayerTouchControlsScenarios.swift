@@ -129,7 +129,7 @@ struct PlayerTouchControlsScenarios {
         controls.tap(at: Self.rightThird, in: Self.surface)
         controls.tap(at: Self.rightThird, in: Self.surface)
 
-        controls.pick(try #require(player.menu(.chapters).rows.last))
+        controls.seek(to: try #require(player.chapterCards.last))
         try await world.until { world.engine.calls.contains("seek(3600.0)") }
         #expect(!world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval))
         world.clock.advance(by: SeekCommitCoalescer.interval)
@@ -278,7 +278,7 @@ struct PlayerTouchControlsScenarios {
         let (world, _, controls) = try await openHeat()
 
         for (kind, name) in [(PlayerTrackMenuKind.audio, "Audio"), (.subtitles, "Subtitles"),
-                             (.speed, "Playback speed"), (.chapters, "Chapters")] {
+                             (.speed, "Playback speed")] {
             controls.open(kind)
             #expect(controls.interaction.panel?.kind.accessibilityTitle == name)
         }
@@ -396,7 +396,7 @@ struct PlayerTouchControlsScenarios {
         controls.debugSheetChanged(open: true)
         #expect(!world.clock.pendingSleeps.contains(Self.hideDelay))
         #expect(!controls.pullToDismissEnabled)
-        controls.open(.chapters)
+        controls.open(.speed)
         controls.closeMenu()
         await letTimersRun()
         world.clock.advance(by: Self.hideDelay)
@@ -506,7 +506,7 @@ struct PlayerTouchControlsScenarios {
     @Test("an episode that ends with a menu open and a finger on the bar keeps both over the next one's load; lifting the finger then seeks nothing and hands the bar back")
     func anEpisodeEndKeepsTheMenuAndTheDrag() async throws {
         let (world, _, controls) = try await openSeverance(at: .seconds(2990))
-        controls.open(.chapters)
+        controls.open(.speed)
         controls.scrubDragged(to: 0.25)
 
         world.streamEnds()
@@ -514,7 +514,7 @@ struct PlayerTouchControlsScenarios {
 
         #expect(controls.visible)
         #expect(controls.dragScrubbing)
-        #expect(controls.interaction.panel?.kind == .chapters)
+        #expect(controls.interaction.panel?.kind == .speed)
         #expect(!controls.pullToDismissEnabled)
         controls.scrubEnded(at: 0.25)
         #expect(!controls.dragScrubbing)

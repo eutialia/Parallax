@@ -30,6 +30,20 @@ public nonisolated struct TileText: Equatable, Sendable {
         [title, line?.leading, line?.trailing].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// What a card of the item now playing opens its line with.
+    static let playingWord = "Playing"
+
+    /// The card of what is playing: its line opens with "Playing".
+    func playing() -> TileText {
+        TileText(
+            title: title, showsTitleUnderArt: showsTitleUnderArt,
+            line: Line(leading: Self.playingLine(line?.leading), trailing: line?.trailing), footer: footer)
+    }
+
+    static func playingLine(_ line: String?) -> String {
+        [playingWord, line].compactMap(\.self).joined(separator: " · ")
+    }
+
     /// A poster: the art alone, its title only for VoiceOver.
     public static func poster(_ title: String) -> TileText {
         TileText(title: title, showsTitleUnderArt: false, line: nil, footer: Self.footer(caption: nil, progress: nil))

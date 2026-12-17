@@ -62,19 +62,17 @@ struct PlayerControlRowScenarios {
 
     // MARK: - What the chips read
 
-    @Test("a Jellyfin film played as the file shows no chips until it plays, then its audio track and channels, Off, 1× and Chapters")
+    @Test("a Jellyfin film played as the file shows no chips until it plays, then its audio track and channels, Off and 1×")
     func directPlayChips() async throws {
         let (_, world, player) = try await openHeat()
         #expect(player.chips.isEmpty)
 
         try await enginePlays(Self.fileAudio, picking: Self.french, in: world)
 
-        #expect(player.chips.map(\.menu) == [.audio, .subtitles, .speed, .chapters])
-        #expect(player.chips.map(\.label) == ["French", nil, nil, "Chapters"])
-        #expect(player.chips.map(\.detail) == ["5.1", nil, nil, nil])
-        #expect(player.chips.map(\.accessibilityLabel) == [
-            "Audio, French", "Subtitles, Off", "Playback speed, 1×", "Chapters",
-        ])
+        #expect(player.chips.map(\.menu) == [.audio, .subtitles, .speed])
+        #expect(player.chips.map(\.label) == ["French", nil, nil])
+        #expect(player.chips.map(\.detail) == ["5.1", nil, nil])
+        #expect(player.chips.map(\.accessibilityLabel) == ["Audio, French", "Subtitles, Off", "Playback speed, 1×"])
         #expect(player.chips.allSatisfy { !$0.isLoading && $0.failureCount == 0 })
     }
 
@@ -143,7 +141,7 @@ struct PlayerControlRowScenarios {
         #expect(subtitles.footnotes.contains("Image subtitles are burned into the video, which re-encodes the stream."))
     }
 
-    @Test("an SMB film's chips read the engine's audio track, Off for its subtitle files and 1×, with no Chapters")
+    @Test("an SMB film's chips read the engine's audio track, Off for its subtitle files and 1×")
     func smbChipsAndMenus() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await world.playSMBFilm(beside: ["Heat.en.srt": Data(Self.line.utf8)])
@@ -206,26 +204,12 @@ struct PlayerControlRowScenarios {
         #expect(menu.leadingRowID == .rate(1))
     }
 
-    @Test("the chapter menu numbers each chapter, names it, says where it starts, and marks the one the playhead is in")
-    func chapterMenuRows() async throws {
-        let (_, world, player) = try await openHeat(chapters: [("Opening", 0), (nil, 1800), ("Heist", 3600)])
-        try await enginePlays(Self.fileAudio, picking: Self.french, in: world)
-
-        let menu = player.menu(.chapters)
-
-        #expect(menu.rows.map(\.number) == ["1", "2", "3"])
-        #expect(menu.rows.map(\.title) == ["Opening", "Chapter 2", "Heist"])
-        #expect(menu.rows.map(\.time) == ["0:00", "30:00", "1:00:00"])
-        #expect(menu.rows.map(\.isSelected) == [true, false, false])
-        #expect(menu.leadingRowID == menu.rows.first?.id)
-    }
-
-    @Test("a chapter the server names with nothing but spaces reads Chapter N in the menu, as on the scrub bar")
+    @Test("a chapter the server names with nothing but spaces reads Chapter N in the shelf, as on the scrub bar")
     func blankChapterNameReadsItsNumber() async throws {
         let (_, world, player) = try await openHeat(chapters: [(" ", 0), ("Heist", 3600)])
         try await enginePlays(Self.fileAudio, picking: Self.french, in: world)
 
-        #expect(player.menu(.chapters).rows.map(\.title) == ["Chapter 1", "Heist"])
+        #expect(player.chapterCards.map(\.text.title) == ["Chapter 1", "Heist"])
         #expect(player.timeReadout.bubbleChapter == "Chapter 1")
     }
 
@@ -316,17 +300,6 @@ struct PlayerControlRowScenarios {
         let speed = try #require(player.chips.first { $0.menu == .speed })
         #expect(speed.label == "1.5×")
         #expect(speed.accessibilityLabel == "Playback speed, 1.5×")
-    }
-
-    @Test("picking a chapter row seeks to where it starts")
-    func chapterPick() async throws {
-        let (_, world, player) = try await openHeat()
-        try await enginePlays(Self.fileAudio, picking: Self.english, in: world)
-        let controls = world.touchControls(for: player)
-
-        controls.pick(try row("Heist", in: player.menu(.chapters)))
-
-        try await world.until { world.engine.calls.contains("seek(3600.0)") }
     }
 
     // MARK: - What the chips read, as the shelf leaves them
