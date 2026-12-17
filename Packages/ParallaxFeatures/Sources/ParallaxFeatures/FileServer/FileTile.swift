@@ -34,6 +34,15 @@ public nonisolated struct FileTile: Equatable, Sendable {
             progress: position.flatMap { position in length.map { position / $0 } })
     }
 
+    private init(text: TileText, artwork: ArtworkSource, badge: WatchedBadge) {
+        (self.text, self.artwork, self.badge) = (text, artwork, badge)
+    }
+
+    /// The card of the film now playing: its line opens with "Playing".
+    func playing() -> FileTile {
+        FileTile(text: text.playing(), artwork: artwork, badge: badge)
+    }
+
     /// The film's length: what was saved with its position, or for a position saved before
     /// lengths were, what its thumbnail read.
     private static func length(of progress: FileProgress?, thumbnail: Duration?) -> Double? {

@@ -75,14 +75,14 @@ struct PlayerRemoteControlsScenarios {
     func openMenuKeepsTheHUDUp() async throws {
         let (world, _, controls) = try await openPlaying()
 
-        controls.open(.chapters)
+        controls.open(.speed)
         controls.noteActivity()
         await letTimersRun()
         world.clock.advance(by: Self.idle)
         await letTimersRun()
 
         #expect(controls.state == .fullHUD)
-        #expect(controls.interaction.panel?.kind == .chapters)
+        #expect(controls.interaction.panel?.kind == .speed)
         #expect(!controls.takesRemotePresses)
         controls.closeMenu()
         try await world.clock.waitForSleep(dueIn: Self.idle)
@@ -212,13 +212,26 @@ struct PlayerRemoteControlsScenarios {
         controls.step(.right)
         try #require(player.pendingSeekTarget != nil)
 
-        controls.pick(try #require(player.menu(.chapters).rows.last))
+        controls.seek(to: try #require(player.chapterCards.last))
         try await world.until { world.engine.calls.contains("seek(3600.0)") }
         world.clock.advance(by: SeekCommitCoalescer.interval)
         try await world.engine.settle()
 
         #expect(player.pendingSeekTarget == nil)
         #expect(!world.engine.calls.contains("seek(20.0)"))
+    }
+
+    @Test("a speed picked from its panel plays at that speed, closes the panel and leaves the HUD up")
+    func speedPickClosesThePanel() async throws {
+        let (world, player, controls) = try await openPlaying()
+        controls.open(.speed)
+
+        controls.pick(try #require(player.menu(.speed).rows.first { $0.title == "1.5×" }))
+
+        #expect(controls.interaction.panel == nil)
+        #expect(controls.state == .fullHUD)
+        try await world.until { world.engine.rate == 1.5 }
+        try await world.closesPlayer()
     }
 
     // MARK: - Scrubbing on the floor
@@ -670,11 +683,45 @@ struct PlayerRemoteControlsScenarios {
 
     // MARK: - The shelf
 
-    @Test("Back with the shelf open closes it, focus on the tab that opened it, and leaves the HUD up", .disabled("Pending"))
-    func backClosesTheShelf() async throws {}
+    @Test("Back with the shelf open closes it, focus on the tab that opened it, and leaves the HUD up with its centre transport back")
+    func backClosesTheShelf() async throws {
+        let (world, _, controls) = try await openPlaying()
+        controls.open(.speed)
+        controls.choose(.chapters)
+        #expect(controls.interaction.panel == nil)
+        #expect(controls.shelfOwnsScreen)
+        #expect(!controls.showsTransport)
 
-    @Test("moving up out of the open shelf closes it", .disabled("Pending"))
-    func moveUpClosesTheShelf() async throws {}
+        controls.back()
+        #expect(!controls.shelfOwnsScreen)
+        #expect(controls.showsTransport)
+        #expect(controls.state == .fullHUD)
+        #expect(world.app.playback.request != nil)
+
+        controls.back()
+        #expect(controls.state == .floor)
+        try await world.closesPlayer()
+    }
+
+    @Test("choosing the open shelf's own tab closes it, and the HUD it kept up folds 4 s later")
+    func openTabClosesTheShelf() async throws {
+        let (world, _, controls) = try await openPlaying()
+        controls.choose(.chapters)
+        await letTimersRun()
+        world.clock.advance(by: Self.idle)
+        await letTimersRun()
+        #expect(controls.state == .fullHUD)
+
+        controls.choose(.chapters)
+        #expect(!controls.shelfOwnsScreen)
+        try await world.clock.waitForSleep(dueIn: Self.idle)
+        world.clock.advance(by: .seconds(3))
+        await letTimersRun()
+        #expect(controls.state == .fullHUD)
+        world.clock.advance(by: .seconds(1))
+        try await world.until { controls.state == .floor }
+        try await world.closesPlayer()
+    }
 
     @Test("while the HUD's scrubber previews a swipe or a click step, everything but the bar hides and takes no focus and the picture dims, and the HUD returns when the seek lands or is cancelled")
     func hudScrubLeavesTheBarAlone() async throws {

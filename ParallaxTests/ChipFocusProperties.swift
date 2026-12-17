@@ -8,7 +8,7 @@ import Testing
 @Suite("The chip under the playhead")
 @MainActor
 struct ChipFocusProperties {
-    private static let kinds: [PlayerTrackMenuKind] = [.audio, .subtitles, .speed, .chapters]
+    private static let kinds: [PlayerTrackMenuKind] = [.audio, .subtitles, .speed]
 
     /// Chip rows as the HUD measures them, in row order: every subset of the four chips, laid
     /// out left to right with the widths their labels give, and one row whose chips share a centre.

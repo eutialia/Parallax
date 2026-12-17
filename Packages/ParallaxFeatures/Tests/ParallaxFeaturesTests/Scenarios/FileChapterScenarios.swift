@@ -29,16 +29,14 @@ struct FileChapterScenarios {
         try await world.streamPlays(at: .zero, of: Self.length)
     }
 
-    @Test("an MKV with chapters played from a share offers Chapters, and the menu lists each chapter with its name and where it starts")
+    @Test("an MKV with chapters played from a share offers Chapters, and the shelf lists each chapter with its name and where it starts")
     func matroskaChapters() async throws {
         let (world, player) = try await open("Heat.mkv", try Self.fixture("chaptered", "mkv"))
         try await plays(world)
 
-        #expect(player.chips.map(\.menu).contains(.chapters))
-        let menu = player.menu(.chapters)
-        #expect(menu.rows.map(\.number) == ["1", "2", "3"])
-        #expect(menu.rows.map(\.title) == ["Opening", "Chapter 2", "Finale"])
-        #expect(menu.rows.map(\.time) == ["0:00", "0:01", "0:02"])
+        #expect(player.shelfTabs.contains(.chapters))
+        #expect(player.chapterCards.map(\.text.title) == ["Opening", "Chapter 2", "Finale"])
+        #expect(player.chapterCards.map { $0.text.line?.leading } == ["Playing · 0:00", "0:01", "0:02"])
         #expect(player.chapterFractions == [0, 1.0 / 3, 2.0 / 3])
     }
 
@@ -48,9 +46,9 @@ struct FileChapterScenarios {
         #expect(world.engine.loadedAssets.last?.listsChapterTrack == false)
         try await plays(world)
 
-        #expect(player.chips.map(\.menu).contains(.chapters))
-        #expect(player.menu(.chapters).rows.map(\.title) == ["Opening", "Chapter 2", "Finale"])
-        #expect(player.menu(.chapters).rows.map(\.time) == ["0:00", "0:01", "0:02"])
+        #expect(player.shelfTabs.contains(.chapters))
+        #expect(player.chapterCards.map(\.text.title) == ["Opening", "Chapter 2", "Finale"])
+        #expect(player.chapterCards.map { $0.text.line?.leading } == ["Playing · 0:00", "0:01", "0:02"])
     }
 
     /// AVPlayer reads the chapter track while the film already plays, so the list lands late.
@@ -60,14 +58,14 @@ struct FileChapterScenarios {
         #expect(world.engine.loadedAssets.last?.listsChapterTrack == true)
         try await world.streamPlays(at: .zero, of: Self.length)
         #expect(player.chapters.isEmpty)
-        #expect(!player.chips.map(\.menu).contains(.chapters))
+        #expect(!player.shelfTabs.contains(.chapters))
 
         try await world.streamIsReady(duration: Self.length, chapters: [
             Chapter(index: 0, name: "Opening", start: .zero), Chapter(index: 1, name: nil, start: .seconds(1)),
         ])
 
-        #expect(player.chips.map(\.menu).contains(.chapters))
-        #expect(player.menu(.chapters).rows.map(\.title) == ["Opening", "Chapter 2"])
+        #expect(player.shelfTabs.contains(.chapters))
+        #expect(player.chapterCards.map(\.text.title) == ["Opening", "Chapter 2"])
         #expect(player.chapterFractions == [0, 1.0 / 3])
     }
 
@@ -77,7 +75,7 @@ struct FileChapterScenarios {
         try await plays(world)
 
         #expect(world.engine.loadedAssets.last?.listsChapterTrack == false)
-        #expect(!player.chips.map(\.menu).contains(.chapters))
+        #expect(!player.shelfTabs.contains(.chapters))
     }
 
     @Test("a film with no chapters, opened after one with chapters, shows none of the first film's chapters")
@@ -99,6 +97,6 @@ struct FileChapterScenarios {
 
         #expect(second.chapters.isEmpty)
         #expect(second.chapterFractions.isEmpty)
-        #expect(!second.chips.map(\.menu).contains(.chapters))
+        #expect(!second.shelfTabs.contains(.chapters))
     }
 }

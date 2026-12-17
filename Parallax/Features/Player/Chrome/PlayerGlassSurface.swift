@@ -19,8 +19,22 @@ extension View {
     func playerGlassSurface(
         in shape: some InsettableShape, off: Bool = false, hairline: Double? = 0.20
     ) -> some View {
-        self
-            .glassEffect(off ? .identity : .clear.interactive(), in: shape)
+        modifier(PlayerGlassSurface(shape: shape, off: off, hairline: hairline))
+    }
+}
+
+private struct PlayerGlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let off: Bool
+    let hairline: Double?
+
+    /// Interactive glass answers a press on its own, under `allowsHitTesting(false)` too, so a
+    /// disabled control's glass has to stop being interactive.
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .glassEffect(off ? .identity : .clear.interactive(isEnabled), in: shape)
             .background(.black.opacity(off ? 0 : 0.3), in: shape)
             .overlay {
                 if let hairline {

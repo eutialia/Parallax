@@ -206,8 +206,8 @@ private struct MenuRow<Trailing: View>: View {
                     .contentShape(.rect)
                     .opacity(isUnavailable ? MenuMetrics.unavailableOpacity : 1)
                     .animation(.tvFocusChrome, value: focused)
-                    // The selection can move under an open panel (playback crossing into
-                    // the next chapter): the fill hands over by crossfade, not a snap.
+                    // The selection can move under an open panel (a track switch landing):
+                    // the fill hands over by crossfade, not a snap.
                     .animation(.default, value: isSelected)
             }
         }
@@ -226,39 +226,20 @@ private struct MenuRow<Trailing: View>: View {
 // MARK: - Rows
 
 /// A track menu's rows and footnotes, as `PlayerViewModel.menu(_:)` lists them. Every menu
-/// is one row vocabulary: a check column (the chapter number in the chapter menu), the
-/// title over its detail line, and the badges or the chapter's start at the end.
+/// is one row vocabulary: a check column, the title over its detail line, and the badges at
+/// the end.
 struct TrackMenuRows: View {
     let menu: PlayerMenu
     let onPick: (PlayerMenuRow) -> Void
 
     var body: some View {
-        // The outer `LazyVStack` in `TrackMenuPanel` realizes these rows lazily, so a 30–60 chapter
-        // movie defers off-screen rows (no build+measure hang on present).
         ForEach(menu.rows) { row in
             MenuRow(rowID: row.id, isSelected: row.isSelected, isUnavailable: !row.isEnabled,
                     action: { onPick(row) }) {
                 HStack(spacing: Space.s12) {
-                    if let number = row.number {
-                        // The index stands in for the check column: the current chapter's reads
-                        // as ink, the rest recede.
-                        Text(number)
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(row.isSelected ? Color.label : Color.tertiaryLabel)
-                            .frame(width: MenuMetrics.checkColumn)
-                        // A name the panel can't fit loops instead of truncating
-                        // (panel width is the menu system's, not the longest title's).
-                        MarqueeText(text: row.title, font: .callout.weight(.semibold), color: Color.label)
-                    } else {
-                        MenuCheckColumn(isSelected: row.isSelected, loadingLabel: row.loadingLabel)
-                        MenuRowTitle(name: row.title, detail: row.detail)
-                    }
+                    MenuCheckColumn(isSelected: row.isSelected, loadingLabel: row.loadingLabel)
+                    MenuRowTitle(name: row.title, detail: row.detail)
                     Spacer(minLength: Space.s8)
-                    if let time = row.time {
-                        Text(time)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Color.secondaryLabel)
-                    }
                     // Direct-play rows stay quiet: a badge marks the exceptional pick.
                     if !row.badges.isEmpty {
                         HStack(spacing: 6) {
@@ -278,7 +259,7 @@ struct TrackMenuRows: View {
 /// glass + white hairline as the chips), dark-pinned so the design tokens resolve to the
 /// immersive palette.
 ///
-/// It opens SCROLLED TO `leadingRowID` — the selected track / rate / current chapter
+/// It opens SCROLLED TO `leadingRowID` — the selected track or rate
 /// pinned to the top of the visible region — instead of at the top of the list. A row near
 /// the end resolves to an offset past the end, which the scroll view clamps to its own
 /// maximum; no manual math. The seat runs ONCE; a separate re-clamp keeps that maximum
@@ -491,29 +472,12 @@ struct TrackMenuPanel<Content: View>: View {
     .preferredColorScheme(.dark)
 }
 
-#Preview("Speed + chapters", traits: .sizeThatFitsLayout) {
-    HStack(alignment: .top, spacing: 24) {
-        TrackMenuRows(menu: .speed(PlayerViewModel.playbackRates, selected: 1), onPick: { _ in })
-            .frame(width: 200)
-        TrackMenuRows(menu: .chapters(
-            [
-                Chapter(index: 0, name: "Opening", start: .seconds(0)),
-                Chapter(index: 1, name: "A Chapter Title So Long It Cannot Possibly Fit The Panel",
-                        start: .seconds(412)),
-                Chapter(index: 2, name: nil, start: .seconds(1815)),
-                Chapter(index: 3, name: "Finale", start: .seconds(5403)),
-            ],
-            current: 1
-        ), onPick: { _ in })
-        .frame(width: 360)
-    }
-    .padding()
-    .background(Color.background)
-    .preferredColorScheme(.dark)
-    // Deterministic snapshot: the marquee otherwise loops forever and the
-    // preview agent never reaches quiescence (UpdateTimedOutError). This pins
-    // the truncation branch; the live loop is a device/simulator check.
-    .environment(\.marqueeEnabled, false)
+#Preview("Speed", traits: .sizeThatFitsLayout) {
+    TrackMenuRows(menu: .speed(PlayerViewModel.playbackRates, selected: 1), onPick: { _ in })
+        .frame(width: 200)
+        .padding()
+        .background(Color.background)
+        .preferredColorScheme(.dark)
 }
 
 /// The real panel at a height that forces overflow: confirms there is no in-panel title, the

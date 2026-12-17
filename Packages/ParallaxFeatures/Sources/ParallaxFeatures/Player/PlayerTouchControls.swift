@@ -35,15 +35,23 @@ public final class PlayerTouchControls {
     public var pullToDismissEnabled: Bool { chrome.pullToDismissEnabled }
     public var segmentPromptEnabled: Bool { chrome.segmentPromptEnabled }
     public var interaction: PlayerHUDInteraction { chrome.interaction }
+    /// The shelf's tabs, each only when its list has something in it.
+    public var shelfTabs: [PlayerShelfTab] { player.shelfTabs }
+    /// The season menu beside the tabs, reading the shown season, while the Episodes shelf is open
+    /// on a series with more than one season. Nil hides it.
+    public var seasonMenuTitle: String? { chrome.interaction.shelf == .episodes ? player.seasonShelf?.menuTitle : nil }
+    /// An open shelf owns the screen: the top bar and the centre transport hide, and the chips
+    /// and the bar dim and take no input.
+    public var shelfOwnsScreen: Bool { chrome.interaction.shelf != nil }
     /// The double-tap burst, while it draws over a hidden chrome.
     public var shownBurst: PlayerSeekBurst? {
         chrome.showsBurst(playbackReady: player.acceptsPlaybackCommands) ? chrome.burst : nil
     }
     /// The centre transport: out until the stream plays, while the stall ring holds its spot, and
     /// while a drag-scrub's commit is in flight, so the paused glyph can't flash before the seek's
-    /// buffering scrim.
+    /// buffering scrim. An open shelf takes its place.
     public var showsTransport: Bool {
-        player.phase == .playing && !player.showsStallScrim && !chrome.scrubInFlight
+        player.phase == .playing && !player.showsStallScrim && !chrome.scrubInFlight && !shelfOwnsScreen
     }
 
     // MARK: The player's life
@@ -62,6 +70,8 @@ public final class PlayerTouchControls {
             if watch.playing != last.playing {
                 apply(chrome.hideTimer(after: .desiredPlaying(watch.playing)))
             }
+            // A shelf whose tab has gone closes with it.
+            if let shelf = chrome.interaction.shelf, !watch.tabs.contains(shelf) { apply(chrome.closeShelf()) }
         }
         unmount()
     }
@@ -69,10 +79,11 @@ public final class PlayerTouchControls {
     private struct Watch: Equatable, Sendable {
         let phase: PlayerViewModel.Phase
         let playing: Bool
+        let tabs: [PlayerShelfTab]
     }
 
     private func watch() -> Watch {
-        Watch(phase: player.phase, playing: player.desiredPlaying)
+        Watch(phase: player.phase, playing: player.desiredPlaying, tabs: player.shelfTabs)
     }
 
     private func mount(_ phase: PlayerViewModel.Phase) {
@@ -170,17 +181,49 @@ public final class PlayerTouchControls {
         apply(chrome.debugSheetChanged(open: open))
     }
 
-    /// Picks `row` and closes its panel. An audio switch or a chapter jump drops a queued burst,
-    /// whose commit would land after it and drag playback back.
+    /// Picks `row` and closes its panel. An audio switch drops a queued burst, whose commit would
+    /// land after it and drag playback back.
     public func pick(_ row: PlayerMenuRow) {
         player.armIndicator(for: row)
         apply(chrome.closePanel())
         reveal()
         switch row.choice {
-        case .audio, .chapter: apply(chrome.dropBurst())
-        case .subtitle, .rate: break
+        case .audio: apply(chrome.dropBurst())
+        case .subtitle, .rate, .season: break
         }
         Task { await player.choose(row) }
+    }
+
+    /// A tab under the bar: it opens its shelf, or closes it when it is the open one.
+    public func choose(_ tab: PlayerShelfTab) {
+        if chrome.interaction.shelf == tab {
+            apply(chrome.closeShelf())
+        } else {
+            chrome.openShelf(tab)
+            player.shelfOpened(tab)
+        }
+    }
+
+    /// A swipe down on the open shelf.
+    public func closeShelf() {
+        apply(chrome.closeShelf())
+    }
+
+    /// An episode or video card: it plays at once, and the shelf closes. A queued burst would
+    /// seek the new item's stream. The card of what is playing does nothing.
+    public func play(_ entry: PlayerViewModel.PlaylistEntry) {
+        guard entry.id != player.playingEntryID else { return }
+        apply(chrome.closeShelf())
+        apply(chrome.dropBurst())
+        Task { await player.play(entry) }
+    }
+
+    /// A chapter card: playback seeks to its start, and the shelf closes. A queued burst would
+    /// land after it and drag playback back.
+    public func seek(to card: PlayerChapterCard) {
+        apply(chrome.closeShelf())
+        apply(chrome.dropBurst())
+        Task { await player.seekToChapter(card.chapter) }
     }
 
     // MARK: Effects

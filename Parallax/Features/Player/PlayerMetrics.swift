@@ -68,13 +68,28 @@ struct PlayerMetrics: Equatable {
     /// spot while hidden, the bottom rows this far below (the center transport stays
     /// put), so show/hide converges on the video instead of one flat fade.
     var hudSlide: CGFloat { 12 * u }
-    /// Big screens keep this equal to `controlRowBottom` (top and bottom chrome carry
+    /// Big screens keep this equal to `tabRowBottom` (top and bottom chrome carry
     /// the same edge margin; the top bar adds the latched status-bar inset on top).
-    /// iPhone diverges — its top bar (`phoneTopBarTop`) and chip row (`phoneChipRowBottom`)
+    /// iPhone diverges — its top bar (`phoneTopBarTop`) and tab row (`phoneTabRowBottom`)
     /// are authored independently.
     var topBarTop: CGFloat { deviceClass == .phone ? Self.phoneTopBarTop : 54 * u }
-    /// Where the row under the bar's times rests.
-    var controlRowBottom: CGFloat { deviceClass == .phone ? Self.phoneChipRowBottom : 54 * u }
+    /// Where the shelf's tabs rest, under the bar's times.
+    var tabRowBottom: CGFloat { deviceClass == .phone ? Self.phoneTabRowBottom : 54 * u }
+    /// The tabs are chips.
+    var tabHeight: CGFloat { chipHeight }
+    /// Between the bar's times and the tabs, so the bar rests at `scrubberBottom` over the tab row.
+    var barTabGap: CGFloat { scrubberBottom - tabRowBottom - tabHeight }
+    /// Between the tabs and the open shelf under them, and between the shelf's cards.
+    /// Apple TV's cards lift on focus, so they stand further apart.
+    var shelfGap: CGFloat {
+        switch deviceClass {
+        case .phone: 12
+        case .pad: 24 * u
+        case .tv: 48 * u
+        }
+    }
+    /// A shelf card's width; its picture is 16:9.
+    var shelfCardWidth: CGFloat { deviceClass == .phone ? 168 : 300 * u }
     /// 24 at u=1.0 — the HIG's spacing floor for bezel-less controls, so a focused
     /// chip's 1.06 lift + shadow clears its neighbour instead of crowding it.
     var chipsGap: CGFloat { 24 * u }
@@ -292,8 +307,9 @@ struct PlayerMetrics: Equatable {
     static let phoneTopBarGap: CGFloat = 14
     static let phoneTransportGap: CGFloat = 46
     static let phoneChipRowGap: CGFloat = 8
-    static let phoneChipRowBottom: CGFloat = 8
-    static let phoneProgressBottom: CGFloat = 40
+    static let phoneTabRowBottom: CGFloat = 8
+    /// Clears the tab row under the times.
+    static let phoneProgressBottom: CGFloat = 46
     static let phoneCloseSize: CGFloat = 44
     static let phoneTransportPlay: CGFloat = 84
     static let phoneTransportSkip: CGFloat = 58

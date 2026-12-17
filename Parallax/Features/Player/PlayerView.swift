@@ -194,7 +194,7 @@ struct PlayerView: View {
                     // soon as their lists populate. Engine-backed transport is gated
                     // inside on vm.phase, so nothing inert looks tappable.
                     if let controls {
-                        PlayerControlsView(vm: vm, controls: controls,
+                        PlayerControlsView(vm: vm, session: request.session, controls: controls,
                                            pullDragging: presentation.isDragging) { exitPlayer() }
                     }
                     #endif
@@ -419,7 +419,7 @@ struct PlayerView: View {
             // handling lives INSIDE the controls (one root handler that closes an open panel
             // before folding).
             if hudState.chromeUp || showsScrubBar {
-                PlayerControlsView(vm: vm, controls: controls,
+                PlayerControlsView(vm: vm, session: request.session, controls: controls,
                                    positionAnimation: scrubPositionAnimation(controls))
                     .transition(.opacity)
             }

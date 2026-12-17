@@ -1,15 +1,20 @@
 import SwiftUI
 
-/// Pill control for Audio / Subtitles / Speed / Chapters: a capsule when it reads words, a circle
-/// when it shows only its symbol. Liquid Glass off-state with
+/// Pill control for the chips above the bar and the tabs under it: a capsule when it reads words,
+/// a circle when it shows only its symbol. Liquid Glass off-state with
 /// a white hairline; solid-white on-state with dark ink label (the active/menu-open
 /// look). All sizes scale via `metrics`. `tvChipButton()` supplies the tvOS focus lift
 /// (no system platter) and `.plain` on iOS.
 struct PlayerGlassChip: View {
-    let systemImage: String
+    let systemImage: String?
     let label: String?
     var sub: String? = nil
+    /// After the words: the chevron of a chip that opens a menu and reads its current choice.
+    var trailingSystemImage: String? = nil
     var isActive: Bool = false
+    /// The active look lands at once on touch. A tab's shelf swaps its cards at once, and a
+    /// mark fading in behind them reads as lag.
+    var marksAtOnce: Bool = false
     /// The chip has vacated its spot for the inline track panel (iOS): content goes
     /// transparent AND the glass flips to `.identity`, which removes the material at
     /// the source — a bare `.opacity(0)` leaves the capsule visible whenever a
@@ -99,21 +104,23 @@ struct PlayerGlassChip: View {
     private func chipLabel(platter: Bool) -> some View {
         let fg: Color = platter ? .playerInk : .white
         return HStack(spacing: metrics.chipGap) {
-            Image(systemName: systemImage)
-                .font(.system(size: metrics.chipIconSize, weight: .semibold))
-                .symbolEffect(.wiggle, value: failureTick)
-                .opacity(isLoading ? 0 : 1)
-                // The spinner rides in an OVERLAY, so it contributes no width: the chip
-                // measures the same loading or not and the row can't shift under a fetch.
-                // Always mounted and crossfaded for the platter's reason — a structural
-                // swap inside the glass container snaps instead of fading.
-                .overlay {
-                    ProgressView()
-                        .controlSize(metrics.chipSpinnerSize)
-                        .tint(fg)
-                        .opacity(isLoading ? 1 : 0)
-                }
-                .animation(.default, value: isLoading)
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: metrics.chipIconSize, weight: .semibold))
+                    .symbolEffect(.wiggle, value: failureTick)
+                    .opacity(isLoading ? 0 : 1)
+                    // The spinner rides in an OVERLAY, so it contributes no width: the chip
+                    // measures the same loading or not and the row can't shift under a fetch.
+                    // Always mounted and crossfaded for the platter's reason — a structural
+                    // swap inside the glass container snaps instead of fading.
+                    .overlay {
+                        ProgressView()
+                            .controlSize(metrics.chipSpinnerSize)
+                            .tint(fg)
+                            .opacity(isLoading ? 1 : 0)
+                    }
+                    .animation(.default, value: isLoading)
+            }
             if let label {
                 Text(label)
                     .font(.system(size: metrics.chipFontSize, weight: .semibold))
@@ -125,12 +132,25 @@ struct PlayerGlassChip: View {
                         .lineLimit(1)
                 }
             }
+            if let trailingSystemImage {
+                Image(systemName: trailingSystemImage)
+                    .font(.system(size: metrics.chipFontSize * 0.7, weight: .bold))
+            }
         }
         .foregroundStyle(fg)
         .frame(minWidth: label == nil ? metrics.chipHeight : nil, minHeight: metrics.chipHeight, maxHeight: metrics.chipHeight)
         .padding(.horizontal, label == nil ? 0 : metrics.chipPadX)
         .background(Capsule().fill(.white.opacity(0.93)).opacity(platter ? 1 : 0))
         .animation(.organicSettle, value: label)
+    }
+
+    /// On tvOS the platter is focus and always fades; on touch it is `isActive`.
+    private var platterAnimation: Animation? {
+        #if os(tvOS)
+        .tvFocusChrome
+        #else
+        marksAtOnce ? nil : .tvFocusChrome
+        #endif
     }
 
     /// The capsule's material: glass + dim + hairline, with the platter/vacated
@@ -164,7 +184,7 @@ struct PlayerGlassChip: View {
         .allowsHitTesting(!isVacated)
         .accessibilityHidden(isVacated)
         .contentShape(Capsule())
-        .animation(.tvFocusChrome, value: platter)
+        .animation(platterAnimation, value: platter)
     }
 }
 
@@ -188,13 +208,11 @@ struct PlayerGlassChip: View {
                             isLoading: true, metrics: .phone, accessibilityLabel: "Subtitles") {}
             PlayerGlassChip(systemImage: "timer", label: nil,
                             metrics: .phone, accessibilityLabel: "Speed") {}
-            PlayerGlassChip(systemImage: "list.bullet", label: "Chapters",
-                            metrics: .phone, accessibilityLabel: "Chapters") {}
             Spacer(minLength: 0)
         }
         .padding(.horizontal, PlayerMetrics.phonePadX)
         .frame(maxHeight: .infinity, alignment: .bottom)
-        .padding(.bottom, PlayerMetrics.phoneChipRowBottom)
+        .padding(.bottom, PlayerMetrics.phone.chipsBottom)
     }
     .environment(\.colorScheme, .dark)
 }

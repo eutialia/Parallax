@@ -11,8 +11,47 @@ import ParallaxFeatures
 /// below it (metadata row), never both (see `MediaTile`'s one-text-region law). Presentation only:
 /// the caller owns the semantic accessibility — it just needs a label, since the thumbnail alone
 /// isn't the whole tile when `MediaTile` wraps it.
+extension EnvironmentValues {
+    /// The tile stands for what the player is playing: its artwork wears the playing mark.
+    @Entry var tileIsPlaying = false
+}
+
+extension View {
+    /// What is playing, on artwork clipped to `Radius.tile`: a white ring standing off the edge.
+    /// The card's text says "Playing"; nothing sits on the picture.
+    func playingMark(_ isPlaying: Bool) -> some View {
+        modifier(PlayingMark(isPlaying: isPlaying))
+    }
+}
+
+private struct PlayingMark: ViewModifier {
+    let isPlaying: Bool
+
+    #if os(tvOS)
+    private static let ringWidth: CGFloat = 4
+    private static let ringGap: CGFloat = 4
+    #else
+    private static let ringWidth: CGFloat = 2
+    private static let ringGap: CGFloat = 2
+    #endif
+
+    func body(content: Content) -> some View {
+        let inset = Self.ringGap + Self.ringWidth / 2
+        content.overlay {
+            if isPlaying {
+                RoundedRectangle(cornerRadius: Radius.tile + inset, style: .continuous)
+                    .stroke(.white, lineWidth: Self.ringWidth)
+                    .padding(-inset)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 struct MediaThumbnail: View {
     @Environment(\.itemZoomNavigationValue) private var itemZoomNavigation
+    @Environment(\.tileIsPlaying) private var isPlaying
 
     /// The thumbnail's artwork source. Jellyfin items carry their `Session` so `MediaImage` can use
     /// the per-session auth pipeline; other sources (file servers) pass a neutral `ArtworkSource` (a local
@@ -93,6 +132,7 @@ struct MediaThumbnail: View {
             RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                 .strokeBorder(Color.separator, lineWidth: 1)
         }
+        .playingMark(isPlaying)
         // After the clip: the disc rides over the rounded corner instead of being shaved by it.
         .overlay(alignment: .topTrailing) {
             statusBadge

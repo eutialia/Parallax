@@ -267,6 +267,7 @@ extension PlayerViewModel {
         diagnostics.armOpen()
         coverLoading()
         currentStart = .file(video)
+        videosAtStart = listedVideos
         playingVideo = video
         do {
             async let audioActivation: Void = activateAudioSession()

@@ -80,21 +80,4 @@ struct PlayerMenuProperties {
             #expect(menu.rows.filter(\.isSelected).count == (offered.contains(rate) ? 1 : 0), "run \(run)")
         }
     }
-
-    @Test("the chapter menu opens on the chapter the playhead is in, else its first")
-    func chaptersOpenOnTheCurrentChapter() {
-        var random = SeededGenerator(seed: 0xC4A9)
-        for run in 0..<Self.cases {
-            let chapters = (0..<Int.random(in: 0...8, using: &random)).map {
-                Chapter(index: $0, name: nil, start: .seconds($0 * 300))
-            }
-            let current = Bool.random(using: &random) ? chapters.randomElement(using: &random)?.id : nil
-
-            let menu = PlayerMenu.chapters(chapters, current: current)
-
-            let expected = current ?? chapters.first?.id
-            #expect(menu.leadingRowID == expected.map(PlayerMenuRow.ID.chapter), "run \(run)")
-            #expect(Set(menu.rows.map(\.id)).count == chapters.count, "run \(run)")
-        }
-    }
 }

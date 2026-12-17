@@ -88,8 +88,9 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// The pull stands down while a panel owns the screen (a drag inside a list must not drag the
     /// player) and while a finger holds the scrub bar.
     var pullToDismissEnabled: Bool { !interaction.menuOpen && !dragScrubbing }
-    /// The segment button yields the bottom edge to the drag-scrub's lone bar.
-    var segmentPromptEnabled: Bool { !dragScrubbing }
+    /// The segment button yields the bottom edge to the drag-scrub's lone bar and to an open shelf,
+    /// which lifts the chips into its spot.
+    var segmentPromptEnabled: Bool { !dragScrubbing && interaction.shelf == nil }
 
     /// No auto-hide while a panel is open, a finger holds the bar (hiding mid-drag would unmount
     /// the gesture's view and strand the engine held), a pull-to-dismiss drag is live (hiding
@@ -122,6 +123,18 @@ public struct PlayerTouchChrome: Equatable, Sendable {
         return [.cancelHide]
     }
 
+    /// Open the shelf on `tab`, closing any panel. An open shelf holds the chrome up.
+    mutating func openShelf(_ tab: PlayerShelfTab) {
+        interaction.panel = nil
+        interaction.shelf = tab
+    }
+
+    mutating func closeShelf() -> [PlayerTouchEffect] {
+        guard interaction.shelf != nil else { return [] }
+        interaction.shelf = nil
+        return interaction.menuOpen ? [] : [.rearmHide]
+    }
+
     mutating func closePanel() -> [PlayerTouchEffect] {
         guard interaction.panel != nil else { return [] }
         interaction.panel = nil
@@ -145,7 +158,9 @@ public struct PlayerTouchChrome: Equatable, Sendable {
         return [.rearmHide]
     }
 
-    /// One tap-up on the surface. Every tap toggles the chrome the instant it lands — except the
+    /// One tap-up on the surface. With the shelf open, a tap outside it closes it and does nothing
+    /// else: it is not a toggle, and it pairs with no later tap into a double-tap seek. Otherwise
+    /// every tap toggles the chrome the instant it lands — except the
     /// second tap of a pair in one outer third, which HIDES the chrome and starts a ±10s burst, so
     /// the dome and its bar take over a clean surface. While a burst shows, every tap belongs to
     /// it: an outer third steps it, the middle third does nothing, so a stray tap can't raise the
@@ -153,6 +168,10 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     /// seeks; a player that can't seek just toggles.
     mutating func tap(zone: PlayerSeekDirection?, at point: CGPoint, now: Date,
                              playbackReady: Bool, durationKnown: Bool) -> [PlayerTouchEffect] {
+        if interaction.shelf != nil {
+            lastTap = nil
+            return closeShelf()
+        }
         // A middle-third tap records a nil zone, so it can never pair with a later outer tap.
         let paired = lastTap.flatMap { now.timeIntervalSince($0.date) < Self.doubleTapWindow ? $0.zone : nil }
         lastTap = Tap(date: now, zone: zone)

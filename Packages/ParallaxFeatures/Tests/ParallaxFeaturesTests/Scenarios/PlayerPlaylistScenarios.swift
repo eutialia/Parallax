@@ -96,7 +96,7 @@ struct PlayerPlaylistScenarios {
         folder.play(folder.media[0])
         let player = try await world.openPlayer()
         try await world.streamPlays(at: .seconds(1), of: .seconds(3))
-        #expect(player.menu(.chapters).rows.map(\.title) == ["Opening", "Chapter 2", "Finale"])
+        #expect(player.chapterCards.map(\.text.title) == ["Opening", "Chapter 2", "Finale"])
         #expect(player.availableSubtitleTracks.map(\.languageCode) == ["en"])
 
         await player.playNext()
@@ -107,7 +107,7 @@ struct PlayerPlaylistScenarios {
             duration: .seconds(2), tracks: TrackInventory(audio: [english, japanese], subtitles: [], selectedAudioID: english.id))
         try await world.streamPlays(at: .seconds(1), of: .seconds(2))
 
-        #expect(!player.chips.map(\.menu).contains(.chapters))
+        #expect(!player.shelfTabs.contains(.chapters))
         #expect(player.chapterFractions.isEmpty)
         #expect(player.availableSubtitleTracks.map(\.languageCode) == ["ja"])
         #expect(player.menu(.audio).rows.filter(\.isEnabled).map(\.detail) == ["Dolby Digital · 5.1", "DTS · 5.1"])
@@ -175,9 +175,26 @@ struct PlayerPlaylistScenarios {
         await world.closePlayer()
     }
 
-    @Test("a file added while the player is open appears in its sorted place when the Videos shelf next opens, a removed one leaves, and the playing film stays",
-          .disabled("Pending"))
-    func listFollowsTheFolder() async throws {}
+    @Test("a file added while the player is open appears in its sorted place when the Videos shelf next opens, a removed one leaves, and the playing film stays")
+    func listFollowsTheFolder() async throws {
+        let (world, folder) = try await Self.folderByName(["Alpha.mp4", "Beta.mp4", "Gamma.mp4"])
+        folder.play(folder.media[1])
+        let player = try await world.openPlayer()
+        let controls = world.touchControls(for: player)
+        let film = try Self.film()
+        world.nas.setFolder(["Alpha.mp4", "Bravo.mp4"].enumerated().map { day, name in
+            FileEntry(name: name, isDirectory: false, size: Int64(film.count), modifiedAt: nil,
+                      createdAt: Date(timeIntervalSince1970: Double(day) * 86_400))
+        }, share: "Media")
+        world.nas.setContents(film, atPath: "Bravo.mp4")
+        #expect(player.shelfVideos.map(\.displayTitle) == ["Alpha", "Beta", "Gamma"])
+
+        controls.choose(.videos)
+        try await world.until { player.shelfVideos.map(\.displayTitle) == ["Alpha", "Beta", "Bravo"] }
+        #expect(player.previousInList?.id == player.shelfVideos[0].id)
+        #expect(player.nextInList?.id == player.shelfVideos[2].id)
+        try await world.closesPlayer()
+    }
 
     @Test("a folder's sort is remembered until the app quits")
     func folderRemembersItsSort() async throws {

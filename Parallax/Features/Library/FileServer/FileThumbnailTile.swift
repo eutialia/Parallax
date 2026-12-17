@@ -19,6 +19,8 @@ struct FileThumbnailTile: View {
     let item: Item
     let revision: Int
     let load: @MainActor (Item) async -> FileTile
+    /// What the tile reads until `load` returns.
+    var listed: @MainActor (Item) -> FileTile = FileTile.init(listed:)
     /// 16:9 by default — a file-server tile is a video frame-grab, which reads naturally wide. The grid
     /// passes the source-derived shape so the tile, its column count, and the cached thumbnail's
     /// crop all agree (a 16:9 frame forced into a 2:3 box overflowed and stole the cell's taps).
@@ -39,7 +41,7 @@ struct FileThumbnailTile: View {
         // `contentShape` would split the hit region. A tvOS `.borderless` button label wanting the
         // native caption nudge uses `lockup()` below instead, which keeps the task on the thumbnail
         // sibling only.
-        mediaTile(tile ?? FileTile(listed: item))
+        mediaTile(tile ?? listed(item))
         // Pin the enclosing Button's hit region. The load-bearing half of the tap fix is
         // `allowsHitTesting(false)` on the artwork in `MediaImage` (a 16:9 frame aspect-fills a 2:3
         // box and overflows; left interactive that overflow stole taps from the Button and
@@ -71,7 +73,7 @@ struct FileThumbnailTile: View {
 
         var body: some View {
             #if os(tvOS)
-            cell.mediaTile(tile ?? FileTile(listed: cell.item)).lockup(thumbnailTaskID: cell.loadID) {
+            cell.mediaTile(tile ?? cell.listed(cell.item)).lockup(thumbnailTaskID: cell.loadID) {
                 let loaded = await cell.load(cell.item)
                 guard !Task.isCancelled else { return }
                 tile = loaded
