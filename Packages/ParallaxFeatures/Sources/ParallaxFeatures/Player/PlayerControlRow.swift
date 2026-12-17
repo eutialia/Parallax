@@ -19,6 +19,12 @@ public nonisolated struct PlayerChip: Equatable, Identifiable, Sendable {
     public let failureCount: Int
 
     public var id: PlayerTrackMenuKind { menu }
+
+    /// The chip with its words dropped, VoiceOver's label kept.
+    var symbolOnly: PlayerChip {
+        PlayerChip(menu: menu, label: nil, detail: nil, accessibilityLabel: accessibilityLabel,
+                   isLoading: isLoading, failureCount: failureCount)
+    }
 }
 
 /// One of the player's track menus, as its panel lists it.
@@ -225,6 +231,12 @@ extension PlayerViewModel {
         let speed = PlayerChip(menu: .speed, label: playbackRate == 1 ? nil : rate, detail: nil,
                                accessibilityLabel: "Playback speed, \(rate)", isLoading: false, failureCount: 0)
         return [audio, subtitles, speed].compactMap(\.self)
+    }
+
+    /// The chips on a screen too narrow for their words, an iPhone held upright: each shows only
+    /// its symbol, and VoiceOver still reads it in full.
+    public func chips(narrow: Bool) -> [PlayerChip] {
+        narrow ? chips.map(\.symbolOnly) : chips
     }
 
     /// The menu a chip opens, as its panel lists it.

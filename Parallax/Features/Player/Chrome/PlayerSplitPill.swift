@@ -1,16 +1,14 @@
 import SwiftUI
 
-/// A single glass pill holding the AirPlay + PiP glyphs, docked at the trailing end of
-/// the bottom control row on iPad AND iPhone — the HIG puts AirPlay in a custom
-/// player's lower-right corner (iOS 16+), and the tvOS system player keeps these
-/// accessories on the transport bar's trailing side. One continuous surface, no
+/// A single glass pill holding the AirPlay + PiP glyphs, at the trailing end of the top
+/// bar on iPad and iPhone, where the TV app keeps them. One continuous surface, no
 /// divider, like the TV app's accessory pill: glyphs float in shared air (centered in
 /// equal segments, so the middle gap is 2× the end padding — ends tight, middle
 /// generous). The AirPlay glyph is OUR symbol with an invisible `AVRoutePickerView`
 /// on top for the tap (see `AirPlayRouteButton`); the picker's own
 /// chrome can't be size-matched to `pip.enter` and boxed the segment in. Either
-/// segment is omitted if its capability is absent. Height matches `chipHeight` so the
-/// pill rows with the chips.
+/// segment is omitted if its capability is absent. As tall as the Close disc; each segment
+/// still takes a 44pt tap.
 struct PlayerSplitPill: View {
     let metrics: PlayerMetrics
     let airPlayAvailable: Bool
@@ -26,9 +24,11 @@ struct PlayerSplitPill: View {
                         .foregroundStyle(.white)
                         .accessibilityHidden(true)   // the picker carries the a11y element
                     AirPlayRouteButton()
+                        .padding(.vertical, -hitSlop)
                 }
                 .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
                 #if !os(tvOS)
+                .contentShape(.hoverEffect, Capsule())
                 .hoverEffect(.highlight)
                 #endif
             }
@@ -38,18 +38,24 @@ struct PlayerSplitPill: View {
                         .font(.system(size: metrics.splitPillIcon, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
+                        // The 44pt HIG tap minimum without growing the pill, as the chips do.
+                        .padding(.vertical, hitSlop)
                         .contentShape(Rectangle())
+                        .padding(.vertical, -hitSlop)
                 }
                 .tvChipButton()
                 #if !os(tvOS)
+                .contentShape(.hoverEffect, Capsule())
                 .hoverEffect(.highlight)
                 #endif
                 .accessibilityLabel("Picture in Picture")
             }
         }
+        // No clip: it would cut the segments' tap targets back to the drawn height.
         .playerGlassSurface(in: Capsule())
-        .clipShape(Capsule())
     }
+
+    private var hitSlop: CGFloat { max(0, (PlayerMetrics.tapTarget - metrics.splitPillHeight) / 2) }
 }
 
 #Preview {

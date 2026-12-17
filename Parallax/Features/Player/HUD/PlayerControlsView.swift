@@ -183,6 +183,14 @@ struct PlayerControlsView: View {
     /// into the scaled big layout. The big layout's `GeometryReader` already adapts to a
     /// narrowed iPad window, so device idiom is the right axis here.
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// An iPhone held upright: too narrow for the chips' words.
+    private var narrowCanvas: Bool {
+        #if os(tvOS)
+        false
+        #else
+        !isPad && horizontalSizeClass == .compact && verticalSizeClass == .regular
+        #endif
+    }
 
     #if !os(tvOS)
     /// The iPad metrics base. The layout reader is safe-area-bounded and its HEIGHT tracks
@@ -475,8 +483,7 @@ struct PlayerControlsView: View {
     }
 
     /// Panel width per menu kind — the content decides (speed is a column of
-    /// numbers), and tvOS scales up:
-    /// the menus ride semantic text styles, which render ~1.5× at 10 feet.
+    /// numbers), and tvOS scales up with the menus' 10-foot text (`MenuMetrics`).
     private func panelWidth(_ kind: PlayerTrackMenuKind) -> CGFloat {
         let base: CGFloat
         switch kind {
@@ -484,12 +491,12 @@ struct PlayerControlsView: View {
         case .audio, .subtitles: base = 320
         }
         #if os(tvOS)
-        return base * 1.5
+        return base * 1.2
         #else
-        // iPhone panels shrink to match the compact phone chips — a 320pt column ate a
-        // third of a landscape phone and dwarfed the chip it grew from. iPad keeps the
-        // roomier base. (Rows stay full height for touch targets; only the width tightens.)
-        return isPad ? base : base * 0.8
+        // iPhone panels are narrower: a 320pt column ate a third of a landscape phone. Any
+        // narrower and a track's name truncates beside its badge. Rows keep their height for
+        // touch targets.
+        return isPad ? base * 0.9 : base * 0.8
         #endif
     }
 
@@ -925,7 +932,7 @@ struct PlayerControlsView: View {
     /// complete set, so the row lays out once in its final shape.
     @ViewBuilder
     private func chips(_ m: PlayerMetrics) -> some View {
-        ForEach(vm.chips) { chip in
+        ForEach(vm.chips(narrow: narrowCanvas)) { chip in
             PlayerGlassChip(systemImage: Self.glyph(chip.menu), label: chip.label, sub: chip.detail,
                             isActive: openMenu?.kind == chip.menu, isVacated: isVacated(chip.menu),
                             isLoading: chip.isLoading, failureTick: chip.failureCount,

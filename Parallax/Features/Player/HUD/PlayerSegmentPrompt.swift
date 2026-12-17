@@ -177,10 +177,10 @@ private struct SegmentPromptButton: View {
         .contentShape(shape)
     }
 
-    private var height: CGFloat { metrics.deviceClass == .phone ? 44 : metrics.chipHeight }
-    private var fontSize: CGFloat { metrics.deviceClass == .phone ? 16 : metrics.chipFontSize }
-    private var iconSize: CGFloat { metrics.deviceClass == .phone ? 16 : metrics.chipIconSize }
-    private var padX: CGFloat { metrics.deviceClass == .phone ? 18 : metrics.chipPadX }
+    private var height: CGFloat { metrics.deviceClass == .phone ? 38 : metrics.chipHeight }
+    private var fontSize: CGFloat { metrics.deviceClass == .phone ? 15 : metrics.chipFontSize }
+    private var iconSize: CGFloat { metrics.deviceClass == .phone ? 15 : metrics.chipIconSize }
+    private var padX: CGFloat { metrics.deviceClass == .phone ? 16 : metrics.chipPadX }
     private var iconGap: CGFloat { metrics.deviceClass == .phone ? 8 : 10 * metrics.u }
     /// The shared fixed pill width — one size for Skip Intro and Next Episode, sized
     /// between "Skip Intro looks stranded" and "the episode title has no room": on

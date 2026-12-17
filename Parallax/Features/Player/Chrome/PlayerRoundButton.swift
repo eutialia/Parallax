@@ -33,7 +33,15 @@ struct PlayerRoundButton: View {
                     .background(Circle().fill(.white).opacity(focused ? 1 : 0))
                     .playerGlassSurface(in: Circle(), off: focused)
                     .animation(.tvFocusChrome, value: focused)
+                    #if os(tvOS)
                     .contentShape(Circle())
+                    #else
+                    // A disc drawn under the HIG's 44pt still takes a 44pt tap: pad out, hit-test
+                    // the padded circle, then give the layout its size back.
+                    .padding(hitSlop)
+                    .contentShape(Circle())
+                    .padding(-hitSlop)
+                    #endif
             }
         }
         .tvChipButton()
@@ -47,6 +55,8 @@ struct PlayerRoundButton: View {
         .animation(.easeInOut(duration: 0.2), value: isEnabled)
         .accessibilityLabel(accessibilityLabel)
     }
+
+    private var hitSlop: CGFloat { max(0, (PlayerMetrics.tapTarget - size) / 2) }
 
     private func icon(color: Color) -> some View {
         Image(systemName: systemImage)
