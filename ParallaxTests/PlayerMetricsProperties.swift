@@ -1,4 +1,5 @@
 import CoreGraphics
+import ParallaxFeatures
 import Testing
 @testable import Parallax
 
@@ -6,24 +7,58 @@ import Testing
 @MainActor
 struct PlayerMetricsProperties {
     /// Window widths from nothing past the widest screen, with both clamps and their near misses:
-    /// 960 is where the floor lets go, 1920 the base, 1366 a 12.9" iPad.
+    /// 1248 (`0.65 × 1920`) is where the iPad floor lets go, 1920 the base, 1366 a 13" iPad.
     private static let widths: [CGFloat] =
-        [0, 1, 959, 959.99, 960, 960.01, 1366, 1919.99, 1920, 1920.01, 2732, 7680]
+        [0, 1, 960, 1180, 1247, 1247.99, 1248, 1248.01, 1366, 1919.99, 1920, 1920.01, 2732, 7680]
         + stride(from: 0, through: 4000, by: 37).map { CGFloat($0) }
 
     /// The big-screen player is authored at a 1920 base and scaled to the window; a multitasking
-    /// slice must not shrink controls past half size, and nothing grows past the base.
-    @Test("the unit scale is the width over the 1920 base, held between one half and one, and never shrinks as the window grows")
+    /// slice or 11" iPad stays at or above `padMinScale`, and nothing grows past the base.
+    @Test("the unit scale is the width over the 1920 base, held between padMinScale and one, and never shrinks as the window grows")
     func unitScale() {
+        let floorWidth = PlayerMetrics.padMinScale * 1920
         var previous: CGFloat = 0
         for width in Self.widths.sorted() {
             let u = PlayerMetrics(width: width).u
-            #expect(u >= 0.5 && u <= 1, "\(width)")
+            #expect(u >= PlayerMetrics.padMinScale && u <= 1, "\(width)")
             #expect(u >= previous, "\(width)")
             previous = u
-            if (960...1920).contains(width) {
+            if (floorWidth...1920).contains(width) {
                 #expect(abs(u * 1920 - width) < 1e-9, "\(width)")
             }
+        }
+    }
+
+    @Test("bottom stack spacing is symmetric around the bar, clears 44pt touch slop, and clears the segment prompt on every device")
+    func bottomStackAndPromptInvariants() {
+        let all: [PlayerMetrics] = [.phone, PlayerMetrics(width: 960), PlayerMetrics(width: 1180), PlayerMetrics(width: 1366), .tv]
+        for m in all {
+            #expect(m.barTabGap == m.chipBarGap)
+            #expect(m.scrubberBottom == m.tabRowBottom + m.tabHeight + m.barTabGap)
+            #expect(m.segmentPromptBottom > m.chipsBottom + m.chipHeight)
+            #expect(m.splitPillSegment >= PlayerMetrics.tapTarget)
+            if m.deviceClass != .tv {
+                let chipSlop = max(0, (PlayerMetrics.tapTarget - m.chipHeight) / 2)
+                #expect(m.chipBarGap > chipSlop)
+                #expect(m.barTabGap > chipSlop)
+            }
+        }
+        // Apple TV clears the 23pt HIG text floor and the 40pt focus-safe inter-card floor.
+        #expect(PlayerMetrics.tv.chipFontSize >= 23)
+        #expect(PlayerMetrics.tv.timeLabelSize >= 23)
+        #expect(PlayerMetrics.tv.scrubChapterSize >= 23)
+        #expect(PlayerMetrics.tv.shelfCardGap >= 40)
+        #expect(PlayerMetrics.tv.tabShelfGap < PlayerMetrics.tv.shelfCardGap)
+
+        // Monotonic control progression across iPhone → iPad 11" → iPad 13" → Apple TV.
+        let ladder: [PlayerMetrics] = [.phone, PlayerMetrics(width: 1180), PlayerMetrics(width: 1366), .tv]
+        for (smaller, larger) in zip(ladder, ladder.dropFirst()) {
+            #expect(smaller.closeSize <= larger.closeSize)
+            #expect(smaller.chipHeight <= larger.chipHeight)
+            #expect(smaller.chipFontSize <= larger.chipFontSize)
+            #expect(smaller.timeLabelSize <= larger.timeLabelSize)
+            #expect(smaller.transportPlay <= larger.transportPlay)
+            #expect(smaller.transportSkip <= larger.transportSkip)
         }
     }
 
@@ -40,5 +75,38 @@ struct PlayerMetricsProperties {
                 #expect(actualAspect <= PlayerMetrics.scrubPreviewAspectRange.upperBound + 0.02)
             }
         }
+    }
+
+    @Test("content-adaptive menu width respects min, chip, footnote floor, and max/available ceiling")
+    func menuWidthClamp() {
+        let naturals: [CGFloat] = [0, 80, 120, 180, 260, 420, 900]
+        let chips: [CGFloat] = [34, 64, 150, 320]
+        let availableWidths: [CGFloat] = [200, 340, 1000]
+        for natural in naturals {
+            for chip in chips {
+                for hasFootnotes in [false, true] {
+                    for available in availableWidths {
+                        let width = TrackMenuPanelWidth.clamped(
+                            natural: natural,
+                            chipWidth: chip,
+                            hasFootnotes: hasFootnotes,
+                            minWidth: 116,
+                            footnoteMinWidth: 240,
+                            maxWidth: 300,
+                            availableWidth: available
+                        )
+                        let ceiling = min(CGFloat(300), max(available, 116))
+                        let expectedFloor = min(max(hasFootnotes ? 240 : 116, chip), ceiling)
+                        #expect(width >= expectedFloor)
+                        #expect(width <= ceiling)
+                    }
+                }
+            }
+        }
+
+        // Speed stays compact; a long audio menu grows up to the cap.
+        let speedMenu = PlayerMenu.speed(PlayerViewModel.playbackRates, selected: 1)
+        let speedWidth = TrackMenuPanelWidth.width(for: speedMenu, chipWidth: 42, availableWidth: 1000, isPad: true)
+        #expect(speedWidth >= 116 && speedWidth <= 140)
     }
 }

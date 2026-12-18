@@ -50,12 +50,20 @@ private enum MenuMetrics {
     /// Dim for a row that can't be picked (a codec the engine has no decoder for). The
     /// `.plain`/quiet button styles don't dim their own label, so the row draws it.
     static let unavailableOpacity: Double = 0.4
+    static let rowPadY: CGFloat = 11
+    static let rowStackSpacing: CGFloat = 2
+    static let titleLineSpacing: CGFloat = 2
+    static let badgeGap: CGFloat = 6
+    static let badgeTracking: CGFloat = 0.3
     #if os(tvOS)
     static let spinnerControlSize: ControlSize = .small
     static let checkColumn: CGFloat = 26
-    static let badgeRadius: CGFloat = 7
-    static let badgePadX: CGFloat = 8
+    static let badgeRadius: CGFloat = Radius.badge
+    static let badgePadX: CGFloat = Space.s8
     static let badgePadY: CGFloat = 4
+    static var titleUIFont: UIFont { .systemFont(ofSize: 24, weight: .semibold) }
+    static var detailUIFont: UIFont { .systemFont(ofSize: 20, weight: .regular) }
+    static var badgeUIFont: UIFont { .systemFont(ofSize: 19, weight: .bold) }
     static let titleFont = Font.system(size: 24, weight: .semibold)
     static let detailFont = Font.system(size: 20)
     static let checkFont = Font.system(size: 22, weight: .bold)
@@ -66,13 +74,97 @@ private enum MenuMetrics {
     static let checkColumn: CGFloat = 20
     static let badgeRadius: CGFloat = 5
     static let badgePadX: CGFloat = 6
-    static let badgePadY: CGFloat = 3
+    static let badgePadY: CGFloat = Space.s3
+    static var titleUIFont: UIFont { preferredUIFont(for: .footnote, weight: .semibold) }
+    static var detailUIFont: UIFont { preferredUIFont(for: .caption2, weight: .regular) }
+    static var badgeUIFont: UIFont { preferredUIFont(for: .caption2, weight: .bold) }
     static let titleFont = Font.footnote.weight(.semibold)
     static let detailFont = Font.caption2
     static let checkFont = Font.footnote.weight(.bold)
     static let badgeFont = Font.caption2.weight(.bold)
     static let footnoteFont = Font.caption2
+
+    private static func preferredUIFont(for style: UIFont.TextStyle, weight: UIFont.Weight) -> UIFont {
+        let base = UIFont.preferredFont(forTextStyle: style)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .traits: [UIFontDescriptor.TraitKey.weight: weight],
+        ])
+        return UIFont(descriptor: descriptor, size: base.pointSize)
+    }
     #endif
+}
+
+/// Content-adaptive width for `TrackMenuPanel`: measures every row synchronously before frame 1
+/// so `LazyVStack` never widens mid-scroll and the corner-bloom starts at its final geometry.
+enum TrackMenuPanelWidth {
+    /// Pure clamp over measured row width: never narrower than the opening chip (or a readable
+    /// footnote floor when footnotes are present), and never wider than the cap or available HUD span.
+    nonisolated static func clamped(
+        natural: CGFloat,
+        chipWidth: CGFloat,
+        hasFootnotes: Bool,
+        minWidth: CGFloat,
+        footnoteMinWidth: CGFloat,
+        maxWidth: CGFloat,
+        availableWidth: CGFloat
+    ) -> CGFloat {
+        let floor = max(hasFootnotes ? footnoteMinWidth : minWidth, chipWidth)
+        let ceiling = min(maxWidth, max(availableWidth, minWidth))
+        return min(max(natural, floor), ceiling)
+    }
+
+    @MainActor
+    static func width(
+        for menu: PlayerMenu,
+        chipWidth: CGFloat,
+        availableWidth: CGFloat,
+        isPad: Bool
+    ) -> CGFloat {
+        let titleAttrs: [NSAttributedString.Key: Any] = [.font: MenuMetrics.titleUIFont]
+        let detailAttrs: [NSAttributedString.Key: Any] = [.font: MenuMetrics.detailUIFont]
+        let badgeAttrs: [NSAttributedString.Key: Any] = [
+            .font: MenuMetrics.badgeUIFont,
+            .kern: MenuMetrics.badgeTracking,
+        ]
+        // Panel outer inset + row horizontal padding + check column + check→title gap.
+        let leadingChrome = Space.s8 * 2 + Space.s12 * 2 + MenuMetrics.checkColumn + Space.s12
+        let natural = menu.rows.reduce(CGFloat(0)) { widest, row in
+            let titleW = (row.title as NSString).size(withAttributes: titleAttrs).width
+            let detailW = row.detail.map { ($0 as NSString).size(withAttributes: detailAttrs).width } ?? 0
+            let textW = max(titleW, detailW)
+            let trailingW: CGFloat
+            if row.badges.isEmpty {
+                // Optical breathing room past the text so short labels never kiss the right edge.
+                trailingW = Space.s8
+            } else {
+                let badgesW = row.badges.reduce(CGFloat(0)) { total, badge in
+                    total + (badge as NSString).size(withAttributes: badgeAttrs).width + MenuMetrics.badgePadX * 2
+                } + MenuMetrics.badgeGap * CGFloat(max(row.badges.count - 1, 0))
+                // Matches `HStack(spacing: Space.s12)` around `Spacer(minLength: Space.s8)`.
+                trailingW = Space.s12 * 2 + Space.s8 + badgesW
+            }
+            return max(widest, (leadingChrome + textW + trailingW).rounded(.up))
+        }
+
+        #if os(tvOS)
+        let minWidth: CGFloat = 156
+        let footnoteMinWidth: CGFloat = 320
+        let maxWidth: CGFloat = 400
+        #else
+        let minWidth: CGFloat = isPad ? 116 : 112
+        let footnoteMinWidth: CGFloat = isPad ? 240 : 220
+        let maxWidth: CGFloat = isPad ? 300 : 256
+        #endif
+        return clamped(
+            natural: natural,
+            chipWidth: chipWidth,
+            hasFootnotes: !menu.footnotes.isEmpty,
+            minWidth: minWidth,
+            footnoteMinWidth: footnoteMinWidth,
+            maxWidth: maxWidth,
+            availableWidth: availableWidth
+        )
+    }
 }
 
 // MARK: - Private primitives
@@ -88,10 +180,6 @@ private struct MenuCheckColumn: View {
         ZStack {
             if let loadingLabel {
                 ProgressView()
-                    // Sized off the column, not `.controlSize(.small)`: tvOS bumps the
-                    // column 22→34pt for the 10-foot UI, and a hardcoded small spinner
-                    // reads as a speck there — the exact metric drift `MenuMetrics` exists
-                    // to prevent.
                     .controlSize(MenuMetrics.spinnerControlSize)
                     // An unlabeled indeterminate ProgressView contributes no text, so the
                     // row's merged VoiceOver label would be byte-identical loading or not.
@@ -120,7 +208,7 @@ private struct MenuRowTitle: View {
     var detail: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: MenuMetrics.titleLineSpacing) {
             Text(name)
                 .font(MenuMetrics.titleFont)
                 .foregroundStyle(Color.label)
@@ -144,7 +232,7 @@ private struct MenuMiniBadge: View {
     var body: some View {
         Text(text)
             .font(MenuMetrics.badgeFont)
-            .tracking(0.3)
+            .tracking(MenuMetrics.badgeTracking)
             .foregroundStyle(Color.label)
             .padding(.horizontal, MenuMetrics.badgePadX)
             .padding(.vertical, MenuMetrics.badgePadY)
@@ -164,12 +252,12 @@ private struct MenuFootnote: View {
             Text(text)
                 .font(MenuMetrics.footnoteFont)
                 .foregroundStyle(Color.tertiaryLabel)
-                // Wrap, never truncate: an HStack proposes its ideal width and
-                // a Text can answer with one ellipsized line.
+                // Wrap across the full inner width without competing against a Spacer.
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, Space.s14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Space.s12)
         .padding(.top, Space.s8)
     }
 }
@@ -197,7 +285,7 @@ private struct MenuRow<Trailing: View>: View {
             TVFocusReader { focused in
                 content()
                     .padding(.horizontal, Space.s12)
-                    .padding(.vertical, 11)
+                    .padding(.vertical, MenuMetrics.rowPadY)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     // Platter as a fading layer (not a style swap, which snaps): it sits
                     // nearer than the selection fill so the crossfade runs over it.
@@ -247,10 +335,10 @@ struct TrackMenuRows: View {
                 HStack(spacing: Space.s12) {
                     MenuCheckColumn(isSelected: row.isSelected, loadingLabel: row.loadingLabel)
                     MenuRowTitle(name: row.title, detail: row.detail)
-                    Spacer(minLength: Space.s8)
                     // Direct-play rows stay quiet: a badge marks the exceptional pick.
                     if !row.badges.isEmpty {
-                        HStack(spacing: 6) {
+                        Spacer(minLength: Space.s8)
+                        HStack(spacing: MenuMetrics.badgeGap) {
                             ForEach(row.badges, id: \.self) { MenuMiniBadge(text: $0) }
                         }
                     }
@@ -272,8 +360,8 @@ struct TrackMenuRows: View {
 /// the end resolves to an offset past the end, which the scroll view clamps to its own
 /// maximum; no manual math. The seat runs ONCE; a separate re-clamp keeps that maximum
 /// honest as the geometry settles under it (both below).
-/// Width and height are the presenting panel's to set (`panelWidth`/`panelHeight`), fed by
-/// the content-height report.
+/// Width and height are the presenting panel's to set (`TrackMenuPanelWidth` / `panelHeight`),
+/// fed by the content-height report.
 struct TrackMenuPanel<Content: View>: View {
     let kind: PlayerTrackMenuKind
     /// The row seated flush against the panel's top edge. On tvOS this is also the row
@@ -301,24 +389,21 @@ struct TrackMenuPanel<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+        // Clip the scroll viewport concentric with the panel, inside the uniform `Space.s8`
+        // frame: scrolled-off rows disappear cleanly inside the inner frame instead of traveling
+        // through the outer Liquid Glass top/bottom refraction bevel (`y = 0...6pt`), while seated
+        // first/last rows still sit flush with `MenuMetrics.platterRadius` concentricity.
+        let contentClip = RoundedRectangle(cornerRadius: MenuMetrics.platterRadius, style: .continuous)
         ScrollView {
-            // No in-panel title: the chip that opened this already names the menu. Just the rows,
-            // clipped to `shape` (below) so they scroll cleanly under the panel's rounded corners.
-            LazyVStack(alignment: .leading, spacing: 2) {
+            // No in-panel title: the chip that opened this already names the menu.
+            LazyVStack(alignment: .leading, spacing: MenuMetrics.rowStackSpacing) {
                 content()
             }
             .scrollTargetLayout()
-            .padding(.horizontal, Space.s8)
-            // The vertical inset is the SCROLL VIEW's margin, not the stack's padding: as
-            // padding it scrolls, so `anchor: .top` parked the target row against the panel's
-            // bare top edge — its platter corner colliding with the panel's — and a first-row
-            // target opened 8pt scrolled down. As a content margin it's a fixed inset the
-            // offset can't eat. It's outside the measured content, so add it back below.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 onContentHeightChange($0 + Space.s8 * 2)
             }
         }
-        .contentMargins(.vertical, Space.s8, for: .scrollContent)
         .scrollPosition($position, anchor: .top)
         // The panel has a laid-out viewport for the seat below to resolve against.
         .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { viewportReady = $0 }
@@ -377,8 +462,14 @@ struct TrackMenuPanel<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+        // tvOS `ScrollView` defaults to unclipped (`clipsToBounds = false`) so focus effects can
+        // lift out; rows here use the in-bounds white platter (`TVQuietButtonStyle`), so clip
+        // explicitly so scrolled-past rows disappear cleanly inside the panel's concentric inset.
+        .scrollClipDisabled(false)
+        .scrollEdgeEffectHidden(true, for: .all)
+        .clipShape(contentClip)
+        .padding(Space.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipShape(shape)
         .glassEffect(.regular, in: shape)
         .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
         .preferredColorScheme(.dark)
@@ -467,12 +558,10 @@ struct TrackMenuPanel<Content: View>: View {
         ), onPick: { _ in })
     }
     .padding()
-    // Mirrors the live panel width (PlayerControlsView.panelWidth): tvOS 320×1.5, iPad 320,
-    // iPhone 320×0.8 = 256. Pinned to the iPhone width here — the tightest case, where the
-    // audio row's name + detail + "→ AAC" badge has the least room — so the specimen proves
-    // the compact phone panel doesn't truncate.
+    // Pinned to the max width cap (`TrackMenuPanelWidth`: tvOS 400, iPad 300, iPhone 256 —
+    // phone here is the tightest case where name + detail + "→ AAC" has the least room).
     #if os(tvOS)
-    .frame(width: 384)
+    .frame(width: 400)
     #else
     .frame(width: 256)
     #endif

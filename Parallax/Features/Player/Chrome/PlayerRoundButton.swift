@@ -52,7 +52,7 @@ struct PlayerRoundButton: View {
         #endif
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.4)
-        .animation(.easeInOut(duration: 0.2), value: isEnabled)
+        .animation(.playerStateCrossfade, value: isEnabled)
         .accessibilityLabel(accessibilityLabel)
     }
 

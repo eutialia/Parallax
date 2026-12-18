@@ -18,19 +18,22 @@ struct PlayerSplitPill: View {
     var body: some View {
         HStack(spacing: 0) {
             if airPlayAvailable {
-                ZStack {
-                    Image(systemName: "airplay.video")
-                        .font(.system(size: metrics.splitPillIcon, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .accessibilityHidden(true)   // the picker carries the a11y element
-                    AirPlayRouteButton()
-                        .padding(.vertical, -hitSlop)
-                }
-                .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
-                #if !os(tvOS)
-                .contentShape(.hoverEffect, Capsule())
-                .hoverEffect(.highlight)
-                #endif
+                Image(systemName: "airplay.video")
+                    .font(.system(size: metrics.splitPillIcon, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .accessibilityHidden(true)   // the picker carries the a11y element
+                    .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
+                    // Overlay gives the UIKit picker its own full 44pt-tall bounds without
+                    // growing the drawn pill or letting a shorter parent clip UIKit touches.
+                    .overlay {
+                        AirPlayRouteButton()
+                            .frame(width: metrics.splitPillSegment,
+                                   height: max(metrics.splitPillHeight, PlayerMetrics.tapTarget))
+                    }
+                    #if !os(tvOS)
+                    .contentShape(.hoverEffect, Capsule())
+                    .hoverEffect(.highlight)
+                    #endif
             }
             if pipAvailable {
                 Button(action: onPiP) {
@@ -73,10 +76,9 @@ struct PlayerSplitPill: View {
 // frozen copies of the chip's internals, and its own comment warned the stacked
 // variants were backdrop-confounded. The row-parity preview below is the keeper.)
 
-// Diagnostic: the pill shares the bottom control row with the chips, so the two must
-// row — same height (chipHeight == splitPillHeight), baseline-level glyphs, one gap
-// rhythm. A height mismatch here means one of the paired metrics drifted.
-#Preview("Chip + pill row parity") {
+// Diagnostic: on big screens the split pill and chips share one height
+// (`closeSize == chipHeight`), baseline-level glyphs, and one gap rhythm.
+#Preview("Chip + pill height parity") {
     ZStack {
         LinearGradient(colors: [.teal, .black], startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()

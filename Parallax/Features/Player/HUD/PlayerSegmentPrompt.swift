@@ -40,8 +40,15 @@ struct PlayerSegmentPrompt: View {
     }
 
     var body: some View {
+        // Respects safe area identically to `PlayerControlsView.bottomStack`, so the prompt
+        // aligns to `padX` on landscape iPhone / Apple TV and always clears the chips below.
+        // Metrics still derive from the physical window size so status-bar toggles never resize it.
         GeometryReader { geo in
-            let m = PlayerMetrics.forSurface(geo.size)
+            let physical = CGSize(
+                width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            )
+            let m = PlayerMetrics.forSurface(physical)
             ZStack(alignment: .bottomTrailing) {
                 // Inert — only the button hit-tests, so empty taps still reach the
                 // screen-tap-to-toggle layer beneath the chrome.
@@ -55,8 +62,7 @@ struct PlayerSegmentPrompt: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
-        .ignoresSafeArea()
-        .animation(.easeOut(duration: 0.22), value: visible)
+        .animation(.playerStateCrossfade, value: visible)
         // Arm/disarm: a new shown segment resets the drain and (re)starts it; clearing
         // resets so the next segment opens full.
         .onChange(of: shownKey, initial: true) { _, key in
@@ -87,9 +93,16 @@ struct PlayerSegmentPrompt: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { vm.activateSegmentPrompt() }
         #else
-        Button(action: vm.activateSegmentPrompt) { button }
-            .buttonStyle(.plain)
-            .accessibilityLabel(prompt.accessibilityLabel)
+        let hitSlop = max(0, (PlayerMetrics.tapTarget - SegmentPromptButton.height(for: m)) / 2)
+        Button(action: vm.activateSegmentPrompt) {
+            button
+                // Lift a prompt drawn under the 44pt HIG tap minimum without growing the capsule.
+                .padding(.vertical, hitSlop)
+                .contentShape(.rect)
+                .padding(.vertical, -hitSlop)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(prompt.accessibilityLabel)
         #endif
     }
 
@@ -177,7 +190,11 @@ private struct SegmentPromptButton: View {
         .contentShape(shape)
     }
 
-    private var height: CGFloat { metrics.deviceClass == .phone ? 38 : metrics.chipHeight }
+    static func height(for metrics: PlayerMetrics) -> CGFloat {
+        metrics.deviceClass == .phone ? PlayerMetrics.phoneCloseSize : metrics.chipHeight
+    }
+
+    private var height: CGFloat { Self.height(for: metrics) }
     private var fontSize: CGFloat { metrics.deviceClass == .phone ? 15 : metrics.chipFontSize }
     private var iconSize: CGFloat { metrics.deviceClass == .phone ? 15 : metrics.chipIconSize }
     private var padX: CGFloat { metrics.deviceClass == .phone ? 16 : metrics.chipPadX }

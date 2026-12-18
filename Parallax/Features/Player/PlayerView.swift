@@ -95,7 +95,7 @@ struct PlayerView: View {
         // instead of dismissing. Single-swipe access to the system overlays wins.
         #endif
         .persistentSystemOverlays(systemOverlaysVisible ? .automatic : .hidden)
-        .animation(.easeInOut(duration: 0.2), value: chromeVisible)
+        .animation(.playerStateCrossfade, value: chromeVisible)
         .task { await beginSession() }
         // The controls follow the player for as long as the surface lives; their timers end
         // with it.
@@ -181,11 +181,10 @@ struct PlayerView: View {
                     #if os(tvOS)
                     // One surface identity from .idle through .playing (the video
                     // host's lesson above): the HUD is live while the stream resolves
-                    // — the full chrome shows over the loading scrim (Close focusable,
-                    // chips populate as their lists arrive), Back exits immediately,
-                    // and a track-switch re-buffer no longer tears down the surface
-                    // (and any open menu) mid-switch. Engine-backed remote events are
-                    // gated in `send` until .playing.
+                    // — the full chrome shows over the loading scrim (chips populate
+                    // as their lists arrive), Back exits immediately, and a track-switch
+                    // re-buffer no longer tears down the surface (and any open menu)
+                    // mid-switch. Engine-backed remote events are gated in `send` until .playing.
                     tvPlaybackSurface(vm)
                     #else
                     // One identity from loading through playing (the video host's
@@ -399,10 +398,10 @@ struct PlayerView: View {
 
             // Dim the video while scrubbing so the lone progress bar reads clearly (the
             // design's brightness drop; saturation isn't feasible on a hardware layer).
+            // Animated by the parent ZStack's `.animation(.playerStateCrossfade, value: controls.dimsVideo)`.
             Color.black.opacity(controls.dimsVideo ? 0.5 : 0)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-                .animation(.easeInOut(duration: 0.45), value: controls.dimsVideo)
 
             // Paused status — dim + flat center glyph. Mounted for the whole eligible
             // window (`showsPausedOverlay`) and fed the live pause intent; the overlay owns

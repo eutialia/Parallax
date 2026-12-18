@@ -409,7 +409,7 @@ private func previewSampleCGImage() -> CGImage? {
                             preview: ScrubPreview(aspectRatio: 16.0 / 9.0, image: sample)
                           ))
             .padding(.horizontal, PlayerMetrics.phonePadX)
-            .padding(.bottom, PlayerMetrics.phoneProgressBottom)
+            .padding(.bottom, PlayerMetrics.phone.scrubberBottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
     .frame(width: 852, height: 393)

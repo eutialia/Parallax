@@ -172,14 +172,11 @@ struct PlayerControlsView: View {
     /// The shelf the layout shows. It opens and closes on the settle spring, and switches from one
     /// tab to another at once, as the cards do.
     @State private var shownShelf: PlayerShelfTab?
-    /// Counts the shelf's opens and closes. Each holds every touch for `shelfSettle`, while the
-    /// controls are in flight.
     /// The shelf's room, from its sizer: how far the bottom controls sink while it is closed.
     @State private var shelfHeight: CGFloat = 0
-    @State private var shelfMove = 0
-    @State private var shelfMoving = false
-    /// How long `organicSettle` takes to look still.
-    private static let shelfSettle: Duration = .milliseconds(450)
+    /// Last non-nil season menu title, kept across tab switches so the vacated season chip never
+    /// animates its width down to `""` and never mounts at all on single-season shows.
+    @State private var cachedSeasonTitle: String?
     /// The top bar shows with the rest of the controls, and gives way to an open shelf.
     private var topBarVisible: Bool { restVisible && shownShelf == nil }
     #if !os(tvOS)
@@ -284,6 +281,7 @@ struct PlayerControlsView: View {
         }
         .animation(.chromeToggle, value: controlsVisible)
         .animation(.playerStateCrossfade, value: dragScrubbing)
+        .animation(.playerStateCrossfade, value: restVisible)
         // The centre transport swaps with the stall scrim's ring — fade, don't pop.
         .animation(.playerStateCrossfade, value: vm.showsStallScrim)
         #if !os(tvOS)
@@ -366,14 +364,6 @@ struct PlayerControlsView: View {
             if let panel = openMenu, let chip = chipFrames[panel.kind] {
                 inlineTrackPanel(panel.kind, chip: chip)
             }
-            #if !os(tvOS)
-            if shelfMoving {
-                Color.clear
-                    .contentShape(.rect)
-                    .onTapGesture {}
-                    .ignoresSafeArea()
-            }
-            #endif
         }
         .coordinateSpace(name: "hud")
         .onGeometryChange(for: CGSize.self) { $0.size } action: { hudSize = $0 }
@@ -388,26 +378,29 @@ struct PlayerControlsView: View {
             .ignoresSafeArea()
         }
         #endif
-        .animation(reduceMotion ? .easeOut(duration: 0.15)
+        .animation(reduceMotion ? .chromeToggle
                                 : .spring(duration: 0.35, bounce: 0.15), value: openMenu)
         .onChange(of: openShelf, initial: true) { old, new in
             guard old == nil || new == nil, old != new else {
                 shownShelf = new
                 return
             }
-            shelfMove += 1
-            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .organicSettle) { shownShelf = new }
+            withAnimation(reduceMotion ? .chromeToggle : .organicSettle) { shownShelf = new }
+        }
+        .onChange(of: controls.seasonMenuTitle, initial: true) { _, title in
+            if let title { cachedSeasonTitle = title }
         }
         #if !os(tvOS)
-        // Timed, not hung on the animation's completion: a completion that never came would
-        // leave the player deaf to touch.
-        .task(id: shelfMove) {
-            guard shelfMove > 0 else { return }
-            shelfMoving = true
-            try? await Task.sleep(for: Self.shelfSettle)
-            // A newer move's task owns the flag now.
-            if !Task.isCancelled { shelfMoving = false }
-        }
+        // Swipe down anywhere on the surface while a shelf is open to close it (not the player,
+        // whose pull-to-dismiss stands down while `shelf != nil`). Ignores horizontal card scrolls
+        // and vertical scrolls inside an open season menu.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { drag in
+                guard shownShelf != nil, openMenu == nil else { return }
+                let down = drag.translation.height
+                if down > 40, down > abs(drag.translation.width) { controls.closeShelf() }
+            }
+        )
         #endif
         #if os(tvOS)
         // The raw input adapter that held focus on the floor is unmounted when the HUD
@@ -463,11 +456,32 @@ struct PlayerControlsView: View {
     /// panel rightward, alignment mirrors to the chip's bottom-RIGHT corner so the
     /// corners still meet. The grow/shrink scales out of that corner (a screen-space
     /// `UnitPoint`, like the iOS context-menu bloom); content-sized up to a cap.
+    /// Horizontal margin the inline track panel clamps against — matches the HUD's own `padX`
+    /// so panels align to the chrome edge and never cross the tvOS 80pt overscan inset.
+    private var panelEdgeInset: CGFloat {
+        #if os(tvOS)
+        PlayerMetrics.tv.padX
+        #else
+        if isPad {
+            let maxDim = hudPhysicalMax > 0 ? hudPhysicalMax : max(hudSize.width, hudSize.height)
+            return PlayerMetrics(width: maxDim).padX
+        }
+        return PlayerMetrics.phonePadX
+        #endif
+    }
+
     @ViewBuilder
     private func inlineTrackPanel(_ kind: PlayerTrackMenuKind, chip: CGRect) -> some View {
-        let width = min(panelWidth(kind), max(hudSize.width - 32, 240))
-        let fitsTrailing = chip.minX + width + 16 <= hudSize.width
-        let x = fitsTrailing ? chip.minX : max(chip.maxX - width, 16)
+        let menu = vm.menu(kind)
+        let inset = panelEdgeInset
+        let width = TrackMenuPanelWidth.width(
+            for: menu,
+            chipWidth: chip.width,
+            availableWidth: hudSize.width - inset * 2,
+            isPad: isPad
+        )
+        let fitsTrailing = chip.minX + width + inset <= hudSize.width
+        let x = fitsTrailing ? chip.minX : max(chip.maxX - width, inset)
         let height = panelHeight(kind, anchoredTo: chip)
         // Guard each axis: `hudSize == .zero` misses a one-axis-zero size mid-layout,
         // and dividing by it feeds an Inf/NaN anchor into the scale transition.
@@ -475,38 +489,22 @@ struct PlayerControlsView: View {
             x: (fitsTrailing ? chip.minX : chip.maxX) / hudSize.width,
             y: chip.maxY / hudSize.height
         ) : .bottomLeading
-        panelMenu(kind)
+        panelMenu(kind, menu: menu)
             // Keyed per OPEN, not per kind, so every open REPLACES the panel instead of
             // morphing it. Kind alone leaked the outgoing panel — and its scroll offset,
             // mid-flight — into a menu opened during the previous one's 0.35s removal
             // spring; for a same-kind reopen it also handed back a panel that had already
             // seated, so the seat and its `onSeated` first focus never ran again.
             .id(openMenu)
-            .frame(width: width)
-            .frame(height: height)
-            .offset(x: x, y: chip.maxY - height)
+            .frame(width: width, height: height)
+            // Real layout placement instead of `.offset`: keeping the layout origin away from
+            // `y = 0` prevents `ScrollView` from bleeding into the top safe-area inset on tvOS.
+            .padding(.leading, x)
+            .padding(.top, max(chip.maxY - height, 0))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .transition(reduceMotion
                 ? .opacity
                 : .scale(scale: 0.05, anchor: anchor).combined(with: .opacity))
-    }
-
-    /// Panel width per menu kind — the content decides (speed is a column of
-    /// numbers), and tvOS scales up with the menus' 10-foot text (`MenuMetrics`).
-    private func panelWidth(_ kind: PlayerTrackMenuKind) -> CGFloat {
-        let base: CGFloat
-        switch kind {
-        case .speed, .seasons: base = 200
-        case .audio, .subtitles: base = 320
-        }
-        #if os(tvOS)
-        return base * 1.2
-        #else
-        // iPhone panels are narrower: a 320pt column ate a third of a landscape phone. Any
-        // narrower and a track's name truncates beside its badge. Rows keep their height for
-        // touch targets.
-        return isPad ? base * 0.9 : base * 0.8
-        #endif
     }
 
     /// Content-sized (measured per kind in `TrackMenuPanel`), capped at a fixed
@@ -522,8 +520,8 @@ struct PlayerControlsView: View {
     }
 
     @ViewBuilder
-    private func panelMenu(_ kind: PlayerTrackMenuKind) -> some View {
-        menuList(kind)
+    private func panelMenu(_ kind: PlayerTrackMenuKind, menu: PlayerMenu) -> some View {
+        menuList(kind, menu: menu)
         #if os(tvOS)
         // First focus lands on the SELECTED row: assigned programmatically once the panel
         // has seated (see `panelSeatFocus`) — the chrome's disable relocates focus into the
@@ -667,7 +665,7 @@ struct PlayerControlsView: View {
         }
         .padding(.bottom, m.tabRowBottom)
         .geometryGroup()
-        .offset(y: shownShelf == nil ? shelfHeight + m.shelfGap : 0)
+        .offset(y: shownShelf == nil ? shelfHeight + m.tabShelfGap : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
@@ -677,16 +675,16 @@ struct PlayerControlsView: View {
         // The tabs mark the shown shelf, not the model's: their marks switch at once, but only
         // inside the update that moves the row.
         let seasonMenuTitle = shownShelf == .episodes ? controls.seasonMenuTitle : nil
-        return VStack(alignment: .leading, spacing: m.shelfGap) {
+        return VStack(alignment: .leading, spacing: m.tabShelfGap) {
             PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus, frames: $tabFrames,
                             choose: { controls.choose($0) }) {
-                // Mounted from the first time Episodes opens, and hidden rather than removed, so
-                // it never arrives mid-move. Vacated while its panel is up, as a chip is.
-                if vm.seasonShelf != nil {
+                // Mounted once a multi-season series reports its season title, and hidden via
+                // `isVacated` rather than removed so it never arrives mid-move or shrinks to `""`.
+                if let title = seasonMenuTitle ?? cachedSeasonTitle {
                     let shows = seasonMenuTitle != nil && !isVacated(.seasons)
-                    PlayerGlassChip(systemImage: nil, label: seasonMenuTitle ?? "", trailingSystemImage: "chevron.down",
+                    PlayerGlassChip(systemImage: nil, label: title, trailingSystemImage: "chevron.down",
                                     isVacated: !shows, metrics: m,
-                                    accessibilityLabel: PlayerTrackMenuKind.seasons.accessibilityTitle) {
+                                    accessibilityLabel: "\(PlayerTrackMenuKind.seasons.accessibilityTitle), \(title)") {
                         controls.open(.seasons)
                     }
                     .modifier(FrameAnchor(key: PlayerTrackMenuKind.seasons, frames: $chipFrames))
@@ -709,14 +707,6 @@ struct PlayerControlsView: View {
                         PlayerShelf(tab: tab, vm: vm, session: session, metrics: m,
                                     play: { controls.play($0) }, seek: { controls.seek(to: $0) })
                             .id(tab)
-                            #if !os(tvOS)
-                            .simultaneousGesture(
-                                DragGesture(minimumDistance: 24).onEnded { drag in
-                                    let down = drag.translation.height
-                                    if down > 40, down > abs(drag.translation.width) { controls.closeShelf() }
-                                }
-                            )
-                            #endif
                             .transition(.opacity)
                     }
                 }
@@ -930,13 +920,14 @@ struct PlayerControlsView: View {
         openMenu?.kind == kind
     }
 
-    #if os(tvOS)
     /// Pure playhead-nearest pick over measured controls in row order; a tie goes to the
-    /// earlier one, so the pick never depends on a dictionary's order.
+    /// earlier one, so the pick never depends on a dictionary's order. Kept outside `#if os(tvOS)`
+    /// so `ChipFocusProperties` runs on the iOS simulator test host too.
     nonisolated static func nearest<Key>(playheadX: CGFloat, in row: [(key: Key, frame: CGRect)]) -> Key? {
         row.min { abs($0.frame.midX - playheadX) < abs($1.frame.midX - playheadX) }?.key
     }
 
+    #if os(tvOS)
     /// The playhead dot's x in the "hud" space, once the bar is measured.
     private var playheadX: CGFloat? {
         guard scrubberFrame.width > 0 else { return nil }
@@ -1021,10 +1012,11 @@ struct PlayerControlsView: View {
 
         #if os(tvOS)
         // tvOS: a focusable Button wraps the bar. Left/right reach `onMoveCommand` because the bar
-        // has no horizontal focusable neighbour; up/down ARE focus navigation to the chips / centre
-        // transport and must never enter scrub. Both the step and Select go to the reducer, which
-        // owns the preview → debounced commit the same way it does on the floor. The head ring shows
-        // only while focused — the bar is its own focus indicator, so the style paints no chrome.
+        // has no horizontal focusable neighbour; up/down ARE focus navigation to the chip row above
+        // and the shelf tabs below, and must never enter scrub. Both the step and Select go to the
+        // reducer, which owns the preview → debounced commit the same way it does on the floor. The
+        // head ring shows only while focused — the bar is its own focus indicator, so the style
+        // paints no chrome.
         Button {
             controls.send(.select)
         } label: {
@@ -1044,7 +1036,7 @@ struct PlayerControlsView: View {
         // The playhead-dot x (`playheadX`, the rows' default focus) reads off
         // this frame plus the displayed fraction.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { scrubberFrame = $0 }
-        .animation(.easeOut(duration: 0.15), value: scrubberFocused)
+        .animation(.chromeToggle, value: scrubberFocused)
         .animation(.playerStateCrossfade, value: controls.showsHUDScrubBubble || controls.showsFloorScrubBubble)
         .animation(positionAnimation, value: vm.virtualFraction)
         .onMoveCommand { direction in
@@ -1120,9 +1112,9 @@ struct PlayerControlsView: View {
         )
     }
 
-    private func menuList(_ kind: PlayerTrackMenuKind) -> some View {
+    private func menuList(_ kind: PlayerTrackMenuKind, menu: PlayerMenu) -> some View {
         trackMenuPanel(kind) {
-            TrackMenuRows(menu: vm.menu(kind)) { row in
+            TrackMenuRows(menu: menu) { row in
                 returnFocusToOpeningChip()
                 controls.pick(row)
             }
@@ -1283,10 +1275,8 @@ private extension View {
 }
 #endif
 
-/// Records a track chip's frame in the "hud" space — the inline panel's anchor.
-/// (Hiding the open chip is `PlayerGlassChip.isVacated`'s job: opacity alone can't
-/// remove glass material, so it has to happen inside the chip.)
-/// Records a control's frame in the "hud" space under its key.
+/// Records a control's frame in the "hud" space under its key (for inline track panel
+/// anchoring and tvOS playhead-nearest focus targeting).
 struct FrameAnchor<Key: Hashable>: ViewModifier {
     let key: Key
     @Binding var frames: [Key: CGRect]
