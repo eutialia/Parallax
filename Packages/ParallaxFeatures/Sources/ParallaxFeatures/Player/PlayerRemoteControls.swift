@@ -81,10 +81,6 @@ public final class PlayerRemoteControls {
     }
     /// The segment button shows over the clean floor only.
     public var segmentPromptEnabled: Bool { hud.state == .floor }
-    /// The centre transport: out until the stream plays and while the stall ring holds its spot.
-    /// A scrub on the focused scrubber keeps the chrome up, so it never blinks out under one. An
-    /// open shelf takes its place.
-    public var showsTransport: Bool { player.phase == .playing && !player.showsStallScrim && !shelfOwnsScreen }
 
     // MARK: The player's life
 
