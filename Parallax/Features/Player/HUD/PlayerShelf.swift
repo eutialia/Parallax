@@ -17,6 +17,7 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
     let open: PlayerShelfTab?
     let metrics: PlayerMetrics
     let focus: FocusState<PlayerShelfRowFocus?>.Binding
+    @Binding var frames: [PlayerShelfTab: CGRect]
     let choose: (PlayerShelfTab) -> Void
     @ViewBuilder let seasonChip: () -> SeasonChip
 
@@ -27,6 +28,7 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
                                 metrics: metrics, accessibilityLabel: tab.title) { choose(tab) }
                     .accessibilityAddTraits(open == tab ? .isSelected : [])
                     .tvFocused(focus, equals: .tab(tab))
+                    .modifier(FrameAnchor(key: tab, frames: $frames))
             }
             Spacer(minLength: 0)
             seasonChip()

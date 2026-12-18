@@ -147,18 +147,23 @@ struct PlayerControlsView: View {
     /// `prefersDefaultFocus` never applied here (it only matters when nothing has
     /// focus, and opening a panel relocates focus from the just-disabled chip).
     @FocusState private var menuRowFocus: PlayerMenuRow.ID?
-    /// The scrubber's frame in the "hud" space — the playhead-dot x for `playheadChip`.
+    /// The scrubber's frame in the "hud" space — the playhead-dot x for `playheadControl`
+    /// and `playheadTab`.
     @State private var scrubberFrame: CGRect = .zero
+    @State private var listStepFrames: [ChipRowFocus: CGRect] = [:]
     #endif
-    /// Which track chip holds focus (tvOS; inert on touch — bound via `tvFocused`).
+    /// Tab frames in the "hud" space — `playheadTab`'s candidates.
+    @State private var tabFrames: [PlayerShelfTab: CGRect] = [:]
+    /// What in the chip row holds focus (tvOS; inert on touch — bound via `tvFocused`).
     /// Written when a panel closes (focus returns to the chip that opened it — Back
-    /// must peel one layer, not strand focus) and by the chip row's `defaultFocus`
-    /// (focus moving up from the scrubber lands on the chip nearest the playhead,
-    /// not the geometric pick).
-    @FocusState private var chipFocus: PlayerTrackMenuKind?
-    /// Previous or next holds focus (tvOS; inert on touch).
-    @FocusState private var listStepFocus: ListStep?
-    private enum ListStep { case previous, next }
+    /// must peel one layer, not strand focus) and by the row's `defaultFocus` (focus
+    /// moving up from the scrubber lands on the control nearest the playhead, not the
+    /// geometric pick).
+    @FocusState private var chipRowFocus: ChipRowFocus?
+    private enum ChipRowFocus: Hashable {
+        case previous, next
+        case chip(PlayerTrackMenuKind)
+    }
     /// What in the tab row holds focus (tvOS). Up out of the cards lands on the open tab, and so
     /// does Back as it closes the shelf.
     @FocusState private var rowFocus: PlayerShelfRowFocus?
@@ -673,7 +678,7 @@ struct PlayerControlsView: View {
         // inside the update that moves the row.
         let seasonMenuTitle = shownShelf == .episodes ? controls.seasonMenuTitle : nil
         return VStack(alignment: .leading, spacing: m.shelfGap) {
-            PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus,
+            PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus, frames: $tabFrames,
                             choose: { controls.choose($0) }) {
                 // Mounted from the first time Episodes opens, and hidden rather than removed, so
                 // it never arrives mid-move. Vacated while its panel is up, as a chip is.
@@ -684,7 +689,7 @@ struct PlayerControlsView: View {
                                     accessibilityLabel: PlayerTrackMenuKind.seasons.accessibilityTitle) {
                         controls.open(.seasons)
                     }
-                    .modifier(TrackChipAnchor(kind: .seasons, frames: $chipFrames))
+                    .modifier(FrameAnchor(key: PlayerTrackMenuKind.seasons, frames: $chipFrames))
                     .tvFocused($rowFocus, equals: .seasons)
                     .disabled(!shows)
                 }
@@ -692,9 +697,10 @@ struct PlayerControlsView: View {
             .frame(height: m.tabHeight)
             .padding(.horizontal, m.padX)
             #if os(tvOS)
-            // Up out of the open shelf lands on its own tab, not the nearest word.
+            // Up out of the open shelf lands on its own tab; down from the bar, on the tab
+            // nearest the playhead.
             .focusSection()
-            .defaultFocus($rowFocus, (openShelf ?? tabs.first).map { .tab($0) }, priority: .userInitiated)
+            .defaultFocus($rowFocus, (openShelf ?? playheadTab(tabs)).map { .tab($0) }, priority: .userInitiated)
             #endif
             PlayerShelfSizer(metrics: m)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shelfHeight = $0 }
@@ -843,7 +849,10 @@ struct PlayerControlsView: View {
             PlayerRoundButton(systemImage: "backward.end.fill", size: size, iconScale: 0.42,
                               isEnabled: previous.isEnabled,
                               accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
-                .tvFocused($listStepFocus, equals: .previous)
+                .tvFocused($chipRowFocus, equals: .previous)
+                #if os(tvOS)
+                .modifier(FrameAnchor(key: ChipRowFocus.previous, frames: $listStepFrames))
+                #endif
         }
     }
 
@@ -853,7 +862,10 @@ struct PlayerControlsView: View {
             PlayerRoundButton(systemImage: "forward.end.fill", size: size, iconScale: 0.42,
                               isEnabled: next.isEnabled,
                               accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
-                .tvFocused($listStepFocus, equals: .next)
+                .tvFocused($chipRowFocus, equals: .next)
+                #if os(tvOS)
+                .modifier(FrameAnchor(key: ChipRowFocus.next, frames: $listStepFrames))
+                #endif
         }
     }
 
@@ -896,17 +908,16 @@ struct PlayerControlsView: View {
         }
         .padding(.horizontal, m.padX)
         #if os(tvOS)
-        // Focus moving UP from the full-width scrubber lands on the chip nearest the
+        // Focus moving UP from the full-width scrubber lands on the control nearest the
         // playhead dot — where the user is already looking — not the engine's geometric
         // pick. The section makes the row one focus target; `userInitiated` priority makes
         // the preference win user-driven entry too.
         .focusSection()
-        .defaultFocus($chipFocus, playheadChip, priority: .userInitiated)
-        // A chip gaining/losing focus is HUD navigation — re-arm the auto-hide (these moves
+        .defaultFocus($chipRowFocus, playheadControl, priority: .userInitiated)
+        // Focus moving along the row is HUD navigation — re-arm the auto-hide (these moves
         // never reach `send`, and directional clicks don't reliably hit the window press
         // sentinel that feeds the timer otherwise).
-        .onChange(of: chipFocus) { _, _ in controls.noteActivity() }
-        .onChange(of: listStepFocus) { _, _ in controls.noteActivity() }
+        .onChange(of: chipRowFocus) { _, _ in controls.noteActivity() }
         #endif
         .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
     }
@@ -919,24 +930,34 @@ struct PlayerControlsView: View {
         openMenu?.kind == kind
     }
 
-    /// Pure playhead-nearest pick over the measured chips in row order; a tie goes to the
-    /// earlier chip, so the pick never depends on a dictionary's order.
-    nonisolated static func chipNearest(
-        playheadX: CGFloat, in row: [(kind: PlayerTrackMenuKind, frame: CGRect)]
-    ) -> PlayerTrackMenuKind? {
-        row.min { abs($0.frame.midX - playheadX) < abs($1.frame.midX - playheadX) }?.kind
+    #if os(tvOS)
+    /// Pure playhead-nearest pick over measured controls in row order; a tie goes to the
+    /// earlier one, so the pick never depends on a dictionary's order.
+    nonisolated static func nearest<Key>(playheadX: CGFloat, in row: [(key: Key, frame: CGRect)]) -> Key? {
+        row.min { abs($0.frame.midX - playheadX) < abs($1.frame.midX - playheadX) }?.key
     }
 
-    #if os(tvOS)
-    /// The chip whose center sits nearest the playhead dot — the `defaultFocus`
-    /// target when focus moves up from the scrubber. Falls back to the speed chip
-    /// (always present) before geometry lands.
-    private var playheadChip: PlayerTrackMenuKind {
-        let progress = vm.virtualFraction
-        let candidates = vm.chips.compactMap { chip in chipFrames[chip.menu].map { (kind: chip.menu, frame: $0) } }
-        guard scrubberFrame.width > 0, !candidates.isEmpty else { return .speed }
-        let x = scrubberFrame.minX + progress * scrubberFrame.width
-        return Self.chipNearest(playheadX: x, in: candidates) ?? .speed
+    /// The playhead dot's x in the "hud" space, once the bar is measured.
+    private var playheadX: CGFloat? {
+        guard scrubberFrame.width > 0 else { return nil }
+        return scrubberFrame.minX + vm.virtualFraction * scrubberFrame.width
+    }
+
+    /// The chip-row control nearest the playhead dot — the `defaultFocus` target when focus
+    /// moves up from the scrubber. A previous or next that can't be pressed can't take focus,
+    /// so it is not a candidate.
+    private var playheadControl: ChipRowFocus? {
+        var row: [(key: ChipRowFocus, frame: CGRect)] = []
+        if vm.previousButton?.isEnabled == true, let frame = listStepFrames[.previous] { row.append((.previous, frame)) }
+        if vm.nextButton?.isEnabled == true, let frame = listStepFrames[.next] { row.append((.next, frame)) }
+        row += vm.chips.compactMap { chip in chipFrames[chip.menu].map { (key: .chip(chip.menu), frame: $0) } }
+        return playheadX.flatMap { Self.nearest(playheadX: $0, in: row) } ?? row.last?.key
+    }
+
+    /// The tab nearest the playhead dot — where focus lands moving down from the scrubber.
+    private func playheadTab(_ tabs: [PlayerShelfTab]) -> PlayerShelfTab? {
+        let row = tabs.compactMap { tab in tabFrames[tab].map { (key: tab, frame: $0) } }
+        return playheadX.flatMap { Self.nearest(playheadX: $0, in: row) } ?? tabs.first
     }
     #endif
 
@@ -951,8 +972,8 @@ struct PlayerControlsView: View {
                             metrics: m, accessibilityLabel: chip.accessibilityLabel) {
                 controls.open(chip.menu)
             }
-            .modifier(TrackChipAnchor(kind: chip.menu, frames: $chipFrames))
-            .tvFocused($chipFocus, equals: chip.menu)
+            .modifier(FrameAnchor(key: chip.menu, frames: $chipFrames))
+            .tvFocused($chipRowFocus, equals: .chip(chip.menu))
         }
         #if DEBUG
         PlayerGlassChip(systemImage: "ladybug", label: nil,
@@ -1020,7 +1041,7 @@ struct PlayerControlsView: View {
         .accessibilityLabel("Playback position")
         .accessibilityValue(Text(positionValue))
         .focused($scrubberFocused)
-        // The playhead-dot x for `playheadChip` (chip-row default focus) reads off
+        // The playhead-dot x (`playheadX`, the rows' default focus) reads off
         // this frame plus the displayed fraction.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { scrubberFrame = $0 }
         .animation(.easeOut(duration: 0.15), value: scrubberFocused)
@@ -1121,7 +1142,7 @@ struct PlayerControlsView: View {
         #if os(tvOS)
         switch openMenu?.kind {
         case .seasons?: rowFocus = .seasons
-        case let kind?: chipFocus = vm.chips.contains { $0.menu == kind } ? kind : .speed
+        case let kind?: chipRowFocus = .chip(vm.chips.contains { $0.menu == kind } ? kind : .speed)
         case nil: break
         }
         #endif
@@ -1265,13 +1286,14 @@ private extension View {
 /// Records a track chip's frame in the "hud" space — the inline panel's anchor.
 /// (Hiding the open chip is `PlayerGlassChip.isVacated`'s job: opacity alone can't
 /// remove glass material, so it has to happen inside the chip.)
-private struct TrackChipAnchor: ViewModifier {
-    let kind: PlayerTrackMenuKind
-    @Binding var frames: [PlayerTrackMenuKind: CGRect]
+/// Records a control's frame in the "hud" space under its key.
+struct FrameAnchor<Key: Hashable>: ViewModifier {
+    let key: Key
+    @Binding var frames: [Key: CGRect]
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { frames[kind] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { frames[key] = $0 }
     }
 }
 
