@@ -33,6 +33,9 @@ struct PlayerGlassChip: View {
     let accessibilityLabel: String
     let action: () -> Void
 
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         #if os(tvOS)
         // tvOS: glass INSIDE the button — the platter follows focus, which only the
@@ -54,12 +57,14 @@ struct PlayerGlassChip: View {
         chrome(
             Button(action: action) {
                 chipLabel(platter: isActive)
-                    // Lift the ~36pt chip to the 44pt HIG tap minimum WITHOUT growing the glass
-                    // capsule: pad out, hit-test the padded rect, then reclaim the layout height with
-                    // negative padding (the non-clipping chip row still hit-tests the overflow band).
-                    .padding(.vertical, iOSHitSlop)
+                    // Lift a chip drawn under the 44pt HIG tap minimum WITHOUT growing the glass:
+                    // pad out (both axes for symbol-only circles, vertically for wide capsules),
+                    // hit-test the padded rect, then reclaim the layout size with negative padding.
+                    .padding(.vertical, iOSVerticalHitSlop)
+                    .padding(.horizontal, iOSHorizontalHitSlop)
                     .contentShape(.rect)
-                    .padding(.vertical, -iOSHitSlop)
+                    .padding(.vertical, -iOSVerticalHitSlop)
+                    .padding(.horizontal, -iOSHorizontalHitSlop)
             }
             .tvChipButton(),
             platter: isActive
@@ -74,9 +79,12 @@ struct PlayerGlassChip: View {
     private var loadingTraits: AccessibilityTraits { isLoading ? .updatesFrequently : [] }
 
     #if !os(tvOS)
-    /// Vertical transparent padding that lifts the chip's tap target to the 44pt HIG minimum without
-    /// resizing the glass capsule (see the iOS branch of `body`). 0 once the chip is already ≥44pt.
-    private var iOSHitSlop: CGFloat { max(0, (PlayerMetrics.tapTarget - metrics.chipHeight) / 2) }
+    /// Transparent vertical padding that lifts the chip's tap target to the 44pt HIG minimum
+    /// without resizing the glass capsule. 0 once the chip is already ≥44pt.
+    private var iOSVerticalHitSlop: CGFloat { max(0, (PlayerMetrics.tapTarget - metrics.chipHeight) / 2) }
+    /// Symbol-only circle chips are only `chipHeight` wide, so they need horizontal padding too
+    /// to clear the 44pt HIG tap width.
+    private var iOSHorizontalHitSlop: CGFloat { label == nil ? iOSVerticalHitSlop : 0 }
     #endif
 
     /// tvOS shows the active chip on a frosted tinted-glass base (the platter is focus's);
@@ -141,7 +149,7 @@ struct PlayerGlassChip: View {
         .frame(minWidth: label == nil ? metrics.chipHeight : nil, minHeight: metrics.chipHeight, maxHeight: metrics.chipHeight)
         .padding(.horizontal, label == nil ? 0 : metrics.chipPadX)
         .background(Capsule().fill(.white.opacity(0.93)).opacity(platter ? 1 : 0))
-        .animation(.organicSettle, value: label)
+        .animation(reduceMotion ? .chromeToggle : .organicSettle, value: label)
     }
 
     /// On tvOS the platter is focus and always fades; on touch it is `isActive`.
@@ -163,7 +171,7 @@ struct PlayerGlassChip: View {
         Group {
             if activeTint {
                 content.glassEffect(
-                    glassOff ? .identity : .regular.tint(.white.opacity(0.22)).interactive(),
+                    glassOff ? .identity : .regular.tint(.white.opacity(0.22)).interactive(isEnabled),
                     in: Capsule()
                 )
             } else {
@@ -183,15 +191,17 @@ struct PlayerGlassChip: View {
         // hit order) can still focus and re-fire the hidden chip under its panel.
         .allowsHitTesting(!isVacated)
         .accessibilityHidden(isVacated)
+        #if os(tvOS)
         .contentShape(Capsule())
+        #endif
         .animation(platterAnimation, value: platter)
     }
 }
 
 // The real iPhone bottom row at its compact `.phone` scale, over a dark wash so the
-// glass reads — checks the chip set doesn't crowd horizontally and the pill height is
-// the intended ~36pt (see `PlayerMetrics.phoneChip*`). `.fixedLayout` pins the canvas to
-// an iPhone-landscape-width slice so it renders without a portrait device frame.
+// glass reads — checks the chip set doesn't crowd horizontally and the pill height matches
+// `PlayerMetrics.phoneChipHeight` (34pt). `.fixedLayout` pins the canvas to an
+// iPhone-landscape-width slice so it renders without a portrait device frame.
 //
 // The two subtitle chips are the width-parity check: identical labels, one resting and
 // one mid-fetch. Their capsules must measure the same, and the chips after them must

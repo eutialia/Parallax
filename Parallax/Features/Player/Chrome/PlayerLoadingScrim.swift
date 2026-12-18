@@ -188,11 +188,7 @@ private struct RingDiscParityPreview: View {
     .frame(width: 852, height: 393)
 }
 
-// The tvOS full HUD DOES render a centre play/pause disc
-// (PlayerControlsView.showsCenterTransport == true on tvOS; bigControls(.tv) draws it
-// at `transportPlay`). This shows whether the tvOS ring (`scrimRing` at `.tv`) matches
-// that disc's rim — if the arc sits inside the glass edge, the ring is UNDERSIZED for
-// tvOS and the swap jumps.
+// Diagnostic: tvOS ring (`scrimRing` at `.tv`) against the matching big-screen diameter.
 #Preview("tvOS — ring vs play disc") { RingDiscParityPreview(fullVeil: false, m: .tv) }
 #Preview("Veil + caption over disc") { RingDiscParityPreview(fullVeil: true) }
 #Preview("Ring ⊚ play disc parity") { RingDiscParityPreview(fullVeil: false) }

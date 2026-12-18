@@ -3,6 +3,25 @@ import ParallaxJellyfin
 import ParallaxCore
 import ParallaxFeatures
 
+/// Fixed-scale caption fonts injected by the player shelf so cards inside the player follow
+/// `PlayerMetrics` rather than Dynamic Type (while library tiles keep `nil` → Dynamic Type).
+struct TileCaptionFonts: Equatable {
+    let title: Font
+    let detail: Font
+
+    static func player(_ metrics: PlayerMetrics) -> TileCaptionFonts {
+        TileCaptionFonts(
+            title: .system(size: metrics.shelfTitleFontSize, weight: .medium),
+            detail: .system(size: metrics.shelfDetailFontSize)
+        )
+    }
+}
+
+extension EnvironmentValues {
+    /// Overrides `MediaTile`'s metadata row fonts when hosted inside the player shelf.
+    @Entry var tileCaptionFonts: TileCaptionFonts? = nil
+}
+
 /// The single artwork-tile entry point: a `MediaThumbnail` (artwork + watched badge) and, when its
 /// `TileText` puts the title under the art, a metadata row below it (title + a two-ended detail
 /// line). What it reads, on the art or under it, is the `TileText`'s: Jellyfin poster grids show the
@@ -132,9 +151,18 @@ struct MediaTile: View {
 
     /// The title row under the art, for a caption drawn beside art that isn't a `MediaThumbnail`.
     static func metadataRow(_ text: TileText) -> some View {
-        VStack(alignment: .leading, spacing: Self.metadataLineSpacing) {
+        TileMetadataRow(text: text)
+    }
+}
+
+private struct TileMetadataRow: View {
+    let text: TileText
+    @Environment(\.tileCaptionFonts) private var captionFonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MediaTile.metadataLineSpacing) {
             Text(text.title)
-                .font(Self.metadataTitleFont)
+                .font(captionFonts?.title ?? MediaTile.metadataTitleFont)
                 .foregroundStyle(Color.label)
                 .lineLimit(1)
             if let line = text.line {
@@ -149,7 +177,7 @@ struct MediaTile: View {
                         Text(trailing).lineLimit(1).layoutPriority(1)
                     }
                 }
-                .font(Self.metadataDetailFont)
+                .font(captionFonts?.detail ?? MediaTile.metadataDetailFont)
                 .foregroundStyle(Color.secondaryLabel)
             }
         }

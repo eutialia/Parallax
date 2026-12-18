@@ -17,8 +17,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// What is playing, on artwork clipped to `Radius.tile`: a white ring standing off the edge.
-    /// The card's text says "Playing"; nothing sits on the picture.
+    /// What is playing, on artwork clipped to `Radius.tile`: a white ring standing off the edge
+    /// on iPhone and iPad. On Apple TV the focus lift and `"Playing ·"` caption carry the mark
+    /// without conflicting with the native `.borderless` highlight.
     func playingMark(_ isPlaying: Bool) -> some View {
         modifier(PlayingMark(isPlaying: isPlaying))
     }
@@ -27,15 +28,15 @@ extension View {
 private struct PlayingMark: ViewModifier {
     let isPlaying: Bool
 
-    #if os(tvOS)
-    private static let ringWidth: CGFloat = 4
-    private static let ringGap: CGFloat = 4
-    #else
+    #if !os(tvOS)
     private static let ringWidth: CGFloat = 2
     private static let ringGap: CGFloat = 2
     #endif
 
     func body(content: Content) -> some View {
+        #if os(tvOS)
+        content
+        #else
         let inset = Self.ringGap + Self.ringWidth / 2
         content.overlay {
             if isPlaying {
@@ -46,6 +47,7 @@ private struct PlayingMark: ViewModifier {
                     .accessibilityHidden(true)
             }
         }
+        #endif
     }
 }
 

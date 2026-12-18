@@ -38,19 +38,39 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
 
 /// The room the shelf takes, whatever it shows: one card, a picture with two lines under it. It
 /// is laid out with the shelf closed too, so the controls know how far to rise before a card
-/// exists, and switching tabs or seasons moves nothing.
+/// exists, and switching tabs or seasons moves nothing. Uses the real lockup container on tvOS
+/// so the measured height includes the native `.borderless` caption gap.
 struct PlayerShelfSizer: View {
     let metrics: PlayerMetrics
 
+    private var artwork: some View {
+        Color.clear.frame(width: metrics.shelfCardWidth,
+                          height: metrics.shelfCardWidth / MediaImage.landscape)
+    }
+
+    private var caption: some View {
+        let fonts = TileCaptionFonts.player(metrics)
+        return VStack(spacing: MediaTile.metadataLineSpacing) {
+            Text(verbatim: " ").font(fonts.title)
+            Text(verbatim: " ").font(fonts.detail)
+        }
+    }
+
     var body: some View {
-        TileContainedStack(artwork: Color.clear.frame(width: metrics.shelfCardWidth,
-                                                      height: metrics.shelfCardWidth / MediaImage.landscape)) {
-            VStack(spacing: MediaTile.metadataLineSpacing) {
-                Text(verbatim: " ").font(MediaTile.metadataTitleFont)
-                Text(verbatim: " ").font(MediaTile.metadataDetailFont)
+        Group {
+            #if os(tvOS)
+            Button(action: {}) {
+                TileLockup(artwork: artwork) { caption }
             }
+            .tvPosterButton()
+            .frame(width: metrics.shelfCardWidth)
+            .disabled(true)
+            #else
+            TileContainedStack(artwork: artwork) { caption }
+            #endif
         }
         .hidden()
+        .accessibilityHidden(true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -74,11 +94,14 @@ struct PlayerShelf: View {
     @FocusState private var cardFocus: CardID?
 
     var body: some View {
-        switch tab {
-        case .episodes: episodes
-        case .videos: videos
-        case .chapters: chapters
+        Group {
+            switch tab {
+            case .episodes: episodes
+            case .videos: videos
+            case .chapters: chapters
+            }
         }
+        .environment(\.tileCaptionFonts, .player(metrics))
     }
 
     // MARK: Episodes
@@ -92,10 +115,10 @@ struct PlayerShelf: View {
                 .frame(height: pictureHeight)
                 .padding(.horizontal, metrics.padX)
         case .failed(let message)?:
-            HStack(spacing: metrics.shelfGap) {
+            HStack(spacing: metrics.chipRowGap) {
                 Text(message)
                     .font(.system(size: metrics.chipFontSize))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.62))
                 PlayerGlassChip(systemImage: "arrow.clockwise", label: "Retry", metrics: metrics,
                                 accessibilityLabel: "Retry") {
                     if let shown = vm.seasonShelf?.shown { vm.showSeason(shown) }
@@ -103,8 +126,12 @@ struct PlayerShelf: View {
             }
             .frame(height: pictureHeight)
             .padding(.horizontal, metrics.padX)
+            .tvFocusSection()
         case .loaded(let episodes)?:
-            cardRow(selected: vm.playingEntryID.map(CardID.item)) {
+            let playing = vm.playingEntryID.flatMap { id in
+                episodes.contains(where: { $0.id == id }) ? CardID.item(id) : nil
+            }
+            cardRow(selected: playing) {
                 ForEach(episodes) { episode in
                     Button { play(.episode(episode)) } label: { episodeCard(episode) }
                         .pressableTileButton()
@@ -137,6 +164,9 @@ struct PlayerShelf: View {
                 maxImageRenderWidth: metrics.shelfCardWidth
             )
             .lockup()
+            #if !os(tvOS)
+            .contentShape(.rect(cornerRadius: Radius.tile))
+            #endif
         }
     }
 
@@ -172,7 +202,8 @@ struct PlayerShelf: View {
                             await vm.chapterFrame(for: $0, pixelHeight: $1)
                         },
                         caption: { MediaTile.metadataRow(card.text) },
-                        accessibility: .flatten(label: card.text.accessibilityLabel)
+                        accessibility: .flatten(label: card.text.accessibilityLabel),
+                        iOSContentShapeRadius: Radius.tile
                     )
                 }
                 .pressableTileButton()
@@ -188,26 +219,46 @@ struct PlayerShelf: View {
 
     private var pictureHeight: CGFloat { metrics.shelfCardWidth / MediaImage.landscape }
 
-    /// One horizontal row of cards, opened on `selected`, which tvOS also focuses.
+    /// One horizontal row of cards, seated on `selected`, which tvOS also focuses.
     private func cardRow(selected: CardID?, @ViewBuilder cards: @escaping () -> some View) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: metrics.shelfGap) { cards() }
-            }
-            .contentMargins(.horizontal, metrics.padX, for: .scrollContent)
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            // A horizontal scroll view takes all the height it is offered, and a tile's picture
-            // grows into it; the row is as tall as its cards.
-            .fixedSize(horizontal: false, vertical: true)
-            #if os(tvOS)
-            .focusSection()
-            #endif
-            .task {
-                guard let selected else { return }
-                proxy.scrollTo(selected, anchor: .leading)
-                cardFocus = selected
-            }
+        ShelfCardRow(selected: selected, metrics: metrics, cardFocus: $cardFocus, cards: cards)
+    }
+}
+
+/// Horizontal card strip seated via `ScrollPosition` once the viewport is laid out (avoiding
+/// `ScrollViewReader` focus-engine feedback loops and lazy-stack first-frame misses).
+private struct ShelfCardRow<ID: Hashable, Cards: View>: View {
+    let selected: ID?
+    let metrics: PlayerMetrics
+    let cardFocus: FocusState<ID?>.Binding
+    @ViewBuilder let cards: () -> Cards
+
+    @State private var position = ScrollPosition(idType: ID.self)
+    @State private var viewportReady = false
+    @State private var didSeat = false
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: metrics.shelfCardGap) { cards() }
+                .scrollTargetLayout()
+        }
+        .scrollPosition($position, anchor: .leading)
+        .contentMargins(.horizontal, metrics.padX, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        // A horizontal scroll view takes all the height it is offered, and a tile's picture
+        // grows into it; the row is as tall as its cards.
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: Bool.self) { $0.size.width > 0 } action: { viewportReady = $0 }
+        #if os(tvOS)
+        .focusSection()
+        #endif
+        .task(id: viewportReady) {
+            guard viewportReady, !didSeat else { return }
+            didSeat = true
+            guard let selected else { return }
+            position.scrollTo(id: selected, anchor: .leading)
+            cardFocus.wrappedValue = selected
         }
     }
 }
@@ -239,7 +290,8 @@ struct PlayerChapterPicture: View {
         .tvPosterHighlight(cornerRadius: Radius.tile)
         .task(id: card.id) {
             guard card.picture == .frame else { return }
-            frameImage = await frame(card, Int((height * displayScale).rounded(.up)))
+            let image = await frame(card, Int((height * displayScale).rounded(.up)))
+            withAnimation(.artworkReveal) { frameImage = image }
         }
     }
 
@@ -258,6 +310,7 @@ struct PlayerChapterPicture: View {
                     .scaledToFill()
                     .frame(width: metrics.shelfCardWidth, height: height)
                     .clipped()
+                    .transition(.opacity)
             }
         case nil:
             Text(card.number)

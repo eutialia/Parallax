@@ -19,23 +19,27 @@ struct PlayerMetrics: Equatable {
     let deviceClass: DeviceClass
 
     /// Big-screen metrics for an actual point width, clamped so a small multitasking
-    /// iPad window can't shrink controls to nothing and tvOS never exceeds the 1.0 base.
-    /// iPad callers pass the window's LARGER dimension (`max(width, height)`), not the
-    /// current width — controls keep one size across portrait/landscape, like every
+    /// iPad window never shrinks controls below iPhone readability and tvOS never exceeds
+    /// the 1.0 base. iPad callers pass the window's LARGER dimension (`max(width, height)`),
+    /// not the current width — controls keep one size across portrait/landscape, like every
     /// native app's 44pt stays 44pt; only the window class (full screen vs multitask)
     /// changes the scale.
     init(width: CGFloat) {
-        self.u = min(max(width / 1920, 0.5), 1.0)
+        self.u = min(max(width / 1920, Self.padMinScale), 1.0)
         self.deviceClass = .pad
     }
+
+    /// Floor for the big-screen scale on iPad (1248pt equivalent), so an 11-inch iPad and
+    /// multitasking windows keep comfortable touch controls instead of shrinking past iPhone.
+    static let padMinScale: CGFloat = 0.65
 
     private init(u: CGFloat, deviceClass: DeviceClass) {
         self.u = u
         self.deviceClass = deviceClass
     }
 
-    /// Fixed iPhone scale for what the phone doesn't author in its `phone*` statics: the bar,
-    /// its time labels at ~17pt, the split pill's segments.
+    /// Fixed iPhone scale for metrics the phone shares with the big-screen formulas (track
+    /// thickness, handles, reveal slide). Buttons, chips, and text use the `phone*` statics.
     static let phone = PlayerMetrics(u: 0.7, deviceClass: .phone)
     /// tvOS full scale.
     static let tv = PlayerMetrics(u: 1.0, deviceClass: .tv)
@@ -76,19 +80,43 @@ struct PlayerMetrics: Equatable {
     var tabRowBottom: CGFloat { deviceClass == .phone ? Self.phoneTabRowBottom : 54 * u }
     /// The tabs are chips.
     var tabHeight: CGFloat { chipHeight }
-    /// Between the bar's times and the tabs, so the bar rests at `scrubberBottom` over the tab row.
-    var barTabGap: CGFloat { scrubberBottom - tabRowBottom - tabHeight }
-    /// Between the tabs and the open shelf under them, and between the shelf's cards.
-    /// Apple TV's cards lift on focus, so they stand further apart.
-    var shelfGap: CGFloat {
+    /// Between the bar's times and the tabs, symmetric with `chipBarGap` above the bar.
+    var barTabGap: CGFloat { chipBarGap }
+    /// Vertical gap between the tab row and the open shelf cards under it.
+    var tabShelfGap: CGFloat {
         switch deviceClass {
         case .phone: 12
-        case .pad: 24 * u
-        case .tv: 48 * u
+        case .pad: 18 * u
+        case .tv: 28
+        }
+    }
+    /// Horizontal gap between cards in the open shelf. Apple TV's cards lift on focus,
+    /// so they keep a wider focus-safe gap (HIG floor 40pt).
+    var shelfCardGap: CGFloat {
+        switch deviceClass {
+        case .phone: 12
+        case .pad: 20 * u
+        case .tv: 48
         }
     }
     /// A shelf card's width; its picture is 16:9.
     var shelfCardWidth: CGFloat { deviceClass == .phone ? 168 : 300 * u }
+    /// Fixed player-scale card caption sizes so shelf height stays predictable across
+    /// Dynamic Type sizes and matches the surrounding player chrome on Apple TV.
+    var shelfTitleFontSize: CGFloat {
+        switch deviceClass {
+        case .phone: 13
+        case .pad: 22 * u
+        case .tv: 24
+        }
+    }
+    var shelfDetailFontSize: CGFloat {
+        switch deviceClass {
+        case .phone: 11
+        case .pad: 18 * u
+        case .tv: 20
+        }
+    }
     /// 24 at u=1.0 — the HIG's spacing floor for bezel-less controls, so a focused
     /// chip's 1.06 lift + shadow clears its neighbour instead of crowding it.
     var chipsGap: CGFloat { 24 * u }
@@ -100,19 +128,11 @@ struct PlayerMetrics: Equatable {
     /// keeps a small floor (`Space.s8`) so a long title can't kiss the pill; big screens
     /// have room to let the `Spacer` fully collapse.
     var topBarSpacerMin: CGFloat { deviceClass == .phone ? Space.s8 : 0 }
-    /// One bottom inset and one track/label scale for BOTH the full-HUD scrubber and
-    /// the minimal scrub bar, so the floor↔HUD switch reads as the same bar persisting
-    /// (only the handle, bubble, and ticks change) instead of a jump-cut.
-    var progressBottom: CGFloat { 148 * u }
 
-    /// The full-HUD scrubber's resting placement — the ONE source the HUD scrubber AND
-    /// the double-tap / scrub bar both pad by, so the two are pixel-identical in height
-    /// and width (the tvOS lesson: a seek bar at a different spot than the HUD scrubber
-    /// reads as a jump). iPhone is authored at its fixed `phone*` insets; iPad/tvOS ride
-    /// the big-screen formulas. Both surfaces respect the safe area, so equal pads land
-    /// on the same screen point.
+    /// The full-HUD scrubber's resting placement — derived bottom-up from the tab row and
+    /// `barTabGap` so both the full HUD and the lone scrub bar land on the same screen point.
     var scrubberInsetX: CGFloat { deviceClass == .phone ? Self.phonePadX : padX }
-    var scrubberBottom: CGFloat { deviceClass == .phone ? Self.phoneProgressBottom : progressBottom }
+    var scrubberBottom: CGFloat { tabRowBottom + tabHeight + barTabGap }
 
     // Progress
     var trackHeight: CGFloat { 8 * u }
@@ -130,10 +150,11 @@ struct PlayerMetrics: Equatable {
     var chipsBottom: CGFloat { scrubberBottom + progressHeight + chipBarGap }
     /// The Skip and Next Episode button rests above the chips, so the two never meet when the
     /// controls come up under it.
-    var segmentPromptBottom: CGFloat { chipsBottom + chipHeight + (deviceClass == .phone ? 10 : 24 * u) }
+    var segmentPromptBottom: CGFloat { chipsBottom + chipHeight + (deviceClass == .phone ? 12 : 24 * u) }
     var progressRowGap: CGFloat { 20 * u }
-    /// 24 at u=1.0 — above the HIG's 23pt tvOS text floor (the old 20 sat below it).
-    var timeLabelSize: CGFloat { 24 * u }
+    /// 24 at u=1.0 — above the HIG's 23pt tvOS text floor; iPhone fixes at 14pt so the
+    /// timestamps match the chips instead of rivaling the 17pt title.
+    var timeLabelSize: CGFloat { deviceClass == .phone ? 14 : 24 * u }
     var chapterTickWidth: CGFloat { 3 * u }
     var handleDiameter: CGFloat { 22 * u }
     var handleDiameterFocused: CGFloat { 26 * u }
@@ -150,7 +171,7 @@ struct PlayerMetrics: Equatable {
         case .tv: 44
         }
     }
-    var scrubChapterSize: CGFloat { 22 * u }
+    var scrubChapterSize: CGFloat { deviceClass == .phone ? 14 : 23 * u }
 
     // Scrub preview thumbnail card above the playhead during continuous scrubs.
     /// Landscape iPhone (393pt tall) leaves ~310pt above the bar; 96pt keeps breathing room.
@@ -183,46 +204,45 @@ struct PlayerMetrics: Equatable {
 
     // Centre transport (big screens; iPhone uses its fixed `phoneTransport*` statics
     // so the shared transport builder reads `m.transport*` for both layouts).
-    var transportSkip: CGFloat { deviceClass == .phone ? Self.phoneTransportSkip : 72 * u }
-    var transportPlay: CGFloat { deviceClass == .phone ? Self.phoneTransportPlay : 104 * u }
-    var transportGap: CGFloat { deviceClass == .phone ? Self.phoneTransportGap : 64 * u }
+    var transportSkip: CGFloat { deviceClass == .phone ? Self.phoneTransportSkip : 84 * u }
+    var transportPlay: CGFloat { deviceClass == .phone ? Self.phoneTransportPlay : 120 * u }
+    var transportGap: CGFloat { deviceClass == .phone ? Self.phoneTransportGap : 68 * u }
     /// The full transport row, episode buttons included: the play disc and the loading ring
     /// both clear a fold by this one box so they keep swapping in place.
     var transportFootprint: CGSize {
         CGSize(width: transportPlay + 2 * (transportSkip + transportGap), height: transportPlay)
     }
-    /// tvOS paused-status glyph (PlayerPausedOverlay) — keep equal to the iPad
-    /// play disc's glyph (`transportPlay × 0.46`) so the two platforms' center
-    /// pause marks are the same drawing at the same scale.
-    var pausedGlyph: CGFloat { 48 * u }
+    /// tvOS paused-status glyph (PlayerPausedOverlay) — matches the big-screen play
+    /// disc's glyph proportion (`transportPlay × 0.46`).
+    var pausedGlyph: CGFloat { 55 * u }
 
     /// The smallest area a finger can hit, per the HIG. A touch control may draw smaller than
     /// this; its tap target pads out to it.
     static let tapTarget: CGFloat = 44
 
-    // Buttons / chips — 56 at u=1.0, the tvOS focusable minimum, drawn as small as the TV
-    // app's player chrome. On touch the glass draws under the HIG's 44pt and the tap target
-    // pads out to it (`tapTarget`).
-    var closeSize: CGFloat { deviceClass == .phone ? Self.phoneCloseSize : 56 * u }
-    // iPhone chips are authored at fixed sizes (the `phoneChip*` statics) rather than `56 * u`:
-    // the four-to-five-chip row has to clear the home indicator in landscape.
-    var chipHeight: CGFloat { deviceClass == .phone ? Self.phoneChipHeight : 56 * u }
-    var chipPadX: CGFloat { deviceClass == .phone ? Self.phoneChipPadX : 16 * u }
-    var chipGap: CGFloat { deviceClass == .phone ? Self.phoneChipGap : 8 * u }
-    var chipFontSize: CGFloat { deviceClass == .phone ? Self.phoneChipFontSize : 21 * u }
-    var chipIconSize: CGFloat { deviceClass == .phone ? Self.phoneChipIconSize : 23 * u }
-    /// Indeterminate spinner size for the chip's glyph slot. Mirrors the track menu's
-    /// check column: the 10-foot chip carries a 28pt glyph the smallest control size
-    /// would read as a speck in, the phone's 15pt one can only take the small spinner.
+    // Buttons / chips — 64 at u=1.0, near the HIG's 66pt tvOS default and ~42–46pt on iPad
+    // (with `padMinScale = 0.65`). Any touch control drawn under 44pt pads its hit target out
+    // to `tapTarget`.
+    var closeSize: CGFloat { deviceClass == .phone ? Self.phoneCloseSize : 64 * u }
+    // iPhone chips are authored at fixed sizes (the `phoneChip*` statics) so the bottom stack
+    // fits comfortably on a 393pt landscape iPhone with the shelf open.
+    var chipHeight: CGFloat { deviceClass == .phone ? Self.phoneChipHeight : 64 * u }
+    var chipPadX: CGFloat { deviceClass == .phone ? Self.phoneChipPadX : 18 * u }
+    var chipGap: CGFloat { deviceClass == .phone ? Self.phoneChipGap : 9 * u }
+    /// 24 at u=1.0 — clears the HIG's 23pt tvOS text floor.
+    var chipFontSize: CGFloat { deviceClass == .phone ? Self.phoneChipFontSize : 24 * u }
+    var chipIconSize: CGFloat { deviceClass == .phone ? Self.phoneChipIconSize : 26 * u }
+    /// Indeterminate spinner size for the chip's glyph slot: the 10-foot chip carries a 26pt
+    /// glyph where `.small` reads as a speck; touch chips use `.small`.
     var chipSpinnerSize: ControlSize { deviceClass == .tv ? .regular : .small }
 
     // Split pill — as tall as the Close disc it shares the top bar with.
     var splitPillHeight: CGFloat { closeSize }
-    var splitPillSegment: CGFloat { 70 * u }
-    var splitPillIcon: CGFloat { 24 * u }
+    var splitPillSegment: CGFloat { deviceClass == .phone ? 48 : 76 * u }
+    var splitPillIcon: CGFloat { deviceClass == .phone ? 17 : 26 * u }
 
     // Title
-    var titleSize: CGFloat { 32 * u }
+    var titleSize: CGFloat { 34 * u }
 
     // Subtitles (client-rendered overlay — SubtitleOverlayView). Cue size tracks
     // viewing distance, not canvas scale, so each class anchors its own value:
@@ -249,17 +269,11 @@ struct PlayerMetrics: Equatable {
     }
 
     // Scrims — loading ring + caption (see PlayerLoadingScrim).
-    // The ring's diameter MATCHES the centre play/pause disc (`transportPlay` /
-    // `phoneTransportPlay`) so the loading arc traces the disc's exact
-    // circumference: the veil's ring and the transport swap in place (see
-    // `PlayerControlsView.showsCenterTransport`) — when the stream goes live the
-    // ring fades out and the disc fades in occupying the identical circle. EVERY
-    // platform shows the centre disc (tvOS too — the full HUD keeps it up, see
-    // `showsCenterTransport`), so tvOS/iPad share the big-screen `transportPlay`
-    // and iPhone rides its fixed `phoneTransportPlay`. Still ONE geometry across
-    // flavors (buffering / audio switch / stall) — only the dim differs per mode.
-    // `transportPlay` is already phone-aware (→ `phoneTransportPlay`), so this tracks
-    // the centre disc for every class without a second fork.
+    // On touch platforms the ring's diameter MATCHES the centre play/pause disc
+    // (`transportPlay` / `phoneTransportPlay`) so the loading arc traces the disc's exact
+    // circumference as the veil's ring and transport swap in place. On tvOS there is no centre
+    // play/pause disc, and `transportPlay` gives the 10-foot ring its 120pt diameter. Still ONE
+    // geometry across flavors (buffering / audio switch / stall) — only the dim differs per mode.
     var scrimRing: CGFloat { transportPlay }
     var scrimRingStroke: CGFloat { 5.5 * u }
     /// Whether the veil shows its caption (label + sublabel) under the ring. Big
@@ -305,20 +319,18 @@ struct PlayerMetrics: Equatable {
     static let phonePadX: CGFloat = 26
     static let phoneTopBarTop: CGFloat = 22
     static let phoneTopBarGap: CGFloat = 14
-    static let phoneTransportGap: CGFloat = 40
+    static let phoneTransportGap: CGFloat = 42
     static let phoneChipRowGap: CGFloat = 8
     static let phoneTabRowBottom: CGFloat = 8
-    /// Clears the tab row under the times.
-    static let phoneProgressBottom: CGFloat = 46
-    static let phoneCloseSize: CGFloat = 36
-    static let phoneTransportPlay: CGFloat = 64
-    static let phoneTransportSkip: CGFloat = 44
+    static let phoneCloseSize: CGFloat = 40
+    static let phoneTransportPlay: CGFloat = 70
+    static let phoneTransportSkip: CGFloat = 48
 
     // iPhone chip pill — compact, fixed (see `chipHeight` and friends for why the phone
-    // breaks from the `56 * u` big-screen formula).
-    static let phoneChipHeight: CGFloat = 30
-    static let phoneChipPadX: CGFloat = 10
-    static let phoneChipGap: CGFloat = 5
-    static let phoneChipFontSize: CGFloat = 13
-    static let phoneChipIconSize: CGFloat = 14
+    // breaks from the `64 * u` big-screen formula).
+    static let phoneChipHeight: CGFloat = 34
+    static let phoneChipPadX: CGFloat = 12
+    static let phoneChipGap: CGFloat = 6
+    static let phoneChipFontSize: CGFloat = 14
+    static let phoneChipIconSize: CGFloat = 15
 }
