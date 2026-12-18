@@ -799,6 +799,9 @@ public final class PlayerViewModel {
     /// The Episodes shelf: the playing series' seasons, the one shown, and the episodes of each
     /// season asked for.
     public internal(set) var seasonShelf: PlayerSeasonShelf?
+    @ObservationIgnored var seasonsLoadTask: Task<Void, Never>?
+    @ObservationIgnored var seasonLoadTasks: [ItemID: Task<Void, Never>] = [:]
+    @ObservationIgnored var seasonLoadGeneration: [ItemID: UInt64] = [:]
     /// The exit fence: the in-flight start path bails at its next checkpoint instead of
     /// resurrecting playback after dismissal or across a replay's teardown.
     var isExiting: Bool { isClosed || sessionEnd != nil }
@@ -1047,6 +1050,8 @@ public final class PlayerViewModel {
         stateTask?.cancel()
         seekHoldWatchdogTask?.cancel()
         transcodeWarmTask?.cancel()
+        seasonsLoadTask?.cancel()
+        seasonLoadTasks.values.forEach { $0.cancel() }
     }
 
     // MARK: - Skip segments & episode succession
@@ -1111,7 +1116,7 @@ public final class PlayerViewModel {
     public var nextInList: PlaylistEntry? { neighbours.next }
 
     private var neighbours: (previous: PlaylistEntry?, next: PlaylistEntry?) {
-        guard let shareFolder else {
+        guard shareFolder != nil else {
             return (adjacentEpisodes.previous.map(PlaylistEntry.episode), adjacentEpisodes.next.map(PlaylistEntry.episode))
         }
         guard let playingVideo else { return (nil, nil) }

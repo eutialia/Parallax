@@ -127,6 +127,19 @@ final class ScrubPreviewLoader {
     @ObservationIgnored private var warmupTask: Task<Void, Never>?
     @ObservationIgnored private var didScheduleWarmup = false
 
+    /// In-flight Jellyfin sprite-sheet loads keyed by tile so concurrent chapter cards and scrubs
+    /// share one HTTP fetch and JPEG decode, cancelling it as soon as the last waiter cancels.
+    private final class InFlightSheet {
+        var task: Task<CGImage?, Never>?
+        var waiters: [UUID: CheckedContinuation<CGImage?, Never>] = [:]
+    }
+
+    @ObservationIgnored private var inFlightSheets: [TileKey: InFlightSheet] = [:]
+    /// Serializes `.file` chapter-card frame decodes (max 1 in flight) so opening the Chapters
+    /// shelf doesn't flood live playback or SMB with concurrent decodes.
+    @ObservationIgnored private var fileStillRunning = false
+    @ObservationIgnored private var fileStillQueue: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
+
     /// Compressed Jellyfin sprite-sheet bytes cached per session.
     @ObservationIgnored private var jellyfinTileData = LRU<TileKey, Data>(capacity: maxCachedJellyfinSheets)
     /// Single decoded sprite sheet kept warm ONLY during an active scrub so dragging cell-to-cell
@@ -142,6 +155,8 @@ final class ScrubPreviewLoader {
     isolated deinit {
         worker?.cancel()
         warmupTask?.cancel()
+        cancelAllInFlightSheets()
+        cancelQueuedFileStills()
     }
 
     /// Installs a Jellyfin trickplay source for `(itemID, mediaSourceID)`. Keeps cached tiles when
@@ -289,6 +304,8 @@ final class ScrubPreviewLoader {
         didScheduleWarmup = false
         sessionID &+= 1
         source = nil
+        cancelAllInFlightSheets()
+        cancelQueuedFileStills()
         jellyfinTileData.removeAll()
         frames.removeAll()
         failedTiles.removeAll()
@@ -308,8 +325,9 @@ final class ScrubPreviewLoader {
             let tileKey = TileKey(width: info.width, tileIndex: cell.tileIndex)
             guard !failedTiles.contains(tileKey),
                   let sheet = await loadSheet(for: tileKey, fetchTile: fetchTile, startedSession: startedSession),
+                  !Task.isCancelled, sessionID == startedSession,
                   let extracted = await Self.extractCellAsync(cell, from: sheet),
-                  sessionID == startedSession
+                  !Task.isCancelled, sessionID == startedSession
             else { return nil }
             frames.set(extracted, for: frameKey)
             return extracted
@@ -318,8 +336,13 @@ final class ScrubPreviewLoader {
             let bucketKey = bucket(time)
             if let cached = frames.get(.file(bucketKey)) { return cached }
             guard !failedBuckets.contains(bucketKey) else { return nil }
+            guard await acquireFileStillSlot() else { return nil }
+            defer { releaseFileStillSlot() }
+            guard !Task.isCancelled, sessionID == startedSession else { return nil }
+            if let cached = frames.get(.file(bucketKey)) { return cached }
+            guard !failedBuckets.contains(bucketKey) else { return nil }
             let decoded = await frame(time)
-            guard sessionID == startedSession else { return nil }
+            guard !Task.isCancelled, sessionID == startedSession else { return nil }
             if let decoded {
                 frames.set(decoded, for: .file(bucketKey))
             } else {
@@ -466,12 +489,55 @@ final class ScrubPreviewLoader {
 
     private func loadSheet(
         for key: TileKey,
-        fetchTile: @Sendable (_ width: Int, _ index: Int) async -> Data?,
+        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async -> Data?,
         startedSession: UInt64
     ) async -> CGImage? {
         if let activeSheet, activeSheet.key == key {
             return activeSheet.image
         }
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || sessionID != startedSession {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let entry: InFlightSheet
+                if let existing = inFlightSheets[key] {
+                    entry = existing
+                } else {
+                    entry = startSheetLoad(for: key, fetchTile: fetchTile, startedSession: startedSession)
+                    inFlightSheets[key] = entry
+                }
+                entry.waiters[waiterID] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelSheetWaiter(waiterID, for: key)
+            }
+        }
+    }
+
+    private func startSheetLoad(
+        for key: TileKey,
+        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async -> Data?,
+        startedSession: UInt64
+    ) -> InFlightSheet {
+        let entry = InFlightSheet()
+        entry.task = Task<CGImage?, Never> { [weak self] in
+            guard let self else { return nil }
+            let result = await self.fetchAndDecodeSheet(for: key, fetchTile: fetchTile, startedSession: startedSession)
+            self.finishSheetLoad(entry, for: key, image: result)
+            return result
+        }
+        return entry
+    }
+
+    private func fetchAndDecodeSheet(
+        for key: TileKey,
+        fetchTile: @Sendable (_ width: Int, _ index: Int) async -> Data?,
+        startedSession: UInt64
+    ) async -> CGImage? {
         let data: Data
         if let cachedData = jellyfinTileData.get(key) {
             data = cachedData
@@ -491,6 +557,90 @@ final class ScrubPreviewLoader {
             failedTiles.insert(key)
         }
         return decoded
+    }
+
+    private func finishSheetLoad(_ entry: InFlightSheet, for key: TileKey, image: CGImage?) {
+        if inFlightSheets[key] === entry {
+            inFlightSheets.removeValue(forKey: key)
+        }
+        let waiters = entry.waiters
+        entry.waiters.removeAll()
+        for continuation in waiters.values {
+            continuation.resume(returning: image)
+        }
+    }
+
+    private func cancelSheetWaiter(_ waiterID: UUID, for key: TileKey) {
+        guard let entry = inFlightSheets[key],
+              let continuation = entry.waiters.removeValue(forKey: waiterID)
+        else { return }
+        continuation.resume(returning: nil)
+        if entry.waiters.isEmpty {
+            inFlightSheets.removeValue(forKey: key)
+            entry.task?.cancel()
+        }
+    }
+
+    private func cancelAllInFlightSheets() {
+        let entries = Array(inFlightSheets.values)
+        inFlightSheets.removeAll()
+        for entry in entries {
+            entry.task?.cancel()
+            let waiters = entry.waiters
+            entry.waiters.removeAll()
+            for continuation in waiters.values {
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    private func acquireFileStillSlot() async -> Bool {
+        if !fileStillRunning {
+            fileStillRunning = true
+            return true
+        }
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                    return
+                }
+                if !fileStillRunning {
+                    fileStillRunning = true
+                    continuation.resume(returning: true)
+                    return
+                }
+                fileStillQueue.append((id: waiterID, continuation: continuation))
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelQueuedFileStill(waiterID)
+            }
+        }
+    }
+
+    private func releaseFileStillSlot() {
+        if !fileStillQueue.isEmpty {
+            let next = fileStillQueue.removeFirst()
+            next.continuation.resume(returning: true)
+        } else {
+            fileStillRunning = false
+        }
+    }
+
+    private func cancelQueuedFileStill(_ waiterID: UUID) {
+        guard let index = fileStillQueue.firstIndex(where: { $0.id == waiterID }) else { return }
+        let removed = fileStillQueue.remove(at: index)
+        removed.continuation.resume(returning: false)
+    }
+
+    private func cancelQueuedFileStills() {
+        let queued = fileStillQueue
+        fileStillQueue.removeAll()
+        for entry in queued {
+            entry.continuation.resume(returning: false)
+        }
     }
 
     // MARK: - Helpers

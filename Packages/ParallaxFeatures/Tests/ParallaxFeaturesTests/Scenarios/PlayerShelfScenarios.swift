@@ -414,6 +414,61 @@ struct PlayerShelfScenarios {
         try await world.closesPlayer()
     }
 
+    @Test("concurrent Jellyfin chapter cards on the same trickplay sheet fetch that tile once")
+    func concurrentTrickplayChapterCardsCoalesceSheetFetch() async throws {
+        typealias Sheet = ScrubPreviewScenarios
+        let tile = try Sheet.spriteSheet(
+            cellWidth: 160, cellHeight: 90, tileWidth: 2, tileHeight: 2,
+            colors: [Sheet.red, Sheet.green, Sheet.blue, Sheet.yellow])
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 1)
+            .chapters(of: "Heat", [("Opening", 0), ("Heist", 15), ("Escape", 25)])
+            .trickplay(of: "Heat", [
+                .init(width: 160, height: 90, tileWidth: 2, tileHeight: 2,
+                      thumbnailCount: 4, intervalMilliseconds: 10_000, tiles: [0: tile]),
+            ])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(5), of: .seconds(40))
+
+        let cards = player.chapterCards
+        den.holdResponses(to: .trickplay)
+        let first = Task { await player.chapterFrame(for: cards[0], pixelHeight: 90) }
+        let second = Task { await player.chapterFrame(for: cards[1], pixelHeight: 90) }
+        let third = Task { await player.chapterFrame(for: cards[2], pixelHeight: 90) }
+        try await world.until { den.heldResponseCount == 1 }
+        await Task.yield()
+        #expect(den.heldResponseCount == 1)
+
+        den.releaseResponses()
+        let images = await [first.value, second.value, third.value]
+        try Sheet.expectColor(try #require(images[0]), closeTo: Sheet.red)
+        try Sheet.expectColor(try #require(images[1]), closeTo: Sheet.green)
+        try Sheet.expectColor(try #require(images[2]), closeTo: Sheet.blue)
+        #expect(den.trickplayRequests.count == 1)
+        try await world.closesPlayer()
+    }
+
+    @Test("cancelling a share film's chapter frame load does not block loading that chapter afterward")
+    func cancelledShareChapterFrameDoesNotPoisonBucket() async throws {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.playSMBFilm(named: "Heat.mkv", contents: try Self.fixture("chaptered", "mkv"))
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .zero, of: .seconds(3))
+
+        let card = try #require(player.chapterCards.last)
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await player.chapterFrame(for: card, pixelHeight: 90)
+        }
+        #expect(await cancelled.value == nil)
+
+        let frame = try #require(await player.chapterFrame(for: card, pixelHeight: 90))
+        #expect(frame.width > 0 && frame.height > 0)
+        try await world.closesPlayer()
+    }
+
     @Test("when no chapter has a picture, each card shows a plain box")
     func chapterPlainCards() async throws {
 
@@ -536,6 +591,31 @@ struct PlayerShelfScenarios {
         den.releaseResponses()
         let episodes = try await loadedEpisodes(player, world) { $0.first?.seasonID == second }
         #expect(episodes.map(\.name) == ["Severance S2E1", "Severance S2E2"])
+        try await world.closesPlayer()
+    }
+
+    @Test("a superseded season fetch cannot overwrite a newer load for the same season")
+    func supersededSeasonFetchDoesNotOverwriteLoadedEpisodes() async throws {
+        let (world, den, player, controls) = try await playSeverance(episodes: [2, 2], playing: "Severance S1E1")
+        let second = Self.season(2, den)
+        controls.choose(.episodes)
+        _ = try await loadedEpisodes(player, world)
+
+        den.holdResponses(to: .episodes)
+        player.showSeason(second)
+        try await world.until { den.heldResponseCount == 1 }
+
+        // Park request 1 while letting the retry pass straight through, then fail request 1 after
+        // the retry has already loaded Season 2.
+        den.holdResponses(to: .images)
+        player.showSeason(second)
+        let episodes = try await loadedEpisodes(player, world) { $0.first?.seasonID == second }
+        #expect(episodes.map(\.name) == ["Severance S2E1", "Severance S2E2"])
+
+        den.timeOutHeldResponses()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(player.seasonShelf?.episodes == .loaded(episodes))
+        den.releaseResponses()
         try await world.closesPlayer()
     }
 
