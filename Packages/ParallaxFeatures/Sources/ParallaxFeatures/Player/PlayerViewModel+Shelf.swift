@@ -144,8 +144,9 @@ extension PlayerViewModel {
         loadEpisodes(of: episode.seasonID)
         guard known?.seasons.isEmpty ?? true else { return }
         // Without the seasons the shelf shows the playing season alone, with no menu.
-        Task { [weak self] in
-            guard let seasons = try? await library.seasons(of: episode.seriesID) else { return }
+        seasonsLoadTask?.cancel()
+        seasonsLoadTask = Task { [weak self] in
+            guard let seasons = try? await library.seasons(of: episode.seriesID), !Task.isCancelled else { return }
             self?.seasonShelf?.seasons = seasons
         }
     }
@@ -154,14 +155,21 @@ extension PlayerViewModel {
     private func loadEpisodes(of season: ItemID) {
         guard let library = server?.library else { return }
         if case .loaded = seasonShelf?.loads[season] {} else { seasonShelf?.loads[season] = .loading }
-        Task { [weak self] in
+        seasonLoadTasks[season]?.cancel()
+        let generation = (seasonLoadGeneration[season] ?? 0) &+ 1
+        seasonLoadGeneration[season] = generation
+        seasonLoadTasks[season] = Task { [weak self] in
             let episodes: PlayerSeasonShelf.Episodes
             do {
                 episodes = .loaded(try await library.episodes(of: season))
+            } catch is CancellationError {
+                return
             } catch {
                 episodes = .failed((error as? AppError)?.userMessage ?? "Couldn't load these episodes.")
             }
-            self?.seasonShelf?.loads[season] = episodes
+            guard let self, !Task.isCancelled, self.seasonLoadGeneration[season] == generation else { return }
+            self.seasonLoadTasks.removeValue(forKey: season)
+            self.seasonShelf?.loads[season] = episodes
         }
     }
 }

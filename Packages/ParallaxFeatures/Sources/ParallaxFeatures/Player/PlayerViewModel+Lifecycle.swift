@@ -249,7 +249,12 @@ extension PlayerViewModel {
         flight = nil
         isHoldingStillFrame = false
         currentDuration = .zero
+        fileChapters = []
         chapterFractions = []
+        seasonsLoadTask?.cancel()
+        seasonsLoadTask = nil
+        seasonLoadTasks.values.forEach { $0.cancel() }
+        seasonLoadTasks.removeAll()
         bufferedTo = nil
         succession.reset()
         stall.clear()

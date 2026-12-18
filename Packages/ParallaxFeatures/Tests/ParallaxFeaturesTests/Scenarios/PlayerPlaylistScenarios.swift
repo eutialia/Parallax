@@ -116,6 +116,28 @@ struct PlayerPlaylistScenarios {
         #expect(folder.tileRevision != revision)
     }
 
+    @Test("a failed switch away from a chaptered share film drops the previous film's chapters")
+    func failedFileSwitchClearsPreviousChapters() async throws {
+        let (world, folder) = try await Self.folder(of: [
+            "Alpha.mkv": try Self.fixture("chaptered", "mkv"),
+            "Beta.mkv": try Self.fixture("three-audio-tracks", "mkv"),
+        ])
+        folder.sortField = .name
+        try await world.until { folder.media.map(\.displayTitle) == ["Alpha", "Beta"] }
+        folder.play(folder.media[0])
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(1), of: .seconds(3))
+        #expect(player.chapters.count == 3)
+
+        world.nas.setContents(Data(), atPath: "Beta.mkv")
+        await player.playNext()
+        try await world.until { if case .failed = player.phase { true } else { false } }
+
+        #expect(player.chapters.isEmpty)
+        #expect(player.chapterCards.isEmpty)
+        await world.closePlayer()
+    }
+
     @Test("a switch chosen while another is still loading replaces it, and only the last one plays")
     func laterSwitchWins() async throws {
         let (world, folder) = try await Self.folderByName(["Alpha.mp4", "Beta.mp4", "Gamma.mp4"])
