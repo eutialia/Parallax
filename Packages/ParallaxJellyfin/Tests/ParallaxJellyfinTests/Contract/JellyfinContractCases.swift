@@ -38,6 +38,8 @@ struct JellyfinContractCases {
                 .user(JellyfinServer.viewer.username, password: JellyfinServer.viewer.password)
                 .library("Films")
                 .movie(ContractFilm.title, in: "Films", year: ContractFilm.year, minutes: ContractFilm.minutes)
+                .chapters(of: ContractFilm.title, ContractFilm.chapters.map { ($0.name, $0.seconds) })
+                .chapterImages(of: ContractFilm.title, ContractFilm.chapters.indices.map { "chapter-\($0)" })
             return Server(
                 url: fake.url,
                 stack: { JellyfinStack() },
@@ -220,6 +222,33 @@ struct JellyfinContractCases {
 
         #expect(picture?.isEmpty == false)
         #expect(anonymous.status == 200)
+    }
+
+    @Test("The film's detail carries its chapters in order with image tags, and each chapter image loads without a token", arguments: backings)
+    func chapters(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let library = await stack.library(session)
+        let id = try await Self.film(library)
+
+        let detail = try await library.detail(for: id)
+        guard case .movie(let movie) = detail else {
+            Issue.record("expected a movie detail, got \(detail)")
+            return
+        }
+        #expect(movie.chapters.map(\.index) == Array(ContractFilm.chapters.indices))
+        #expect(movie.chapters.map(\.name) == ContractFilm.chapters.map(\.name))
+        #expect(movie.chapters.map(\.start) == ContractFilm.chapters.map { .seconds($0.seconds) })
+        for chapter in movie.chapters {
+            let tag = try #require(chapter.imageTag)
+            #expect(!tag.rawValue.isEmpty)
+            let ref = ImageRef(itemID: id, kind: .chapter(index: chapter.index), tag: tag)
+            let picture = await stack.images.imageData(for: ref, session: session)
+            let anonymous = try await server.ask("/Items/\(id.rawValue)/Images/Chapter/\(chapter.index)", nil)
+            #expect(picture?.isEmpty == false)
+            #expect(anonymous.status == 200)
+        }
     }
 
     // MARK: - Playing
