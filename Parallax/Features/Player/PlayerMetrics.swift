@@ -154,7 +154,7 @@ struct PlayerMetrics: Equatable {
 
     // Scrub preview thumbnail card above the playhead during continuous scrubs.
     /// Landscape iPhone (393pt tall) leaves ~310pt above the bar; 96pt keeps breathing room.
-    /// Apple TV at 180pt gives a 320×180 (16:9) card that still clears the full-HUD centre transport.
+    /// Apple TV at 180pt gives a 320×180 (16:9) card.
     var scrubPreviewHeight: CGFloat {
         switch deviceClass {
         case .phone: 96

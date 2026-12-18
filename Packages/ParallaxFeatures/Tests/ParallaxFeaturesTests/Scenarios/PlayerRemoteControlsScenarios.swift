@@ -123,20 +123,6 @@ struct PlayerRemoteControlsScenarios {
         try await world.until { controls.state == .floor }
     }
 
-    @Test("the centre transport stays out over the load and while the stall ring holds its spot")
-    func theTransportWaitsForPlayback() async throws {
-        let (world, _, controls) = try await openHeat()
-        #expect(!controls.showsTransport)
-
-        try await world.streamPlays(at: .seconds(10), of: Self.runtime)
-        #expect(controls.showsTransport)
-
-        try await stalls(world, at: 10)
-        #expect(!controls.showsTransport)
-        try await world.streamPlays(at: .seconds(11), of: Self.runtime)
-        #expect(controls.showsTransport)
-    }
-
     @Test("the paused glyph's place holds the clean floor of a playing film: not over the load, the HUD, a swipe's dimmed bar, a stall, or the film's end")
     func thePausedGlyphHoldsTheCleanFloor() async throws {
         let (world, player, controls) = try await openHeat()
@@ -683,18 +669,16 @@ struct PlayerRemoteControlsScenarios {
 
     // MARK: - The shelf
 
-    @Test("Back with the shelf open closes it, focus on the tab that opened it, and leaves the HUD up with its centre transport back")
+    @Test("Back with the shelf open closes it, focus on the tab that opened it, and leaves the HUD up")
     func backClosesTheShelf() async throws {
         let (world, _, controls) = try await openPlaying()
         controls.open(.speed)
         controls.choose(.chapters)
         #expect(controls.interaction.panel == nil)
         #expect(controls.shelfOwnsScreen)
-        #expect(!controls.showsTransport)
 
         controls.back()
         #expect(!controls.shelfOwnsScreen)
-        #expect(controls.showsTransport)
         #expect(controls.state == .fullHUD)
         #expect(world.app.playback.request != nil)
 

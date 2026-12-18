@@ -15,10 +15,9 @@ import ParallaxFeatures
 /// `PlayerView` pins the whole surface to `.dark` so the glass resolves consistently.
 ///
 /// Big screens (tvOS + iPad) scale every size from `PlayerMetrics(width:)`; iPhone uses
-/// the fixed `.phone` set with the `phone*` round-button statics. tvOS keeps the centre
-/// transport (the full HUD holds play/pause up so it can't blink out under scrubber
-/// nudges — see `showsCenterTransport`) but drops the AirPlay/PiP pill (unavailable on
-/// tvOS). Touch chrome follows the TV app's player: Close top-left (the
+/// the fixed `.phone` set with the `phone*` round-button statics. tvOS has no centre
+/// transport: the remote plays and pauses, and previous and next sit at the leading end of
+/// the chip row. It has no AirPlay/PiP pill either. Touch chrome follows the TV app's player: Close top-left (the
 /// Music-style collapse corner), the AirPlay/PiP pill top-right, chips + scrubber
 /// alone at the bottom. (The HIG's "AirPlay lower-right" line lost to Apple's own TV
 /// app, which clusters these accessories at the top — and the bottom row needed the
@@ -157,6 +156,9 @@ struct PlayerControlsView: View {
     /// (focus moving up from the scrubber lands on the chip nearest the playhead,
     /// not the geometric pick).
     @FocusState private var chipFocus: PlayerTrackMenuKind?
+    /// Previous or next holds focus (tvOS; inert on touch).
+    @FocusState private var listStepFocus: ListStep?
+    private enum ListStep { case previous, next }
     /// What in the tab row holds focus (tvOS). Up out of the cards lands on the open tab, and so
     /// does Back as it closes the shelf.
     @FocusState private var rowFocus: PlayerShelfRowFocus?
@@ -175,8 +177,10 @@ struct PlayerControlsView: View {
     private static let shelfSettle: Duration = .milliseconds(450)
     /// The top bar shows with the rest of the controls, and gives way to an open shelf.
     private var topBarVisible: Bool { restVisible && shownShelf == nil }
+    #if !os(tvOS)
     /// Centre transport visibility: the controls' `showsTransport`.
     private var showsCenterTransport: Bool { controls.showsTransport }
+    #endif
     /// Deliberately device-based, not `@Environment(\.appIdiom)` (which is size-class
     /// derived): the phone layout must apply to ALL iPhones, including a regular-width
     /// Pro Max in landscape that reports `.regular` — keying on size class would push it
@@ -599,33 +603,20 @@ struct PlayerControlsView: View {
         topBar(m, topInset: topInset, dragging: dragging)
             .modifier(RestOfTheControls(visible: topBarVisible))
 
-        // Centre transport — always mounted, visibility via opacity/disable (never
-            // an `if` on existence). The prev/next pair is gated by the STABLE
-            // `supportsListNavigation`, so removing a just-pressed, focused button
-            // mid-flight can't corrupt the tvOS focus engine (the untracked-press
-            // assert); disabling a still-mounted button is safe.
-        FoldClearingCenter(footprint: m.transportFootprint) {
-            transportCluster(m)
-                #if os(tvOS)
-                // As wide as the screen and as tall as the cluster, before the full-bleed
-                // centering frame. The chips sit at the trailing end of the row under it, and
-                // the engine looks straight up from the focused chip: a section only as wide
-                // as the cluster is not there to be found. A full-height one would swallow
-                // travel between the scrubber, the chips and the top bar. One stable unit also
-                // stops the engine dropping focus to the scrubber when the glyph re-renders.
-                .frame(maxWidth: .infinity)
-                .focusSection()
-                #endif
-        }
-        .opacity(showsCenterTransport ? 1 : 0)
-        .disabled(!showsCenterTransport)
-        .allowsHitTesting(showsCenterTransport)
-        .animation(.playerStateCrossfade, value: showsCenterTransport)
-        .modifier(RestOfTheControls(visible: restVisible))
+        #if !os(tvOS)
+        // Centre transport, faded rather than removed.
+        FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
+            .opacity(showsCenterTransport ? 1 : 0)
+            .disabled(!showsCenterTransport)
+            .allowsHitTesting(showsCenterTransport)
+            .animation(.playerStateCrossfade, value: showsCenterTransport)
+            .modifier(RestOfTheControls(visible: restVisible))
+        #endif
 
         bottomStack(m)
     }
 
+    #if !os(tvOS)
     @ViewBuilder
     private func phoneControls(topInset: CGFloat, dragging: Bool) -> some View {
         let m = PlayerMetrics.phone
@@ -648,6 +639,7 @@ struct PlayerControlsView: View {
 
         bottomStack(m)
     }
+    #endif
 
     /// The bottom of the controls, stacked up from the edge: the shelf, the tabs, the bar with
     /// its times, and the chips. The shelf's room is always in the stack; closed, the whole stack
@@ -845,41 +837,60 @@ struct PlayerControlsView: View {
         }
     }
 
-    /// Centre transport cluster — previous episode · play/pause · next episode (the ±10s
-    /// skip is gesture-only: iOS double-tap thirds · tvOS scrubber move/pan). Movies
-    /// (`!supportsListNavigation`) show play/pause ALONE; episodic content keeps
-    /// prev/next, disabled at the series boundaries so the focus engine skips the dead side.
+    @ViewBuilder
+    private func previousButton(size: CGFloat) -> some View {
+        if let previous = vm.previousButton {
+            PlayerRoundButton(systemImage: "backward.end.fill", size: size, iconScale: 0.42,
+                              isEnabled: previous.isEnabled,
+                              accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
+                .tvFocused($listStepFocus, equals: .previous)
+        }
+    }
+
+    @ViewBuilder
+    private func nextButton(size: CGFloat) -> some View {
+        if let next = vm.nextButton {
+            PlayerRoundButton(systemImage: "forward.end.fill", size: size, iconScale: 0.42,
+                              isEnabled: next.isEnabled,
+                              accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
+                .tvFocused($listStepFocus, equals: .next)
+        }
+    }
+
+    #if !os(tvOS)
+    /// Centre transport cluster — previous · play/pause · next (the ±10s skip is the
+    /// double-tap thirds). A video with no list around it shows play/pause alone.
     @ViewBuilder
     private func transportCluster(_ m: PlayerMetrics) -> some View {
         GlassEffectContainer(spacing: Space.s8) {
             HStack(spacing: m.transportGap) {
-                if let previous = vm.previousButton {
-                    PlayerRoundButton(systemImage: "backward.end.fill", size: m.transportSkip, iconScale: 0.42,
-                                      isEnabled: previous.isEnabled,
-                                      accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
-                }
+                previousButton(size: m.transportSkip)
                 // Intent, not the engine mirror: it flips on the press frame and no beat can
                 // move it, so the glyph stops flickering through a scrub commit's transient
                 // pause/seek/resume beats without any latch pinning it.
                 PlayerRoundButton(systemImage: vm.desiredPlaying ? "pause.fill" : "play.fill", size: m.transportPlay,
                                   iconScale: 0.46,
                                   accessibilityLabel: vm.playPauseButton.accessibilityLabel) { controls.togglePlayPause() }
-                if let next = vm.nextButton {
-                    PlayerRoundButton(systemImage: "forward.end.fill", size: m.transportSkip, iconScale: 0.42,
-                                      isEnabled: next.isEnabled,
-                                      accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
-                }
+                nextButton(size: m.transportSkip)
             }
         }
     }
+    #endif
 
-    /// Control row — chips above the track's trailing end, each opening its menu in place. NO
+    /// Control row — chips above the track's trailing end, each opening its menu in place; on
+    /// tvOS previous and next sit at its leading end. NO
     /// `GlassEffectContainer`: the container renders member glass in its own layer and reads
     /// markedly glassier than the standalone top-bar buttons (and on tvOS a focused chip's lift
     /// left the container-drawn capsule behind as a ghost).
     @ViewBuilder
     private func chipRow(_ m: PlayerMetrics) -> some View {
         HStack(spacing: m.chipRowGap) {
+            #if os(tvOS)
+            // Gated by the stable `supportsListNavigation`, so a pressed, focused button is
+            // never removed mid-flight under the focus engine; at the list's ends it disables.
+            previousButton(size: m.chipHeight)
+            nextButton(size: m.chipHeight)
+            #endif
             Spacer(minLength: 0)
             chips(m)
         }
@@ -895,6 +906,7 @@ struct PlayerControlsView: View {
         // never reach `send`, and directional clicks don't reliably hit the window press
         // sentinel that feeds the timer otherwise).
         .onChange(of: chipFocus) { _, _ in controls.noteActivity() }
+        .onChange(of: listStepFocus) { _, _ in controls.noteActivity() }
         #endif
         .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
     }
