@@ -134,23 +134,34 @@ final class JellyfinServer: Sendable {
         try await send("POST", "/Library/VirtualFolders?name=Films&collectionType=movies&paths=%2Fmedia%2Fmovies&refreshLibrary=true",
                        at: url, token: token, json: [
                            "LibraryOptions": [
-                               "EnableInternetProviders": false, "MetadataSavers": [String](), "TypeOptions": [noProviders],
+                               "EnableInternetProviders": false,
+                               "MetadataSavers": [String](),
+                               "TypeOptions": [noProviders],
+                               "EnableChapterImageExtraction": true,
+                               "ExtractChapterImagesDuringLibraryScan": true,
                            ] as [String: Any],
                        ])
         return token
     }
 
-    /// The scan is done once the film is listed with the runtime its file gives it.
+    /// The scan is done once the film is listed with the runtime its file gives it and its
+    /// chapter pictures extracted.
     private static func waitUntilScanned(_ url: URL, token: String) async throws {
         for _ in 0 ..< 240 {
-            let (body, status) = try await send("GET", "/Items?recursive=true&includeItemTypes=Movie", at: url, token: token)
+            let (body, status) = try await send("GET", "/Items?recursive=true&includeItemTypes=Movie&fields=Chapters", at: url, token: token)
             let items = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["Items"] as? [[String: Any]]
-            if status == 200, let film = items?.first, film["RunTimeTicks"] != nil, film["Name"] as? String == ContractFilm.title {
+            if status == 200,
+               let film = items?.first,
+               film["RunTimeTicks"] != nil,
+               film["Name"] as? String == ContractFilm.title,
+               let chapters = film["Chapters"] as? [[String: Any]],
+               chapters.count == ContractFilm.chapters.count,
+               chapters.allSatisfy({ ($0["ImageTag"] as? String)?.isEmpty == false }) {
                 return
             }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw Unavailable(description: "Jellyfin at \(url) never listed \(ContractFilm.title)")
+        throw Unavailable(description: "Jellyfin at \(url) never listed \(ContractFilm.title) with chapter images")
     }
 
     // MARK: - HTTP
@@ -227,6 +238,7 @@ enum ContractFilm {
     static let title = "Parallax Contract Reel"
     static let year = 2001
     static let minutes = 10
+    static let chapters: [(name: String, seconds: Int)] = [("Opening", 0), ("Act Two", 300)]
 
     private static let width = 320
     private static let height = 180
@@ -242,18 +254,128 @@ enum ContractFilm {
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         guard writer.canAdd(input) else { throw WriteFailed() }
         writer.add(input)
+
+        let chapterDescription = try chapterTrackFormatDescription()
+        let chapterInput = AVAssetWriterInput(mediaType: .text, outputSettings: nil, sourceFormatHint: chapterDescription)
+        chapterInput.expectsMediaDataInRealTime = false
+        chapterInput.marksOutputTrackAsEnabled = false
+        guard writer.canAdd(chapterInput) else { throw WriteFailed() }
+        writer.add(chapterInput)
+        input.addTrackAssociation(withTrackOf: chapterInput, type: AVAssetTrack.AssociationType.chapterList.rawValue)
+
         guard writer.startWriting() else { throw writer.error ?? WriteFailed() }
         writer.startSession(atSourceTime: .zero)
-        let frame = try gray()
-        for second in 0 ... minutes * 60 {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
-            guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(second), timescale: 1)) else {
-                throw writer.error ?? WriteFailed()
-            }
+
+        let totalSeconds = minutes * 60
+        let chapterSamples = try chapters.enumerated().map { index, chapter in
+            let nextStart = index + 1 < chapters.count ? chapters[index + 1].seconds : totalSeconds
+            let duration = max(1, nextStart - chapter.seconds)
+            return try chapterSample(
+                title: chapter.name,
+                start: CMTime(value: CMTimeValue(chapter.seconds), timescale: 1),
+                duration: CMTime(value: CMTimeValue(duration), timescale: 1),
+                formatDescription: chapterDescription
+            )
         }
-        input.markAsFinished()
+        let frame = try gray()
+        var nextFrame = 0
+        var nextChapter = 0
+        while nextFrame <= totalSeconds || nextChapter < chapterSamples.count {
+            guard writer.status == .writing else { throw writer.error ?? WriteFailed() }
+            var progressed = false
+            if nextChapter < chapterSamples.count, chapterInput.isReadyForMoreMediaData {
+                guard chapterInput.append(chapterSamples[nextChapter]) else { throw writer.error ?? WriteFailed() }
+                nextChapter += 1
+                if nextChapter == chapterSamples.count { chapterInput.markAsFinished() }
+                progressed = true
+            }
+            if nextFrame <= totalSeconds, input.isReadyForMoreMediaData {
+                guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(nextFrame), timescale: 1)) else {
+                    throw writer.error ?? WriteFailed()
+                }
+                nextFrame += 1
+                if nextFrame > totalSeconds { input.markAsFinished() }
+                progressed = true
+            }
+            if !progressed { try await Task.sleep(for: .milliseconds(1)) }
+        }
+
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? WriteFailed() }
+    }
+
+    /// Minimal ISO/3GPP `tx3g` sample description (`TextSampleEntry` + `ftab`) for MP4 chapter tracks.
+    private static func chapterTrackFormatDescription() throws -> CMFormatDescription {
+        let desc = Data([
+            0x00, 0x00, 0x00, 0x40, // size = 64
+            0x74, 0x78, 0x33, 0x67, // 'tx3g'
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // reserved
+            0x00, 0x01, // dataReferenceIndex = 1
+            0x00, 0x00, 0x00, 0x00, // displayFlags
+            0x00, 0x00, // horizontal / vertical justification
+            0x00, 0x00, 0x00, 0x00, // backgroundColorRGBA
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // defaultTextBox
+            0x00, 0x00, 0x00, 0x00, // startChar, endChar
+            0x00, 0x01, // fontID = 1
+            0x00, // faceStyleFlags
+            0x0C, // fontSize = 12
+            0xFF, 0xFF, 0xFF, 0xFF, // textColorRGBA
+            // 'ftab' FontTableBox (18 bytes)
+            0x00, 0x00, 0x00, 0x12, // size = 18
+            0x66, 0x74, 0x61, 0x62, // 'ftab'
+            0x00, 0x01, // entryCount = 1
+            0x00, 0x01, // fontID = 1
+            0x05, 0x41, 0x72, 0x69, 0x61, 0x6C, // "Arial"
+        ])
+        var formatDescription: CMFormatDescription?
+        let status = desc.withUnsafeBytes { raw -> OSStatus in
+            CMTextFormatDescriptionCreateFromBigEndianTextDescriptionData(
+                allocator: kCFAllocatorDefault,
+                bigEndianTextDescriptionData: raw.baseAddress!,
+                size: raw.count,
+                flavor: nil,
+                mediaType: kCMMediaType_Text,
+                formatDescriptionOut: &formatDescription
+            )
+        }
+        guard status == noErr, let formatDescription else {
+            throw JellyfinServer.Unavailable(description: "CMTextFormatDescription failed with status \(status)")
+        }
+        return formatDescription
+    }
+
+    private static func chapterSample(
+        title: String, start: CMTime, duration: CMTime, formatDescription: CMFormatDescription
+    ) throws -> CMSampleBuffer {
+        let utf8 = Array(title.utf8)
+        var payload = Data(capacity: 2 + utf8.count)
+        let length = UInt16(utf8.count).bigEndian
+        withUnsafeBytes(of: length) { payload.append(contentsOf: $0) }
+        payload.append(contentsOf: utf8)
+
+        var blockBuffer: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: payload.count,
+            blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
+            dataLength: payload.count, flags: 0, blockBufferOut: &blockBuffer
+        ) == kCMBlockBufferNoErr, let blockBuffer else { throw WriteFailed() }
+        let replaceStatus = payload.withUnsafeBytes { raw in
+            CMBlockBufferReplaceDataBytes(
+                with: raw.baseAddress!, blockBuffer: blockBuffer, offsetIntoDestination: 0, dataLength: payload.count
+            )
+        }
+        guard replaceStatus == kCMBlockBufferNoErr else { throw WriteFailed() }
+
+        var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: start, decodeTimeStamp: .invalid)
+        var sampleSize = payload.count
+        var sampleBuffer: CMSampleBuffer?
+        let status = CMSampleBufferCreateReady(
+            allocator: kCFAllocatorDefault, dataBuffer: blockBuffer, formatDescription: formatDescription,
+            sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sampleBuffer
+        )
+        guard status == noErr, let sampleBuffer else { throw WriteFailed() }
+        return sampleBuffer
     }
 
     /// A small gray JPEG, for the film's primary picture.

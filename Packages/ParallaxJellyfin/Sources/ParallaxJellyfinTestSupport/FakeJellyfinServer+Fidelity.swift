@@ -342,6 +342,7 @@ extension FakeJellyfinServer {
         (route(Paths.reportSessionEnded), true, { server, exchange, _ in server.logout(exchange) }),
         (route(Paths.revokeKey(key: pathID)), true, { server, exchange, key in server.revokeKey(key, exchange) }),
         (route(Paths.getItemImage(itemID: pathID, imageType: "Primary")), false, { server, _, itemID in server.image(of: itemID) }),
+        ("GET /Items/\(pathID)/Images/Chapter/\(pathID)", false, { server, exchange, _ in server.chapterImage(exchange) }),
         (route(Paths.getVideoStreamByContainer(itemID: pathID, container: directPlayContainer)), false, { server, _, itemID in
             server.stream(of: itemID)
         }),
@@ -560,6 +561,22 @@ extension FakeJellyfinServer {
         let extras = state.withLock { state in state.catalog.first { $0.id == itemID }?.extras }
         guard let extras, extras.hasArtwork else { return StubHTTPTransport.Reply(status: 404) }
         return StubHTTPTransport.Reply(headers: ["Content-Type": "image/jpeg"], body: extras.artwork ?? Data("picture-\(itemID)".utf8))
+    }
+
+    /// `/Items/{itemID}/Images/Chapter/{index}` — served without a token whenever the server made
+    /// a picture for that chapter (i.e. carried a non-nil `imageTag`).
+    private func chapterImage(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
+        let parts = exchange.path.split(separator: "/").map(String.init)
+        guard parts.count == 5, let index = Int(parts[4]) else { return StubHTTPTransport.Reply(status: 400) }
+        let itemID = parts[1]
+        let hasTag = state.withLock { state -> Bool in
+            guard let tags = state.catalog.first(where: { $0.id == itemID })?.extras.chapterImageTags,
+                  tags.indices.contains(index)
+            else { return false }
+            return tags[index] != nil
+        }
+        guard hasTag else { return StubHTTPTransport.Reply(status: 404) }
+        return StubHTTPTransport.Reply(headers: ["Content-Type": "image/jpeg"], body: Data("chapter-\(itemID)-\(index)".utf8))
     }
 
     private func hlsMaster(of itemID: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
