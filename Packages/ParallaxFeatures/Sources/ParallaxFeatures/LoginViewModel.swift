@@ -131,7 +131,7 @@ public final class LoginViewModel {
     private func signIn() async -> Bool {
         errorMessage = nil
         guard let url = Self.normalize(serverURLInput) else {
-            errorMessage = "That server URL doesn't look right. Check it and try again."
+            errorMessage = "That server URL doesn’t look right. Check it and try again."
             return false
         }
         let account = trimmedUsername
@@ -151,7 +151,7 @@ public final class LoginViewModel {
             return false
         } catch {
             Log.auth.error("LoginView signIn unexpected: \(String(describing: type(of: error)))")
-            errorMessage = "Couldn't sign in. Try again."
+            errorMessage = "Couldn’t sign in. Try again."
             return false
         }
     }

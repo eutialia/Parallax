@@ -7,7 +7,7 @@ public nonisolated enum HomeScreen: Hashable, Sendable {
     /// No Jellyfin server is configured, so there is no feed; file-server libraries live in Library.
     case unavailable
 
-    public static let failureTitle = "Couldn't load Home"
+    public static let failureTitle = "Couldn’t Load Home"
     public static let unavailableTitle = "No Home Feed"
     public static let unavailableMessage = "Home highlights like Continue Watching and Next Up come from a Jellyfin server. Browse your other libraries from the Library section."
 }

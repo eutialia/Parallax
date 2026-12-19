@@ -114,7 +114,7 @@ extension PlayerViewModel {
             failStart(error, generation: generation)
         } catch {
             Log.playback.error("item detail fetch failed: \(error.networkDiagnostic)")
-            failStart(.unexpected("couldn't load item", underlying: AnySendableError(error)), generation: generation)
+            failStart(.unexpected("couldn’t load item", underlying: AnySendableError(error)), generation: generation)
         }
     }
 
@@ -313,7 +313,7 @@ extension PlayerViewModel {
                 failStart(error, generation: generation)
             default:
                 Log.playback.error("SMB resolve failed: \(error.networkDiagnostic)")
-                failStart(.unexpected("couldn't load file", underlying: AnySendableError(error)), generation: generation)
+                failStart(.unexpected("couldn’t load file", underlying: AnySendableError(error)), generation: generation)
             }
             await tearDownSMBBridge()
             // Deactivate on every exit/failure path (idempotent), including if `stop()` completed

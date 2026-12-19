@@ -206,7 +206,7 @@ struct DiagnosticsContentView: View {
     private var settingsSection: some View {
         SettingsGroup(
             title: "Settings",
-            footer: "Logging records the app's connections, screens and errors, so a crash can be explained afterwards."
+            footer: "Logging records the app’s connections, screens and errors, so a crash can be explained afterwards."
         ) {
             SettingsListRow(
                 systemImage: "text.append",

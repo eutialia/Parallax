@@ -7,7 +7,7 @@ import Testing
 @MainActor
 @Suite("Quick Connect screen", .timeLimit(.minutes(1)))
 struct QuickConnectScreenScenarios {
-    @Test("a code on screen says it is waiting for approval, and offers no Try again")
+    @Test("a code on screen says it is waiting for approval, and offers no Try Again")
     func aCodeWaitsForApproval() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana")
         let world = try await AppWorld.launch()
@@ -21,7 +21,7 @@ struct QuickConnectScreenScenarios {
         #expect(quickConnect.retryTitle == nil)
     }
 
-    @Test("a server with Quick Connect turned off offers Try again, and no waiting note")
+    @Test("a server with Quick Connect turned off offers Try Again, and no waiting note")
     func aFailureOffersTryAgain() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana")
         den.turnOffQuickConnect()
@@ -30,7 +30,7 @@ struct QuickConnectScreenScenarios {
 
         await quickConnect.consume(serverURLInput: den.url.absoluteString)
 
-        #expect(quickConnect.retryTitle == "Try again")
+        #expect(quickConnect.retryTitle == "Try Again")
         #expect(quickConnect.approvalNote == nil)
     }
 
@@ -56,7 +56,7 @@ struct QuickConnectScreenScenarios {
         try await world.until { quickConnect.uiState == .showingCode("100001") }
     }
 
-    @Test("Use Quick Connect is offered once a server address is typed, and Use password instead returns to a form that still signs in")
+    @Test("Use Quick Connect is offered once a server address is typed, and Use Password Instead returns to a form that still signs in")
     func switchingToQuickConnectAndBack() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
         let world = try await AppWorld.launch()

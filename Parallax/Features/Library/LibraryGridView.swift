@@ -146,7 +146,7 @@ struct LibraryGridView: View {
                 .foregroundStyle(Color.secondaryLabel)
                 .lineLimit(2)
             Spacer(minLength: Space.s8)
-            Button("Try again") { Task { await vm.retryRefresh() } }
+            Button("Try Again") { Task { await vm.retryRefresh() } }
                 .font(.noticeAction)
         }
         .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))

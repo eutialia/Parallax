@@ -133,7 +133,7 @@ struct WebDAVShareCases {
                 Issue.record("a server that cannot seek failed as \(error)")
                 return
             }
-            #expect(failure.userMessage == "This server can't send part of a file, so its videos can't play.")
+            #expect(failure.userMessage == "This server can’t send part of a file, so its videos can’t play.")
         }
         await file.close()
 

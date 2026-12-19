@@ -273,7 +273,7 @@ extension SettingsRetryError where Focus == Never {
 #Preview("Form intro · Jellyfin tile", traits: .sizeThatFitsLayout) {
     FormIntroHeader(
         glyph: .templateImage("JellyfinGlyph"),
-        title: "Sign in to Jellyfin",
+        title: "Sign In to Jellyfin",
         subtitle: "Enter your server address and account."
     )
     .padding(40)

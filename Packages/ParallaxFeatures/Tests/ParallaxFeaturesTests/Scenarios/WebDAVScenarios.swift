@@ -87,7 +87,7 @@ struct WebDAVScenarios {
         add.password = "viewer-pass"
         add.connect()
         try await world.until { !add.isConnecting }
-        #expect(add.connectionError == "\(host) isn't a WebDAV server. Check the address.")
+        #expect(add.connectionError == "\(host) isn’t a WebDAV server. Check the address.")
         #expect(!add.showFolderSelector)
 
         #expect(world.webDAVLibraries == [])
@@ -98,11 +98,11 @@ struct WebDAVScenarios {
     @Test("An address the server refuses for another reason says why, and saves nothing",
           arguments: [
             (StubHTTPTransport.Reply(status: 403, body: Data()), "accepted the sign-in but denied access for this account."),
-            (StubHTTPTransport.Reply(status: 404, body: Data()), "There's no folder at that address on"),
-            (StubHTTPTransport.Reply(status: 405, body: Data()), "isn't a WebDAV server. Check the address."),
+            (StubHTTPTransport.Reply(status: 404, body: Data()), "There’s no folder at that address on"),
+            (StubHTTPTransport.Reply(status: 405, body: Data()), "isn’t a WebDAV server. Check the address."),
             (StubHTTPTransport.Reply(
                 status: 401, headers: ["WWW-Authenticate": #"Digest realm="WebDAV", nonce="1""#], body: Data()),
-             "asks for Digest sign-in, which Parallax doesn't support."),
+             "asks for Digest sign-in, which Parallax doesn’t support."),
           ])
     func otherRefusalsSayWhy(_ reply: StubHTTPTransport.Reply, _ message: String) async throws {
         let dav = FakeWebDAVServer()
@@ -274,7 +274,7 @@ struct WebDAVScenarios {
         add.password = "viewer-pass"
         add.connect()
         try await world.until { !add.isConnecting }
-        #expect(add.connectionError == "\(try Self.host(dav))'s certificate isn't trusted by this device.")
+        #expect(add.connectionError == "\(try Self.host(dav))’s certificate isn’t trusted by this device.")
 
         let level = await world.openFileFolder(AppWorld.webDAVRef(data), share: "Movies")
         try await world.until { !level.isLoading }
@@ -282,7 +282,7 @@ struct WebDAVScenarios {
             Issue.record("listing \(level.listing)")
             return
         }
-        #expect(failure.message == "The server's certificate isn't trusted by this device.")
+        #expect(failure.message == "The server’s certificate isn’t trusted by this device.")
         #expect(failure.explainsItself)
         #expect(!failure.isSignInRefusal)
 
@@ -290,6 +290,6 @@ struct WebDAVScenarios {
         let settings = world.app.makeFileServerSettings(id: ref.id, data: ref.data)
         await settings.loadShares()
         #expect(settings.loadState == .failed(
-            "The server's certificate isn't trusted by this device.", offersPasswordRecovery: false))
+            "The server’s certificate isn’t trusted by this device.", offersPasswordRecovery: false))
     }
 }

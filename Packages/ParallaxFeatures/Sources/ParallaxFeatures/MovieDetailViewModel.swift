@@ -98,7 +98,7 @@ public final class MovieDetailViewModel {
             : PlayedToggle(systemImage: "checkmark", accessibilityLabel: "Mark Watched", isSelected: false)
     }
 
-    public let failureTitle = "Couldn't load this title"
+    public let failureTitle = "Couldn’t Load This Title"
 
     /// The hero's fact line and badges, or nil when the movie has none to show.
     public var heroMetadata: DetailMetadata? {
@@ -131,7 +131,7 @@ public final class MovieDetailViewModel {
         do {
             let detail = try await repo.detail(for: itemID)
             guard case .movie(let md) = detail else {
-                state = .failed("Your server returned something that isn't a movie.")
+                state = .failed("Your server returned something that isn’t a movie.")
                 return
             }
             state = .loaded(md)

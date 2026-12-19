@@ -285,7 +285,7 @@ struct PlayerView: View {
         }
     }
 
-    /// Fatal failure: the general playback error scrim ("Playback stopped"), with
+    /// Fatal failure: the general playback error scrim ("Playback Stopped"), with
     /// the raw diagnostics in a monospace support block. White-on-dark over the
     /// black player surface (the overlay pins dark, so the native Liquid Glass
     /// buttons resolve white-on-dark regardless of the app theme).
@@ -353,7 +353,7 @@ struct PlayerView: View {
             }
         }
         #if os(tvOS)
-        // Back = "Keep current track" — dismiss without killing playback.
+        // Back = "Keep Current Track" — dismiss without killing playback.
         .onExitCommand { vm.dismissTrackSwitchFailure() }
         #endif
     }

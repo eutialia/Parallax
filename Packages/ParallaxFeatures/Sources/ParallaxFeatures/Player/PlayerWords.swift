@@ -76,17 +76,17 @@ extension PlayerViewModel {
     }
 
     /// What VoiceOver hears each time a subtitle pick fails and its chip shakes.
-    var subtitleFailureAnnouncement: String { "Subtitle isn't ready yet. Try again shortly." }
+    var subtitleFailureAnnouncement: String { "Subtitle isn’t ready yet. Try again shortly." }
 
     /// The scrim over a player that stopped.
     public var stoppedScrim: PlayerFailureScrim? {
         guard case .failed(let error) = phase else { return nil }
         return PlayerFailureScrim(
-            title: "Playback stopped",
+            title: "Playback Stopped",
             message: error.userMessage,
             details: error.diagnosticDescription,
-            retry: error.retryCanSucceed ? "Try again" : nil,
-            copyDetails: "Copy details",
+            retry: error.retryCanSucceed ? "Try Again" : nil,
+            copyDetails: "Copy Details",
             dismiss: "Close"
         )
     }
@@ -97,7 +97,7 @@ extension PlayerViewModel {
         return trackSwitchFailure.map {
             PlayerFailureScrim(
                 title: $0.title, message: $0.message, details: nil,
-                retry: "Try again", copyDetails: nil, dismiss: "Keep current track"
+                retry: "Try Again", copyDetails: nil, dismiss: "Keep Current Track"
             )
         }
     }

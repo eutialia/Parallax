@@ -165,7 +165,7 @@ extension PlayerViewModel {
             } catch is CancellationError {
                 return
             } catch {
-                episodes = .failed((error as? AppError)?.userMessage ?? "Couldn't load these episodes.")
+                episodes = .failed((error as? AppError)?.userMessage ?? "Couldn’t load these episodes.")
             }
             guard let self, !Task.isCancelled, self.seasonLoadGeneration[season] == generation else { return }
             self.seasonLoadTasks.removeValue(forKey: season)

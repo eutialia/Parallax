@@ -74,10 +74,7 @@ struct SMBBrowseScenarios {
         world.loseSMBPassword(of: AppWorld.smbRef)
 
         let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
-        #expect(root.setup == .failed(
-            message: "The saved password couldn't be read. Enter it again in this server's settings to reconnect.",
-            isCredentialLoss: true
-        ))
+        #expect(root.setup == .credentialLost)
         #expect(!root.isStalled)
 
         var recovered = false

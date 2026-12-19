@@ -230,8 +230,8 @@ struct TVSearchScopeSurface<Content: View>: View {
     @Previewable @State var scope: SearchScope = .all
     TVSearchScopeSurface(scope: scope, showsScopes: true, isShowingSkeleton: false, onSelectScope: { scope = $0 }) {
         StatusStateView.failure(
-            "Couldn't search your library",
-            message: "Parallax couldn't reach your servers."
+            "Couldn’t Search Your Library",
+            message: "Parallax couldn’t reach your servers."
         )
     }
     .background(Color.background)

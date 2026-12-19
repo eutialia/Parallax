@@ -121,7 +121,7 @@ struct SMBAddScenarios {
         add.connect()
         try await world.until { !add.isConnecting }
 
-        #expect(add.connectionError == "Couldn't connect to nas.local. Check the host and credentials.")
+        #expect(add.connectionError == "Couldn’t connect to nas.local. Check the host and credentials.")
         #expect(!add.showShareSelector)
         #expect(await world.smbLibraries() == [])
         #expect(world.app.router.destination == .login)

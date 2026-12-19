@@ -38,7 +38,7 @@ public nonisolated struct SignedOutServerRow: Identifiable, Hashable, Sendable {
     public var subtitle: String { "Jellyfin · \(host) · Signed out" }
     /// The subtitle for a row with one line, which has no room for the address.
     public var shortSubtitle: String { "Jellyfin · Signed out" }
-    public var promptTitle: String { "Signed out of \(title)" }
+    public var promptTitle: String { "Signed Out of \(title)" }
     /// Names no cause: a lost Keychain slot and a revoked token look the same to the user, and
     /// the way back is the same.
     public var promptMessage: String {

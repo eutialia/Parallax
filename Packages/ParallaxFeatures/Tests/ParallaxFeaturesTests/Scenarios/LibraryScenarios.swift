@@ -139,9 +139,9 @@ struct LibraryScenarios {
 
     @Test("servers that can't be reached are named above the libraries that loaded, in words that agree with how many there are", arguments: [
         ([], nil),
-        (["Attic"], "Couldn't reach Attic. Its libraries are missing."),
-        (["Attic", "Loft"], "Couldn't reach Attic and Loft. Their libraries are missing."),
-        (["Attic", "Loft", "Barn"], "Couldn't reach 3 servers. Their libraries are missing."),
+        (["Attic"], "Couldn’t reach Attic. Its libraries are missing."),
+        (["Attic", "Loft"], "Couldn’t reach Attic and Loft. Their libraries are missing."),
+        (["Attic", "Loft", "Barn"], "Couldn’t reach 3 servers. Their libraries are missing."),
     ] as [([String], String?)])
     func unreachableServersAreNamed(offline: [String], notice: String?) async throws {
         let servers = [("Den", "ana"), ("Attic", "bo"), ("Loft", "cy"), ("Barn", "di")].map { name, user in
@@ -161,15 +161,15 @@ struct LibraryScenarios {
         let offline = try await AppWorld.launch(signedIn: [(den, "ana")])
         try await offline.openHome()
         #expect(offline.app.libraries.screen == .unreachable(
-            title: "Couldn't load libraries",
-            message: "Parallax couldn't reach your servers. Check your connection and try again."
+            title: "Couldn’t Load Libraries",
+            message: "Parallax couldn’t reach your servers. Check your connection and try again."
         ))
 
         let bare = FakeJellyfinServer(name: "Bare").user("ana")
         let empty = try await AppWorld.launch(signedIn: [(bare, "ana")])
         try await empty.openHome()
         #expect(empty.app.libraries.screen == .empty(
-            title: "No libraries", message: "Add a Jellyfin or SMB source in Settings to browse your library."
+            title: "No Libraries", message: "Add a Jellyfin or SMB source in Settings to browse your library."
         ))
     }
 

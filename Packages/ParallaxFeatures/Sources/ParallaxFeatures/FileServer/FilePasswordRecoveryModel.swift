@@ -122,7 +122,7 @@ public final class FilePasswordRecoveryModel {
             case .notAFileServer:
                 return "This server is no longer set up. Add it again from Settings."
             case .persistenceFailed, .decodeFailed:
-                return "The password checked out, but it couldn't be saved. Try again."
+                return "The password checked out, but it couldn’t be saved. Try again."
             }
         }
         let appError = (error as? AppError) ?? FileSource.mapShareListError(error, host: host)
@@ -130,9 +130,9 @@ public final class FilePasswordRecoveryModel {
         case .auth:
             return "\(host) rejected that password. Check it and try again."
         case .source(.permissionDenied):
-            return "\(host) accepted the sign-in but denied access for this account. The password may be right. Check the account's permissions on the server."
+            return "\(host) accepted the sign-in but denied access for this account. The password may be right. Check the account’s permissions on the server."
         default:
-            return "Couldn't reach \(host). Check that it's on, then try again."
+            return "Couldn’t reach \(host). Check that it’s on, then try again."
         }
     }
 }

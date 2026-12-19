@@ -67,7 +67,7 @@ struct PlayerWordsScenarios {
         #expect(player.scrubberAccessibilityValue == "")
     }
 
-    @Test("a film that stopped says why and offers Try again, Copy details and Close")
+    @Test("a film that stopped says why and offers Try Again, Copy Details and Close")
     func aStoppedFilmOffersRetry() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await world.playSMBFilm()
@@ -76,11 +76,11 @@ struct PlayerWordsScenarios {
         let player = try await world.openPlayerToItsError()
 
         let scrim = try #require(player.stoppedScrim)
-        #expect(scrim.title == "Playback stopped")
-        #expect(scrim.message == "Couldn't find that item.")
+        #expect(scrim.title == "Playback Stopped")
+        #expect(scrim.message == "Couldn’t find that item.")
         #expect(scrim.details == "source: notFound")
-        #expect(scrim.retry == "Try again")
-        #expect(scrim.copyDetails == "Copy details")
+        #expect(scrim.retry == "Try Again")
+        #expect(scrim.copyDetails == "Copy Details")
         #expect(scrim.dismiss == "Close")
     }
 
@@ -92,12 +92,12 @@ struct PlayerWordsScenarios {
         let player = try await world.openPlayerToItsError()
 
         let scrim = try #require(player.stoppedScrim)
-        #expect(scrim.message == "This file's format isn't supported on this device.")
+        #expect(scrim.message == "This file’s format isn’t supported on this device.")
         #expect(scrim.retry == nil)
         #expect(scrim.dismiss == "Close")
     }
 
-    @Test("an audio switch the server refuses says so over the film, and offers Try again and Keep current track")
+    @Test("an audio switch the server refuses says so over the film, and offers Try Again and Keep Current Track")
     func aRefusedSwitchsScrim() async throws {
         let (world, player) = try await openRan(at: .seconds(600))
         #expect(player.trackSwitchScrim == nil)
@@ -107,11 +107,11 @@ struct PlayerWordsScenarios {
         await player.selectAudioTrack(english)
 
         let scrim = try #require(player.trackSwitchScrim)
-        #expect(scrim.title == "Couldn't switch audio")
-        #expect(scrim.message.hasPrefix("The English source didn't respond. Playback stayed on Japanese"))
-        #expect(scrim.retry == "Try again")
+        #expect(scrim.title == "Couldn’t Switch Audio")
+        #expect(scrim.message.hasPrefix("The English source didn’t respond. Playback stayed on Japanese"))
+        #expect(scrim.retry == "Try Again")
         #expect(scrim.copyDetails == nil)
-        #expect(scrim.dismiss == "Keep current track")
+        #expect(scrim.dismiss == "Keep Current Track")
         #expect(player.stoppedScrim == nil)
         #expect(world.engine.isPlayingNow)
     }

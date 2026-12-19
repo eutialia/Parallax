@@ -34,7 +34,7 @@ public final class QuickConnectViewModel {
 
     /// The button that starts over with a new code, after a failure.
     public var retryTitle: String? {
-        if case .failure = uiState { "Try again" } else { nil }
+        if case .failure = uiState { "Try Again" } else { nil }
     }
 
     private let sessionManager: SessionManager
@@ -52,7 +52,7 @@ public final class QuickConnectViewModel {
     /// to the view's identity — no manual cancel(), no strong-self retention.
     public func consume(serverURLInput: String) async {
         guard let url = LoginViewModel.normalize(serverURLInput) else {
-            uiState = .failure("That server URL doesn't look right. Switch back to password sign-in to fix it.")
+            uiState = .failure("That server URL doesn’t look right. Switch back to password sign-in to fix it.")
             return
         }
         uiState = .starting

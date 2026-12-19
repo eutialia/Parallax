@@ -74,10 +74,10 @@ public final class SettingsViewModel {
             failure = nil
         } catch let error as AppError {
             Log.auth.error("Settings signOut failed for \(session.serverName): \(error.userMessage)")
-            failure = "Couldn't fully sign out of \(session.serverName): \(error.userMessage)"
+            failure = "Couldn’t fully sign out of \(session.serverName): \(error.userMessage)"
         } catch {
             Log.auth.error("Settings signOut unexpected for \(session.serverName): \(String(describing: type(of: error)))")
-            failure = "Couldn't fully sign out of \(session.serverName). Try again."
+            failure = "Couldn’t fully sign out of \(session.serverName). Try again."
         }
         await syncRouterToSources()
         return failure

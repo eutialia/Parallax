@@ -105,7 +105,7 @@ struct FavoritesScenarios {
         #expect(favorites.showsControls)
         #expect(favorites.visibleSections.map(\.title) == ["Den", "Attic"])
         #expect(favorites.visibleSections.map(\.count) == [1, nil])
-        #expect(favorites.visibleSections.map(\.failureMessage) == [nil, "Couldn't reach Attic."])
+        #expect(favorites.visibleSections.map(\.failureMessage) == [nil, "Couldn’t reach Attic."])
         #expect(favorites.visibleSections.map(\.heading.accessibilityLabel) == ["Den, 1 item", "Attic"])
 
         attic.comeBackOnline()
@@ -134,7 +134,7 @@ struct FavoritesScenarios {
         attic.goOffline()
         let offline = FavoritesViewModel()
         world.mount { await offline.run(in: world.app) }
-        try await world.until { offline.screen == .failed(title: "Couldn't load Favorites", message: "Parallax couldn't reach your servers.") }
+        try await world.until { offline.screen == .failed(title: "Couldn’t Load Favorites", message: "Parallax couldn’t reach your servers.") }
     }
 
     @Test("a sort or genre picked on Favorites reorders and narrows every server's section, and the genres offered are every server's")

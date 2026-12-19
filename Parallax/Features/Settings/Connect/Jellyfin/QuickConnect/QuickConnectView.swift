@@ -25,11 +25,11 @@ struct QuickConnectView: View {
                 .task(id: retryToken) { await consume() }
             switchToPasswordButton
         } header: {
-            Text("Approve this device from a Jellyfin session that's already signed in")
+            Text("Approve this device from a Jellyfin session that’s already signed in")
         }
         #else
         VStack(spacing: Space.s22) {
-            AuthSubtitle("Approve this device from a Jellyfin session that's already signed in")
+            AuthSubtitle("Approve this device from a Jellyfin session that’s already signed in")
             content
             switchToPasswordButton
         }
@@ -43,7 +43,7 @@ struct QuickConnectView: View {
         Button {
             withAnimation(reduceMotion ? nil : .organicSettle) { login.switchToPassword() }
         } label: {
-            Label("Use password instead", systemImage: "person.fill")
+            Label("Use Password Instead", systemImage: "person.fill")
                 .formActionLabel()
         }
         .formActionButton(.glass)

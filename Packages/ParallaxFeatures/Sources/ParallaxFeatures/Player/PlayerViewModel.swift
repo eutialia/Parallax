@@ -427,8 +427,8 @@ public final class PlayerViewModel {
         /// The scrim title's noun ("Couldn't switch audio" / "…subtitles").
         public var kindLabel: String {
             switch self {
-            case .audio: "audio"
-            case .subtitle: "subtitles"
+            case .audio: "Audio"
+            case .subtitle: "Subtitles"
             }
         }
     }
@@ -467,7 +467,7 @@ public final class PlayerViewModel {
         }
 
         /// "Couldn't switch audio" / "…subtitles".
-        public var title: String { "Couldn't switch \(requested.kindLabel)" }
+        public var title: String { "Couldn’t Switch \(requested.kindLabel)" }
 
         /// What happened and what kept playing. Off has no source of its own to blame, so
         /// turning subtitles off is phrased as the user's intent. A subtitle switch with nothing
@@ -475,14 +475,14 @@ public final class PlayerViewModel {
         public var message: String {
             if case .subtitle(nil) = requested {
                 let kept = fallback.map(\.displayName) ?? "the previous track"
-                return "Couldn't turn subtitles off. Playback kept \(kept). Nothing was lost."
+                return "Couldn’t turn subtitles off. Playback kept \(kept). Nothing was lost."
             }
             let stayed = switch (requested, fallback) {
             case (_, let fallback?): "Playback stayed on \(fallback.displayName)"
             case (.subtitle, nil): "Subtitles stayed off"
             case (.audio, nil): "Playback continues on the previous track"
             }
-            return "The \(requested.displayName) source didn't respond. \(stayed). Nothing was lost."
+            return "The \(requested.displayName) source didn’t respond. \(stayed). Nothing was lost."
         }
     }
     public internal(set) var trackSwitchFailure: TrackSwitchFailure?

@@ -24,11 +24,11 @@ public enum AppError: Error, Sendable {
         case .network(let urlError):
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost:
-                return "Couldn't reach your server. Check your connection."
+                return "Couldn’t reach your server. Check your connection."
             case .timedOut:
                 return "Your server took too long to respond. Try again."
             case .cannotFindHost, .cannotConnectToHost:
-                return "Couldn't find your server. Check the URL, or make sure it's online."
+                return "Couldn’t find your server. Check the URL, or make sure it’s online."
             default:
                 return "The connection failed. Try again."
             }
@@ -38,7 +38,7 @@ public enum AppError: Error, Sendable {
             return "Your server returned an error. Try again in a moment."
         case .serverTooOld(let version):
             return "Parallax needs Jellyfin 12 or newer. "
-                + (version.map { "This server runs \($0)." } ?? "This server didn't report its version.")
+                + (version.map { "This server runs \($0)." } ?? "This server didn’t report its version.")
         case .source(let failure):
             return failure.userMessage
         case .playback(let failure):
@@ -99,7 +99,7 @@ public enum AuthFailure: Sendable {
         case .tokenInvalidated:
             return "Your session expired. Sign in again."
         case .credentialUnavailable:
-            return "The saved password couldn't be read. Enter it again in this server's settings to reconnect."
+            return "The saved password couldn’t be read. Enter it again in this server’s settings to reconnect."
         }
     }
 }
@@ -120,19 +120,19 @@ public enum SourceFailure: Sendable {
     public var userMessage: String {
         switch self {
         case .notFound:
-            return "Couldn't find that item."
+            return "Couldn’t find that item."
         case .permissionDenied:
-            return "You don't have access to that item."
+            return "You don’t have access to that item."
         case .connectionLost:
             return "The connection dropped. Try again."
         case .cannotSeek:
-            return "This server can't send part of a file, so its videos can't play."
+            return "This server can’t send part of a file, so its videos can’t play."
         case .untrustedCertificate:
-            return "The server's certificate isn't trusted by this device."
+            return "The server’s certificate isn’t trusted by this device."
         case .notWebDAV:
-            return "This address isn't a WebDAV server."
+            return "This address isn’t a WebDAV server."
         case .unsupportedSignIn(let scheme):
-            return "This server asks for \(scheme) sign-in, which Parallax doesn't support."
+            return "This server asks for \(scheme) sign-in, which Parallax doesn’t support."
         }
     }
 
@@ -162,13 +162,13 @@ public enum PlaybackFailure: Sendable {
     public var userMessage: String {
         switch self {
         case .decodeFailed:
-            return "Couldn't decode this file."
+            return "Couldn’t decode this file."
         case .unsupportedFormat:
-            return "This file's format isn't supported on this device."
+            return "This file’s format isn’t supported on this device."
         case .resourceUnavailable:
-            return "The stream stalled and didn't recover. Check your connection."
+            return "The stream stalled and didn’t recover. Check your connection."
         case .audioSessionFailed:
-            return "Couldn't start audio playback. Try again."
+            return "Couldn’t start audio playback. Try again."
         case .startupTimedOut:
             return "The server took too long to start this stream. Try again."
         case .incompleteFile:

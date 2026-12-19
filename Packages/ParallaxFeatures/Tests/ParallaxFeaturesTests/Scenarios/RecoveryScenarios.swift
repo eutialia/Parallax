@@ -27,7 +27,7 @@ struct RecoveryScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         try await world.goOffline()
         try await world.openHome()
-        #expect(world.app.home?.state == .failed("Parallax couldn't reach your servers."))
+        #expect(world.app.home?.state == .failed("Parallax couldn’t reach your servers."))
 
         den.comeBackOnline()
         try await world.comeOnline()
@@ -83,7 +83,7 @@ struct RecoveryScenarios {
         den.goOffline()
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         try await world.openHome()
-        #expect(world.app.home?.state == .failed("Parallax couldn't reach your servers."))
+        #expect(world.app.home?.state == .failed("Parallax couldn’t reach your servers."))
 
         world.background()
         den.comeBackOnline()
@@ -108,7 +108,7 @@ struct RecoveryScenarios {
         // A request sent after the return answers after a repair the return started would have.
         await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session).load()
 
-        #expect(world.app.home?.state == .failed("Parallax couldn't reach your servers."))
+        #expect(world.app.home?.state == .failed("Parallax couldn’t reach your servers."))
 
         try await world.comeOnline()
         try await world.until { world.continueWatching == ["Heat"] }
@@ -123,7 +123,7 @@ struct RecoveryScenarios {
         den.comeBackOnline()
 
         try await world.lowDataMode(true)
-        #expect(world.app.home?.state == .failed("Parallax couldn't reach your servers."))
+        #expect(world.app.home?.state == .failed("Parallax couldn’t reach your servers."))
 
         world.background()
         world.foreground()

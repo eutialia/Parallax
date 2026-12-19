@@ -34,11 +34,11 @@ public nonisolated struct LibraryList: Equatable {
         if isResolving { return .resolving }
         if !failedSourceIDs.isEmpty {
             return .unreachable(
-                title: "Couldn't load libraries",
-                message: "Parallax couldn't reach your servers. Check your connection and try again."
+                title: "Couldn’t Load Libraries",
+                message: "Parallax couldn’t reach your servers. Check your connection and try again."
             )
         }
-        return .empty(title: "No libraries", message: "Add a Jellyfin or SMB source in Settings to browse your library.")
+        return .empty(title: "No Libraries", message: "Add a Jellyfin or SMB source in Settings to browse your library.")
     }
 
     /// Names the servers missing from the list while the names are short enough to read; past
@@ -46,9 +46,9 @@ public nonisolated struct LibraryList: Equatable {
     private var unreachableNotice: String? {
         switch failedSourceNames.count {
         case 0: nil
-        case 1: "Couldn't reach \(failedSourceNames[0]). Its libraries are missing."
-        case 2: "Couldn't reach \(failedSourceNames.joined(separator: " and ")). Their libraries are missing."
-        case let count: "Couldn't reach \(count) servers. Their libraries are missing."
+        case 1: "Couldn’t reach \(failedSourceNames[0]). Its libraries are missing."
+        case 2: "Couldn’t reach \(failedSourceNames.joined(separator: " and ")). Their libraries are missing."
+        case let count: "Couldn’t reach \(count) servers. Their libraries are missing."
         }
     }
 }

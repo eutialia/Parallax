@@ -49,7 +49,7 @@ struct SearchScenarios {
     @Test("the search screen prompts before a query, holds the skeleton while the first answer is out, says when nothing matched, and names a failure")
     func screenCopy() async throws {
         let (world, search, den) = try await openSearch()
-        #expect(search.screen == .prompt(title: "Find something to watch", message: "Movies, shows, and episodes from your library."))
+        #expect(search.screen == .prompt(title: "Find Something to Watch", message: "Movies, shows, and episodes from your library."))
 
         den.holdResponses(to: .search)
         search.query = "the"
@@ -65,7 +65,7 @@ struct SearchScenarios {
         den.goOffline()
         search.query = "the"
         try await world.settleTyping()
-        try await world.until { search.screen == .failed(title: "Couldn't search your library", message: "Parallax couldn't reach your servers.") }
+        try await world.until { search.screen == .failed(title: "Couldn’t Search Your Library", message: "Parallax couldn’t reach your servers.") }
     }
 
     @Test("refining a query over results on screen shows the refine indicator until the new matches land")
@@ -178,7 +178,7 @@ struct SearchScenarios {
         try await world.settleTyping()
 
         try await world.until { search.isStalled }
-        #expect(search.state == .failed("Parallax couldn't reach your servers."))
+        #expect(search.state == .failed("Parallax couldn’t reach your servers."))
 
         den.comeBackOnline()
         try await world.goOffline()
