@@ -136,7 +136,7 @@ extension PlayerViewModel {
     /// The shared half of the two LIVE beats: a beat that proves the surface is rendering,
     /// playing or not. Releases the held frame, and decides whether the surface may leave
     /// `.loading` — `.playing` always may (frames are moving), a `.paused` beat only when it is
-    /// the reload's first, which is a SESSION question and belongs here rather than smuggled
+    /// the first of a reload over a picture already up, which is a SESSION question and belongs here rather than smuggled
     /// out of a rendering helper's return value.
     ///
     /// Returns whether this was the reload's first live beat.
@@ -149,7 +149,7 @@ extension PlayerViewModel {
         // every reader of the phase, on every beat.
         if activeSession?.awaitsFirstLiveBeat == true { activeSession?.awaitsFirstLiveBeat = false }
         unfreezeVideoSurface()
-        if framesMoving || firstAfterReload, phase != .playing { surface = .playing }
+        if framesMoving || (firstAfterReload && showsPicture), phase != .playing { surface = .playing }
         if firstAfterReload {
             // Closes the trail the session transition opened: which transport the reloaded
             // session came back on, and what the surface did with it. A reload that never

@@ -49,7 +49,7 @@ struct PlayerPresenterScenarios {
         #expect(den.playbackReports.filter { $0.kind == .stopped }.count == 1)
     }
 
-    @Test("a film ready before the player has slid in stays on the loading screen and starts when the slide lands")
+    @Test("a film ready before the player has slid in stays on the loading screen with its first frame hidden, and starts when the slide lands")
     func aFilmReadyMidSlideStartsWhenTheSlideLands() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", minutes: 170)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
@@ -61,9 +61,11 @@ struct PlayerPresenterScenarios {
         #expect(!world.engine.calls.contains("play"))
         #expect(player.phase == .loading)
         #expect(player.showsLoadingScrim)
+        #expect(!player.showsPicture)
         #expect(!world.app.playback.isPresentationSettled)
         world.playerSlidesIn()
         try await world.until { world.engine.calls.contains("play") }
+        #expect(!player.showsPicture)
         #expect(world.app.playback.isPresentationSettled)
         try await world.closesPlayer()
         #expect(!world.app.playback.isPresentationSettled)

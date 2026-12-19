@@ -68,6 +68,7 @@ struct PlayerView: View {
         ) { exitPlayer() }
         #endif
         .animation(.playerCoverFade, value: viewModel?.showsLoadingScrim ?? true)
+        .animation(.playerCoverFade, value: viewModel?.showsPicture ?? false)
         .animation(.playerCoverFade, value: viewModel?.trackSwitchScrim != nil)
         // The chip's wiggle is silent and may be off screen; VoiceOver hears it here.
         .task(id: viewModel.map(ObjectIdentifier.init)) {
@@ -163,10 +164,11 @@ struct PlayerView: View {
     private var playbackSurface: some View {
         ZStack {
             if let vm = viewModel {
-                // Mounted once, with stable identity across .loading→.playing. The loading
-                // scrim (showsLoadingScrim) hides it until the first frame.
+                // Mounted once, with stable identity across .loading→.playing, so the layer is
+                // attached before the first frame. Mounted is not visible: `showsPicture`.
                 if vm.showsVideo {
                     videoHost(vm)
+                        .opacity(vm.showsPicture ? 1 : 0)
                 }
                 // Under the chrome, over the video: visual only (hit testing off),
                 // so loading never blocks the HUD mounted below.
