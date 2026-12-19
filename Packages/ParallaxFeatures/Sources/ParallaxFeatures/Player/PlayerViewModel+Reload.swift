@@ -301,7 +301,7 @@ extension PlayerViewModel {
             try checkStillActive(generation: generation)
             // A reload over a live frame, not a cold start: every scrim and gate reads the
             // difference off the cover.
-            surface = .loading(.reload(intent))
+            surface = .loading(.reload(intent, picture: showsPicture))
             // The outgoing stream's buffer is meaningless for the new transcode —
             // showing it would advertise instant seeks the reload can't honor.
             bufferedTo = nil

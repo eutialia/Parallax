@@ -128,6 +128,18 @@ extension PlayerViewModel {
         if case .failed = phase { false } else { true }
     }
 
+    /// Whether the surface's picture is visible. A cold cover hides it: a stream that is ready
+    /// but held for the slide-in, or that has not reported playing yet, already has its first
+    /// frame on the layer, and the cold scrim is a wash that frame reads through. A reload keeps
+    /// what it began over: the frame of a film that was playing, nothing of one that never did.
+    public var showsPicture: Bool {
+        switch surface {
+        case .idle, .loading(.cold), .failed: false
+        case .loading(.reload(_, let picture)): picture
+        case .playing: true
+        }
+    }
+
     /// Whether the loading scrim covers the video: while the stream opens or reloads, and while a
     /// playing stream stalls.
     public var showsLoadingScrim: Bool {

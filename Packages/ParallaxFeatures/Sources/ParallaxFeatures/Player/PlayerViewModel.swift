@@ -69,7 +69,10 @@ public final class PlayerViewModel {
         /// ms after the drain returned — so it spans the reload's TAIL too. Ending it with the
         /// drain instead is what used to unmount the chip row and fold a live scrub for that
         /// tail, and spent the last stretch of every scrub claiming an audio switch.
-        case reload(PendingReload)
+        ///
+        /// `picture` is whether this item's picture was up when the reload began: one picked
+        /// before the film first played reloads under a picture nobody has seen.
+        case reload(PendingReload, picture: Bool)
     }
 
     /// `didSet` rather than a line at each of the ten `.failed` sites: a failed session
@@ -846,7 +849,7 @@ public final class PlayerViewModel {
     /// rather than a cold start (see `Cover.reload`). Drives the loader caption, the scrim's
     /// flavour and `acceptsPlaybackCommands`.
     var midSessionReload: PendingReload? {
-        guard case .loading(.reload(let intent)) = surface else { return nil }
+        guard case .loading(.reload(let intent, _)) = surface else { return nil }
         return intent
     }
     public var isMidSessionReload: Bool { midSessionReload != nil }

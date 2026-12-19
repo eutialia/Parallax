@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("The player's surface", .timeLimit(.minutes(1)))
 struct PlayerSurfaceScenarios {
-    @Test("an opening film shows its video under the loading scrim, captioned and read as Loading video as before the player exists, with nothing over it; once it plays the scrim goes and the overlays may show")
+    @Test("an opening film mounts its video with the picture hidden under the loading scrim, captioned and read as Loading video as before the player exists, with nothing over it; once it plays the picture shows, the scrim goes and the overlays may show")
     func anOpeningFilm() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", minutes: 170)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
@@ -17,6 +17,7 @@ struct PlayerSurfaceScenarios {
         let player = try await world.openPlayer()
 
         #expect(player.showsVideo)
+        #expect(!player.showsPicture)
         #expect(player.showsLoadingScrim)
         #expect(player.loaderTitle == PlayerViewModel.LoaderCaption.loadingVideo)
         #expect(player.loaderAccessibilityLabel == "Loading video")
@@ -25,6 +26,7 @@ struct PlayerSurfaceScenarios {
         try await world.streamPlays(at: .seconds(600), of: .seconds(10200))
 
         #expect(player.showsVideo)
+        #expect(player.showsPicture)
         #expect(!player.showsLoadingScrim)
         #expect(player.showsPlaybackOverlays)
     }
@@ -41,7 +43,7 @@ struct PlayerSurfaceScenarios {
         #expect(heat.player.showsPlaybackOverlays)
     }
 
-    @Test("an audio switch's scrim is read as Switching audio and the track it switches to, and hides the overlays until the new stream plays")
+    @Test("an audio switch's scrim is read as Switching audio and the track it switches to, keeps the picture under it, and hides the overlays until the new stream plays")
     func anAudioSwitchsScrim() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
             .movie("Ran", in: "Films", minutes: 162)
@@ -59,7 +61,37 @@ struct PlayerSurfaceScenarios {
 
         #expect(player.showsLoadingScrim)
         #expect(player.loaderAccessibilityLabel == "Switching audio, English")
+        #expect(player.showsPicture)
         #expect(!player.showsPlaybackOverlays)
+    }
+
+    @Test("an audio switch picked before the film first plays keeps the picture hidden under its scrim, past a paused frame, until the new stream plays")
+    func anAudioSwitchBeforeTheFirstPlay() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Ran", in: "Films", minutes: 162)
+            .streams("Ran", by: .transcode, audio: [
+                FakeJellyfinServer.AudioTrack(language: "jpn", title: "Japanese"),
+                FakeJellyfinServer.AudioTrack(language: "eng", title: "English"),
+            ])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Ran", on: den)
+        let player = try await world.openPlayer()
+        let english = try #require(player.availableAudioTracks.first { $0.displayName == "English" })
+
+        await player.selectAudioTrack(english)
+
+        #expect(player.loaderAccessibilityLabel == "Switching audio, English")
+        #expect(!player.showsPicture)
+
+        try await world.streamPauses(at: .zero, of: .seconds(162 * 60))
+
+        #expect(player.showsLoadingScrim)
+        #expect(!player.showsPicture)
+
+        try await world.streamPlays(at: .zero, of: .seconds(162 * 60))
+
+        #expect(!player.showsLoadingScrim)
+        #expect(player.showsPicture)
     }
 
     @Test("a burn-in the server declined offers its retry only once the stream it went back to shows a frame, not over the loading scrim")
