@@ -75,7 +75,7 @@ struct FileAudioScenarios {
         #expect(menu.rows.map(\.title) == ["English", french, "Japanese — Commentary"])
         #expect(menu.rows.map(\.detail) == ["Dolby Digital · 5.1", "Not supported · TTA · Mono", "DTS · 5.1"])
         #expect(menu.rows.map(\.isEnabled) == [true, false, true])
-        #expect(menu.footnotes.contains("Some tracks use a format this device can't decode."))
+        #expect(menu.footnotes.contains("Some tracks use a format this device can’t decode."))
 
         world.touchControls(for: player).pick(menu.rows[1])
         try await world.engine.settle()

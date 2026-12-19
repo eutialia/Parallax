@@ -63,10 +63,10 @@ struct DetailLoadScenarios {
         await movie.load()
         await series.load()
 
-        #expect(movie.state == .failed("Couldn't find your server. Check the URL, or make sure it's online."))
-        #expect(movie.failureTitle == "Couldn't load this title")
-        #expect(series.state == .failed("Couldn't find your server. Check the URL, or make sure it's online."))
-        #expect(series.failureTitle == "Couldn't load this series")
+        #expect(movie.state == .failed("Couldn’t find your server. Check the URL, or make sure it’s online."))
+        #expect(movie.failureTitle == "Couldn’t Load This Title")
+        #expect(series.state == .failed("Couldn’t find your server. Check the URL, or make sure it’s online."))
+        #expect(series.failureTitle == "Couldn’t Load This Series")
 
         den.comeBackOnline()
         try await world.comeOnline()

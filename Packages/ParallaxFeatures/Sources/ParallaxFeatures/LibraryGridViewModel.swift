@@ -60,11 +60,11 @@ public final class LibraryGridViewModel {
         case .loading:
             return isLoadingGenres ? .placeholder : .grid(awaitingFirstPage: true)
         case .failed(let message):
-            return .failed(title: "Couldn't load \(title)", message: message)
+            return .failed(title: "Couldn’t Load \(title)", message: message)
         case .loaded:
             if isRefreshing { return .grid(awaitingFirstPage: false) }
             let message = selectedGenre == nil
-                ? "There's nothing in \(title) yet."
+                ? "There’s nothing in \(title) yet."
                 : "Nothing in \(title) matches the current genre."
             return .empty(title: "No Items", message: message)
         }
@@ -85,7 +85,7 @@ public final class LibraryGridViewModel {
 
     /// Showing the blocking full-screen failure with no items — the state an offline→online
     /// recovery should re-`load()`. The refresh-error *banner* (`refreshErrorMessage`, stale
-    /// items still visible) is deliberately excluded: it keeps its manual "Try again".
+    /// items still visible) is deliberately excluded: it keeps its manual "Try Again".
     public var isStalled: Bool { if case .failed = state, items.isEmpty { true } else { false } }
 
     /// The grid's order and filter. Read-only from outside; changing either goes through

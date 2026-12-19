@@ -118,7 +118,7 @@ struct PlayerSurfaceScenarios {
 
         try await world.streamPlays(at: .seconds(600), of: .seconds(162 * 60))
 
-        #expect(player.trackSwitchScrim?.retry == "Try again")
+        #expect(player.trackSwitchScrim?.retry == "Try Again")
     }
 
     @Test("a stopped film takes down its video and the loading scrim, and its scrim is announced with why")
@@ -132,7 +132,7 @@ struct PlayerSurfaceScenarios {
         #expect(!player.showsVideo)
         #expect(!player.showsLoadingScrim)
         #expect(!player.showsPlaybackOverlays)
-        #expect(player.stoppedScrim?.announcement == "Playback stopped. Couldn't find that item.")
+        #expect(player.stoppedScrim?.announcement == "Playback Stopped. Couldn’t find that item.")
     }
 
     @Test("the scrub bar reads the time at its head, the time left, and the chapter the head is in, and rolls its digits by those seconds; at the end the time left reads the whole length")

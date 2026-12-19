@@ -66,10 +66,11 @@ public final class FileBrowseViewModel {
     public enum Setup: Equatable {
         case opening
         case open
-        /// `isCredentialLoss`: the saved password's Keychain slot is gone. Terminal — no automatic
-        /// retry helps, the user has to supply the password — and the one setup failure that offers
-        /// password recovery. Anything else (a transient Keychain read error) stays recoverable.
-        case failed(message: String, isCredentialLoss: Bool)
+        /// A setup failure a retry can repair, such as a transient Keychain read error.
+        case failed(message: String)
+        /// The saved password's Keychain slot is gone. Terminal — no automatic retry helps, the
+        /// user has to supply the password — and the one setup failure that offers password recovery.
+        case credentialLost
     }
 
     public let path: FileBrowsePath
@@ -133,7 +134,8 @@ public final class FileBrowseViewModel {
     public var isStalled: Bool {
         switch setup {
         case .opening: false
-        case .failed(_, let isCredentialLoss): !isCredentialLoss
+        case .failed: true
+        case .credentialLost: false
         case .open: listing.failure != nil && folders.isEmpty && media.isEmpty
         }
     }
@@ -299,8 +301,7 @@ public final class FileBrowseViewModel {
         } catch {
             guard !Task.isCancelled else { return abandon() }
             let appError = error as? AppError ?? .unexpected("File share open", underlying: AnySendableError(error))
-            let isCredentialLoss = if case .auth(.credentialUnavailable) = appError { true } else { false }
-            setup = .failed(message: appError.userMessage, isCredentialLoss: isCredentialLoss)
+            setup = if case .auth(.credentialUnavailable) = appError { .credentialLost } else { .failed(message: appError.userMessage) }
         }
     }
 

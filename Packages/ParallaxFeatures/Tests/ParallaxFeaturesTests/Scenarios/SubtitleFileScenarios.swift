@@ -169,7 +169,7 @@ struct SubtitleFileScenarios {
         try await world.until { player.selectedSubtitleTrack == stored }
         try await world.until { await Self.draws(player, at: 2) }
         await world.closePlayer()
-        #expect(await Self.everything(heard) == ["Subtitle isn't ready yet. Try again shortly."])
+        #expect(await Self.everything(heard) == ["Subtitle isn’t ready yet. Try again shortly."])
     }
 
     @Test("picking subtitles that reach the screen, and turning them off, gives VoiceOver nothing to announce")

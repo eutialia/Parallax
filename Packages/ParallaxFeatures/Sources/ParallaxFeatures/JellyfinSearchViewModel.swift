@@ -56,11 +56,11 @@ public final class JellyfinSearchViewModel {
 
     public var screen: Screen {
         switch state {
-        case .idle: .prompt(title: "Find something to watch", message: "Movies, shows, and episodes from your library.")
+        case .idle: .prompt(title: "Find Something to Watch", message: "Movies, shows, and episodes from your library.")
         case .loading: .loading
         case .loaded(let results) where results.isEmpty: .noResults
         case .loaded(let results): .results(results)
-        case .failed(let message): .failed(title: "Couldn't search your library", message: message)
+        case .failed(let message): .failed(title: "Couldn’t Search Your Library", message: message)
         }
     }
 
@@ -233,7 +233,7 @@ public final class JellyfinSearchViewModel {
         guard generation == queryGeneration else { return }
         let answered = perSource.compactMap { $0 }
         guard !answered.isEmpty else {
-            state = providers.isEmpty ? .loaded(.empty) : .failed("Parallax couldn't reach your servers.")
+            state = providers.isEmpty ? .loaded(.empty) : .failed("Parallax couldn’t reach your servers.")
             return
         }
         state = .loaded(AggregatedSearchResults.interleaving(answered))

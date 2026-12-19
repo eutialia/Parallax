@@ -61,7 +61,7 @@ public final class HomeViewModel {
 
     /// What Home says when it has nothing to show: no hero, nothing in progress, nothing up next.
     public var emptyState: (title: String, message: String)? {
-        hasContent ? nil : ("Nothing here yet", "Play something from your library and it will appear here.")
+        hasContent ? nil : ("Nothing Here Yet", "Play something from your library and it will appear here.")
     }
 
     public private(set) var continueWatching: [SourcedItem] = []
@@ -104,7 +104,7 @@ public final class HomeViewModel {
     /// instead of dropping back to a skeleton.
     public var isRefreshing: Bool { if case .refreshing = activity { true } else { false } }
     public private(set) var favoriteErrorMessage: String?
-    public static let favoriteErrorTitle = "Couldn't update favorite"
+    public static let favoriteErrorTitle = "Couldn’t Update Favorite"
 
     /// Drives the favorite-failure alert. The view binds `$vm.isShowingFavoriteError`;
     /// dismissing it (set to false) clears the message — no inline `Binding(get:set:)` in the view.
@@ -197,7 +197,7 @@ public final class HomeViewModel {
     /// looks at while that happens.
     ///
     /// Only commits when the cache actually holds something: an all-empty snapshot would reveal
-    /// the "Nothing here yet" empty state (nothing focusable on tvOS) over a feed that is about to
+    /// the "Nothing Here Yet" empty state (nothing focusable on tvOS) over a feed that is about to
     /// arrive, and `load()` reads "content is on screen" to decide whether it may fall back to the
     /// skeleton — so a contentless hydrate must not claim to be one.
     ///
@@ -277,7 +277,7 @@ public final class HomeViewModel {
             // shelves stay up and only `failedSourceIDs` records the damage (offline recovery
             // then repairs them per server).
             failedSourceIDs = Set(feeds.map(\.source.sourceID))
-            state = feeds.isEmpty || showsContent ? .loaded : .failed("Parallax couldn't reach your servers.")
+            state = feeds.isEmpty || showsContent ? .loaded : .failed("Parallax couldn’t reach your servers.")
             hasLoadedFromNetwork = true
             return
         }

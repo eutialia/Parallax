@@ -40,7 +40,7 @@ struct FileServerSettingsScenarios {
         await settings.loadShares()
 
         #expect(settings.connection == .failed)
-        #expect(settings.connection.text == "Can't connect")
+        #expect(settings.connection.text == "Can’t connect")
         #expect(settings.focusTarget == .retry)
     }
 

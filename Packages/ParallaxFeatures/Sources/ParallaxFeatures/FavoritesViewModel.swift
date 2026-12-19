@@ -40,7 +40,7 @@ public final class FavoritesViewModel {
         /// The section's header: the server's name and how many favorites it holds.
         public var heading: SectionHeading { SectionHeading(title: title, count: count, noun: "item") }
         /// Shown in place of the section's grid when its server couldn't be reached.
-        public var failureMessage: String? { grid.isStalled ? "Couldn't reach \(title)." : nil }
+        public var failureMessage: String? { grid.isStalled ? "Couldn’t reach \(title)." : nil }
     }
 
     /// What the Favorites screen shows.
@@ -56,7 +56,7 @@ public final class FavoritesViewModel {
     /// a server that answered with nothing must not leave a blank wall while another still answers.
     public var screen: Screen {
         if !sections.isEmpty, sections.allSatisfy(\.grid.isStalled) {
-            return .failed(title: "Couldn't load Favorites", message: "Parallax couldn't reach your servers.")
+            return .failed(title: "Couldn’t Load Favorites", message: "Parallax couldn’t reach your servers.")
         }
         if !visibleSections.isEmpty { return .wall }
         guard !sections.isEmpty, sections.allSatisfy({ $0.grid.state == .loaded }) else { return .placeholder }

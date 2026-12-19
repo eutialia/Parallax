@@ -34,7 +34,7 @@ public final class FileServerSettingsModel {
         public var text: String {
             switch self {
             case .connecting: "Connecting…"
-            case .failed: "Can't connect"
+            case .failed: "Can’t connect"
             case .connected: "Connected"
             }
         }
@@ -161,7 +161,7 @@ public final class FileServerSettingsModel {
                 message = failure.userMessage
                 offersPasswordRecovery = false
             default:
-                message = "Couldn't load shares from \(host)."
+                message = "Couldn’t load shares from \(host)."
                 offersPasswordRecovery = false
             }
             guard generation == loadGeneration else { return }

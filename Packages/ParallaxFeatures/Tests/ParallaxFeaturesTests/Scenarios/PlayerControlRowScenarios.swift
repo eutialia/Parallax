@@ -174,7 +174,7 @@ struct PlayerControlRowScenarios {
         #expect(menu.rows.map(\.isEnabled) == [true, true, false])
         #expect(menu.rows.map(\.isSelected) == [false, true, false])
         #expect(menu.rows.map(\.badges) == [[], [], []])
-        #expect(menu.footnotes == ["Some tracks use a format this device can't decode."])
+        #expect(menu.footnotes == ["Some tracks use a format this device can’t decode."])
         #expect(menu.leadingRowID == .track(Self.french.id))
         #expect(menu.focusRowID == .track(Self.french.id))
     }

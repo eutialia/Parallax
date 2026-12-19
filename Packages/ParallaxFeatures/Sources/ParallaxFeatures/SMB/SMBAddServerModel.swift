@@ -148,7 +148,7 @@ public final class SMBAddServerModel {
                 // focus engine on a screen whose only control is the disabled Add button — no
                 // focusable element, dead remote. Surface it as an inline error instead.
                 guard !shares.isEmpty else {
-                    connectionError = "\(trimHost) has no shares to add. Check the server's shared folders."
+                    connectionError = "\(trimHost) has no shares to add. Check the server’s shared folders."
                     finishConnecting()
                     return
                 }
@@ -165,7 +165,7 @@ public final class SMBAddServerModel {
                 stage = "threw"
                 guard !Task.isCancelled else { return }
                 // Never expose the password in the error message.
-                connectionError = "Couldn't connect to \(trimHost). Check the host and credentials."
+                connectionError = "Couldn’t connect to \(trimHost). Check the host and credentials."
             }
             finishConnecting()
         }
@@ -208,7 +208,7 @@ public final class SMBAddServerModel {
                 password: password
             )
         } catch {
-            saveError = "Couldn't save the shares. Try again."
+            saveError = "Couldn’t save the shares. Try again."
             isSaving = false
             return false
         }

@@ -41,8 +41,8 @@ struct FileBrowseScreenScenarios {
             Issue.record("the share opened: \(root.screen)")
             return
         }
-        #expect(notice.title == "Can't Open Share")
-        #expect(notice.message == "The saved password couldn't be read. Enter it again in this server's settings to reconnect.")
+        #expect(notice.title == "Can’t Open Share")
+        #expect(notice.message == "The saved password couldn’t be read. Enter it again to reconnect.")
         #expect(notice.passwordRecovery == "Enter Password…")
     }
 
@@ -80,8 +80,8 @@ struct FileBrowseScreenScenarios {
 
     @Test("a folder that won't list, or a root whose failure explains itself, says it couldn't open and why",
           arguments: [
-              ("Movies", FileShareError.notFound, "Couldn't open Movies", "Couldn't find that item."),
-              ("", .cannotSeek, "Couldn't open Media", "This server can't send part of a file, so its videos can't play."),
+              ("Movies", FileShareError.notFound, "Couldn’t Open Movies", "Couldn’t find that item."),
+              ("", .cannotSeek, "Couldn’t Open Media", "This server can’t send part of a file, so its videos can’t play."),
           ])
     func folderFailed(path: String, failure: FileShareError, title: String, message: String) async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])

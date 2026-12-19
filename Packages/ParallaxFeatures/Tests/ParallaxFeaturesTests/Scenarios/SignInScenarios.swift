@@ -22,11 +22,11 @@ struct SignInScenarios {
     /// Each way of not reaching a server says what to check: the connection, the server's
     /// responsiveness, or the address. Any other transport failure reads as a plain retry.
     @Test("signing in to a server that can't be reached says what to check, and stays on login", arguments: [
-        (URLError.Code.notConnectedToInternet, "Couldn't reach your server. Check your connection."),
-        (.networkConnectionLost, "Couldn't reach your server. Check your connection."),
+        (URLError.Code.notConnectedToInternet, "Couldn’t reach your server. Check your connection."),
+        (.networkConnectionLost, "Couldn’t reach your server. Check your connection."),
         (.timedOut, "Your server took too long to respond. Try again."),
-        (.cannotFindHost, "Couldn't find your server. Check the URL, or make sure it's online."),
-        (.cannotConnectToHost, "Couldn't find your server. Check the URL, or make sure it's online."),
+        (.cannotFindHost, "Couldn’t find your server. Check the URL, or make sure it’s online."),
+        (.cannotConnectToHost, "Couldn’t find your server. Check the URL, or make sure it’s online."),
         (.secureConnectionFailed, "The connection failed. Try again."),
     ])
     func unreachableServerSaysWhatToCheck(failure: URLError.Code, message: String) async throws {

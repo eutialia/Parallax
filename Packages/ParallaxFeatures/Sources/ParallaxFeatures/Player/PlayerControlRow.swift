@@ -128,7 +128,7 @@ nonisolated extension PlayerMenu {
             targets.contains("AAC") ? "Lossless and surround tracks are transcoded to AAC on this device." : nil,
             targets.contains("FLAC") ? "Some tracks are converted to FLAC on this device." : nil,
             tracks.contains(where: \.isUnsupported)
-                ? "Some tracks use a format this device can't decode." : nil,
+                ? "Some tracks use a format this device can’t decode." : nil,
         ]
         return PlayerMenu(kind: .audio, rows: rows, footnotes: footnotes.compactMap(\.self))
     }

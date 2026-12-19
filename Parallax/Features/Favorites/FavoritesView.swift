@@ -192,7 +192,7 @@ private struct SectionFailureRow: View {
                 .foregroundStyle(Color.secondaryLabel)
                 .lineLimit(2)
             Spacer(minLength: Space.s8)
-            Button("Try again", action: onRetry)
+            Button("Try Again", action: onRetry)
                 .font(.noticeAction)
         }
         .padding(.vertical, Space.s8)

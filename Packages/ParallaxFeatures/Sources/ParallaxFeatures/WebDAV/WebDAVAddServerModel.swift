@@ -155,7 +155,7 @@ public final class WebDAVAddServerModel {
                     address: connected.address, username: connected.username, folders: selectedFolders.sorted())),
                 password: password)
         } catch {
-            saveError = "Couldn't save the folders. Try again."
+            saveError = "Couldn’t save the folders. Try again."
             isSaving = false
             return false
         }
@@ -167,12 +167,12 @@ public final class WebDAVAddServerModel {
     static func message(for error: Error, host: String) -> String {
         switch FileSource.mapShareListError(error, host: host) {
         case .auth: "\(host) rejected that user name or password."
-        case .source(.notWebDAV): "\(host) isn't a WebDAV server. Check the address."
-        case .source(.unsupportedSignIn(let scheme)): "\(host) asks for \(scheme) sign-in, which Parallax doesn't support."
-        case .source(.untrustedCertificate): "\(host)'s certificate isn't trusted by this device."
-        case .source(.notFound): "There's no folder at that address on \(host). Check the address."
+        case .source(.notWebDAV): "\(host) isn’t a WebDAV server. Check the address."
+        case .source(.unsupportedSignIn(let scheme)): "\(host) asks for \(scheme) sign-in, which Parallax doesn’t support."
+        case .source(.untrustedCertificate): "\(host)’s certificate isn’t trusted by this device."
+        case .source(.notFound): "There’s no folder at that address on \(host). Check the address."
         case .source(.permissionDenied): "\(host) accepted the sign-in but denied access for this account."
-        default: "Couldn't connect to \(host). Check the address."
+        default: "Couldn’t connect to \(host). Check the address."
         }
     }
 

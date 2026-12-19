@@ -177,8 +177,8 @@ struct HomeScenarios {
         await home.toggleFavorite(for: heat.entry.presentation.id, source: heat.source.sourceID)
 
         #expect(home.isShowingFavoriteError)
-        #expect(HomeViewModel.favoriteErrorTitle == "Couldn't update favorite")
-        #expect(home.favoriteErrorMessage == "Couldn't find your server. Check the URL, or make sure it's online.")
+        #expect(HomeViewModel.favoriteErrorTitle == "Couldn’t Update Favorite")
+        #expect(home.favoriteErrorMessage == "Couldn’t find your server. Check the URL, or make sure it’s online.")
         #expect(heatIsFavorite() == false)
 
         home.isShowingFavoriteError = false
@@ -239,7 +239,7 @@ struct HomeScenarios {
         try await world.openHome()
 
         let empty = try #require(world.app.home?.emptyState)
-        #expect(empty.title == "Nothing here yet")
+        #expect(empty.title == "Nothing Here Yet")
         #expect(empty.message == "Play something from your library and it will appear here.")
         #expect(world.app.home?.showsHero == false)
     }
@@ -368,8 +368,8 @@ struct HomeScenarios {
 
         try await world.openHome()
 
-        #expect(world.app.homeScreen == .failed(message: "Parallax couldn't reach your servers."))
-        #expect(HomeScreen.failureTitle == "Couldn't load Home")
+        #expect(world.app.homeScreen == .failed(message: "Parallax couldn’t reach your servers."))
+        #expect(HomeScreen.failureTitle == "Couldn’t Load Home")
     }
 
     @Test("with only an SMB server, Home says its feed comes from a Jellyfin server and points to the Library")

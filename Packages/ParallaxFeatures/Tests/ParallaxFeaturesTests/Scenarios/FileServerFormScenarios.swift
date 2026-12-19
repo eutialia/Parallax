@@ -157,7 +157,7 @@ struct FileServerFormScenarios {
         world.keychainRefusesSaves()
 
         #expect(await !add.save())
-        #expect(add.saveError == "Couldn't save the shares. Try again.")
+        #expect(add.saveError == "Couldn’t save the shares. Try again.")
         #expect(!add.isSaving)
         #expect(add.canSave)
         #expect(await world.smbLibraries() == [])
@@ -186,7 +186,7 @@ struct FileServerFormScenarios {
         world.keychainRefusesSaves()
 
         #expect(await !add.save())
-        #expect(add.saveError == "Couldn't save the folders. Try again.")
+        #expect(add.saveError == "Couldn’t save the folders. Try again.")
         #expect(!add.isSaving)
         #expect(add.canSave)
         #expect(await world.app.services.serverStore.servers.isEmpty)

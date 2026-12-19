@@ -148,7 +148,7 @@ public final class SeriesDetailViewModel {
             async let resumeTask = repo.resumeEpisode(forSeries: itemID)
             let (detail, seasons) = try await (detailTask, seasonsTask)
             guard case .series(let sd) = detail else {
-                state = .failed("Your server returned something that isn't a series.")
+                state = .failed("Your server returned something that isn’t a series.")
                 return
             }
             state = .loaded(sd, seasons)
@@ -269,7 +269,7 @@ public final class SeriesDetailViewModel {
         return nil
     }
 
-    public let failureTitle = "Couldn't load this series"
+    public let failureTitle = "Couldn’t Load This Series"
 
     /// The hero's fact line, or nil when the series has none to show.
     public var heroMetadata: DetailMetadata? {

@@ -41,7 +41,7 @@ struct SettingsListScenarios {
         #expect(signedOut.subtitle == "Jellyfin · \(attic.url.host()!) · Signed out")
         #expect(signedOut.shortSubtitle == "Jellyfin · Signed out")
         #expect(signedOut.signInAddress == attic.url.absoluteString)
-        #expect(signedOut.promptTitle == "Signed out of Attic")
+        #expect(signedOut.promptTitle == "Signed Out of Attic")
         #expect(signedOut.promptMessage == "Parallax is signed out of \(attic.url.host()!). Sign in again to restore this server, or remove it.")
         #expect(settings.fileServerRows.map(\.title) == ["nas.local", "dav.example/films"])
         #expect(settings.fileServerRows.map(\.subtitle) == ["SMB · 1 share", "WebDAV · 2 folders"])

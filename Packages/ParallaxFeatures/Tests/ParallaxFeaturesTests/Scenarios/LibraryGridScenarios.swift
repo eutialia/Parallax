@@ -15,7 +15,7 @@ struct LibraryGridScenarios {
 
         await grid.load()
 
-        #expect(grid.phase == .empty(title: "No Items", message: "There's nothing in Films yet."))
+        #expect(grid.phase == .empty(title: "No Items", message: "There’s nothing in Films yet."))
     }
 
     @Test("each tile in a library is its own poster, the title left to VoiceOver, and one with no poster writes its title on the tile")
@@ -144,7 +144,7 @@ struct LibraryGridScenarios {
         try await world.goOffline()
 
         await grid.load()
-        #expect(grid.phase == .failed(title: "Couldn't load Films", message: "Couldn't find your server. Check the URL, or make sure it's online."))
+        #expect(grid.phase == .failed(title: "Couldn’t Load Films", message: "Couldn’t find your server. Check the URL, or make sure it’s online."))
         #expect(!grid.showsControls)
 
         den.comeBackOnline()

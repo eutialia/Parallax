@@ -40,13 +40,17 @@ extension FileBrowseViewModel {
 
     public var screen: FileBrowseScreen {
         let server = path.ref.data
+        let cantOpenTitle = "Can’t Open \(server.shareNoun.capitalized)"
         switch setup {
         case .opening:
             return .loading
-        case .failed(let message, let isCredentialLoss):
+        case .failed(let message):
+            return .cantOpen(FileBrowseNotice(title: cantOpenTitle, message: message))
+        case .credentialLost:
             return .cantOpen(FileBrowseNotice(
-                title: "Can't Open \(server.shareNoun.capitalized)", message: message,
-                passwordRecovery: isCredentialLoss ? Self.enterPassword : nil
+                title: cantOpenTitle,
+                message: "The saved password couldn’t be read. Enter it again to reconnect.",
+                passwordRecovery: Self.enterPassword
             ))
         case .open:
             break
@@ -69,7 +73,7 @@ extension FileBrowseViewModel {
                 message: "The \(path.share) \(server.shareNoun) isn’t available on \(server.host). It may be offline, renamed, or no longer shared. If it’s gone for good, remove it from this server in Settings."
             ))
         case .failed(let failure):
-            return .folderFailed(FileBrowseNotice(title: "Couldn't open \(title)", message: failure.message))
+            return .folderFailed(FileBrowseNotice(title: "Couldn’t Open \(title)", message: failure.message))
         case .idle, .revalidating, .listed:
             return .empty(FileBrowseNotice(title: "Nothing Here", message: "This folder has no subfolders or playable media."))
         }
