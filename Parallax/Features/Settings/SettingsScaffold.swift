@@ -138,7 +138,7 @@ struct SettingsFormError: View {
 
     var body: some View {
         Text(message)
-            .font(.footnote)
+            .font(.formError)
             .foregroundStyle(Color.destructive)
             .frame(maxWidth: .infinity, alignment: .leading)
             #if !os(tvOS)
@@ -170,6 +170,7 @@ private struct TVRowPlatter: View {
 
     var body: some View {
         Capsule().fill(isFocused ? Color.white : Color.fill)
+            .animation(.tvFocusChrome(isFocused), value: isFocused)
     }
 }
 #endif

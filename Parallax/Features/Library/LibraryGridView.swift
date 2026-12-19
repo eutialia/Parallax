@@ -3,15 +3,12 @@ import ParallaxJellyfin
 import ParallaxCore
 import ParallaxFeatures
 
-/// `LibraryGridView.body`'s branch discriminator — see `crossfadeStateSwap`. Covers both the
-/// pre-view-model placeholder and `gridContent`'s own initial-load placeholder under one
-/// `.skeleton` case (they render identically), so the crossfade fires once, at the outer swap
-/// point, rather than needing a second wrap inside `gridContent`.
+/// `LibraryGridView.body`'s branch discriminator — see `crossfadeStateSwap`. The skeleton and the
+/// grid are one `.wall`: they share a scroll view, and swap inside it.
 private enum LibraryContentPhase: Hashable {
-    case skeleton
+    case wall
     case failed
     case empty
-    case loaded
 }
 
 /// One server collection's poster grid. Always SINGLE-server: the sidebar tab and the Library-list
@@ -37,26 +34,32 @@ struct LibraryGridView: View {
 
     var body: some View {
         Group {
-            if let vm = viewModel {
-                gridContent(vm: vm)
-            } else {
-                LibraryGridLoadingPlaceholder(columns: columns)
+            switch viewModel?.phase {
+            case .failed(let title, let message):
+                StatusStateView.failure(title, message: message)
+            case .empty(let title, let message):
+                VStack(spacing: 0) {
+                    if idiom == .tv, let vm = viewModel, vm.showsControls {
+                        headerControls(vm: vm)
+                    }
+                    StatusStateView(title: title, systemImage: "rectangle.stack", message: message)
+                }
+            case nil, .placeholder, .grid:
+                wall
             }
         }
-        // iOS-only crossfade of the whole skeleton→loaded/failed/empty swap; see
+        // iOS-only crossfade of the wall→failed/empty swap; see
         // `crossfadeStateSwap`. Applied here, INSIDE the chrome modifiers below (navigationTitle,
         // toolbar, `.task`, …) so those stay on a stable outer node — a phase flip must not
         // re-fire `loadViewModel()`'s `.task` or tear down navigation/toolbar state. tvOS hard-cuts
         // as before.
         .crossfadeStateSwap(contentPhase)
         // The grid owns its own title (the library name) so both iOS entry points — iPhone's
-        // Library-list drill-down and iPad's direct sidebar tab — show it identically. Inline so
-        // the name shares the bar row with the sort/filter button instead of a large-title row.
+        // Library-list drill-down and iPad's direct sidebar tab — show it.
         // tvOS deliberately omits it: the collapsed sidebar's top-left already carries the library
         // name (from the selected tab's label), so an in-content title would just duplicate it.
         #if !os(tvOS)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .mediaWallTitle(title, filter: viewModel?.genreMenu.selected, idiom: idiom)
         // iPhone + iPad carry ONE combined Sort menu in the nav bar's trailing edge — direction
         // tiles on top, sort fields below, genre folded in as a submenu. Unconditional (not
         // gated on the view model): a toolbar item inserted mid-push doesn't render until the
@@ -70,16 +73,18 @@ struct LibraryGridView: View {
         .task { await loadViewModel() }
     }
 
-    /// `crossfadeStateSwap`'s discriminator for `body`'s Group. `.loaded` covers BOTH the real
-    /// grid and the "load more" strip beneath it — a background page fetch doesn't move this, so
-    /// it can't compound with the grid's own `staleWhileRevalidate` dim on a sort/filter refetch.
     private var contentPhase: LibraryContentPhase {
         switch viewModel?.phase {
-        case nil, .placeholder: .skeleton
+        case nil, .placeholder, .grid: .wall
         case .failed: .failed
         case .empty: .empty
-        case .grid: .loaded
         }
+    }
+
+    /// A background page fetch doesn't move this, so the swap can't compound with the grid's own
+    /// `staleWhileRevalidate` dim on a sort or filter refetch.
+    private var showsSkeleton: Bool {
+        if case .grid = viewModel?.phase { false } else { true }
     }
 
     /// One-shot view-model construction for the `.task`: build the repo-backed model and
@@ -92,49 +97,44 @@ struct LibraryGridView: View {
         await vm.load()
     }
 
-    @ViewBuilder
-    private func gridContent(vm: LibraryGridViewModel) -> some View {
-        switch vm.phase {
-        case .placeholder:
-            LibraryGridLoadingPlaceholder(columns: columns)
-        case .failed(let title, let message):
-            StatusStateView.failure(title, message: message)
-        case .empty(let title, let message):
-            VStack(spacing: 0) {
-                if idiom == .tv, vm.showsControls {
-                    headerControls(vm: vm)
-                }
-                StatusStateView(title: title, systemImage: "rectangle.stack", message: message)
-            }
-        case .grid(let awaitingFirstPage):
-            ScrollView {
-                VStack(spacing: 0) {
-                    // tvOS: Genre + Sort scroll WITH the grid (in-content), side by side (Genre ⇄
-                    // Sort is left/right, header ⇄ grid is up/down). They live inside the focusable
-                    // scroll so the focus engine can climb back up to them after scrolling down — a
-                    // pinned header sits outside that scroll and can't be refocused via the remote.
-                    // iPhone/iPad carry the controls in the nav bar instead (see `body`'s toolbar).
-                    if idiom == .tv, vm.showsControls {
-                        headerControls(vm: vm)
-                        if let message = vm.refreshErrorMessage {
-                            refreshErrorBanner(message: message, vm: vm)
+    /// One scroll view for the skeleton and the grid. The bar's large title follows the scroll
+    /// view under it, and blinked when the arrival replaced that scroll view.
+    private var wall: some View {
+        ScrollView {
+            Group {
+                if let vm = viewModel, case .grid(let awaitingFirstPage) = vm.phase {
+                    VStack(spacing: 0) {
+                        // tvOS: Genre + Sort scroll WITH the grid (in-content), side by side (Genre ⇄
+                        // Sort is left/right, header ⇄ grid is up/down). They live inside the focusable
+                        // scroll so the focus engine can climb back up to them after scrolling down — a
+                        // pinned header sits outside that scroll and can't be refocused via the remote.
+                        // iPhone/iPad carry the controls in the nav bar instead (see `body`'s toolbar).
+                        if idiom == .tv, vm.showsControls {
+                            headerControls(vm: vm)
+                            if let message = vm.refreshErrorMessage {
+                                refreshErrorBanner(message: message, vm: vm)
+                            }
                         }
+                        gridScrollContent(vm: vm, awaitingFirstPage: awaitingFirstPage)
                     }
-                    gridScrollContent(vm: vm, awaitingFirstPage: awaitingFirstPage)
+                } else {
+                    LibraryGridLoadingPlaceholder(columns: columns)
                 }
             }
-            // tvOS hosts this grid only as a sidebar tab ROOT, so it always takes the root-chrome
-            // bypass — the wall rests at title-safe like every other wall instead of 60pt lower
-            // under the collapsed-pill band. See `mediaWallContentMargins`.
-            .mediaWallContentMargins(tvRootChromeBypass: true)
-            // iPhone/iPad: pin the refresh-error banner as a top BAR — `safeAreaBar` gives it the
-            // system's bar treatment in the scroll-edge region (the old `safeAreaInset` +
-            // opaque `Color.background` was exactly the "extra background behind the bar" the
-            // new design warns against). tvOS folds the banner into the scroll content above.
-            .safeAreaBar(edge: .top, spacing: 0) {
-                if idiom != .tv, let message = vm.refreshErrorMessage {
-                    refreshErrorBanner(message: message, vm: vm)
-                }
+            .crossfadeStateSwap(showsSkeleton)
+        }
+        .scrollDisabled(showsSkeleton)
+        // tvOS hosts this grid only as a sidebar tab ROOT, so it always takes the root-chrome
+        // bypass — the wall rests at title-safe like every other wall instead of 60pt lower
+        // under the collapsed-pill band. See `mediaWallContentMargins`.
+        .mediaWallContentMargins(tvRootChromeBypass: true)
+        // iPhone/iPad: pin the refresh-error banner as a top BAR — `safeAreaBar` gives it the
+        // system's bar treatment in the scroll-edge region (the old `safeAreaInset` +
+        // opaque `Color.background` was exactly the "extra background behind the bar" the
+        // new design warns against). tvOS folds the banner into the scroll content above.
+        .safeAreaBar(edge: .top, spacing: 0) {
+            if idiom != .tv, let vm = viewModel, let message = vm.refreshErrorMessage {
+                refreshErrorBanner(message: message, vm: vm)
             }
         }
     }
@@ -142,12 +142,12 @@ struct LibraryGridView: View {
     private func refreshErrorBanner(message: String, vm: LibraryGridViewModel) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             Label(message, systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
+                .font(.notice)
                 .foregroundStyle(Color.secondaryLabel)
                 .lineLimit(2)
             Spacer(minLength: Space.s8)
             Button("Try again") { Task { await vm.retryRefresh() } }
-                .font(.subheadline.weight(.semibold))
+                .font(.noticeAction)
         }
         .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
         .padding(.vertical, Space.s8)
@@ -231,10 +231,9 @@ struct LibraryGridView: View {
 
 }
 
-/// Full-screen first-load placeholder: genre-pill row above a poster-grid skeleton,
-/// laid out to match the loaded grid so content doesn't shift in when it arrives. A
-/// standalone view (not a `@ViewBuilder` on the grid) so it owns its own body
-/// invalidation and renders identically from both the pre-VM and initial-load branches.
+/// First-load placeholder, drawn inside the wall's scroll view: genre-pill row above a
+/// poster-grid skeleton, laid out to match the loaded grid so content doesn't shift in when it
+/// arrives.
 private struct LibraryGridLoadingPlaceholder: View {
     /// Column count comes from `LibraryGridView` so the placeholder lays out the exact poster grid
     /// the loaded content will — no shift when the real grid swaps in.
@@ -243,25 +242,18 @@ private struct LibraryGridLoadingPlaceholder: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                // The loaded tvOS header itself, redacted — its chips render as flat capsules over
-                // the hidden real Menus, so the row's geometry is the shipping control's and the
-                // swap is shift-free. iPhone/iPad carry those controls in the nav bar, not the
-                // content, so they skip the row entirely. Horizontal inset comes from
-                // `contentMargins`, like the header itself.
-                if idiom == .tv {
-                    LibraryHeaderControlsSkeleton()
-                }
-                AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
+        VStack(spacing: 0) {
+            // The loaded tvOS header itself, redacted — its chips render as flat capsules over
+            // the hidden real Menus, so the row's geometry is the shipping control's and the
+            // swap is shift-free. iPhone/iPad carry those controls in the nav bar, not the
+            // content, so they skip the row entirely.
+            if idiom == .tv {
+                LibraryHeaderControlsSkeleton()
             }
-            // ONE shimmer clock for the whole placeholder, so the tvOS chip row sweeps with the
-            // tiles instead of standing still beside them (hence the un-shimmered grid).
-            .skeletonShimmer()
+            AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
         }
-        .scrollDisabled(true)
-        // The IDENTICAL margins + root-chrome bypass as the loaded grid (`gridContent`), so the
-        // first poster row lands at the same y when the skeleton swaps out — no jump on tvOS load.
-        .mediaWallContentMargins(tvRootChromeBypass: true)
+        // ONE shimmer clock for the whole placeholder, so the tvOS chip row sweeps with the
+        // tiles instead of standing still beside them (hence the un-shimmered grid).
+        .skeletonShimmer()
     }
 }

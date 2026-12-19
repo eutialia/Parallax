@@ -35,11 +35,16 @@ struct PlayerLoadingScrim: View {
             FoldClearingCenter(footprint: metrics.transportFootprint) {
                 content
                     .opacity(entered ? 1 : 0)
-                    .offset(y: entered ? 0 : PlayerScrimStyle.riseOffset)
+                    // Over a live frame the ring takes the centre button's place, so it fades
+                    // where it stands on the button's own curve; only a cold start rises.
+                    .offset(y: entered || mode == .liveFrame ? 0 : PlayerScrimStyle.riseOffset)
             }
         }
         .onAppear {
-            withAnimation(reduceMotion ? nil : PlayerScrimStyle.rise) { entered = true }
+            let rise: Animation? = if reduceMotion { nil } else if mode == .liveFrame { .playerStateCrossfade } else { PlayerScrimStyle.rise }
+            withAnimation(rise) {
+                entered = true
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -86,7 +91,7 @@ struct PlayerLoadingScrim: View {
         VStack(spacing: metrics.scrimCaptionLineGap) {
             ShimmerLabel(text: label, size: metrics.scrimLabelSize, animated: animated)
             Text(sublabel ?? " ")
-                .font(.system(size: metrics.scrimSubSize, weight: .medium))
+                .font(.player(metrics.scrimSubSize, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.62))
                 .opacity(sublabel == nil ? 0 : 1)
@@ -110,7 +115,7 @@ private struct ShimmerLabel: View {
 
     var body: some View {
         let base = Text(text)
-            .font(.system(size: size, weight: .semibold))
+            .font(.player(size, weight: .semibold))
             .foregroundStyle(.white)
         if reduceMotion || !animated {
             base

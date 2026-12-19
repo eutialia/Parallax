@@ -9,10 +9,12 @@ import SwiftUI
 /// the component view itself. Cross-platform on purpose: iOS simply always yields
 /// `false`, so call sites need no `#if os` and chrome logic stays identical.
 extension Animation {
-    /// Shared focus-chrome timing: the platter/ink crossfade inside a focused control must
-    /// run on the SAME curve as `TVFocusEffect`'s scale lift, or the chrome snaps while the
-    /// control is still mid-scale (the "no transition" look vs the Apple TV app).
-    static let tvFocusChrome = Animation.easeOut(duration: 0.18)
+    /// Focus chrome timing, for the lift and for the platter and ink inside the control. Gaining
+    /// focus runs faster than losing it, as the system's own focus animations do, so a moving
+    /// focus leaves a trail behind it.
+    static func tvFocusChrome(_ focused: Bool) -> Animation {
+        .spring(duration: focused ? 0.2 : 0.35, bounce: 0)
+    }
 }
 
 struct TVFocusReader<Content: View>: View {
@@ -114,7 +116,7 @@ extension View {
     /// Chip/transport button style for controls that carry their OWN chrome (glass capsule,
     /// glass circle — the player chips and Settings server card; app-level buttons are
     /// native `.glass` and don't come through here). On tvOS a custom style that lifts via
-    /// `tvFocusEffect()` (gentle scale + shadow) instead of the system `.card` platter,
+    /// `TVFocusEffect` (gentle scale + shadow) instead of the system `.card` platter,
     /// which drew a bright rounded box around the control and read as a
     /// "super white" focus highlight that overlapped neighbours. `.plain` on iOS. Owns the
     /// button style — see `tvPosterButton()` for why a paired inner `.buttonStyle(.plain)` must
@@ -248,21 +250,6 @@ extension View {
         self
         #endif
     }
-
-    /// tvOS focus affordance for action controls that use a custom or `.plain` ButtonStyle —
-    /// those carry NO system focus effect, so the focus engine lands on them invisibly. Apply to
-    /// a Button's LABEL (a descendant of the focusable Button) so it reads the Button's focus via
-    /// `@Environment(\.isFocused)` and lifts + scales like the system focus engine does for
-    /// `.card`/`.borderedProminent`. No-op on iOS, where focus doesn't exist.
-    @ViewBuilder
-    func tvFocusEffect() -> some View {
-        #if os(tvOS)
-        modifier(TVFocusEffect())
-        #else
-        self
-        #endif
-    }
-
 }
 
 #if os(tvOS)
@@ -279,16 +266,16 @@ private struct TVPrefersDefaultFocusModifier: ViewModifier {
     }
 }
 
-/// Chip/transport button style: lifts the label with `tvFocusEffect()` (gentle
-/// scale + shadow) and dims slightly on press — no system `.card` platter. Applying
-/// `tvFocusEffect()` to `configuration.label` works because the label is a descendant of the
+/// Chip/transport button style: lifts the label with `TVFocusEffect` (gentle
+/// scale + shadow), and on press dims it and sets it back down — no system `.card` platter. Applying
+/// it to `configuration.label` works because the label is a descendant of the
 /// focusable Button, so its `@Environment(\.isFocused)` reports the Button's focus.
 struct TVGlassChipButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.pressDim, value: configuration.isPressed)
-            .tvFocusEffect()
+            .modifier(TVFocusEffect(isPressed: configuration.isPressed))
     }
 }
 
@@ -328,43 +315,38 @@ struct TVQuietReadingPlatter: ViewModifier {
                     shape.inset(by: 1).stroke(Color.separator, lineWidth: 1)
                 }
                 .opacity(focused ? 1 : 0)
-                .animation(.tvFocusChrome, value: focused)
+                .animation(.tvFocusChrome(focused), value: focused)
             }
             .padding(.vertical, -Space.s16)
             .padding(.horizontal, -Space.s18)
     }
 }
 
-/// Reads the enclosing Button's focus and applies a uniform lift (scale + drop shadow, optional
-/// brightness). It lives on the button's label (a descendant of the focusable Button), so
+/// Reads the enclosing Button's focus and applies a uniform lift (scale + drop shadow).
+/// It lives on the button's label (a descendant of the focusable Button), so
 /// `isFocused` reports the Button's state — `ButtonStyleConfiguration` exposes only `isPressed`,
 /// never focus, which is why a press-only custom style appears dead as focus moves across it on
 /// Apple TV. Defaults are the gentle chip lift. (Posters no longer use this: they wear the
 /// native `.borderless` lockup — see `tvPosterButton()`.)
 private struct TVFocusEffect: ViewModifier {
-    var scale: CGFloat = 1.06
-    /// 0 by default: chips now invert to a white platter on focus (`TVFocusReader` in the
-    /// label), and brightness stacked on white just clips.
-    var brightness: Double = 0
-    var shadowRadius: CGFloat = 18
-    var shadowY: CGFloat = 12
-    var animation: Animation = .tvFocusChrome
+    private let scale: CGFloat = 1.06
+    let isPressed: Bool
 
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Select sets the control back down for as long as it is held.
+    private var lifted: Bool { isFocused && !isPressed && !reduceMotion }
 
     func body(content: Content) -> some View {
         content
             // Reduce Motion pins the scale-lift: the white platter + drop shadow still mark focus at
             // 10 feet (legibility cues, not motion), but the grow/shrink is the part WCAG 2.3.3 targets.
-            .scaleEffect(isFocused && !reduceMotion ? scale : 1)
-            .brightness(isFocused ? brightness : 0)
-            .shadow(
-                color: .black.opacity(isFocused ? 0.4 : 0),
-                radius: isFocused ? shadowRadius : 0,
-                y: isFocused ? shadowY : 0
-            )
-            .animation(animation, value: isFocused)
+            .scaleEffect(lifted ? scale : 1)
+            // Only the shadow's opacity moves: a radius that animates redraws the blur every frame.
+            .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: 18, y: 12)
+            .animation(.tvFocusChrome(isFocused), value: isFocused)
+            .animation(isPressed ? .tilePressResponse : .tilePressRelease, value: isPressed)
     }
 }
 #endif

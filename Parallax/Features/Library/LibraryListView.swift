@@ -16,10 +16,6 @@ import ParallaxFeatures
 struct LibraryListView: View {
     /// One group per source, in add order. Already filtered (hidden + unsupported types).
     let groups: [LibraryGroup]
-    /// Whether to offer the cross-server Favorites card. False in a file-server-only config (favorites are
-    /// a Jellyfin concept). `FavoritesView` resolves its own servers, so no session is threaded
-    /// through — a single one would have been the wrong shape anyway now that the wall spans them all.
-    var showsFavorites: Bool = false
     /// Names the servers whose libraries couldn't be listed this pass. Shown above the grid rather
     /// than dropped silently: the full-screen failure state only covers "every source failed", so
     /// without this a partial outage is indistinguishable from having fewer libraries.
@@ -55,16 +51,6 @@ struct LibraryListView: View {
                         }
                     }
                 }
-                // The virtual cross-server Favorites grid, riding the same banner grid as the
-                // server libraries — last, and outside every server's section, because favorites
-                // span servers (the iPad/tvOS sidebar lists it as a top-level tab for the same
-                // reason).
-                if showsFavorites {
-                    NavigationLink(value: FavoritesRoute()) { FavoritesCard() }
-                        // Same `LibraryBannerCard` chrome as the banners above — the tile idiom
-                        // applies here too.
-                        .pressableTileButton()
-                }
             }
             .padding(AppLayout.contentHMargin(idiom: idiom))
         }
@@ -72,10 +58,6 @@ struct LibraryListView: View {
         .tvScrollClipDisabled()
         // One drill-down dispatch for every source (Jellyfin grid / file-server folder browser).
         .fileLibraryDestination()
-        .navigationDestination(for: FavoritesRoute.self) { _ in
-            FavoritesView()
-                .tvHidesTabSidebar()
-        }
     }
 }
 
@@ -88,22 +70,20 @@ private struct UnreachableServersNotice: View {
 
     var body: some View {
         Label(message, systemImage: "exclamationmark.triangle")
-            .font(.subheadline)
+            .font(.notice)
             .foregroundStyle(Color.secondaryLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
     }
 }
 
-/// A server's name above its block of library cards. Deliberately quiet — it's a grouping label,
-/// not a title; the screen's title is "Library".
+/// A server's name above its block of library cards, in the heading every wall of tiles uses.
 private struct LibrarySectionHeader: View {
     let title: String
 
     var body: some View {
         Text(title)
-            .scaledFont(15, relativeTo: .subheadline, weight: .semibold)
-            .foregroundStyle(Color.secondaryLabel)
+            .font(.mediaSectionTitle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, Space.s12)
             .padding(.bottom, Space.s3)
@@ -113,8 +93,7 @@ private struct LibrarySectionHeader: View {
 
 #if DEBUG
 /// Two servers' libraries in the card list — the shape that only exists once a second source is
-/// configured. The point is to check that the section headers read as *grouping labels* under the
-/// "Library" title rather than competing with it, and that a Jellyfin banner and a file-server card sit
+/// configured. The point is to check the section headers under the "Library" title, and that a Jellyfin banner and a file-server card sit
 /// legibly in the same column. Jellyfin banner art needs a live server, so both groups here are
 /// file-server-sourced (self-painted cards) — the layout question is the headers and rhythm, not the art.
 private struct LibraryListSectionsPreview: View {

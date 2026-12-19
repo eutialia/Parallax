@@ -26,6 +26,9 @@ final class PlayerPresentation {
     /// top bar switches to a safe-area-bounded inset mode so it rides the card rigidly
     /// instead of shearing. Present and the Close-button dismiss leave it false (pure slide).
     var isDragging = false
+    /// Downward speed of the finger as a committed pull let go, in points per second. The
+    /// dismiss slide starts from it, then clears it.
+    var releaseVelocity: CGFloat = 0
 }
 
 /// Hosts the iOS player as an explicit offset-driven layer over the live UI.
@@ -55,11 +58,10 @@ struct PlayerPresentationHost: View {
 
     /// One spring for present and dismiss — matches the system cover feel.
     private static let spring = Animation.spring(duration: 0.45, bounce: 0)
-    /// Reduce Motion swaps the full-height slide spring for a short cross-fade-speed
-    /// ease so the player still appears/dismisses without the large vertical travel.
-    private static let reducedSpring = Animation.easeInOut(duration: 0.2)
-
-    private var presentAnimation: Animation { reduceMotion ? Self.reducedSpring : Self.spring }
+    /// Reduce Motion fades the player in place of the full-height slide.
+    private static let reducedPresent = Animation.easeOut(duration: 0.2)
+    private static let reducedDismiss = Animation.easeOut(duration: 0.15)
+    @State private var fade = 1.0
 
     var body: some View {
         // GeometryReader (not onGeometryChange) on purpose: it stays full-size
@@ -102,9 +104,11 @@ struct PlayerPresentationHost: View {
                         // parked offscreen: an animation written in the same
                         // transaction as the insertion wouldn't animate (a fresh
                         // view's first values are its identity).
+                        .opacity(fade)
                         .onAppear {
-                            withAnimation(presentAnimation) {
+                            withAnimation(reduceMotion ? Self.reducedPresent : Self.spring) {
                                 presentation.offset = .zero
+                                fade = 1
                             } completion: {
                                 // Arms the pull and lets the video start. The presenter
                                 // ignores the landing of a present a dismiss retargeted, so
@@ -132,8 +136,10 @@ struct PlayerPresentationHost: View {
     private func sync(height: CGFloat, dismissTravel: CGFloat) {
         if let request = playback.request {
             guard mounted?.id != request.id else { return }
-            // Park offscreen in the same commit that mounts; onAppear slides in.
-            presentation.offset = CGSize(width: 0, height: height)
+            // Park offscreen in the same commit that mounts; onAppear slides in. Reduce Motion
+            // parks it in place and transparent instead.
+            presentation.offset = reduceMotion ? .zero : CGSize(width: 0, height: height)
+            fade = reduceMotion ? 0 : 1
             presentation.isDragging = false
             mounted = request
         } else {
@@ -155,8 +161,18 @@ struct PlayerPresentationHost: View {
             // in flight (retargeted, velocity kept) — down past the bottom edge, then
             // unmount. The completion fires exactly once even if the animation is
             // interrupted, so the player can never linger unmounted-but-visible.
-            withAnimation(presentAnimation) {
-                presentation.offset = CGSize(width: 0, height: dismissTravel)
+            let remaining = dismissTravel - presentation.offset.height
+            let flung = presentation.releaseVelocity
+            presentation.releaseVelocity = 0
+            let slide = flung > 0 && remaining > 0
+                ? Animation.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: flung / remaining)
+                : Self.spring
+            withAnimation(reduceMotion ? Self.reducedDismiss : slide) {
+                if reduceMotion {
+                    fade = 0
+                } else {
+                    presentation.offset = CGSize(width: 0, height: dismissTravel)
+                }
             } completion: {
                 // The slide-out landed: any drag state is stale now, so clear it
                 // unconditionally — even if the race guard below bails, isDragging

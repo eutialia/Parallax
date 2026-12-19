@@ -37,6 +37,19 @@ extension View {
     }
 }
 
+#if !os(tvOS)
+extension View {
+    /// A wall's title and what narrows it (the active genre). iPad takes a large title: its top
+    /// tab bar sits where an inline title would and replaces it, so in portrait an inline-titled
+    /// wall has no name at all.
+    func mediaWallTitle(_ title: String, filter: String? = nil, idiom: AppIdiom) -> some View {
+        navigationTitle(title)
+            .navigationSubtitle(filter ?? "")
+            .toolbarTitleDisplayMode(idiom == .regular ? .large : .inline)
+    }
+}
+#endif
+
 private struct MediaWallContentMargins: ViewModifier {
     let iosVertical: CGFloat
     let tvRootChromeBypass: Bool

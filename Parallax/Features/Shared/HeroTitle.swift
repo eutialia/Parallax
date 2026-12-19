@@ -17,7 +17,9 @@ struct HeroTitle: View {
             switch self {
             case .home:
                 switch idiom {
-                case .compact: 32
+                // The portrait poster behind the compact band already carries the title lettering,
+                // so the text is its caption, not a second wordmark.
+                case .compact: 24
                 case .regular: 52
                 case .tv: 76
                 }
@@ -28,6 +30,10 @@ struct HeroTitle: View {
                 case .tv: 70
                 }
             }
+        }
+
+        func weight(idiom: AppIdiom) -> Font.Weight {
+            self == .home && idiom == .compact ? .bold : .heavy
         }
     }
 
@@ -73,7 +79,7 @@ struct HeroTitle: View {
 
     private var textTitle: some View {
         Text(title)
-            .scaledFont(scale.pointSize(idiom: idiom), relativeTo: .largeTitle, weight: .heavy)
+            .scaledFont(scale.pointSize(idiom: idiom), relativeTo: .largeTitle, weight: scale.weight(idiom: idiom))
             .foregroundStyle(.white)
             .lineLimit(2)
             .minimumScaleFactor(0.7)

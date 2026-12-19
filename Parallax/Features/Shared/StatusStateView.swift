@@ -109,14 +109,12 @@ struct StatusStateView: View {
                         // subheadline, centered) — it left that slot only so the
                         // anchor above could exclude it.
                         Text(message)
-                            .font(.subheadline)
+                            .font(.notice)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                            .frame(maxWidth: StatusState.messageMaxWidth)
                             .padding(.horizontal)
-                            // Cancels the label view's internal bottom padding so the
-                            // title→message gap matches the system description slot
-                            // (render-measured: 15.7pt bare vs the system's 6.7pt).
-                            .padding(.top, -12)
+                            .padding(.top, StatusState.messageTop)
                     }
                     if let action {
                         // Prominent, not plain glass: on a dead-end status screen this button is
@@ -124,7 +122,7 @@ struct StatusStateView: View {
                         // for. (`SettingsRetryError`'s `.glass` Retry sits among other rows.)
                         Button(action.title, action: action.handler)
                             .buttonStyle(.glassProminent)
-                            .padding(.top, Space.s14)
+                            .padding(.top, StatusState.actionTop)
                     }
                 }
             case .searchNoResults:
@@ -186,7 +184,7 @@ extension EnvironmentValues {
 /// centers in the viewport rather than pinning under the top edge.
 #Preview("Failure · in ScrollView") {
     ScrollView {
-        StatusStateView.failure("Couldn't load Home", message: "The Internet connection appears to be offline.")
+        StatusStateView.failure("Couldn’t Load Home", message: "The Internet connection appears to be offline.")
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Color.background)
@@ -240,7 +238,7 @@ extension EnvironmentValues {
 #Preview("Empty · under search drawer") {
     NavigationStack {
         StatusStateView(
-            title: "Find something to watch",
+            title: "Find Something to Watch",
             systemImage: "magnifyingglass",
             message: "Movies, shows, and episodes from your library."
         )

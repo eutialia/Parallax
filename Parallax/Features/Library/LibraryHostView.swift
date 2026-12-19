@@ -8,7 +8,7 @@ import ParallaxFeatures
 /// states. `LibraryListView` below is pure presentation.
 ///
 /// There is no separate file-server-only list: a file-server-only config is just a resolution with no Jellyfin
-/// groups and no Favorites card, so one view covers both.
+/// groups, so one view covers both.
 struct LibraryHostView: View {
     @Environment(AppModel.self) private var app
 
@@ -19,7 +19,6 @@ struct LibraryHostView: View {
             case .list(let unreachableNotice):
                 LibraryListView(
                     groups: libraries.groups,
-                    showsFavorites: libraries.hasJellyfinSource,
                     unreachableNotice: unreachableNotice
                 )
                 // No `.navigationSubtitle`: with several servers there is no one name to put

@@ -16,7 +16,7 @@ struct CredentialFieldRow<Content: View>: View {
     var body: some View {
         HStack(spacing: Space.s12) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
+                .font(.glyph(18, weight: .medium))
                 .foregroundStyle(Color.tertiaryLabel)
                 .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
             content

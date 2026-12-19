@@ -41,7 +41,7 @@ struct QuickConnectView: View {
     /// button does, so toggling between the two happens in one place.
     private var switchToPasswordButton: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .smooth) { login.switchToPassword() }
+            withAnimation(reduceMotion ? nil : .organicSettle) { login.switchToPassword() }
         } label: {
             Label("Use password instead", systemImage: "person.fill")
                 .formActionLabel()
@@ -66,23 +66,19 @@ struct QuickConnectView: View {
                 VStack(spacing: Space.s12) {
                     QuickConnectLoadingSkeleton()
                     Text(vm.statusText)
-                        .font(.callout)
+                        .font(.formStatus)
                         .foregroundStyle(Color.secondaryLabel)
                 }
             case .showingCode(let code):
                 VStack(spacing: Space.s16) {
                     Text(vm.statusText)
-                        .font(.callout)
+                        .font(.formStatus)
                         .foregroundStyle(Color.secondaryLabel)
                         .multilineTextAlignment(.center)
                     Text(code)
-                        .scaledFont(56, relativeTo: .largeTitle, weight: .bold, design: .monospaced)
-                        .tracking(8)
+                        .pairingCodeType()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        // `.tracking` adds a trailing 8pt AFTER the last digit, nudging the code ~4pt
-                        // right of the chip's optical center. Cancel just the trailing gap; keep the tracking.
-                        .padding(.trailing, -8)
                         .padding(.horizontal, Space.s22)
                         .padding(.vertical, Space.s16)
                         .background(Color.surface, in: .rect(cornerRadius: Radius.card))
@@ -94,13 +90,13 @@ struct QuickConnectView: View {
                 VStack(spacing: Space.s12) {
                     QuickConnectLoadingSkeleton()
                     Text(vm.statusText)
-                        .font(.callout)
+                        .font(.formStatus)
                         .foregroundStyle(Color.secondaryLabel)
                 }
             case .failure:
                 VStack(spacing: Space.s12) {
                     Image(systemName: "exclamationmark.triangle")
-                        .font(.largeTitle)
+                        .font(.statusGlyph)
                         .foregroundStyle(Color.red)
                     Text(vm.statusText)
                         .multilineTextAlignment(.center)
@@ -127,11 +123,9 @@ struct QuickConnectView: View {
     /// `skeletonShimmer`.
     private func waitingIndicator(_ note: String) -> some View {
         Text(note)
-            .font(.footnote.weight(.medium))
+            .font(.statusPill)
             .foregroundStyle(Color.secondaryLabel)
-            .padding(.horizontal, Space.s14)
-            .padding(.vertical, Space.s8)
-            .background(Color.fill, in: Capsule())
+            .capsuleLabel()
             .skeletonShimmer()
     }
 }

@@ -11,8 +11,8 @@ struct TileCaptionFonts: Equatable {
 
     static func player(_ metrics: PlayerMetrics) -> TileCaptionFonts {
         TileCaptionFonts(
-            title: .system(size: metrics.shelfTitleFontSize, weight: .medium),
-            detail: .system(size: metrics.shelfDetailFontSize)
+            title: .player(metrics.shelfTitleFontSize, weight: .medium),
+            detail: .player(metrics.shelfDetailFontSize)
         )
     }
 }
@@ -164,7 +164,9 @@ private struct TileMetadataRow: View {
             Text(text.title)
                 .font(captionFonts?.title ?? MediaTile.metadataTitleFont)
                 .foregroundStyle(Color.label)
-                .lineLimit(1)
+                // A file's name takes up to two lines, enough to reach the episode number a
+                // release name opens with.
+                .lineLimit(text.titleIsFileName ? 2 : 1)
             if let line = text.line {
                 HStack(spacing: Space.s8) {
                     if let leading = line.leading {

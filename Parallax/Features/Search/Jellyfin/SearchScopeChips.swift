@@ -107,7 +107,7 @@ struct SearchScopeChips: View {
         } label: {
             TVFocusReader { focused in
                 Text(option.title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.controlChip)
                     .foregroundStyle(focused ? Color.playerInk : (isSelected ? Color.buttonLabel : Color.label))
             }
         }

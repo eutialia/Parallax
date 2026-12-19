@@ -34,7 +34,6 @@ struct PlayerGlassChip: View {
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         #if os(tvOS)
@@ -114,7 +113,7 @@ struct PlayerGlassChip: View {
         return HStack(spacing: metrics.chipGap) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: metrics.chipIconSize, weight: .semibold))
+                    .font(.player(metrics.chipIconSize, weight: .semibold))
                     .symbolEffect(.wiggle, value: failureTick)
                     .opacity(isLoading ? 0 : 1)
                     // The spinner rides in an OVERLAY, so it contributes no width: the chip
@@ -127,37 +126,36 @@ struct PlayerGlassChip: View {
                             .tint(fg)
                             .opacity(isLoading ? 1 : 0)
                     }
-                    .animation(.default, value: isLoading)
+                    .animation(.playerStateCrossfade, value: isLoading)
             }
             if let label {
                 Text(label)
-                    .font(.system(size: metrics.chipFontSize, weight: .semibold))
+                    .font(.player(metrics.chipFontSize, weight: .semibold))
                     .lineLimit(1)
                 if let sub {
                     Text(sub)
-                        .font(.system(size: metrics.chipFontSize, weight: .semibold))
+                        .font(.player(metrics.chipFontSize, weight: .semibold))
                         .foregroundStyle(fg.opacity(0.6))
                         .lineLimit(1)
                 }
             }
             if let trailingSystemImage {
                 Image(systemName: trailingSystemImage)
-                    .font(.system(size: metrics.chipFontSize * 0.7, weight: .bold))
+                    .font(.player(metrics.chipFontSize * 0.7, weight: .bold))
             }
         }
         .foregroundStyle(fg)
         .frame(minWidth: label == nil ? metrics.chipHeight : nil, minHeight: metrics.chipHeight, maxHeight: metrics.chipHeight)
         .padding(.horizontal, label == nil ? 0 : metrics.chipPadX)
         .background(Capsule().fill(.white.opacity(0.93)).opacity(platter ? 1 : 0))
-        .animation(reduceMotion ? .chromeToggle : .organicSettle, value: label)
     }
 
     /// On tvOS the platter is focus and always fades; on touch it is `isActive`.
-    private var platterAnimation: Animation? {
+    private func platterAnimation(_ platter: Bool) -> Animation? {
         #if os(tvOS)
-        .tvFocusChrome
+        .tvFocusChrome(platter)
         #else
-        marksAtOnce ? nil : .tvFocusChrome
+        marksAtOnce ? nil : .chromeToggle
         #endif
     }
 
@@ -185,7 +183,11 @@ struct PlayerGlassChip: View {
             Capsule().strokeBorder(
                 .white.opacity(isVacated ? 0 : platter ? 0.5 : activeTint ? 0.45 : 0.20), lineWidth: 1)
         }
-        .opacity(isVacated ? 0 : 1)
+        // The chip clears out ahead of its panel and comes back as the panel lands, so the
+        // two are never both on screen.
+        .animation(isVacated ? .easeOut(duration: 0.1) : .easeOut(duration: 0.16).delay(0.08)) {
+            $0.opacity(isVacated ? 0 : 1)
+        }
         // The vacated chip is invisible but its Button isn't gone: without these the
         // tap survives by ZStack-ordering luck alone, and VoiceOver (which ignores
         // hit order) can still focus and re-fire the hidden chip under its panel.
@@ -194,7 +196,7 @@ struct PlayerGlassChip: View {
         #if os(tvOS)
         .contentShape(Capsule())
         #endif
-        .animation(platterAnimation, value: platter)
+        .animation(platterAnimation(platter), value: platter)
     }
 }
 

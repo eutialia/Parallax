@@ -24,6 +24,9 @@ public nonisolated struct TileText: Equatable, Sendable {
     public let showsTitleUnderArt: Bool
     public let line: Line?
     public let footer: Footer?
+    /// The title is a file's name. A release name opens with its show, so one line ends before
+    /// the episode number: the title takes two.
+    public private(set) var titleIsFileName = false
 
     /// The title, then the line under the art: VoiceOver reads the tile as one element.
     public var accessibilityLabel: String {
@@ -37,7 +40,8 @@ public nonisolated struct TileText: Equatable, Sendable {
     func playing() -> TileText {
         TileText(
             title: title, showsTitleUnderArt: showsTitleUnderArt,
-            line: Line(leading: Self.playingLine(line?.leading), trailing: line?.trailing), footer: footer)
+            line: Line(leading: Self.playingLine(line?.leading), trailing: line?.trailing), footer: footer,
+            titleIsFileName: titleIsFileName)
     }
 
     static func playingLine(_ line: String?) -> String {
@@ -73,7 +77,9 @@ public nonisolated struct TileText: Equatable, Sendable {
             nil
         }
         let time = minutesLeft.flatMap { $0 > 0 ? "\($0) min left" : nil } ?? duration?.compactRuntimeLabel
-        return underArt(item.displayTitle, leading: size, trailing: time, progress: progress)
+        var text = underArt(item.displayTitle, leading: size, trailing: time, progress: progress)
+        text.titleIsFileName = true
+        return text
     }
 
     private static func footer(caption: String?, progress: Double?) -> Footer? {

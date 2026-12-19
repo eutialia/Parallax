@@ -74,25 +74,23 @@ public nonisolated struct DetailInfo: Equatable {
     }
 
     /// The labeled lists in display order, empty ones dropped — drives the ledger so each call site
-    /// doesn't re-check `isEmpty`. Genres render as chips, the rest as comma-joined text. The label
+    /// doesn't re-check `isEmpty`. The label
     /// stays singular "Director" per the design even when several are joined.
     public var fields: [DetailInfoField] {
         [
-            DetailInfoField(label: "Genres", values: genres, presentation: .chips),
-            DetailInfoField(label: "Director", values: directors, presentation: .text),
-            DetailInfoField(label: "Studios", values: studios, presentation: .text),
-            DetailInfoField(label: "Cast & Crew", values: castAndCrew, presentation: .text),
+            DetailInfoField(label: "Genres", values: genres),
+            DetailInfoField(label: "Director", values: directors),
+            DetailInfoField(label: "Studios", values: studios),
+            DetailInfoField(label: "Cast & Crew", values: castAndCrew),
         ].filter { !$0.values.isEmpty }
     }
 }
 
 /// One labeled metadata list (e.g. Genres → [Action, Drama]) rendered as a block in the ledger.
 public nonisolated struct DetailInfoField: Identifiable, Equatable {
-    public enum Presentation { case chips, text }
     public var id: String { label }
     public var label: String
     public var values: [String]
-    public var presentation: Presentation
 }
 
 nonisolated extension DetailInfo {

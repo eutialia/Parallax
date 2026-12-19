@@ -18,6 +18,7 @@ struct TileTextProperties {
 
             #expect(poster.title == title)
             #expect(!poster.showsTitleUnderArt)
+            #expect(!poster.titleIsFileName)
             #expect(poster.line == nil)
             #expect(poster.footer == nil)
             #expect(poster.accessibilityLabel == title)

@@ -15,6 +15,7 @@ struct SubtitleStageLights: View {
 
     @State private var preview = SubtitleLivePreview()
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -56,10 +57,10 @@ struct SubtitleStageLights: View {
             // .animation(value:) here would be inert, nothing in this subtree
             // changes in the same transaction as `style`.
             .onChange(of: style, initial: true) {
-                preview.update(style: style, stageSize: size, displayScale: displayScale)
+                preview.update(style: style, stageSize: size, displayScale: displayScale, reduceMotion: reduceMotion)
             }
             .onChange(of: size) {
-                preview.update(style: style, stageSize: size, displayScale: displayScale)
+                preview.update(style: style, stageSize: size, displayScale: displayScale, reduceMotion: reduceMotion)
             }
         }
         .ignoresSafeArea()

@@ -13,6 +13,7 @@ struct MovieDetailView: View {
     @State private var viewModel: MovieDetailViewModel?
     // The hero band's stretch + parallax channel — same wiring as Home (see `heroScrollChannel`).
     @State private var heroScroll = HeroScrollState()
+    @State private var barTitle = BarTitleReveal()
 
     /// `crossfadeStateSwap`'s discriminator for `body`'s Group. Only `vm.state`'s own case, not
     /// `vm.isRefreshing` — a post-playback refresh keeps `.loaded` throughout, so it can't
@@ -84,6 +85,7 @@ struct MovieDetailView: View {
                                 }
                             }
                             .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
+                            .barTitleHeader(barTitle)
 
                             // The page has exactly two sections: the hero (above) and the open
                             // ledger — overview + labeled metadata straight on the floor. The
@@ -109,9 +111,13 @@ struct MovieDetailView: View {
                     // inherits the dropped top inset and still sits in front of the floor.
                     .heroBackdrop(scroll: heroScroll, artwork: heroImage)
                     #if !os(tvOS)
-                    // Hidden, not `.soft` — see HomeView's scroll-edge note (one rule for
-                    // every hero screen).
-                    .scrollEdgeEffectHidden(true, for: .top)
+                    // Hidden at rest, on once the page scrolls — see HomeView's scroll-edge
+                    // note (one rule for every hero screen).
+                    .scrollEdgeEffectHidden(!heroScroll.isScrolledIntoContent, for: .top)
+                    .barTitle(
+                        HeroText(item: .movie(md.movie), regularWidth: idiom.usesLandscapeHeroBand).title,
+                        after: barTitle
+                    )
                     #endif
                 case .failed(let message):
                     StatusStateView.failure(vm.failureTitle, message: message)

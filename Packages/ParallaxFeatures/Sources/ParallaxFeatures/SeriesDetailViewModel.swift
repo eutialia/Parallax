@@ -211,7 +211,13 @@ public final class SeriesDetailViewModel {
     /// to show.
     public var populatedSeasons: [Season] {
         guard case .loaded(_, let seasons) = state else { return [] }
-        return seasons.filter { !episodes(for: $0.id).isEmpty }
+        return Self.shelfOrder(seasons.filter { !episodes(for: $0.id).isEmpty })
+    }
+
+    /// The server's order with Specials (season 0) moved to the end: the story's first season
+    /// opens the page, and extras follow it.
+    nonisolated static func shelfOrder(_ seasons: [Season]) -> [Season] {
+        seasons.filter { $0.indexNumber != 0 } + seasons.filter { $0.indexNumber == 0 }
     }
 
     /// A season shelf's episode tile: the numbered title under the still, a check once watched,

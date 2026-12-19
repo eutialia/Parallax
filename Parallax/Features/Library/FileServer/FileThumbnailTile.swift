@@ -47,7 +47,7 @@ struct FileThumbnailTile: View {
         // box and overflows; left interactive that overflow stole taps from the Button and
         // neighbouring cells). This `contentShape` pins the tappable area to the laid-out tile —
         // here the whole VStack (thumbnail + metadata row), so the filename row is tappable too, not
-        // just the artwork (unlike LibraryCard/FavoritesCard, which wrap a single artwork rect).
+        // just the artwork (unlike LibraryCard, which wraps a single artwork rect).
         .contentShape(.rect(cornerRadius: Radius.tile))
         .task(id: loadID) {
             let loaded = await load(item)

@@ -14,6 +14,7 @@ struct SeriesDetailView: View {
     @State private var viewModel: SeriesDetailViewModel?
     // The hero band's stretch + parallax channel — same wiring as Home (see `heroScrollChannel`).
     @State private var heroScroll = HeroScrollState()
+    @State private var barTitle = BarTitleReveal()
 
     /// `crossfadeStateSwap`'s discriminator for `body`'s Group. Only `vm.state`'s own case, not
     /// `vm.isRefreshing`/`vm.episodesLoading` — a post-playback refresh keeps `.loaded` throughout,
@@ -101,16 +102,21 @@ struct SeriesDetailView: View {
                                 }
                             }
                             .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
+                            .barTitleHeader(barTitle)
 
-                            // Overview + genres render as the open ledger straight on the floor;
-                            // the season shelves stay below it. The overview block is focusable, so
-                            // even a series with NO season shelf has a tvOS scroll target. Body +
-                            // shelves stay inside the tvOS title-safe region while the hero bleeds.
-                            VStack(alignment: .leading, spacing: Space.s22) {
+                            // Overview + ledger sit straight on the floor above the season shelves.
+                            // A phone stacks them, so there the ledger follows the shelves. The
+                            // overview block is focusable, so even a series with NO season shelf
+                            // has a tvOS scroll target. Body + shelves stay inside the tvOS
+                            // title-safe region while the hero bleeds.
+                            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                                 if let info = vm.info {
-                                    DetailMetadataSection(info: info)
+                                    DetailMetadataSection(info: info, part: idiom == .compact ? .overview : .all)
                                 }
                                 seasonEpisodeShelves(vm: vm)
+                                if idiom == .compact, let info = vm.info {
+                                    DetailMetadataSection(info: info, part: .ledger)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .tvContentInset()
@@ -130,9 +136,13 @@ struct SeriesDetailView: View {
                     // inherits the dropped top inset and still sits in front of the floor.
                     .heroBackdrop(scroll: heroScroll, artwork: heroImage)
                     #if !os(tvOS)
-                    // Hidden, not `.soft` — see HomeView's scroll-edge note (one rule for
-                    // every hero screen).
-                    .scrollEdgeEffectHidden(true, for: .top)
+                    // Hidden at rest, on once the page scrolls — see HomeView's scroll-edge
+                    // note (one rule for every hero screen).
+                    .scrollEdgeEffectHidden(!heroScroll.isScrolledIntoContent, for: .top)
+                    .barTitle(
+                        HeroText(item: .series(sd.series), regularWidth: idiom.usesLandscapeHeroBand).title,
+                        after: barTitle
+                    )
                     #endif
                 case .failed(let message):
                     StatusStateView.failure(vm.failureTitle, message: message)
@@ -177,11 +187,11 @@ struct SeriesDetailView: View {
             // keeps focus reachable while deferring the expensive shelves: by the time shelf N is
             // focused on the ~⅓-viewport-tall rows, shelf N+1 is inside the lazy render window.
             let populated = vm.populatedSeasons
-            VStack(alignment: .leading, spacing: Space.s22) {
+            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                 if let first = populated.first {
                     seasonShelf(first, vm: vm, warmsArtwork: true)
                 }
-                LazyVStack(alignment: .leading, spacing: Space.s22) {
+                LazyVStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                     ForEach(populated.dropFirst()) { season in
                         seasonShelf(season, vm: vm, warmsArtwork: false)
                     }

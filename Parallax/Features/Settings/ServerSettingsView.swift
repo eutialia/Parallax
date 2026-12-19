@@ -89,6 +89,8 @@ struct ServerSettingsContentView: View {
     let onVisibleLibraries: () -> Void
     let onRemove: () -> Void
 
+    @State private var barTitle = BarTitleReveal()
+
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             SettingsGroup(title: "Connection") {
@@ -125,11 +127,9 @@ struct ServerSettingsContentView: View {
                     StatusPillData(lead: .symbol("info.circle"), text: versionText),
                 ]
             )
+            .barTitleHeader(barTitle)
         }
-        .navigationTitle(title)
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .barTitle(title, after: barTitle)
     }
 }
 

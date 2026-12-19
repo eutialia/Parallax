@@ -113,7 +113,7 @@ struct FileBrowseSortChip: View {
         } label: {
             Label(BrowseSortMenu.title, systemImage: "arrow.up.arrow.down")
                 .labelStyle(.titleAndIcon)
-                .font(.subheadline.weight(.medium))
+                .font(.controlChip)
         }
         .buttonStyle(.glass)
         .accessibilityLabel(BrowseSortMenu.title)

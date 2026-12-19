@@ -57,7 +57,7 @@ struct PlayerSegmentPrompt: View {
                     control(button, m)
                         .padding(.trailing, trailingInset(m))
                         .padding(.bottom, bottomInset(m))
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -135,9 +135,9 @@ private struct SegmentPromptButton: View {
         let shape = Capsule(style: .continuous)
         HStack(spacing: iconGap) {
             Image(systemName: icon)
-                .font(.system(size: iconSize, weight: .semibold))
+                .font(.player(iconSize, weight: .semibold))
             Text(label)
-                .font(.system(size: fontSize, weight: .semibold))
+                .font(.player(fontSize, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)   // never clip the CTA
             if let sub {
@@ -149,7 +149,7 @@ private struct SegmentPromptButton: View {
                 // tail before the auto-hide.
                 MarqueeText(
                     text: sub,
-                    font: .system(size: fontSize, weight: .semibold),
+                    font: .player(fontSize, weight: .semibold),
                     color: Color.playerInk.opacity(0.6),
                     loopsWithoutFocus: true,
                     startDelay: 0.75,

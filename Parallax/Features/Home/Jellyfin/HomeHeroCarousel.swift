@@ -72,7 +72,7 @@ struct HomeHeroCarousel: View {
     private func panChanged(translationX: CGFloat, width: CGFloat) {
         // Hide the foreground the moment the drag begins; release fades the page back in.
         if !carousel.isDragging {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { carousel.beginDragging() }
+            withAnimation(reduceMotion ? nil : .chromeToggle) { carousel.beginDragging() }
         }
         carousel.drag(translationX: Double(translationX), width: Double(width))
     }
@@ -83,7 +83,7 @@ struct HomeHeroCarousel: View {
         // Reduce Motion: jump the artwork and swap the foreground instantly — the full-bleed crossfade
         // is the largest motion on Home, so it must not animate (mirrors the parallax/pill gating).
         withAnimation(reduceMotion ? nil : .organicSettle) { carousel.settleArtwork(on: target) }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { carousel.showPage(target) }
+        withAnimation(reduceMotion ? nil : .contentSwap) { carousel.showPage(target) }
     }
 
     /// BlurHash of the SETTLED page's hero image, feeding the band's floor bleed. Tracks
@@ -251,6 +251,7 @@ struct HomeHeroCarousel: View {
                 }
                 #endif
             }
+            .padding(.bottom, HeroMetrics.pagedForegroundLift(idiom: idiom))
         }
     }
 }
@@ -339,7 +340,7 @@ private extension Array {
                 .scaledFont(32, relativeTo: .largeTitle, weight: .heavy)
                 .foregroundStyle(.white)
             Text("A crew on humanity's last orbital station races to prevent a cascade failure.")
-                .font(.subheadline)
+                .font(.notice)
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(2)
             HStack(spacing: ActionRow.gap) {

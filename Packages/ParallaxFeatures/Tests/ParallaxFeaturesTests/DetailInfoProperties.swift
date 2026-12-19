@@ -22,7 +22,7 @@ struct DetailInfoProperties {
         text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 
-    @Test("the section shows when any prose or list has something in it; the ledger keeps Genres as chips then Director, Studios and Cast & Crew as text, dropping the empty ones; the prose column drops out only on a phone with no prose, and stands in a placeholder only when there is none")
+    @Test("the section shows when any prose or list has something in it; the ledger keeps Genres, Director, Studios and Cast & Crew in that order, dropping the empty ones; the prose column drops out only on a phone with no prose, and stands in a placeholder only when there is none")
     func ledger() {
         var random = SeededGenerator(seed: 0x6C_6564_6765)
         for _ in 0..<Self.cases {
@@ -39,7 +39,6 @@ struct DetailInfoProperties {
             let expected = zip(["Genres", "Director", "Studios", "Cast & Crew"], lists).filter { !$0.1.isEmpty }
             #expect(info.fields.map(\.label) == expected.map(\.0))
             #expect(info.fields.map(\.values) == expected.map(\.1))
-            #expect(info.fields.allSatisfy { $0.presentation == ($0.label == "Genres" ? .chips : .text) })
 
             for compact in [true, false] {
                 let column = info.overviewColumn(compact: compact)

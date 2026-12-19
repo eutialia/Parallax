@@ -159,14 +159,14 @@ struct LoginView: View {
             #if !os(tvOS)
             HStack(spacing: Space.s12) {
                 Rectangle().fill(Color.separator).frame(height: 1)
-                Text("or").textCase(.uppercase).font(.caption.weight(.semibold)).foregroundStyle(Color.tertiaryLabel)
+                Text("or").font(.sectionHeader).capsLabel().foregroundStyle(Color.tertiaryLabel)
                 Rectangle().fill(Color.separator).frame(height: 1)
             }
             #endif
 
             // Quick Connect (glass) — needs a server URL to pair against.
             Button {
-                withAnimation(reduceMotion ? nil : .smooth) { vm.switchToQuickConnect() }
+                withAnimation(reduceMotion ? nil : .organicSettle) { vm.switchToQuickConnect() }
             } label: {
                 Label("Use Quick Connect", systemImage: "bolt.fill")
                     .formActionLabel()

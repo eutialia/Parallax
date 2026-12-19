@@ -45,11 +45,12 @@ struct HomeView: View {
         // on the artwork (measured 2026-07). A `.soft` re-test in the 2026-08-10 WWDC25-323
         // audit (Landmarks keeps the effect on its hero) was CONFOUNDED — the artifact blamed
         // on it turned out to be HeroVeilTreatments' centering bug — and was reverted without a
-        // clean verdict; re-judge `.soft` only on a clean band if it ever matters. Gated on the
-        // bleed: with no hero the shelves DO scroll under the (transparent) bar and want the
+        // clean verdict; re-judge `.soft` only on a clean band if it ever matters. Hidden only at
+        // rest: once scrolled, the hero's text and Play pass under the clock and need the fade.
+        // Gated on the bleed: with no hero the shelves DO scroll under the (transparent) bar and want the
         // system's legibility fade back. Matches the movie/series detail screens.
         #if !os(tvOS)
-        .scrollEdgeEffectHidden(showsHeroBleed, for: .top)
+        .scrollEdgeEffectHidden(showsHeroBleed && !heroScroll.isScrolledIntoContent, for: .top)
         #endif
         // Fill the detail width even while the loading state's content is small —
         // otherwise on a cold launch the ScrollView collapses to its content's ideal
@@ -173,7 +174,7 @@ struct HomeView: View {
                 // shelves focusable and the height fixed; the feed is only a hero + two shelves, so
                 // there's nothing to lazily defer. Parallax insulation still holds — `HomeShelves`
                 // is its own view, so it isn't re-evaluated on the hero's per-frame scroll writes.
-                VStack(alignment: .leading, spacing: Space.s30) {
+                VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                     if showsHero(vm) {
                         HomeHeroCarousel(
                             entries: vm.heroFeed,
@@ -218,7 +219,7 @@ private struct HomeShelves: View {
         // Everything below the full-bleed hero stays inside the tvOS title-safe
         // region (`tvContentInset()`), so focusable shelf cards aren't clipped by
         // overscan. No-op on iOS.
-        VStack(alignment: .leading, spacing: Space.s30) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             ForEach(vm.shelves) { section in
                 MetadataRow(title: section.title, items: section.items, tileWidth: AppLayout.shelfTileWidth(idiom: idiom)) { sourced in
                     homeShelfTile(sourced, on: section.shelf)

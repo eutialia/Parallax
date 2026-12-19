@@ -25,14 +25,16 @@ extension View {
     func flatControlFill<S: InsettableShape>(
         focused: Bool, rest: Color, hairline: Color? = nil, in shape: S
     ) -> some View {
-        background(shape.fill(rest).opacity(focused ? 0 : 1))
-            .background(shape.fill(Color.white).opacity(focused ? 1 : 0))
+        // The platter fades in over a rest fill that stays put: two fills crossfading show
+        // through each other halfway.
+        background(shape.fill(Color.white).opacity(focused ? 1 : 0))
+            .background(shape.fill(rest))
             .overlay {
                 if let hairline {
                     shape.strokeBorder(hairline.opacity(focused ? 0 : 1), lineWidth: 1)
                 }
             }
-            .animation(.tvFocusChrome, value: focused)
+            .animation(.tvFocusChrome(focused), value: focused)
             .contentShape(shape)
     }
 
@@ -97,7 +99,7 @@ private struct ShelfFooterPreviewTile: View {
                 Color.clear.frame(height: HomeShelf.footerBlurFeatherBleed)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(caption)
-                        .font(.caption2.weight(.semibold))
+                        .font(.tileFooterCaption)
                         .foregroundStyle(.white)
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
@@ -106,7 +108,7 @@ private struct ShelfFooterPreviewTile: View {
                         }
                     }
                     .frame(height: 5)
-                    .clipShape(.rect(cornerRadius: 2.5))
+                    .clipShape(.capsule)
                 }
                 .padding(.horizontal, HomeShelf.footerCaptionInsetX)
                 .padding(.bottom, HomeShelf.footerCaptionInsetBottom)

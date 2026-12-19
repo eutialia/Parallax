@@ -113,6 +113,17 @@ struct PlayerControlsView: View {
     #endif
     /// The open panel, IDENTITY AND ALL (`nil` = none) — see `PlayerPanel`.
     private var openMenu: PlayerPanel? { interaction.panel }
+
+    /// A menu leaves faster than it arrives, and without the bounce.
+    private var menuAnimation: Animation {
+        if reduceMotion {
+            .chromeToggle
+        } else if openMenu == nil {
+            .spring(duration: 0.24, bounce: 0)
+        } else {
+            .spring(duration: 0.35, bounce: 0.15)
+        }
+    }
     private var debugHUD: Bool { interaction.debugOpen }
     /// Chip frames in the "hud" coordinate space — the inline panel's anchors.
     @State private var chipFrames: [PlayerTrackMenuKind: CGRect] = [:]
@@ -378,14 +389,21 @@ struct PlayerControlsView: View {
             .ignoresSafeArea()
         }
         #endif
-        .animation(reduceMotion ? .chromeToggle
-                                : .spring(duration: 0.35, bounce: 0.15), value: openMenu)
+        .animation(menuAnimation, value: openMenu)
         .onChange(of: openShelf, initial: true) { old, new in
             guard old == nil || new == nil, old != new else {
                 shownShelf = new
                 return
             }
-            withAnimation(reduceMotion ? .chromeToggle : .organicSettle) { shownShelf = new }
+            // The shelf leaves faster than it arrives.
+            let shelfAnimation: Animation = if reduceMotion {
+                .chromeToggle
+            } else if new == nil {
+                .spring(response: 0.3, dampingFraction: 1)
+            } else {
+                .organicSettle
+            }
+            withAnimation(shelfAnimation) { shownShelf = new }
         }
         .onChange(of: controls.seasonMenuTitle, initial: true) { _, title in
             if let title { cachedSeasonTitle = title }
@@ -504,7 +522,8 @@ struct PlayerControlsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .transition(reduceMotion
                 ? .opacity
-                : .scale(scale: 0.05, anchor: anchor).combined(with: .opacity))
+                // Grows out of the chip it replaces, starting at the chip's own width.
+                : .scale(scale: width > 0 ? min(1, chip.width / width) : 1, anchor: anchor).combined(with: .opacity))
     }
 
     /// Content-sized (measured per kind in `TrackMenuPanel`), capped at a fixed
@@ -578,10 +597,11 @@ struct PlayerControlsView: View {
     private var scrim: some View {
         LinearGradient(
             stops: [
-                .init(color: .black.opacity(0.5), location: 0),
-                .init(color: .black.opacity(0.04), location: 0.24),
-                .init(color: .black.opacity(0.04), location: 0.56),
-                .init(color: .black.opacity(0.66), location: 1)
+                .init(color: .black.opacity(0.62), location: 0),
+                .init(color: .black.opacity(0.26), location: 0.24),
+                .init(color: .black.opacity(0.26), location: 0.5),
+                .init(color: .black.opacity(0.52), location: 0.72),
+                .init(color: .black.opacity(0.8), location: 1)
             ],
             startPoint: .top, endPoint: .bottom
         )
@@ -607,17 +627,24 @@ struct PlayerControlsView: View {
             .modifier(RestOfTheControls(visible: topBarVisible))
 
         #if !os(tvOS)
-        // Centre transport, faded rather than removed.
+        centerTransport(m)
+        #endif
+
+        bottomStack(m)
+    }
+
+    #if !os(tvOS)
+    /// Faded rather than removed, so a stall that comes and goes retargets one set of buttons
+    /// and never crossfades two.
+    private func centerTransport(_ m: PlayerMetrics) -> some View {
         FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
             .opacity(showsCenterTransport ? 1 : 0)
             .disabled(!showsCenterTransport)
             .allowsHitTesting(showsCenterTransport)
             .animation(.playerStateCrossfade, value: showsCenterTransport)
             .modifier(RestOfTheControls(visible: restVisible))
-        #endif
-
-        bottomStack(m)
     }
+    #endif
 
     #if !os(tvOS)
     @ViewBuilder
@@ -627,18 +654,7 @@ struct PlayerControlsView: View {
         topBar(m, topInset: topInset, dragging: dragging)
             .modifier(RestOfTheControls(visible: topBarVisible))
 
-        // Centre transport — iPhone mounts it conditionally (no focus engine to
-        // strand), so it pops in/out with `showsCenterTransport` rather than the
-        // big layout's opacity fade.
-        ZStack {
-            if showsCenterTransport {
-                FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
-                    .modifier(RestOfTheControls(visible: restVisible))
-            }
-        }
-        // Scoped to the transport: an ambient animation here would also fade the tab marks,
-        // which change at once.
-        .animation(.playerStateCrossfade, value: showsCenterTransport)
+        centerTransport(m)
 
         bottomStack(m)
     }
@@ -657,6 +673,11 @@ struct PlayerControlsView: View {
             chipRow(m)
                 .modifier(ShelfInert(inert: shownShelf != nil))
                 .modifier(RestOfTheControls(visible: restVisible))
+                // The scrub bubble rises into the chips' place, so a grab clears them ahead
+                // of it; the release keeps the shared crossfade.
+                .transaction(value: restVisible) {
+                    if barVisible, barScrubbing { $0.animation = .easeOut(duration: 0.1) }
+                }
                 .padding(.bottom, m.chipBarGap)
             bar(m)
                 .padding(.bottom, m.barTabGap)
@@ -666,6 +687,8 @@ struct PlayerControlsView: View {
         .padding(.bottom, m.tabRowBottom)
         .geometryGroup()
         .offset(y: shownShelf == nil ? shelfHeight + m.tabShelfGap : 0)
+        // Reduce Motion: the stack takes its new place at once; the dim behind it still fades.
+        .transaction(value: shownShelf) { if reduceMotion { $0.animation = nil } }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
@@ -756,20 +779,25 @@ struct PlayerControlsView: View {
     /// doesn't exist there).
     @ViewBuilder
     private func topBar(_ m: PlayerMetrics, topInset: CGFloat, dragging: Bool) -> some View {
-        HStack(spacing: m.topBarGap) {
-            #if !os(tvOS)
-            PlayerRoundButton(systemImage: "chevron.down", size: m.closeSize, iconScale: 0.46,
-                              accessibilityLabel: "Close") { onDismiss() }
-            #endif
-            titleText(m)
-            Spacer(minLength: m.topBarSpacerMin)
-            #if !os(tvOS)
-            if vm.isVideoAirPlayAvailable || vm.isPiPAvailable {
-                PlayerSplitPill(metrics: m, airPlayAvailable: vm.isVideoAirPlayAvailable,
-                                pipAvailable: vm.isPiPAvailable) { controls.startPiP() }
+        // An upright phone's bar is too narrow to share with a title, and has empty black under
+        // it: there the title takes its own full-width row below the buttons.
+        VStack(alignment: .leading, spacing: m.topBarGap) {
+            HStack(spacing: m.topBarGap) {
+                #if !os(tvOS)
+                PlayerRoundButton(systemImage: "chevron.down", size: m.closeSize, iconScale: 0.46,
+                                  accessibilityLabel: "Close") { onDismiss() }
+                #endif
+                if !narrowCanvas { titleText(m) }
+                Spacer(minLength: m.topBarSpacerMin)
+                #if !os(tvOS)
+                if vm.isVideoAirPlayAvailable || vm.isPiPAvailable {
+                    PlayerSplitPill(metrics: m, airPlayAvailable: vm.isVideoAirPlayAvailable,
+                                    pipAvailable: vm.isPiPAvailable) { controls.startPiP() }
+                }
+                rotateButton(m)
+                #endif
             }
-            rotateButton(m)
-            #endif
+            if narrowCanvas { titleText(m) }
         }
         .padding(.horizontal, m.padX)
         // The top bar must ride the pull-to-dismiss card RIGIDLY yet not twitch when the
@@ -822,14 +850,31 @@ struct PlayerControlsView: View {
     /// Player title. iPhone rides Dynamic Type off a 17pt headline; big screens scale a
     /// fixed size from `u` (a `scaledFont` at 10 feet would swing wildly with the accessibility
     /// setting on a canvas that's already distance-anchored).
-    @ViewBuilder
+    /// On its own row on an upright phone, the title may take a second line.
     private func titleText(_ m: PlayerMetrics) -> some View {
-        if m.deviceClass == .phone {
-            Text(vm.title).scaledFont(17, relativeTo: .headline, weight: .bold)
-                .foregroundStyle(.white).lineLimit(1)
-        } else {
-            Text(vm.title).font(.system(size: m.titleSize, weight: .bold))
-                .foregroundStyle(.white).lineLimit(1)
+        let isPhone = m.deviceClass == .phone
+        return VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if isPhone {
+                    Text(vm.title).scaledFont(17, relativeTo: .headline, weight: .bold)
+                } else {
+                    Text(vm.title).font(.player(m.titleSize, weight: .bold))
+                }
+            }
+            .foregroundStyle(.white)
+            .lineLimit(narrowCanvas ? 2 : 1)
+            if let context = vm.titleContext {
+                HStack(spacing: 0) {
+                    Text(context.series)
+                    if let season = context.seasonSuffix {
+                        Text(season).fixedSize()
+                    }
+                }
+                .font(.playerTitleContext(bigScreenSize: isPhone ? nil : m.titleContextSize))
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 
@@ -897,6 +942,9 @@ struct PlayerControlsView: View {
             chips(m)
         }
         .padding(.horizontal, m.padX)
+        // On the row, not the chip: a label that changes width moves its own glass and its
+        // neighbours on one spring.
+        .animation(reduceMotion ? .chromeToggle : .organicSettle, value: vm.chips(narrow: narrowCanvas).map(\.label))
         #if os(tvOS)
         // Focus moving UP from the full-width scrubber lands on the control nearest the
         // playhead dot — where the user is already looking — not the engine's geometric
@@ -1065,18 +1113,17 @@ struct PlayerControlsView: View {
             vm: vm, metrics: m,
             mode: barScrubbing ? .scrub : .normal, playhead: .line, showsBubble: barScrubbing,
             scrubDigitRoll: bursting ? PlayerProgressBar.stepSpring : nil,
-            // The ambient `.animation(value: dragScrubbing)` covers the entry flip
-            // symmetrically with the release; a grab-side "missing" morph on device was a
-            // Debug-build frame drop (the chrome collapse lands on the same frame), not an
-            // API asymmetry — don't wrap this in withAnimation again.
             onScrubChanged: { controls.scrubDragged(to: $0) },
             onScrubEnded: { controls.scrubEnded(at: $0) },
             // A burst's bar takes no touch, and the dome's ticks would re-declare the zone
             // every frame.
             reportsPullExclusion: controlsVisible
         )
-        .animation(bursting ? PlayerProgressBar.stepSpring : nil, value: vm.virtualFraction)
+        // The mode crossfade sits INSIDE the position animation: the grab changes the mode and
+        // the position in one transaction, and the innermost animation wins. The other way
+        // round, the position's nil cancelled the grab's morph, which then only showed on release.
         .animation(.playerStateCrossfade, value: barScrubbing)
+        .animation(bursting ? PlayerProgressBar.stepSpring : nil, value: vm.virtualFraction)
         .onAppear { vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * displayScale)) }
         .onChange(of: displayScale) { _, scale in
             vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * scale))

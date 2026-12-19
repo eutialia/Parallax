@@ -161,6 +161,8 @@ extension PlayerViewModel {
             runtime = d.episode.runtime
             itemTitle = d.episode.name
             episodeNumber = d.episode.indexNumber
+            seriesName = d.episode.seriesName
+            seasonNumber = d.episode.parentIndexNumber
         case .series, .season:
             prefetchedResolve?.cancel()
             failStart(.playback(.unsupportedFormat(reason: nil)), generation: generation)

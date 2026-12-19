@@ -44,7 +44,7 @@ struct JellyfinSearchResultsView: View, Equatable {
         // Focus-safe inter-section gap: a section's last row carries the same lift as any other, so
         // it needs the same clearance before the next section's header (40pt on tvOS, the tight
         // 26pt on iPhone/iPad, which have no lift).
-        VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: idiom)) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             ForEach(results.sections) { section in
                 gridSection(section.heading, cols: section.kind == .episodes ? landscapeCols : posterCols) {
                     ForEach(section.tiles) { tile in
@@ -162,7 +162,7 @@ private let previewSearchEpisodes = [
 ///    presentation layer). "Movies" is pre-selected so the filled-vs-glass chip contrast shows.
 /// 2. The grids must carry the canonical 40pt focusable-tile gaps
 ///    (`AppLayout.posterGridColumn/RowSpacing`) plus the 40pt inter-section gap
-///    (`focusSafeSectionGap`) — at the old hardcoded 12/18/26pt the system focus lift
+///    (`sectionGap`) — at the old hardcoded 12/18/26pt the system focus lift
 ///    (`hoverEffect(.highlight)`) on a result overlapped its neighbours and the next section's
 ///    header. A static render can't show the lift itself; what's under test is the resting gap.
 #Preview("TV grid gaps", traits: .fixedLayout(width: 1920, height: 1080)) {

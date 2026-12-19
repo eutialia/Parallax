@@ -36,7 +36,7 @@ public extension LibraryEntry {
 /// VoiceOver reads.
 public nonisolated struct LibraryCardText: Equatable, Sendable {
     public let chipSymbol: String
-    /// The name set in text on a self-painted card. nil on a Jellyfin banner, whose art carries it.
+    /// The name set in text on a card with no banner. nil on a Jellyfin banner, whose art carries it.
     public let drawnName: String?
     public let accessibilityLabel: String
 
@@ -44,17 +44,8 @@ public nonisolated struct LibraryCardText: Equatable, Sendable {
         chipSymbol = entry.collection.collectionType.symbolName
         accessibilityLabel = entry.collection.name
         drawnName = switch entry.source {
-        case .jellyfin: nil
+        case .jellyfin: entry.collection.imageRef(.primary) == nil ? entry.collection.name : nil
         case .fileServer: entry.collection.name
         }
     }
-
-    private init(chipSymbol: String, drawnName: String?, accessibilityLabel: String) {
-        self.chipSymbol = chipSymbol
-        self.drawnName = drawnName
-        self.accessibilityLabel = accessibilityLabel
-    }
-
-    /// The cross-server Favorites card, which has no server art and so writes its name.
-    public static let favorites = LibraryCardText(chipSymbol: "heart", drawnName: "Favorites", accessibilityLabel: "Favorites")
 }

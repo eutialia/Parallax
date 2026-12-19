@@ -47,6 +47,9 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
             HStack(spacing: idiom == .tv ? Space.s18 : Space.s16) {
                 actions()
             }
+            // The row's controls are a fixed height, so their labels stop growing where they
+            // would no longer fit inside.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // No `GlassEffectContainer` — it misrenders member glass on both platforms (nudged
             // glyphs off the discs on tvOS, desynced focus lift, gray-washed iOS frost; all
             // pixel-measured in the "Action row parity" preview). The native buttons never sit
@@ -95,8 +98,7 @@ struct HeroEyebrowLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.bold))
-            .tracking(1.5)
+            .heroEyebrowType()
             .foregroundStyle(.white)
             // `.caption` auto-ramps 12→25pt on tvOS; the capsule padding ramps with it or the
             // stroke crowds the text.

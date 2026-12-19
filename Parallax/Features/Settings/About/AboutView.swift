@@ -143,7 +143,7 @@ struct LicenseTextView: View {
                 .padding(.horizontal, SettingsMetrics.headerInset)
             #else
             Text(license.text)
-                .font(.footnote.monospaced())
+                .font(.licenseText)
                 .foregroundStyle(Color.secondaryLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.headerInset)

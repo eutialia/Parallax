@@ -350,7 +350,7 @@ private func posterBox<Content: View>(@ViewBuilder _ content: () -> Content) -> 
                     .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                     .frame(width: 150)
                 Text(label)
-                    .font(.caption)
+                    .font(.rowSubtitle)
                     .foregroundStyle(Color.secondaryLabel)
             }
         }

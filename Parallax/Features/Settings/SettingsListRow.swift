@@ -4,8 +4,6 @@ import SwiftUI
 enum SettingsRowAccessory: Equatable {
     /// Navigation chevron (drill-in).
     case chevron
-    /// "Soon" placeholder badge — a non-interactive, dimmed row.
-    case soon
     /// A trailing checkmark — a selected/included row (the Visible Libraries toggles).
     case checkmark
     case none
@@ -44,17 +42,15 @@ struct SettingsRowLabel: View {
     var isAccent: Bool = false
 
     private var titleColor: Color {
-        if isDestructive { return Color.destructive }
-        // "Soon" rows read as unavailable via a dimmer TITLE, not a whole-row `.opacity` (which
-        // double-dimmed the already-quiet SoonBadge/glyph). Destructive still wins if ever combined.
-        if accessory == .soon { return Color.secondaryLabel }
-        return Color.label
+        isDestructive ? Color.destructive : Color.label
     }
 
     #if os(tvOS)
+    @Environment(\.isEnabled) private var isEnabled
+
     private var tvTitleStyle: AnyShapeStyle {
-        if isDestructive { return AnyShapeStyle(Color.destructive) }
-        return accessory == .soon ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
+        if !isEnabled { return AnyShapeStyle(.tertiary) }
+        return isDestructive ? AnyShapeStyle(Color.destructive) : AnyShapeStyle(.primary)
     }
     #endif
 
@@ -84,7 +80,7 @@ struct SettingsRowLabel: View {
             leadingGlyph
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(subtitle == nil ? .rowBody : .rowTitle)
+                    .font(.rowBody)
                     .fontWeight(isAccent ? .semibold : nil)
                     .foregroundStyle(titleColor)
                     .lineLimit(1)
@@ -127,7 +123,7 @@ struct SettingsRowLabel: View {
                 TemplateGlyph(name: image, size: SettingsMetrics.glyphSize(iconSize))
             } else if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: SettingsMetrics.glyphSize(iconSize), weight: .medium))
+                    .font(.glyph(SettingsMetrics.glyphSize(iconSize), weight: .medium))
             }
         }
         .foregroundStyle(isDestructive ? Color.destructive : Color.secondaryLabel)
@@ -141,15 +137,12 @@ struct SettingsRowLabel: View {
         switch accessory {
         case .chevron:
             Image(systemName: "chevron.right")
+                .font(.rowChevron)
                 #if os(tvOS)
-                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tertiary)
                 #else
-                .font(.rowSubtitle.weight(.semibold))
                 .foregroundStyle(Color.tertiaryLabel)
                 #endif
-        case .soon:
-            SoonBadge()
         case .checkmark:
             Image(systemName: "checkmark")
                 #if os(tvOS)
@@ -227,18 +220,6 @@ extension SettingsRowLabel {
         short
         #else
         full
-        #endif
-    }
-}
-
-extension Font {
-    /// A settings row's trailing value (`jellyfin.example.lan`, `4 of 6`, `7.7 MB`). iOS keeps the
-    /// handoff's ~15pt; tvOS floors at the readable 10-foot scale.
-    static var rowValue: Font {
-        #if os(tvOS)
-        .system(size: 25, weight: .regular)
-        #else
-        .subheadline
         #endif
     }
 }

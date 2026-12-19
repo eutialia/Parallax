@@ -7,23 +7,22 @@ import Testing
 @MainActor
 @Suite("Root tabs", .timeLimit(.minutes(1)))
 struct RootTabsScenarios {
-    @Test("an iPhone offers Library and Settings, an iPad sidebar Favorites and the library sections, Apple TV both Favorites and Settings, and Search and Favorites, the iPhone list's Favorites card too, need a Jellyfin server")
+    @Test("an iPhone offers Library, Favorites and Settings, an iPad sidebar Favorites and the library sections, Apple TV both Favorites and Settings, and Search and Favorites need a Jellyfin server")
     func tabsPerLayout() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
         let mixed = try await AppWorld.launch(signedIn: [(den, "ana")], savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await mixed.openHome()
 
-        #expect(Self.titles(mixed.app.rootTabs(layout: .compact)) == ["Home", "Library", "Search", "Settings"])
+        #expect(Self.titles(mixed.app.rootTabs(layout: .compact)) == ["Home", "Library", "Search", "Favorites", "Settings"])
+        #expect([.compact, .sidebar].map { mixed.app.rootTabs(layout: $0).pinsFavoritesInTabBar } == [true, false])
         #expect(Self.titles(mixed.app.rootTabs(layout: .sidebar)) == ["Home", "Search", "Favorites"])
         #expect(Self.titles(mixed.app.rootTabs(layout: .tv)) == ["Home", "Search", "Favorites", "Settings"])
         #expect([.compact, .sidebar, .tv].map { mixed.app.rootTabs(layout: $0).showsLibrarySections } == [false, true, true])
-        #expect(mixed.app.libraries.hasJellyfinSource)
 
         let smbOnly = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await smbOnly.openHome()
         #expect(Self.titles(smbOnly.app.rootTabs(layout: .compact)) == ["Home", "Library", "Settings"])
         #expect(Self.titles(smbOnly.app.rootTabs(layout: .tv)) == ["Home", "Settings"])
-        #expect(!smbOnly.app.libraries.hasJellyfinSource)
     }
 
     @Test("a library or Favorites opened from the sidebar is the one the collapsed tab bar keeps, a hidden library's tab falls back to Home, and crossing layouts lands on a tab the new layout has")
@@ -64,7 +63,7 @@ struct RootTabsScenarios {
         #expect(selection.selected == .search)
         selection.select(.favorites)
         selection.crossLayout(toSidebar: false)
-        #expect(selection.selected == .library)
+        #expect(selection.selected == .favorites)
     }
 
     @Test("a Settings request on Apple TV is taken once, as a switch to the Settings tab")

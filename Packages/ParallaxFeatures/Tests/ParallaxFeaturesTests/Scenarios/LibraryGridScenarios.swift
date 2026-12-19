@@ -18,7 +18,7 @@ struct LibraryGridScenarios {
         #expect(grid.phase == .empty(title: "No Items", message: "There's nothing in Films yet."))
     }
 
-    @Test("each tile in a library is its own poster, the title left to VoiceOver")
+    @Test("each tile in a library is its own poster, the title left to VoiceOver, and one with no poster writes its title on the tile")
     func tilesArePosters() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
             .series("Andor", in: "Shows", episodes: [2]).series("Bluey", in: "Shows", episodes: [2])
@@ -29,6 +29,8 @@ struct LibraryGridScenarios {
 
         #expect(Set(grid.items.map(\.gridText.accessibilityLabel)) == ["Andor", "Bluey"])
         #expect(grid.items.allSatisfy { !$0.gridText.showsTitleUnderArt })
+        let written = Dictionary(uniqueKeysWithValues: grid.items.map { ($0.displayTitle, $0.gridText.footer?.caption) })
+        #expect(written == ["Andor": nil, "Bluey": "Bluey"])
         let posters = Dictionary(uniqueKeysWithValues: grid.items.map { ($0.displayTitle, $0.gridImageRef?.itemID) })
         #expect(posters == ["Andor": ItemID(rawValue: den.itemID(of: "Andor")), "Bluey": nil])
     }

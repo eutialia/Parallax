@@ -57,8 +57,8 @@ struct RootTabView: View {
     /// after the body pass that committed the selection, so its mutation lands a frame late. The
     /// binding setter runs *during* the selection write, coalescing both into one update.
     ///
-    /// Only library tabs (`.collection` / `.favorites`) originate from the sidebar; the iPhone
-    /// card-list drill-down is a NavigationStack push, never a tab switch, so it can't reach here.
+    /// The iPhone card-list drill-down is a NavigationStack push, never a tab switch, so it can't
+    /// reach here.
     private var tabSelection: Binding<AppTab> {
         Binding(
             get: { selection.selected },
@@ -128,17 +128,17 @@ struct RootTabView: View {
             // The virtual cross-server Favorites grid — movies + shows the user favorited, every
             // library on every server. TOP LEVEL, deliberately outside the per-server sections
             // below: favorites span servers, so listing it under one server's header would claim
-            // it belongs to that server. Sidebar-only (the iPhone card list carries its own
-            // Favorites card) and Jellyfin-only — favorites are a Jellyfin concept, so an SMB-only
-            // config (nil session) omits it. Hidden from the collapsed bar unless it's the
-            // last-opened library, sharing the dynamic slot with the real libraries.
+            // it belongs to that server. Jellyfin-only — favorites are a Jellyfin concept, so an
+            // SMB-only config (nil session) omits it. Always in the iPhone's tab bar; hidden from
+            // the iPad's collapsed bar unless it's the last-opened library, sharing the dynamic
+            // slot with the real libraries.
             if tabs.showsFavorites {
                 Tab(RootTabs.favoritesTitle, systemImage: "heart", value: AppTab.favorites) {
                     NavigationStack {
                         FavoritesView()
                     }
                 }
-                .defaultVisibility(selection.showsInTabBar(.favorites) ? .visible : .hidden, for: .tabBar)
+                .defaultVisibility(tabs.pinsFavoritesInTabBar || selection.showsInTabBar(.favorites) ? .visible : .hidden, for: .tabBar)
             }
 
             // iPhone only: Settings rides the bottom tab bar — there's no sidebar to host the
@@ -206,12 +206,12 @@ struct RootTabView: View {
         Button(action: openSettings) {
             HStack(spacing: Space.s12) {
                 Image(systemName: "gearshape.fill")
-                    .font(.body)
+                    .font(.sidebarRow)
                     .frame(width: 36, height: 36)
                     .background(Color.fill, in: .circle)
                     .accessibilityHidden(true)
                 Text(RootTabs.settingsTitle)
-                    .font(.body)
+                    .font(.sidebarRow)
             }
             .foregroundStyle(sidebarChromeLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,7 +247,7 @@ private struct SMBSidebarTabGlyphPreview: View {
 
     private func tabRowLabel(_ title: String, _ symbol: String) -> some View {
         Label(title, systemImage: symbol)
-            .font(.body)
+            .font(.sidebarRow)
             .labelStyle(.titleAndIcon)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.s16)
@@ -256,7 +256,7 @@ private struct SMBSidebarTabGlyphPreview: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
+            .font(.sidebarSectionHeader)
             .foregroundStyle(Color.secondaryLabel)
             .padding(.horizontal, Space.s16)
             .padding(.bottom, Space.s8)

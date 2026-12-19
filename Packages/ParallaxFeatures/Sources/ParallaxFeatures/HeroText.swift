@@ -91,8 +91,11 @@ public extension Item {
         }
     }
 
-    /// A library or Favorites grid tile's words: the title alone, under the poster.
-    nonisolated var gridText: TileText { .poster(displayTitle) }
+    /// A library or Favorites grid tile's words: its poster carries the title, and an item with no
+    /// poster writes it on the blank tile.
+    nonisolated var gridText: TileText {
+        gridImageRef == nil ? .onArt(displayTitle, caption: displayTitle, progress: nil) : .poster(displayTitle)
+    }
 
     /// A library or Favorites grid tile's 2:3 art: each item's own primary picture.
     nonisolated var gridImageRef: ImageRef? {

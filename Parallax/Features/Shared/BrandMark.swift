@@ -108,11 +108,7 @@ struct BrandMark: View {
             Text(title)
                 // tvOS tames the 10-foot inflation (the iOS `.title`-scale mark balloons against
                 // the screen); iOS keeps the Dynamic-Type-scaled display size.
-                #if os(tvOS)
-                .font(.system(size: titleSize, weight: .bold))
-                #else
-                .scaledFont(titleSize, relativeTo: .title, weight: .bold)
-                #endif
+                .brandTitleType(size: titleSize)
                 .foregroundStyle(Color.label)
         }
     }

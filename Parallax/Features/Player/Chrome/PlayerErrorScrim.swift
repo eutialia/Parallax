@@ -53,8 +53,9 @@ struct PlayerErrorScrim<Buttons: View>: View {
             HStack(spacing: metrics.errorButtonGap) {
                 buttons
             }
-            .font(.system(size: metrics.errorButtonSize, weight: .semibold))
+            .font(.player(metrics.errorButtonSize, weight: .semibold))
             .lineLimit(1)
+            .controlSize(.large)
             .fixedSize()
             .padding(.top, metrics.errorButtonsTop)
         }
@@ -65,23 +66,23 @@ struct PlayerErrorScrim<Buttons: View>: View {
     private var column: some View {
         VStack(spacing: 0) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: metrics.errorGlyphSize, weight: .semibold))
+                .font(.player(metrics.errorGlyphSize, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: metrics.errorChipSize, height: metrics.errorChipSize)
                 .glassEffect(.regular, in: Circle())
                 .accessibilityHidden(true)
             Text(title)
-                .font(.system(size: metrics.errorTitleSize, weight: .bold))
+                .font(.player(metrics.errorTitleSize, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.top, metrics.errorTitleTop)
             Text(message)
-                .font(.system(size: metrics.errorBodySize))
+                .font(.player(metrics.errorBodySize))
                 .foregroundStyle(.white.opacity(0.7))
                 .lineSpacing(metrics.errorBodySize * 0.3)
                 .padding(.top, metrics.errorBodyTop)
             if let details {
                 Text(details)
-                    .font(.system(size: metrics.errorDetailSize, design: .monospaced))
+                    .font(.player(metrics.errorDetailSize, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.6))
                     .lineSpacing(metrics.errorDetailSize * 0.5)
                     .multilineTextAlignment(.leading)
@@ -101,21 +102,21 @@ struct PlayerErrorScrim<Buttons: View>: View {
     }
 }
 
-#Preview("Playback stopped") {
+#Preview("Playback Stopped") {
     ZStack {
         Color.black.ignoresSafeArea()
         PlayerErrorScrim(
-            title: "Playback stopped",
-            message: "Couldn't decode that file.",
+            title: "Playback Stopped",
+            message: "Couldn’t decode that file.",
             details: "playback: assetNotPlayable\nffmpeg: hevc — concealing errors in frame 18342",
-            announcement: "Playback stopped. Couldn't decode that file.",
+            announcement: "Playback Stopped. Couldn’t decode that file.",
             metrics: PlayerMetrics(width: 1280)
         ) {
-            Button("Try again", systemImage: "arrow.clockwise") {}
+            Button("Try Again", systemImage: "arrow.clockwise") {}
                 .buttonStyle(.glassProminent)
                 .tint(.white)
                 .foregroundStyle(Color.playerInk)
-            Button("Copy details") {}
+            Button("Copy Details") {}
                 .buttonStyle(.glass)
             Button("Close") {}
                 .buttonStyle(.glass)
@@ -125,20 +126,20 @@ struct PlayerErrorScrim<Buttons: View>: View {
     .environment(\.colorScheme, .dark)
 }
 
-#Preview("Couldn't switch audio") {
+#Preview("Couldn’t Switch Audio") {
     ZStack {
         PlayerScrimStyle.previewBackdrop.ignoresSafeArea()
         PlayerErrorScrim(
-            title: "Couldn't switch audio",
-            message: "The English · 5.1 source didn't respond. Playback stayed on English · Stereo. Nothing was lost.",
-            announcement: "Couldn't switch audio. The English · 5.1 source didn't respond.",
+            title: "Couldn’t Switch Audio",
+            message: "The English · 5.1 source didn’t respond. Playback stayed on English · Stereo. Nothing was lost.",
+            announcement: "Couldn’t Switch Audio. The English · 5.1 source didn’t respond.",
             metrics: PlayerMetrics(width: 1280)
         ) {
-            Button("Try again", systemImage: "arrow.clockwise") {}
+            Button("Try Again", systemImage: "arrow.clockwise") {}
                 .buttonStyle(.glassProminent)
                 .tint(.white)
                 .foregroundStyle(Color.playerInk)
-            Button("Keep current track") {}
+            Button("Keep Current Track") {}
                 .buttonStyle(.glass)
         }
     }

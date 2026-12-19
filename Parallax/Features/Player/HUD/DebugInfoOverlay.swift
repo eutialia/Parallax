@@ -79,7 +79,7 @@ private struct DebugPanelList: View {
         .listSectionSpacing(Space.s8)
         .contentMargins(.horizontal, Space.s12, for: .scrollContent)
         .contentMargins(.vertical, Space.s8, for: .scrollContent)
-        .font(.footnote)
+        .font(.debugOverlay)
         .environment(\.defaultMinListRowHeight, 28)
         .environment(\.defaultMinListHeaderHeight, 0)
         #endif

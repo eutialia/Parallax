@@ -5,10 +5,9 @@ import ParallaxFeatures
 
 /// `FavoritesView.body`'s branch discriminator — see `crossfadeStateSwap`.
 private enum FavoritesContentPhase: Hashable {
-    case skeleton
+    case wall
     case failed
     case empty
-    case loaded
 }
 
 /// Favorites across every signed-in Jellyfin server, one titled section per server.
@@ -37,8 +36,7 @@ struct FavoritesView: View {
         content
             .crossfadeStateSwap(contentPhase)
             #if !os(tvOS)
-            .navigationTitle(RootTabs.favoritesTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .mediaWallTitle(RootTabs.favoritesTitle, filter: viewModel.genreMenu.selected, idiom: idiom)
             // One combined Sort menu in the nav bar, exactly as a library grid has. Unconditional
             // (not gated on loaded state): a toolbar item inserted mid-push doesn't render until
             // the transition settles, so the button was blinking in late.
@@ -51,18 +49,19 @@ struct FavoritesView: View {
 
     private var contentPhase: FavoritesContentPhase {
         switch viewModel.screen {
-        case .placeholder: .skeleton
+        case .placeholder, .wall: .wall
         case .failed: .failed
         case .empty: .empty
-        case .wall: .loaded
         }
+    }
+
+    private var showsSkeleton: Bool {
+        if case .placeholder = viewModel.screen { true } else { false }
     }
 
     @ViewBuilder
     private var content: some View {
         switch viewModel.screen {
-        case .placeholder:
-            FavoritesLoadingPlaceholder(columns: columns)
         case .failed(let title, let message):
             StatusStateView.failure(title, message: message)
         case .empty(let title, let message):
@@ -72,27 +71,37 @@ struct FavoritesView: View {
                 }
                 StatusStateView(title: title, systemImage: "heart", message: message)
             }
-        case .wall:
+        case .placeholder, .wall:
             wall
         }
     }
 
+    /// One scroll view for the skeleton and the sections. The bar's large title follows the scroll
+    /// view under it, and blinked when the arrival replaced that scroll view.
     private var wall: some View {
         ScrollView {
-            // tvOS: the last row of section N carries the same focus lift as GridSection's own
-            // header gap (see `AppLayout.focusSafeHeaderGap`'s doc comment for the lift arithmetic).
-            VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: idiom)) {
-                // tvOS: Genre + Sort scroll WITH the wall (in-content) so the focus engine can climb
-                // back up to them. iPhone/iPad carry the controls in the nav bar instead.
-                if idiom == .tv, viewModel.showsControls {
-                    headerControls
-                }
-                ForEach(viewModel.visibleSections) { section in
-                    self.section(section)
+            Group {
+                if showsSkeleton {
+                    FavoritesLoadingPlaceholder(columns: columns)
+                } else {
+                    // tvOS: the last row of section N carries the same focus lift as GridSection's own
+                    // header gap (see `AppLayout.focusSafeHeaderGap`'s doc comment for the lift arithmetic).
+                    VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
+                        // tvOS: Genre + Sort scroll WITH the wall (in-content) so the focus engine can climb
+                        // back up to them. iPhone/iPad carry the controls in the nav bar instead.
+                        if idiom == .tv, viewModel.showsControls {
+                            headerControls
+                        }
+                        ForEach(viewModel.visibleSections) { section in
+                            self.section(section)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .crossfadeStateSwap(showsSkeleton)
         }
+        .scrollDisabled(showsSkeleton)
         // tvOS hosts Favorites only as a sidebar tab ROOT, so it always takes the root-chrome
         // bypass — same resting geometry as the library grid and SMB walls. See
         // `mediaWallContentMargins`.
@@ -179,12 +188,12 @@ private struct SectionFailureRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             Label(message, systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
+                .font(.notice)
                 .foregroundStyle(Color.secondaryLabel)
                 .lineLimit(2)
             Spacer(minLength: Space.s8)
             Button("Try again", action: onRetry)
-                .font(.subheadline.weight(.semibold))
+                .font(.noticeAction)
         }
         .padding(.vertical, Space.s8)
         .accessibilityElement(children: .combine)
@@ -197,12 +206,12 @@ private struct SectionFailureRow: View {
 /// preview is about the section rhythm (header placement, the gap between sections, column
 /// alignment across them), which is the only thing sectioning changes.
 ///
-/// The gap reads the SAME token the wall does (`AppLayout.focusSafeSectionGap`) rather than a
+/// The gap reads the SAME token the wall does (`AppLayout.sectionGap`) rather than a
 /// hardcoded copy — a preview whose whole subject is the inter-section rhythm has to move when the
 /// wall's rhythm moves, or it starts certifying a layout the app no longer ships.
 #Preview("Favorites · two servers", traits: .fixedLayout(width: 540, height: 980)) {
     ScrollView {
-        VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: .compact)) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: .compact)) {
             GridSection(heading: SectionHeading(title: "Living Room", count: 6, noun: "item")) {
                 AdaptivePosterGridLoadingSkeleton(tileCount: 6, fixedColumns: 3)
             }
@@ -228,7 +237,7 @@ private struct SectionFailureRow: View {
             .frame(width: 540)
             .environment(\.appIdiom, .compact)
         ScrollView {
-            VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: .compact)) {
+            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: .compact)) {
                 GridSection(heading: SectionHeading(title: "Living Room", count: 6, noun: "item")) {
                     AdaptivePosterGridLoadingSkeleton(tileCount: 6, fixedColumns: 3)
                 }
@@ -253,7 +262,7 @@ private struct SectionFailureRow: View {
 /// First-load placeholder: one section header + poster skeleton, laid out to match a loaded section
 /// so content doesn't shift when it arrives.
 ///
-/// It renders the wall's real containers — the same `focusSafeSectionGap` stack and a real
+/// It renders the wall's real containers — the same `sectionGap` stack and a real
 /// `GridSection`, redacted so the server-name header reads as a bar. Without the header the first
 /// tile row sat 37pt above where the wall put it (render-measured); the wall's own preview
 /// had shown the correct shape all along.
@@ -263,26 +272,21 @@ private struct FavoritesLoadingPlaceholder: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppLayout.focusSafeSectionGap(idiom: idiom)) {
-                if idiom == .tv {
-                    LibraryHeaderControlsSkeleton()
-                }
-                // A stand-in server name: redaction masks the glyphs but keeps the line box, so
-                // this only sets the bar's WIDTH — real names land anywhere near it.
-                GridSection(heading: SectionHeading(title: "Media Server", count: nil, noun: "item")) {
-                    AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
-                }
-                .redacted(reason: .placeholder)
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
+            if idiom == .tv {
+                LibraryHeaderControlsSkeleton()
             }
-            // ONE shimmer clock for the whole placeholder — the header bar and the tvOS chip row
-            // sweep with the tiles instead of sitting static beside them, which is why the grid
-            // goes in with `shimmer: false`.
-            .skeletonShimmer()
+            // A stand-in server name: redaction masks the glyphs but keeps the line box, so
+            // this only sets the bar's WIDTH — real names land anywhere near it.
+            GridSection(heading: SectionHeading(title: "Media Server", count: nil, noun: "item")) {
+                AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
+            }
+            .redacted(reason: .placeholder)
         }
-        .scrollDisabled(true)
-        // The IDENTICAL margins + root-chrome bypass as the loaded wall.
-        .mediaWallContentMargins(tvRootChromeBypass: true)
+        // ONE shimmer clock for the whole placeholder — the header bar and the tvOS chip row
+        // sweep with the tiles instead of sitting static beside them, which is why the grid
+        // goes in with `shimmer: false`.
+        .skeletonShimmer()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading favorites")
     }

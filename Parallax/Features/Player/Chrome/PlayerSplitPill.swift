@@ -19,7 +19,7 @@ struct PlayerSplitPill: View {
         HStack(spacing: 0) {
             if airPlayAvailable {
                 Image(systemName: "airplay.video")
-                    .font(.system(size: metrics.splitPillIcon, weight: .semibold))
+                    .font(.player(metrics.splitPillIcon, weight: .semibold))
                     .foregroundStyle(.white)
                     .accessibilityHidden(true)   // the picker carries the a11y element
                     .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
@@ -38,7 +38,7 @@ struct PlayerSplitPill: View {
             if pipAvailable {
                 Button(action: onPiP) {
                     Image(systemName: "pip.enter")
-                        .font(.system(size: metrics.splitPillIcon, weight: .semibold))
+                        .font(.player(metrics.splitPillIcon, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
                         // The 44pt HIG tap minimum without growing the pill, as the chips do.

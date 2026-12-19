@@ -1,22 +1,5 @@
 import SwiftUI
 
-/// The "Soon" placeholder badge on a disabled Playback row (handoff `.soon`): a small hairline-bordered
-/// pill. One spelling app-wide per the parity rules — always "Soon", never "Coming Soon".
-struct SoonBadge: View {
-    var body: some View {
-        Text("Soon")
-            .font(.soonBadge)
-            .foregroundStyle(Color.tertiaryLabel)
-            .padding(.horizontal, Space.s8)
-            .padding(.vertical, 3)
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(Color.separator, lineWidth: 1)
-            )
-            .accessibilityLabel("Coming soon")
-    }
-}
-
 /// The leading selection circle on a library/folder picker row (handoff `.selc`). Three states:
 /// `off` (empty ring), `on` (filled disc + check — this path becomes a library), and `mixed` (filled
 /// disc + dash — a parent some of whose children are chosen). Filled with `Color.buttonFill` so it
@@ -49,7 +32,7 @@ struct SelectionCircle: View {
             glyph
         }
         .frame(width: size, height: size)
-        .animation(.easeOut(duration: 0.12), value: state)
+        .animation(.pressDim, value: state)
         .accessibilityHidden(true)
     }
 
@@ -60,7 +43,7 @@ struct SelectionCircle: View {
             EmptyView()
         case .on:
             Image(systemName: "checkmark")
-                .font(.system(size: size * 0.5, weight: .bold))
+                .font(.glyph(size * 0.5, weight: .bold))
                 .foregroundStyle(Color.buttonLabel)
         case .mixed:
             // A dash (indeterminate) — a rounded bar, not a check.
@@ -100,10 +83,10 @@ struct StatusPill: View {
             Text(text)
                 .font(.statusPill)
                 .foregroundStyle(Color.secondaryLabel)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
-        .padding(.horizontal, Space.s12)
-        .padding(.vertical, Space.s8)
-        .background(Color.fill, in: Capsule(style: .continuous))
+        .capsuleLabel()
         .accessibilityElement(children: .combine)
     }
 }
@@ -143,25 +126,17 @@ struct ServerIdentityHero: View {
                     .foregroundStyle(Color.label)
             } else if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 32, weight: .medium))
+                    .font(.glyph(32, weight: .medium))
                     .foregroundStyle(Color.label)
             }
             #endif
             VStack(spacing: Space.s3) {
                 Text(name)
-                    #if os(tvOS)
-                    .font(.title3.bold())
-                    #else
-                    .font(.cardHeaderTitle)
-                    #endif
+                    .font(.lockupTitle)
                     .foregroundStyle(Color.label)
                     .lineLimit(1)
                 Text(meta)
-                    #if os(tvOS)
-                    .font(.body)
-                    #else
-                    .font(.cardHeaderSubtitle)
-                    #endif
+                    .font(.lockupSubtitle)
                     .foregroundStyle(Color.secondaryLabel)
                     .lineLimit(1)
             }
@@ -216,11 +191,11 @@ struct FormIntroHeader: View {
                 .equatable()
             VStack(spacing: Space.s8) {
                 Text(title)
-                    .font(.title3.bold())
+                    .font(.lockupTitle)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .font(.lockupSubtitle)
+                        .foregroundStyle(Color.secondaryLabel)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 640)
                 }
@@ -273,7 +248,7 @@ struct SettingsRetryError<Focus: Hashable>: View {
     var body: some View {
         VStack(spacing: Space.s12) {
             Text(message)
-                .font(.callout)
+                .font(.formStatus)
                 .foregroundStyle(Color.secondaryLabel)
                 .multilineTextAlignment(.center)
             Button("Retry", action: onRetry)
@@ -288,28 +263,6 @@ struct SettingsRetryError<Focus: Hashable>: View {
 extension SettingsRetryError where Focus == Never {
     init(message: String, onRetry: @escaping () -> Void) {
         self.init(message: message, retryFocus: nil, onRetry: onRetry)
-    }
-}
-
-extension Font {
-    /// The "Soon" badge / status-pill label: small and quiet. iOS keeps the handoff's ~11–13pt; tvOS
-    /// nudges to a fixed 18pt — a decorative chip, so it sits below the 23pt body floor without hurting
-    /// legibility of actual content.
-    static var soonBadge: Font {
-        #if os(tvOS)
-        .system(size: 18, weight: .semibold)
-        #else
-        .caption2.weight(.semibold)
-        #endif
-    }
-
-    /// The server-detail status / version pill label.
-    static var statusPill: Font {
-        #if os(tvOS)
-        .system(size: 20, weight: .semibold)
-        #else
-        .footnote.weight(.semibold)
-        #endif
     }
 }
 

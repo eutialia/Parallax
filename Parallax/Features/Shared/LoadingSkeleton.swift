@@ -259,12 +259,12 @@ struct HomeLoadingSkeleton: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: Space.s30) {
+        LazyVStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             // Hero placeholder bleeds full-width like the real carousel; shelves stay title-safe.
             // `heroBandFrame` rather than a bare aspect ratio: it's the same modifier the loaded
             // carousel uses, so tvOS takes the viewport-MEASURED height path there instead of a
             // width-derived band the real hero never draws.
-            SkeletonBlock(cornerRadius: 0)
+            SkeletonBlock(cornerRadius: Radius.flat)
                 .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
             HomeShelvesSkeleton()
         }
@@ -283,7 +283,7 @@ struct HomeShelvesSkeleton: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s30) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             // The shelves Home always opens with, at the idiom's real tile width (tv is 220,
             // not iPhone's 172 — the hardcoded `HomeShelf.tileWidth` here made every tv
             // skeleton row 72pt short).
@@ -411,7 +411,7 @@ struct FileBrowseLoadingSkeleton: View {
         // the section-spaced stack double-gapped the first section 52pt low.
         VStack(alignment: .leading, spacing: 0) {
             FileBrowseSortChipSkeleton()
-            VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
+            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                 // Folders carry a single name line under the card; videos the filename + duration
                 // pair — mirror both so neither section's rows land short/tall before the swap.
                 section("Folders", rows: 1, metadataLines: 1)
@@ -530,7 +530,7 @@ struct DetailLoadingSkeleton: View {
             VStack(alignment: .leading, spacing: HeroMetrics.floorTextClearance(idiom: idiom)) {
                 HeroBand {
                     // tvOS only — the band paints its own picture there.
-                    SkeletonBlock(cornerRadius: 0)
+                    SkeletonBlock(cornerRadius: Radius.flat)
                 } foreground: {
                     HeroForeground(eyebrow: nil, title: titleStub) {
                         // The metadata badge strip's tier (`DetailHeroMetadataRow` is `.subheadline`).
@@ -540,7 +540,7 @@ struct DetailLoadingSkeleton: View {
                     }
                 }
                 .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
-                .background { SkeletonBlock(cornerRadius: 0) }
+                .background { SkeletonBlock(cornerRadius: Radius.flat) }
 
                 VStack(alignment: .leading, spacing: Space.s8) {
                     ForEach(0..<4, id: \.self) { i in
@@ -591,7 +591,7 @@ struct DetailLoadingSkeleton: View {
     private var actionStubs: some View {
         let diameter = ActionRow.controlHeight(idiom)
         Label(ItemPlayButtonLabel.layoutReserveTitle(for: reserve), systemImage: "play.fill")
-            .font(.headline)
+            .font(.actionLabel)
             .padding(.horizontal, Space.s22)
             .frame(height: diameter)
             .skeletonStandIn(in: Capsule())
@@ -606,7 +606,7 @@ struct EpisodeListLoadingSkeleton: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s22) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             ForEach(1...2, id: \.self) { season in
                 // `metadataLines: 2`: the season-row tiles carry a title + time row BELOW the
                 // still (the one-text-region law moved the caption there), so the skeleton must
@@ -630,13 +630,13 @@ struct ServerListLoadingSkeleton: View {
         VStack(spacing: Space.s12) {
             ForEach(0..<2, id: \.self) { _ in
                 HStack(spacing: Space.s14) {
-                    SkeletonBlock(cornerRadius: 10)
+                    SkeletonBlock(cornerRadius: Radius.chip)
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 6) {
-                        SkeletonBlock(cornerRadius: 6, height: 16)
-                        SkeletonBlock(cornerRadius: 4, height: 12)
+                        SkeletonBlock(cornerRadius: Radius.titleLine, height: 16)
+                        SkeletonBlock(cornerRadius: Radius.textLine, height: 12)
                             .frame(width: 180)
-                        SkeletonBlock(cornerRadius: 4, height: 10)
+                        SkeletonBlock(cornerRadius: Radius.textLine, height: 10)
                             .frame(width: 120)
                     }
                 }
@@ -670,10 +670,10 @@ struct LoginCardLoadingSkeleton: View {
 struct QuickConnectLoadingSkeleton: View {
     var body: some View {
         VStack(spacing: 16) {
-            SkeletonBlock(cornerRadius: 6, height: 14)
+            SkeletonBlock(cornerRadius: Radius.titleLine, height: 14)
                 .padding(.horizontal, Space.s8)
-            SkeletonBlock(cornerRadius: 16, height: 88)
-            SkeletonBlock(cornerRadius: 4, height: 12)
+            SkeletonBlock(cornerRadius: Radius.card, height: 88)
+            SkeletonBlock(cornerRadius: Radius.textLine, height: 12)
                 .frame(width: 160)
         }
         .skeletonShimmer()
@@ -683,7 +683,7 @@ struct QuickConnectLoadingSkeleton: View {
 /// Compact pill for in-flight search refinement (replaces a trailing `ProgressView`).
 struct SearchRefiningSkeleton: View {
     var body: some View {
-        SkeletonBlock(cornerRadius: 20, height: 12)
+        SkeletonBlock(cornerRadius: Radius.titleLine, height: 12)
             .frame(width: 72)
             .skeletonShimmer()
             .padding(10)
@@ -775,7 +775,7 @@ private struct LoadedHomeFeed: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s30) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             Color.artworkPlaceholder
                 .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
             LoadedHomeShelves()
@@ -786,13 +786,13 @@ private struct LoadedHomeFeed: View {
 
 /// The shelf half of `LoadedHomeFeed`, split off for the same reason `HomeShelvesSkeleton` is: the
 /// tvOS hero band fills the viewport, so the shelf ramp (`.cardHeaderTitle` header, its `Space.s22`
-/// header→row gap, the `Space.s30` shelf→shelf gap) is only measurable with the band out of frame.
+/// header→row gap, the `sectionGap` shelf→shelf gap) is only measurable with the band out of frame.
 private struct LoadedHomeShelves: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
         let tiles = (0..<8).map(SkeletonItem.init)
-        VStack(alignment: .leading, spacing: Space.s30) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             shelf("Continue Watching", tiles: tiles)
             shelf("Next Up", tiles: tiles)
         }
@@ -843,7 +843,7 @@ private struct ScrollShell<Content: View>: View {
 /// to see the tvOS shelf ramp the band otherwise pushes off the canvas. PASS = each shelf's header
 /// bar and its first tile start on the same row in both halves, which is what makes
 /// `MetadataRow`'s tv branch (`.cardHeaderTitle` header, `Space.s22` header→row gap) and the
-/// `Space.s30` shelf→shelf gap a contract rather than an inference.
+/// `sectionGap` shelf→shelf gap a contract rather than an inference.
 #Preview("Home shelves skeleton ↔ loaded (tv)", traits: .fixedLayout(width: 1920, height: 900)) {
     SkeletonParity(idiom: .tv, columnWidth: 960) {
         ScrollShell { HomeShelvesSkeleton().skeletonShimmer() }
@@ -898,7 +898,7 @@ private struct LoadedDetailPage: View {
                         )
                     ) {
                         Text("2024 · 1h 52m · PG-13")
-                            .font(.subheadline)
+                            .font(.heroMetadata)
                             .foregroundStyle(.white)
                     } actions: {
                         // The reserve is what makes this a parity check: both shipping detail
@@ -960,7 +960,7 @@ private struct LoadedEpisodeShelves: View {
 
     var body: some View {
         let episodes = (0..<4).map(SkeletonItem.init)
-        VStack(alignment: .leading, spacing: Space.s22) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             ForEach(1...2, id: \.self) { season in
                 MetadataRow(
                     title: "Season \(season)",
@@ -1036,7 +1036,7 @@ private struct LoadedSMBWall: View {
         // clearance is the only gap under it — the same wrapper `FileBrowseLoadingSkeleton` uses.
         VStack(alignment: .leading, spacing: 0) {
             FileBrowseSortHeader(menu: BrowseSortMenu(browse: .default), onSelectField: { _ in }, onSelectDirection: { _ in })
-            VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
+            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                 FileBrowseSection("Folders") {
                     fileParityGrid(idiom: idiom, count: count) { _ in
                         // Wrapped + styled exactly as the wall wraps it (`NavigationLink` there, same

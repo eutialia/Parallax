@@ -22,7 +22,7 @@ struct DetailHeroMetadataRow: View {
             metadataRow(axis: .horizontal)
             metadataRow(axis: .vertical)
         }
-        .font(.subheadline)
+        .font(.heroMetadata)
         .foregroundStyle(.white)
         .accessibilityElement(children: .combine)
     }
@@ -83,7 +83,7 @@ struct DetailMetadataBadge: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.badge, style: .continuous)
         Text(label)
-            .font(.caption2.weight(.bold))
+            .font(.metadataBadge)
             .foregroundStyle(Color.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
@@ -93,27 +93,18 @@ struct DetailMetadataBadge: View {
     }
 }
 
-/// One labeled metadata block in the open-ledger metadata section. Genres render as a wrapping chip flow
-/// (short tokens read better as chips across the wide card); other lists are comma-joined text.
+/// One labeled metadata block in the open-ledger metadata section: the label, then its values
+/// comma-joined.
 struct DetailInfoFieldView: View {
     let field: DetailInfoField
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             DetailSectionLabel(field.label)
-            switch field.presentation {
-            case .chips:
-                FlowLayout(spacing: Space.s8) {
-                    // Index-keyed, not `id: \.self` — values can repeat (Jellyfin returns dup
-                    // genres) and would collide on identity, dropping a chip.
-                    ForEach(Array(field.values.enumerated()), id: \.offset) { MetadataChip(text: $0.element) }
-                }
-            case .text:
-                Text(field.values.joined(separator: ", "))
-                    .font(.detailProse)
-                    .foregroundStyle(Color.label)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(field.values.joined(separator: ", "))
+                .font(.detailProse)
+                .foregroundStyle(Color.label)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -128,7 +119,7 @@ struct DetailSectionLabel: View {
     var body: some View {
         Text(text)
             .font(.detailLedgerLabel)
-            .textCase(.uppercase)
+            .capsLabel()
             .foregroundStyle(Color.secondaryLabel)
     }
 }
@@ -152,26 +143,3 @@ struct DetailSectionLabel: View {
     .frame(width: 360, height: 110)
 }
 #endif
-
-/// A filled capsule token for a short metadata value (a genre) in the ledger. tvOS pads wider so
-/// the chip breathes at 10 feet; the text sizes live in TypeScale (`detailChip`).
-private struct MetadataChip: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.detailChip)
-            .foregroundStyle(Color.label)
-            .padding(.horizontal, chipHPadding)
-            .padding(.vertical, chipVPadding)
-            .background(Color.fill, in: Capsule())
-    }
-
-    #if os(tvOS)
-    private var chipHPadding: CGFloat { Space.s18 }
-    private var chipVPadding: CGFloat { Space.s12 }
-    #else
-    private var chipHPadding: CGFloat { Space.s12 }
-    private var chipVPadding: CGFloat { Space.s8 }
-    #endif
-}

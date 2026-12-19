@@ -102,13 +102,6 @@ enum AppLayout {
         }
     }
 
-    /// Section-to-section gap in the file-server browse wall (Folders → Videos) — one token shared by
-    /// `FileBrowseGrid` and `FileBrowseLoadingSkeleton` so the skeleton's rhythm can't silently
-    /// drift from the loaded wall's. Row spacing plus a little group air.
-    static func browseSectionGap(idiom: AppIdiom) -> CGFloat {
-        posterGridRowSpacing(idiom: idiom) + Space.s12
-    }
-
     /// Header→content gap for a sectioned grid (`GridSection`). A native focus lift raises a 2:3
     /// grid tile's top edge ≈ height × 0.05 + shadow; 40 is the project's focus-safe floor (see
     /// `AppLayout` spacing rationale / DESIGN.md). iPhone/iPad have no focus lift, so they keep the
@@ -120,13 +113,12 @@ enum AppLayout {
         }
     }
 
-    /// Inter-section gap for a wall of stacked `GridSection`s — the Favorites wall and the search
-    /// results wall (`JellyfinSearchResultsView`'s Movies/Shows/Episodes sections). Same focus-lift
-    /// constraint as `focusSafeHeaderGap` — a section's last row carries the identical lift, so it
-    /// needs the identical floor before the next section's header.
-    static func focusSafeSectionGap(idiom: AppIdiom) -> CGFloat {
+    /// The gap between one titled section and the next heading: Home's shelves, the Favorites and
+    /// search walls, the file browse wall, and their skeletons. tvOS takes the focus-safe floor
+    /// (see `focusSafeHeaderGap`): a section's last row lifts toward the next heading.
+    static func sectionGap(idiom: AppIdiom) -> CGFloat {
         switch idiom {
-        case .compact, .regular: Space.s26
+        case .compact, .regular: Space.s30
         case .tv: Space.s40
         }
     }

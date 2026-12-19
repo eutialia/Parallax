@@ -245,12 +245,12 @@ struct PlayerProgressBar: View {
             // `rowHeight` exists to prevent.
             HStack(alignment: .firstTextBaseline, spacing: metrics.progressRowGap) {
                 Text(elapsed)
-                    .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
+                    .font(.player(labelSize, weight: .semibold).monospacedDigit())
                     .contentTransition(.numericText(value: elapsedSeconds))
                     .foregroundStyle(.white)
                 Spacer(minLength: 0)
                 Text(remaining)
-                    .font(.system(size: labelSize, weight: .semibold).monospacedDigit())
+                    .font(.player(labelSize, weight: .semibold).monospacedDigit())
                     .contentTransition(.numericText(value: remainingSeconds))
                     .foregroundStyle(.white.opacity(0.62))
             }
@@ -331,7 +331,7 @@ struct PlayerProgressBar: View {
             }
             VStack(spacing: 10 * metrics.u) {
                 Text(bubble.time)
-                    .font(.system(size: metrics.scrubBubbleSize, weight: .bold).monospacedDigit())
+                    .font(.player(metrics.scrubBubbleSize, weight: .bold).monospacedDigit())
                     .contentTransition(.numericText(value: elapsedSeconds))
                     .modifier(OptionalDigitRoll(animation: scrubDigitRoll, value: elapsedSeconds))
                     // White, not the accent: the bubble is the one piece of CONTENT the scrub HUD
@@ -342,7 +342,7 @@ struct PlayerProgressBar: View {
                     .fixedSize()
                 if let chapter = bubble.chapter {
                     Text(chapter)
-                        .font(.system(size: metrics.scrubChapterSize, weight: .medium))
+                        .font(.player(metrics.scrubChapterSize, weight: .medium))
                         .foregroundStyle(.white.opacity(0.74))
                         .lineLimit(1)
                 }

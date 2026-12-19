@@ -14,12 +14,9 @@ struct MetadataRow<Item: Identifiable & Hashable, Content: View>: View {
         // and `tvScrollClipDisabled()` lets it paint past the row bounds. At the old 8pt gap
         // that lift crossed into the section header, so give the header→row gap enough headroom
         // to clear the lift on tvOS. iPhone/iPad have no focus lift, so they keep the tight gap.
-        VStack(alignment: .leading, spacing: idiom == .tv ? Space.s22 : Space.s8) {
+        VStack(alignment: .leading, spacing: idiom == .tv ? Space.s22 : Space.s12) {
             Text(title)
-                // The TV shelf header rides `cardHeaderTitle` (34pt bold) — a proper 10-foot heading
-                // that leads the shelf on the 5×-wider canvas; iPhone/iPad keep `.title2`. (The earlier
-                // `.title3` read ~20pt on tv, smaller than iPhone's header.)
-                .font(idiom == .tv ? .cardHeaderTitle : .title2.weight(.bold))
+                .font(.mediaSectionTitle)
                 .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {

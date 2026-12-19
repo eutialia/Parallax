@@ -134,7 +134,7 @@ struct PlayerSeekFlash: View {
                     let order = forward ? slot : 2 - slot
                     let pulse = reduceMotion ? 1.0 : chevronPulse(sinceStart: sinceStart, order: order)
                     Image(systemName: forward ? "chevron.right" : "chevron.left")
-                        .font(.system(size: metrics.seekChevronSize, weight: .semibold))
+                        .font(.player(metrics.seekChevronSize, weight: .semibold))
                         .foregroundStyle(.white)
                         .opacity(0.2 + 0.8 * pulse)
                         .scaleEffect(0.86 + 0.14 * pulse)
@@ -142,7 +142,7 @@ struct PlayerSeekFlash: View {
                 }
             }
             Text(label)
-                .font(.system(size: metrics.seekLabelSize, weight: .semibold))
+                .font(.player(metrics.seekLabelSize, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.6), radius: 6 * metrics.u, y: 2 * metrics.u)
@@ -155,12 +155,13 @@ struct PlayerSeekFlash: View {
     /// bottom can fade on the IDENTICAL curve (it shows and hides WITH this dome — see
     /// `PlayerControlsView.bar`).
     static func envelope(sinceBurstStart: TimeInterval, sinceLastTap: TimeInterval) -> Double {
-        let rise = min(sinceBurstStart / (0.15 * duration), 1)
+        let risen = min(sinceBurstStart / (0.15 * duration), 1)
         let fallStart = 0.6 * duration
-        let fall = sinceLastTap < fallStart
+        let left = sinceLastTap < fallStart
             ? 1
             : max(0, 1 - (sinceLastTap - fallStart) / (0.4 * duration))
-        return min(rise, fall)
+        // Eased at both ends: it arrives fast and settles, and it lingers before it goes.
+        return min(1 - (1 - risen) * (1 - risen), left * left)
     }
 
     /// The staggered scale/brighten march (0.12s steps in the design), looping every

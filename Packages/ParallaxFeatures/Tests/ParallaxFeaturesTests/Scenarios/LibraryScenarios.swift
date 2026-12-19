@@ -33,7 +33,7 @@ struct LibraryScenarios {
         }
     }
 
-    @Test("a Jellyfin card leaves its name to the server's banner art and gives it to VoiceOver, an SMB share's card writes its name, and each sidebar tab takes its library's glyph")
+    @Test("a card with no banner writes its library's name, on Jellyfin and on an SMB share, VoiceOver reads it, and each sidebar tab takes its library's glyph")
     func libraryCardsAndTabs() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shows", of: .shows).library("Everything", of: .untyped)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")], savedSMB: [(AppWorld.smbServer, "hunter2")])
@@ -41,11 +41,10 @@ struct LibraryScenarios {
         let entries = world.app.libraries.groups.allEntries
 
         let cards = entries.map(LibraryCardText.init)
-        #expect(cards.map(\.drawnName) == [nil, nil, nil, "Media"])
+        #expect(cards.map(\.drawnName) == ["Films", "Shows", "Everything", "Media"])
         #expect(cards.map(\.accessibilityLabel) == ["Films", "Shows", "Everything", "Media"])
         #expect(cards.map(\.chipSymbol) == ["film", "tv", "rectangle.stack", "film"])
         #expect(entries.map(\.tabSymbolName) == ["film", "tv", "rectangle.stack", "externaldrive.badge.wifi"])
-        #expect([LibraryCardText.favorites.drawnName, LibraryCardText.favorites.accessibilityLabel] == ["Favorites", "Favorites"])
     }
 
     /// Jellyfin declares no type for a mixed-content library. Read as unknown and dropped, those
