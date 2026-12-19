@@ -481,24 +481,33 @@ final class HeroScrollState {
     /// negative = scrolled into the feed (parallax lag), 0 at rest. The two effects are
     /// mutually exclusive by sign.
     var adjustment: CGFloat
+    /// Whether the content has left its rest position. Written only when it flips, so a screen
+    /// can read it without re-evaluating on every scroll frame.
+    private(set) var isScrolledIntoContent = false
 
     init(adjustment: CGFloat = 0) {
         self.adjustment = adjustment
     }
+
+    func update(adjustment newValue: CGFloat) {
+        adjustment = newValue
+        let scrolled = newValue < -8
+        if scrolled != isScrolledIntoContent { isScrolledIntoContent = scrolled }
+    }
 }
 
 extension View {
-    /// Attach to the hero-hosting `ScrollView`: feeds the SIGNED scroll adjustment into `state` —
-    /// positive = pull-down rubber-band (the band's stretchy zoom), negative = scrolled into the
-    /// content (the artwork parallax). `contentOffset + contentInsets.top` is 0 at rest regardless
-    /// of safe-area/nav-bar insets, so it self-calibrates. The negative side is floored at one
-    /// viewport: past that the hero is off-screen, and pinning the value there stops per-frame
-    /// state writes (and reader re-evaluations) for the rest of the feed.
+    /// Attach to the hero-hosting `ScrollView`: feeds how far the band's top sits below the scroll
+    /// view's top into `state`. Positive is a pull-down, which stretches the picture; negative is
+    /// scrolled into the content, which parallaxes it. A top inset the scroll view picks up counts
+    /// as a pull, so the picture still ends where the band does. The negative side is floored at
+    /// one viewport: past that the hero is off screen, and pinning the value stops the per-frame
+    /// writes.
     func heroScrollChannel(_ state: HeroScrollState) -> some View {
         onScrollGeometryChange(for: CGFloat.self) { geo in
-            max(-(geo.contentOffset.y + geo.contentInsets.top), -geo.containerSize.height)
+            max(-geo.contentOffset.y, -geo.containerSize.height)
         } action: { _, newValue in
-            state.adjustment = newValue
+            state.update(adjustment: newValue)
         }
     }
 }
@@ -569,13 +578,18 @@ enum HeroMetrics {
     /// so they keep the tight inset.
     static func foregroundBottomInset(idiom: AppIdiom) -> CGFloat {
         switch idiom {
-        // Compact lifts the column a notch more so the page dots stop crowding the third overview
-        // line; regular keeps the tighter inset. tvOS parks the controls well above the overscan.
+        // tvOS parks the controls well above the overscan.
         case .compact: Space.s40
         case .regular: Space.s30
         case .tv: 180
         }
     }
+    /// Extra lift for a foreground that has page dots under it. On compact the dots sit directly
+    /// below the action row; without the lift they are 10pt from it and 24pt from the band's edge.
+    static func pagedForegroundLift(idiom: AppIdiom) -> CGFloat {
+        idiom == .compact ? Space.s8 : 0
+    }
+
     /// Bottom inset for the carousel's page dots, measured from the band's bottom edge. compact/regular
     /// tuck them just below the action row (the old iPhone `Space.s3` jammed them against the poster's
     /// bottom seam, reading as "falling out" of the hero into the shelves). tvOS keeps them near the
@@ -633,8 +647,8 @@ enum HeroMetrics {
     }
     static func foregroundHorizontalInset(idiom: AppIdiom) -> CGFloat {
         switch idiom {
-        case .compact: Space.s22
-        case .regular: Space.s40
+        // The hero column and the shelves under it share one leading edge.
+        case .compact, .regular: AppLayout.contentHMargin(idiom: idiom)
         // The hero artwork is full-bleed on tvOS (`heroScreenSafeArea()` drops the horizontal
         // safe area), so the foreground needs the overscan inset back in ABSOLUTE terms — it
         // isn't under the `tvContentInset()` wrapper that re-insets the shelves/body. This keeps

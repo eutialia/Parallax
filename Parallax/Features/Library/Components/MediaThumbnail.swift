@@ -118,14 +118,15 @@ struct MediaThumbnail: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            artwork
-
-            if let footer {
-                shelfArtworkFooter(footer)
+        // An overlay, so the footer never sizes the tile: as a sibling it stretched the thumbnail
+        // to the height of a taller neighbour in the same grid row.
+        artwork
+            .overlay(alignment: .bottom) {
+                if let footer {
+                    shelfArtworkFooter(footer)
+                }
             }
-        }
-        .clipShape(.rect(cornerRadius: Radius.tile))
+            .clipShape(.rect(cornerRadius: Radius.tile))
         // Seating hairline: an inner `separator` stroke so the artwork keeps a defined edge when
         // its own tone melts into the floor (dark poster on graphite, white-heavy poster on paper).
         // Inside the clip (`strokeBorder`) so it hugs the same corner geometry, and adaptive via the
@@ -151,12 +152,10 @@ struct MediaThumbnail: View {
     private static let badgeDiameter: CGFloat = 36
     private static let badgeInset: CGFloat = 12
     private static let badgeRing: CGFloat = 3
-    private static let badgeGlyph: Font = .system(size: 17, weight: .bold)
     #else
     private static let badgeDiameter: CGFloat = 22
     private static let badgeInset: CGFloat = 6
     private static let badgeRing: CGFloat = 2
-    private static let badgeGlyph: Font = .system(size: 10, weight: .bold)
     #endif
 
     /// Watched marker — Jellyfin's top-corner check, restated quietly: a white check on a dark scrim
@@ -182,7 +181,7 @@ struct MediaThumbnail: View {
         case .watched:
             badgeDisc {
                 Image(systemName: "checkmark")
-                    .font(Self.badgeGlyph)
+                    .font(Font.tileBadgeGlyph)
                     .foregroundStyle(.white)
             }
         }
@@ -207,7 +206,7 @@ struct MediaThumbnail: View {
             VStack(alignment: .leading, spacing: 5) {
                 if let caption = footer.caption {
                     Text(caption)
-                        .font(.caption2.weight(.semibold))
+                        .font(.tileFooterCaption)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -222,7 +221,7 @@ struct MediaThumbnail: View {
                         }
                     }
                     .frame(height: 5)
-                    .clipShape(.rect(cornerRadius: 2.5))
+                    .clipShape(.capsule)
                 }
             }
             .padding(.horizontal, HomeShelf.footerCaptionInsetX)

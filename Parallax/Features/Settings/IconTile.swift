@@ -30,7 +30,7 @@ struct IconTile: View {
                 .foregroundStyle(foreground)
         } else if let systemImage {
             Image(systemName: systemImage)
-                .font(.system(size: glyphSize, weight: glyphWeight))
+                .font(.glyph(glyphSize, weight: glyphWeight))
                 .foregroundStyle(foreground)
         }
     }

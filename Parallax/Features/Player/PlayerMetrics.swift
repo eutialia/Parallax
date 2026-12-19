@@ -243,6 +243,8 @@ struct PlayerMetrics: Equatable {
 
     // Title
     var titleSize: CGFloat { 34 * u }
+    /// The show-and-season line under the title.
+    var titleContextSize: CGFloat { 22 * u }
 
     // Subtitles (client-rendered overlay — SubtitleOverlayView). Cue size tracks
     // viewing distance, not canvas scale, so each class anchors its own value:
@@ -296,22 +298,31 @@ struct PlayerMetrics: Equatable {
     var seekContentGap: CGFloat { 18 * u }
 
     // Scrims — error surface (see PlayerErrorScrim)
-    var errorChipSize: CGFloat { 78 * u }
-    var errorGlyphSize: CGFloat { 38 * u }
-    var errorTitleSize: CGFloat { 28 * u }
-    var errorTitleTop: CGFloat { 24 * u }
-    var errorBodySize: CGFloat { 18 * u }
-    var errorBodyTop: CGFloat { 12 * u }
-    var errorBodyMaxWidth: CGFloat { 520 * u }
-    var errorDetailSize: CGFloat { 14 * u }
-    var errorDetailTop: CGFloat { 18 * u }
-    var errorDetailPadX: CGFloat { 16 * u }
-    var errorDetailPadY: CGFloat { 12 * u }
-    var errorDetailRadius: CGFloat { 10 * u }
-    var errorDetailMaxWidth: CGFloat { 440 * u }
-    var errorButtonSize: CGFloat { 19 * u }
-    var errorButtonGap: CGFloat { 14 * u }
-    var errorButtonsTop: CGFloat { 28 * u }
+    /// The error surface is words to read, so it runs larger than the controls' scale: at `u`
+    /// its message came out under 13pt on iPhone and iPad and 18pt on Apple TV.
+    private var errorU: CGFloat {
+        switch deviceClass {
+        case .phone: u * 1.2
+        case .pad: u * 1.3
+        case .tv: u * 1.35
+        }
+    }
+    var errorChipSize: CGFloat { 78 * errorU }
+    var errorGlyphSize: CGFloat { 38 * errorU }
+    var errorTitleSize: CGFloat { 28 * errorU }
+    var errorTitleTop: CGFloat { 24 * errorU }
+    var errorBodySize: CGFloat { 18 * errorU }
+    var errorBodyTop: CGFloat { 12 * errorU }
+    var errorBodyMaxWidth: CGFloat { 520 * errorU }
+    var errorDetailSize: CGFloat { 14 * errorU }
+    var errorDetailTop: CGFloat { 18 * errorU }
+    var errorDetailPadX: CGFloat { 16 * errorU }
+    var errorDetailPadY: CGFloat { 12 * errorU }
+    var errorDetailRadius: CGFloat { 10 * errorU }
+    var errorDetailMaxWidth: CGFloat { 440 * errorU }
+    var errorButtonSize: CGFloat { 19 * errorU }
+    var errorButtonGap: CGFloat { 14 * errorU }
+    var errorButtonsTop: CGFloat { 28 * errorU }
 
     // iPhone chrome layout — fixed values, not u-scaled: the phone HUD is authored at 1×
     // alongside its bespoke round-button sizes (see `PlayerControlsView.phoneControls`).

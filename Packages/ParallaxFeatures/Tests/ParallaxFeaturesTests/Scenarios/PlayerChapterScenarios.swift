@@ -37,6 +37,8 @@ struct PlayerChapterScenarios {
 
         await player.playNext()
         try await world.until { player.title == "2. Severance S1E2" && world.engines.count == 2 }
+        #expect(player.titleContext?.series == "Severance")
+        #expect(player.titleContext?.seasonSuffix == " · Season 1")
         #expect(player.chapterFractions.isEmpty)
         try await world.streamPlays(at: .seconds(10), of: .seconds(3000))
 

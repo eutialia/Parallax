@@ -32,7 +32,7 @@ struct PlayerRoundButton: View {
                     .frame(width: size, height: size)
                     .background(Circle().fill(.white).opacity(focused ? 1 : 0))
                     .playerGlassSurface(in: Circle(), off: focused)
-                    .animation(.tvFocusChrome, value: focused)
+                    .animation(.tvFocusChrome(focused), value: focused)
                     #if os(tvOS)
                     .contentShape(Circle())
                     #else
@@ -60,7 +60,7 @@ struct PlayerRoundButton: View {
 
     private func icon(color: Color) -> some View {
         Image(systemName: systemImage)
-            .font(.system(size: size * iconScale, weight: .semibold))
+            .font(.player(size * iconScale, weight: .semibold))
             .foregroundStyle(color)
             // Play/pause glyph swaps arrive from engine beats, not taps — after a
             // drag-scrub the resume's .playing often lands mid HUD fade-in, and a

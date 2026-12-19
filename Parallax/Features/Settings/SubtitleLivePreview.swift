@@ -45,7 +45,7 @@ final class SubtitleLivePreview {
 
     """
 
-    func update(style: SubtitleStyle, stageSize: CGSize, displayScale: CGFloat) {
+    func update(style: SubtitleStyle, stageSize: CGSize, displayScale: CGFloat, reduceMotion: Bool) {
         guard stageSize.width > 0, stageSize.height > 0, displayScale > 0 else { return }
         // A font-design change rebuilds the renderer around the new family —
         // the font plan is baked at load, exactly like playback's reinstall.
@@ -79,7 +79,8 @@ final class SubtitleLivePreview {
         let placement = SubtitlePlacement(
             format: .srt, surface: landscape, video: nil, liftRatio: style.verticalOffsetRatio
         )
-        withAnimation(.smooth(duration: 0.28)) {
+        let glide: Animation? = reduceMotion ? nil : .smooth(duration: 0.28)
+        withAnimation(glide) {
             lift = placement.lift
         }
 
@@ -103,7 +104,7 @@ final class SubtitleLivePreview {
                 await renderer.setStyleOverride(request.override)
                 // nil = nothing changed since the last render — keep what's shown.
                 if let fresh = await renderer.frame(at: 2.0) {
-                    withAnimation(.smooth(duration: 0.28)) { frame = fresh }
+                    withAnimation(glide) { frame = fresh }
                 }
             }
         }

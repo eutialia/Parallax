@@ -117,8 +117,9 @@ struct PlayerShelf: View {
         case .failed(let message)?:
             HStack(spacing: metrics.chipRowGap) {
                 Text(message)
-                    .font(.system(size: metrics.chipFontSize))
+                    .font(.player(metrics.chipFontSize))
                     .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(3)
                 PlayerGlassChip(systemImage: "arrow.clockwise", label: "Retry", metrics: metrics,
                                 accessibilityLabel: "Retry") {
                     if let shown = vm.seasonShelf?.shown { vm.showSeason(shown) }
@@ -314,7 +315,7 @@ struct PlayerChapterPicture: View {
             }
         case nil:
             Text(card.number)
-                .font(.system(size: metrics.shelfCardWidth * 0.17, weight: .light).monospacedDigit())
+                .font(.player(metrics.shelfCardWidth * 0.17, weight: .light).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.75))
         }
     }

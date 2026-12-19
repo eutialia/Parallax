@@ -175,7 +175,7 @@ struct HeroFloorBleed: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.6), value: hash)
+        .animation(reduceMotion ? nil : .organicSettle, value: hash)
         // Any sliver visible keeps the sea alive; pause only once the strip is fully gone.
         .onScrollVisibilityChange(threshold: 0.01) { isVisibleInScroll = $0 }
         .allowsHitTesting(false)

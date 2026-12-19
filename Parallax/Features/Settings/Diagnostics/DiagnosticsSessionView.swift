@@ -57,7 +57,7 @@ struct DiagnosticsSessionView: View {
         // could not scroll it — `FocusableScrollText` is the shared fix (same one the licence pages
         // use), which is also why the scaffold above runs with `scrolls: false`.
         FocusableScrollText(text: text, textStyle: .caption1, design: .monospaced)
-            .frame(height: 720)
+            .frame(maxHeight: .infinity)
             .padding(SettingsMetrics.rowHInset)
         #else
         ScrollView {

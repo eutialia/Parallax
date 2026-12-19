@@ -12,15 +12,13 @@ import SwiftUI
 struct PressableTileStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Exact motion spec: a 3% press-in, released on the same easeOut both ways (symmetric at this
-    /// scale). `.center` anchor (scaleEffect default) keeps the shrink concentric, so the tile — and
-    /// the `matchedTransitionSource` frame it hosts — stays put; only a symmetric inset animates, and
-    /// it has unwound to identity by the time release triggers the zoom push.
+    /// A 3% press-in on a quick ease, released on a spring. The default center anchor keeps the
+    /// shrink concentric, so the `matchedTransitionSource` frame the tile hosts stays put.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(pressedScale(configuration.isPressed))
             .opacity(pressedOpacity(configuration.isPressed))
-            .animation(.tilePressResponse, value: configuration.isPressed)
+            .animation(configuration.isPressed ? .tilePressResponse : .tilePressRelease, value: configuration.isPressed)
     }
 
     /// Reduce Motion pins the scale — the grow/shrink is the movement WCAG 2.3.3 targets — mirroring

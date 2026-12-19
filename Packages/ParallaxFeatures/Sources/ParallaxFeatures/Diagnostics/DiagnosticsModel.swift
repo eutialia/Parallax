@@ -69,9 +69,9 @@ public final class DiagnosticsModel {
 /// One saved run as the Saved Runs list names it.
 public nonisolated struct DiagnosticsRunRow: Identifiable, Equatable, Sendable {
     public let session: DiagnosticsSession
-    /// When the run started, and whether it is this one.
+    /// When the run started.
     public let title: String
-    /// The log's size, after "Crashed" when the run ended in a crash.
+    /// The log's size, after "This run" for the open one and "Crashed" when it ended in a crash.
     public let subtitle: String
     public var id: String { session.id }
     public var endedInCrash: Bool { session.endedInCrash }
@@ -80,12 +80,12 @@ public nonisolated struct DiagnosticsRunRow: Identifiable, Equatable, Sendable {
         self.session = session
         title = Self.title(for: session)
         let size = Int64(session.byteCount).formatted(.byteCount(style: .file))
-        subtitle = session.endedInCrash ? "Crashed · \(size)" : size
+        subtitle = ((session.isCurrent ? ["This run"] : []) + (session.endedInCrash ? ["Crashed"] : []) + [size])
+            .joined(separator: " · ")
     }
 
     static func title(for session: DiagnosticsSession) -> String {
-        let when = session.startedAt.formatted(date: .abbreviated, time: .shortened)
-        return session.isCurrent ? "\(when) (this run)" : when
+        session.startedAt.formatted(date: .abbreviated, time: .shortened)
     }
 }
 

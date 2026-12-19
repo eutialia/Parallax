@@ -27,7 +27,7 @@ struct ShareSelectionRow: View {
 
                 HStack(spacing: Space.s12) {
                     Image(systemName: row.isUnavailable ? "externaldrive.badge.xmark" : "externaldrive")
-                        .font(.system(size: SettingsMetrics.glyphSize(18), weight: .medium))
+                        .font(.glyph(SettingsMetrics.glyphSize(18), weight: .medium))
                         .foregroundStyle(Color.secondaryLabel)
                         .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
 

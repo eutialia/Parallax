@@ -95,7 +95,6 @@ private struct FlatFormButtonStyle: ButtonStyle {
             .frame(height: 50)
             .overlay(
                 Text("field · height 50")
-                    .font(.footnote)
                     .foregroundStyle(Color.secondaryLabel)
             )
         Button {} label: {
@@ -118,7 +117,6 @@ private struct FlatFormButtonStyle: ButtonStyle {
             .frame(height: 50)
             .overlay(
                 Text("field · height 50")
-                    .font(.footnote)
                     .foregroundStyle(Color.secondaryLabel)
             )
         Button {} label: {

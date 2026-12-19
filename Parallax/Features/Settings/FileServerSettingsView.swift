@@ -28,6 +28,7 @@ struct FileServerSettingsView: View {
     }
 
     @State private var isConfirmingRemove = false
+    @State private var barTitle = BarTitleReveal()
     /// Drives the pushed password-recovery form (same `navigationDestination(isPresented:)` idiom
     /// the add-server form uses for its share picker).
     @State private var isEnteringPassword = false
@@ -82,8 +83,9 @@ struct FileServerSettingsView: View {
                     StatusPillData(lead: .symbol("person"), text: model.accountText),
                 ]
             )
+            .barTitleHeader(barTitle)
         }
-        .navigationTitle(model.title)
+        .barTitle(model.title, after: barTitle)
         #if os(tvOS)
         // A load that lands replaces the row that held focus. This runs on the rendered side,
         // once SwiftUI has committed the new rows: a `@FocusState` write with no bound view yet

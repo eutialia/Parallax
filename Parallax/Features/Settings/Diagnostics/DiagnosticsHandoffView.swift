@@ -46,9 +46,8 @@ struct DiagnosticsHandoffView: View {
                     .font(.rowSubtitle)
                     .foregroundStyle(Color.secondaryLabel)
                 Text(address)
-                    .font(.system(size: 46, weight: .semibold, design: .monospaced))
+                    .handoffAddressType()
                     .foregroundStyle(Color.label)
-                    .textCase(.lowercase)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .failed(let message):

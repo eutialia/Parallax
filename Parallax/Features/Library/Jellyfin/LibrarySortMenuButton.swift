@@ -55,11 +55,11 @@ struct LibrarySortMenuButton: View {
             .navigationDestination(for: String.self) { _ in
                 ScrollView {
                     HStack {
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: Radius.tile)
                             .fill(.blue.opacity(0.5))
                             .frame(width: 110, height: 160)
                         Spacer()
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: Radius.tile)
                             .fill(.blue.opacity(0.5))
                             .frame(width: 110, height: 160)
                     }

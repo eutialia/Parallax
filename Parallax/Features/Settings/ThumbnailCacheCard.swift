@@ -23,7 +23,10 @@ struct ThumbnailCacheCard: View {
                 systemImage: "photo.on.rectangle",
                 title: "Clear Thumbnail Cache",
                 value: model.sizeLabel
-            ) { isConfirming = true }
+            ) {
+                // Never disabled: confirming the clear hands focus back to this row.
+                if model.canClear { isConfirming = true }
+            }
             #else
             cacheRow
             #endif
@@ -43,7 +46,7 @@ struct ThumbnailCacheCard: View {
     private var cacheRow: some View {
         HStack(spacing: Space.s12) {
             Image(systemName: "photo.on.rectangle")
-                .font(.system(size: 18, weight: .medium))
+                .font(.glyph(18, weight: .medium))
                 .foregroundStyle(Color.secondaryLabel)
                 .frame(width: SettingsListRow.glyphColumnWidth)
             Text("Thumbnail Cache")
@@ -60,12 +63,13 @@ struct ThumbnailCacheCard: View {
             Button { isConfirming = true } label: {
                 Text("Clear")
                     .font(.rowValue.weight(.semibold))
-                    .foregroundStyle(Color.destructive)
+                    .foregroundStyle(model.canClear ? Color.destructive : Color.tertiaryLabel)
                     .padding(.vertical, Space.s12)
                     .contentShape(.rect)
                     .padding(.vertical, -Space.s12)
             }
             .buttonStyle(.plain)
+            .disabled(!model.canClear)
             .padding(.leading, Space.s8)
         }
         .padding(.horizontal, SettingsMetrics.rowHInset)

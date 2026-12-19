@@ -5,9 +5,14 @@ import ParallaxFeatures
 /// (Genres, Director, Studios, Cast & Crew), painted straight onto the page floor — no card, no
 /// modal. Compact stacks the two; iPad / Apple TV set them side by side with the ledger pinned to a
 /// fixed column. The overview is the ONLY interactive piece (expand-in-place on touch, a full-screen
-/// reading panel on tvOS); the ledger is inert text + chips.
+/// reading panel on tvOS); the ledger is inert text.
 struct DetailMetadataSection: View {
+    /// A phone's series page splits the section: the overview stays under the hero and the ledger
+    /// follows the season shelves, so episodes are not a screen of credits away.
+    enum Part { case all, overview, ledger }
+
     let info: DetailInfo
+    var part: Part = .all
 
     @Environment(\.appIdiom) private var idiom
 
@@ -16,13 +21,23 @@ struct DetailMetadataSection: View {
     #endif
 
     var body: some View {
-        if info.hasContent {
+        if showsPart {
             layout
                 .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
                 // Full-width focus target so Up/Down from the action row (or the shelves below on
                 // Series) diverts into the section instead of missing it on a straight-line search —
                 // the tvOS catalog sample's `focusSection` guidance. No-op on iOS.
                 .tvFocusSection()
+        }
+    }
+
+    /// A part with nothing in it draws no view at all: an empty one still takes its parent's
+    /// spacing.
+    private var showsPart: Bool {
+        switch part {
+        case .all: info.hasContent
+        case .overview: column != nil
+        case .ledger: !info.fields.isEmpty
         }
     }
 
@@ -58,8 +73,8 @@ struct DetailMetadataSection: View {
         switch idiom {
         case .compact:
             VStack(alignment: .leading, spacing: Space.s22) {
-                if let column { overviewColumnSlot(column) }
-                if !info.fields.isEmpty { ledger }
+                if part != .ledger, let column { overviewColumnSlot(column) }
+                if part != .overview, !info.fields.isEmpty { ledger }
             }
         case .regular, .tv:
             HStack(alignment: .top, spacing: Space.s40) {
@@ -97,8 +112,7 @@ struct DetailMetadataSection: View {
         }
     }
 
-    /// The labeled ledger — informational, so it carries NO focus affordance on tvOS (plain Text /
-    /// chips are never focusable). Genres render as chips, the rest as comma-joined text.
+    /// The labeled ledger — informational, so it carries NO focus affordance on tvOS.
     private var ledger: some View {
         VStack(alignment: .leading, spacing: Space.s22) {
             ForEach(info.fields) { DetailInfoFieldView(field: $0) }
@@ -225,9 +239,7 @@ private struct DetailOverview: View {
     private var affordanceLabel: some View {
         Text(isExpanded ? "Less" : "More")
             .font(.detailAffordance)
-            .textCase(.uppercase)
-            .tracking(0.5)
-            .foregroundStyle(Color.secondaryLabel)
+            .foregroundStyle(Color.label)
     }
 
     /// The overview text (clamped or expanded), capped to a comfortable ~72ch measure, with the
@@ -325,7 +337,7 @@ private struct DetailOverviewReadingPanel: View {
                 Text(title)
                     // Title 2 over the text view's Callout body — the panel is screen-level chrome,
                     // so it takes a screen-level heading rather than the page's `detailProse` ramp.
-                    .font(.title2.weight(.bold))
+                    .font(.panelTitle)
                     .foregroundStyle(Color.label)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)

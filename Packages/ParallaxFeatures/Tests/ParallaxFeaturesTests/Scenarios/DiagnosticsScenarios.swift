@@ -97,7 +97,7 @@ struct DiagnosticsScenarios {
             Issue.record("logging turned on lists \(diagnostics.savedRuns)")
             return
         }
-        #expect(rows.map { $0.title.hasSuffix(" (this run)") } == [true])
+        #expect(rows.map { $0.subtitle.hasPrefix("This run · ") } == [true])
         #expect(diagnostics.loggingValue == "On")
     }
 
@@ -115,7 +115,7 @@ struct DiagnosticsScenarios {
         #expect(rows.map(\.id).last == Self.crashedRunName)
         #expect(rows.first?.id.hasPrefix("session-20270115-080000-") == true)
         #expect(rows.map(\.endedInCrash) == [false, true])
-        #expect(rows.map { $0.title.hasSuffix(" (this run)") } == [true, false])
+        #expect(rows.map { $0.subtitle.hasPrefix("This run · ") } == [true, false])
         #expect(rows.last?.subtitle == "Crashed · 2 kB")
         #expect(rows.first?.subtitle.hasPrefix("Crashed") == false)
         #expect(footer == "Newest first. The last 5 runs are kept.")
@@ -147,7 +147,7 @@ struct DiagnosticsScenarios {
             Issue.record("this run lists as \(diagnostics.savedRuns)")
             return
         }
-        #expect(rows.map { $0.title.hasSuffix(" (this run)") } == [true])
+        #expect(rows.map { $0.subtitle.hasPrefix("This run · ") } == [true])
         #expect(try await world.thisRunsLog().hasPrefix("================ Parallax diagnostics session"))
     }
 

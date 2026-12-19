@@ -23,7 +23,8 @@ public nonisolated enum AppTab: Hashable, Sendable {
     /// Settings exist only as compact tabs, and the per-library tabs only in the sidebar.
     public func snapped(toSidebar isSidebar: Bool) -> AppTab {
         if isSidebar { return self == .settings || self == .library ? .home : self }
-        return isLibrary ? .library : self
+        if case .collection = self { return .library }
+        return self
     }
 }
 
@@ -42,9 +43,11 @@ public nonisolated struct RootTabs: Equatable, Sendable {
     public let showsLibrary: Bool
     /// Search is Jellyfin-backed: a file server has no index to search.
     public let showsSearch: Bool
-    /// Favorites are a Jellyfin concept, listed top-level because they span servers. The iPhone's card
-    /// list carries its own Favorites card instead.
+    /// Favorites are a Jellyfin concept, listed top-level because they span servers.
     public let showsFavorites: Bool
+    /// A bottom tab bar always shows Favorites. The sidebar's collapsed bar shows it only as the
+    /// last library opened (`RootTabSelection.showsInTabBar`).
+    public let pinsFavoritesInTabBar: Bool
     public let showsSettings: Bool
     /// One titled section of library tabs per server.
     public let showsLibrarySections: Bool
@@ -52,7 +55,8 @@ public nonisolated struct RootTabs: Equatable, Sendable {
     public init(layout: Layout, hasSearchableSource: Bool, hasJellyfinSource: Bool) {
         showsLibrary = layout == .compact
         showsSearch = hasSearchableSource
-        showsFavorites = layout != .compact && hasJellyfinSource
+        showsFavorites = hasJellyfinSource
+        pinsFavoritesInTabBar = layout == .compact
         showsSettings = layout != .sidebar
         showsLibrarySections = layout != .compact
     }

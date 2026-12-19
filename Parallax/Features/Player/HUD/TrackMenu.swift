@@ -64,11 +64,11 @@ private enum MenuMetrics {
     static var titleUIFont: UIFont { .systemFont(ofSize: 24, weight: .semibold) }
     static var detailUIFont: UIFont { .systemFont(ofSize: 20, weight: .regular) }
     static var badgeUIFont: UIFont { .systemFont(ofSize: 19, weight: .bold) }
-    static let titleFont = Font.system(size: 24, weight: .semibold)
-    static let detailFont = Font.system(size: 20)
-    static let checkFont = Font.system(size: 22, weight: .bold)
-    static let badgeFont = Font.system(size: 19, weight: .bold)
-    static let footnoteFont = Font.system(size: 18)
+    static let titleFont = Font.player(24, weight: .semibold)
+    static let detailFont = Font.player(20)
+    static let checkFont = Font.player(22, weight: .bold)
+    static let badgeFont = Font.player(19, weight: .bold)
+    static let footnoteFont = Font.player(18)
     #else
     static let spinnerControlSize: ControlSize = .small
     static let checkColumn: CGFloat = 20
@@ -196,7 +196,7 @@ private struct MenuCheckColumn: View {
         .frame(width: MenuMetrics.checkColumn)
         // Spinner→checkmark is a completion, not a glitch: crossfade it, like every
         // other state change in this row.
-        .animation(.default, value: loadingLabel != nil)
+        .animation(.playerStateCrossfade, value: loadingLabel != nil)
     }
 }
 
@@ -248,10 +248,10 @@ private struct MenuFootnote: View {
         HStack(alignment: .top, spacing: Space.s8) {
             Image(systemName: "bolt.fill")
                 .font(MenuMetrics.footnoteFont)
-                .foregroundStyle(Color.tertiaryLabel)
+                .foregroundStyle(Color.secondaryLabel)
             Text(text)
                 .font(MenuMetrics.footnoteFont)
-                .foregroundStyle(Color.tertiaryLabel)
+                .foregroundStyle(Color.secondaryLabel)
                 // Wrap across the full inner width without competing against a Spacer.
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -301,10 +301,10 @@ private struct MenuRow<Trailing: View>: View {
                     .environment(\.colorScheme, focused ? .light : .dark)
                     .contentShape(.rect)
                     .opacity(isUnavailable ? MenuMetrics.unavailableOpacity : 1)
-                    .animation(.tvFocusChrome, value: focused)
+                    .animation(.tvFocusChrome(focused), value: focused)
                     // The selection can move under an open panel (a track switch landing):
                     // the fill hands over by crossfade, not a snap.
-                    .animation(.default, value: isSelected)
+                    .animation(.playerStateCrossfade, value: isSelected)
             }
         }
         .tvMenuRowButton()

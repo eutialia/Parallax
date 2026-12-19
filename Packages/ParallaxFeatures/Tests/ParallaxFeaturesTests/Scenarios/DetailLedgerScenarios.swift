@@ -7,7 +7,7 @@ import Testing
 @MainActor
 @Suite("Detail ledger", .timeLimit(.minutes(1)))
 struct DetailLedgerScenarios {
-    @Test("a movie's ledger lists its genres as chips, then its director, studios and at most ten of its cast as text, never naming the director twice, and its title heads the overview")
+    @Test("a movie's ledger lists its genres, then its director, studios and at most ten of its cast, never naming the director twice, and its title heads the overview")
     func movieLedger() async throws {
         let cast = (1...12).map { "Actor \($0)" }
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
@@ -22,7 +22,6 @@ struct DetailLedgerScenarios {
         #expect(info.hasContent)
         #expect(info.title == "Arrival")
         #expect(info.fields.map(\.label) == ["Genres", "Director", "Studios", "Cast & Crew"])
-        #expect(info.fields.map(\.presentation) == [.chips, .text, .text, .text])
         #expect(info.fields.map(\.values) == [["Drama", "Sci-Fi"], ["Denis Villeneuve"], ["21 Laps", "FilmNation"], Array(cast.prefix(10))])
         let overview = try #require(info.overviewColumn(compact: true)?.overview)
         #expect(OverviewFormatting.paragraphs(from: overview) == ["Twelve shells.", "One linguist."])
@@ -63,7 +62,6 @@ struct DetailLedgerScenarios {
         let info = try #require(severance.info)
         #expect(info.title == "Severance")
         #expect(info.fields.map(\.label) == ["Studios", "Cast & Crew"])
-        #expect(info.fields.map(\.presentation) == [.text, .text])
         #expect(info.fields.map(\.values) == [["Red Hour"], ["Ben Stiller", "Adam Scott"]])
         #expect(info.overviewColumn(compact: false)?.overview == "Mark splits.")
         #expect(bare.info == nil)

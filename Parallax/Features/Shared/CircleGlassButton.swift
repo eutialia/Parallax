@@ -32,6 +32,7 @@ struct CircleGlassButton: View {
                 // `.headline`; tvOS pins a smaller explicit size — see the token's doc.
                 Image(systemName: systemImage)
                     .font(ActionRow.glyphFont)
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(focused ? Color.playerInk : .white)
                     .frame(width: d, height: d)
                     #if os(tvOS)

@@ -10,6 +10,8 @@ struct AddServerChooseView: View {
     var onChooseSMB: () -> Void
     var onChooseWebDAV: () -> Void
 
+    @State private var barTitle = BarTitleReveal()
+
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             ServerTypeChoiceGroup(
@@ -17,11 +19,9 @@ struct AddServerChooseView: View {
         } header: {
             FormIntroHeader(title: "Add a Server", subtitle: "Choose how Parallax connects to your media.")
                 .padding(.bottom, Space.s8)
+                .barTitleHeader(barTitle)
         }
-        .navigationTitle("Add Server")
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .barTitle("Add Server", after: barTitle)
     }
 }
 

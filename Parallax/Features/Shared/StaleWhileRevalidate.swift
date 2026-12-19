@@ -43,7 +43,7 @@ private struct StaleWhileRevalidate: ViewModifier {
         #if os(tvOS)
         return nil
         #else
-        return .smooth
+        return .contentSwap
         #endif
     }
 }

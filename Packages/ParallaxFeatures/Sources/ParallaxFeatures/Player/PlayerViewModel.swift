@@ -341,6 +341,19 @@ public final class PlayerViewModel {
         return "\(episodeNumber). \(itemTitle)"
     }
 
+    /// The line under the title that says what the episode belongs to: "Severance · Season 1".
+    /// Nil for movies and share files, which the title names in full. In two parts so a long
+    /// series name gives way before the season does.
+    public var titleContext: TitleContext? {
+        guard let seriesName, !seriesName.isEmpty else { return nil }
+        return TitleContext(series: seriesName, seasonSuffix: seasonNumber.map { " · Season \($0)" })
+    }
+
+    public nonisolated struct TitleContext: Equatable, Sendable {
+        public let series: String
+        public let seasonSuffix: String?
+    }
+
     /// Caption for the loading scrim. A transcode track switch reloads the stream and names
     /// the dimension it changes: "Switching audio · <track>" whenever an audio pick rides the
     /// reload, "Switching subtitles · <track or Off>" for a subtitle pick alone. A mid-stream
@@ -901,6 +914,8 @@ public final class PlayerViewModel {
     /// HUD-only episode number prepended to `title` (e.g. `"2. <name>"`); nil for
     /// movies and SMB. Reset on every `start*` so an episode→movie swap clears it.
     var episodeNumber: Int?
+    var seriesName: String?
+    var seasonNumber: Int?
 
     // Transcode track switching: the server bakes one audio + only text subs
     // into a transcode, so switching tracks means re-resolving the stream around

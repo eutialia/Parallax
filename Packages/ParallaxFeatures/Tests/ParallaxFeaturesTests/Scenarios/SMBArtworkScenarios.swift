@@ -50,6 +50,7 @@ struct SMBArtworkScenarios {
         let before = FileTile(listed: heat).text
         #expect(before.title == "Heat")
         #expect(before.showsTitleUnderArt)
+        #expect(before.titleIsFileName)
         #expect(before.line?.leading == size)
         #expect(before.line?.trailing == nil)
         #expect(before.accessibilityLabel == "Heat, \(size)")
@@ -347,19 +348,22 @@ struct SMBArtworkScenarios {
     }
 
     // Changed: the confirmation said Clear removes SMB thumbnails, and it removes WebDAV's too.
-    @Test("The storage card shows what the generated thumbnails take, and clearing them leaves it Empty and the next visit grabs again")
+    @Test("The storage card shows what the generated thumbnails take and offers Clear only then, and clearing them leaves it Empty and the next visit grabs again")
     func storageCardClears() async throws {
         let (world, provider, heat, ref) = try await Self.openHeat()
         _ = await provider.artwork(for: heat, ref: ref, sidecar: nil)
         let card = world.app.makeThumbnailCache()
         #expect(card.sizeLabel == "Calculating…")
+        #expect(!card.canClear)
         #expect(card.clearMessage == "Removes the thumbnails and durations Parallax generated for files on your file servers. They regenerate as you browse.")
 
         await card.measure()
         #expect(!["Calculating…", "Clearing…", "Empty"].contains(card.sizeLabel))
+        #expect(card.canClear)
 
         await card.clear()
         #expect(card.sizeLabel == "Empty")
+        #expect(!card.canClear)
         #expect(world.thumbnailFiles == [])
         let regrabbed = await provider.artwork(for: heat, ref: ref, sidecar: nil)
         #expect(Self.frame(of: regrabbed) == "picture")

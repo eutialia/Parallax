@@ -25,6 +25,11 @@ public final class ThumbnailCacheModel {
         }
     }
 
+    /// Clear is offered only while there is something measured to remove.
+    public var canClear: Bool {
+        if case .size(let bytes) = card.shown { bytes > 0 } else { false }
+    }
+
     /// What the confirmation says Clear removes: what Parallax generated for files on every kind of
     /// file server.
     public var clearMessage: String {

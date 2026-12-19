@@ -66,7 +66,7 @@ struct LibraryHeaderControls: View {
         // full width into one focus target that diverts to the nearest chip — Up from ANY column
         // now reaches Genre/Sort. (Apple's tvOS catalog sample applies it for this exact case.)
         .tvFocusSection()
-        .animation(reduceMotion ? nil : .smooth, value: genreMenu.slot == .loading)
+        .animation(reduceMotion ? nil : .contentSwap, value: genreMenu.slot == .loading)
     }
 
     /// The header's left slot: the Genre menu once genres load, a skeleton capsule while they're
@@ -193,7 +193,7 @@ struct LibraryHeaderControlsSkeleton: View {
 private func libraryHeaderChipLabel(_ title: String, systemImage: String) -> some View {
     Label(title, systemImage: systemImage)
         .labelStyle(.titleAndIcon)
-        .font(.subheadline.weight(.medium))
+        .font(.controlChip)
 }
 
 /// Shared builder for the tvOS in-content header menus (Genre + Sort) so the pair is styled

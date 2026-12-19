@@ -48,7 +48,7 @@ struct PrimaryPlayButton: View {
         // Theme-FIXED white/ink, like the player vocabulary — no two-faced tokens, no colorScheme
         // read. Rest and tvOS-focused fills are both white; focus reads through lift + shadow.
         labelStack
-            .font(.headline)
+            .font(.actionLabel)
             .foregroundStyle(Color.playerInk)
             .padding(.horizontal, Space.s22)
             .frame(height: ActionRow.controlHeight(idiom))

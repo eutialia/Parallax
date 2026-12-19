@@ -30,28 +30,30 @@ struct PlayerPausedOverlay: View {
     /// How long the play glyph lingers after a resume before the scrim closes — long
     /// enough to read the morph, short enough to feel like an acknowledgement.
     private let resumeHold: Duration = .milliseconds(450)
+    private let fade: Duration = .milliseconds(280)
 
     var body: some View {
+        // Always mounted and driven by opacity, so a pause pressed while the glyph is closing
+        // reverses it instead of drawing a second one over the first.
         ZStack {
-            if visible {
-                if dimmed {
-                    PlayerScrimStyle.dim(PlayerScrimStyle.pausedDim)
-                        .transition(.opacity)
-                }
-                Image(systemName: glyph)
-                    .font(.system(size: metrics.pausedGlyph, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .shadow(color: .black.opacity(0.35), radius: 10 * metrics.u, y: 2 * metrics.u)
-                    // pause.fill ⇄ play.fill morph the bars into the triangle in place.
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(.snappy(duration: 0.32), value: glyph)
-                    // Scale-in on appear / scale-out on close, distinct from the morph.
-                    // Reduce Motion swaps the scale for a plain fade.
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.82).combined(with: .opacity))
+            if dimmed {
+                PlayerScrimStyle.dim(PlayerScrimStyle.pausedDim)
+                    .opacity(visible ? 1 : 0)
             }
+            Image(systemName: glyph)
+                .font(.player(metrics.pausedGlyph, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.65))
+                .shadow(color: .black.opacity(0.35), radius: 10 * metrics.u, y: 2 * metrics.u)
+                // pause.fill ⇄ play.fill morph the bars into the triangle in place.
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.snappy(duration: 0.32), value: glyph)
+                // Scale-in on appear / scale-out on close, distinct from the morph.
+                // Reduce Motion keeps the fade and drops the scale.
+                .scaleEffect(visible || reduceMotion ? 1 : 0.82)
+                .opacity(visible ? 1 : 0)
         }
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.28), value: visible)
+        .animation(.easeOut(duration: fade / .seconds(1)), value: visible)
         .onChange(of: isPaused, initial: true) { _, paused in
             closeTask?.cancel()
             if paused {
@@ -65,6 +67,11 @@ struct PlayerPausedOverlay: View {
                     try? await Task.sleep(for: resumeHold)
                     guard !Task.isCancelled else { return }
                     visible = false
+                    // Back to the pause glyph once the fade is over, so the next pause scales it
+                    // in instead of morphing it out of the play glyph.
+                    try? await Task.sleep(for: fade)
+                    guard !Task.isCancelled else { return }
+                    glyph = "pause.fill"
                 }
             }
             // !paused && !visible (normal playback / first mount): stay hidden.

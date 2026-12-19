@@ -16,6 +16,12 @@ extension View {
     }
 }
 
+/// `FileBrowseView.body`'s branch discriminator — see `crossfadeStateSwap`.
+private enum FileBrowseContentPhase: Hashable {
+    case wall
+    case status
+}
+
 /// One level of a file-server share's folder browse: a grid of subfolders (drill in) above the level's
 /// playable media (play). Folders push a child `FileBrowsePath` (the destination recurses back into
 /// this same view); media plays through the app's `PlaybackPresenter`, the same entry point the
@@ -58,9 +64,7 @@ private struct FileBrowseLevelView: View {
     var body: some View {
         Group {
             switch model.screen {
-            case .loading:
-                loadingSkeleton
-            case .wall:
+            case .loading, .wall:
                 listedLevel
             case .cantOpen(let notice), .shareUnavailable(let notice):
                 status(notice, systemImage: "externaldrive.badge.xmark")
@@ -72,15 +76,15 @@ private struct FileBrowseLevelView: View {
                 status(notice, systemImage: "folder")
             }
         }
+        .crossfadeStateSwap(contentPhase)
         // tvOS deliberately carries NO in-content title, matching `LibraryGridView` (a tvOS
         // navigation title renders as in-content text that clips against the grid when the wall
         // scrolls). At the share ROOT the collapsed sidebar's pill names the surface; pushed folder
         // levels run unlabeled — `tvHidesTabSidebar()` drops that pill with the rest of the tab
         // chrome, a known trade against the broken-sidebar-over-push bug it exists to avoid. iOS
-        // keeps the inline bar title (the current folder name) for drill-down orientation.
+        // keeps the bar title (the current folder name) for drill-down orientation.
         #if !os(tvOS)
-        .navigationTitle(model.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .mediaWallTitle(model.title, idiom: idiom)
         #endif
         // Recursion: drilling into a folder pushes a child `FileBrowsePath`, which lands back here a
         // level deeper. NOT registered here — a `navigationDestination(for:)` only needs declaring
@@ -124,6 +128,13 @@ private struct FileBrowseLevelView: View {
         .onDisappear { model.disappear() }
     }
 
+    private var contentPhase: FileBrowseContentPhase {
+        switch model.screen {
+        case .loading, .wall: .wall
+        case .cantOpen, .shareUnavailable, .signInRefused, .folderFailed, .empty: .status
+        }
+    }
+
     private func status(_ notice: FileBrowseNotice, systemImage: String) -> StatusStateView {
         StatusStateView(
             title: notice.title,
@@ -146,8 +157,32 @@ private struct FileBrowseLevelView: View {
         prefetchLookaheadRows * AppLayout.landscapeGridColumns(idiom: idiom)
     }
 
+    private var showsSkeleton: Bool {
+        if case .loading = model.screen { true } else { false }
+    }
+
+    /// One scroll view for the skeleton and the wall. The bar's large title follows the scroll
+    /// view under it, and blinked when the arrival replaced that scroll view.
     private var listedLevel: some View {
         ScrollView {
+            Group {
+                if showsSkeleton {
+                    // The wall's shape instead of a bare spinner. It carries the tvOS focus target:
+                    // Menu mid-list must pop, not suspend the app.
+                    FileBrowseLoadingSkeleton()
+                } else {
+                    wall
+                }
+            }
+            .crossfadeStateSwap(showsSkeleton)
+        }
+        .scrollDisabled(showsSkeleton)
+        // The share ROOT keeps the tvOS tab chrome, so it takes the root-chrome bypass to rest
+        // at the same y as the chrome-less pushed levels — see `mediaWallContentMargins`.
+        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.isShareRoot)
+    }
+
+    private var wall: some View {
             VStack(spacing: 0) {
                 // The sort chip stays OUTSIDE `.staleWhileRevalidate` below — that modifier
                 // applies `.allowsHitTesting(false)` while refreshing, and a pushed tvOS level
@@ -179,23 +214,6 @@ private struct FileBrowseLevelView: View {
                     reduceMotion: reduceMotion
                 )
             }
-        }
-        // The share ROOT keeps the tvOS tab chrome, so it takes the root-chrome bypass to rest
-        // at the same y as the chrome-less pushed levels — see `mediaWallContentMargins`.
-        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.isShareRoot)
-    }
-
-    /// The listing placeholder both loading branches show (building the lister, and the first
-    /// list of a built one) — the wall's shape instead of a bare spinner. Same margins + root
-    /// bypass as the loaded wall so the arrival lands where the skeleton stood. The skeleton
-    /// itself carries the tvOS focus target (Menu mid-list must pop, not suspend the app; the
-    /// error/empty branches get theirs via StatusStateView).
-    private var loadingSkeleton: some View {
-        ScrollView {
-            FileBrowseLoadingSkeleton()
-        }
-        .scrollDisabled(true)
-        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.isShareRoot)
     }
 }
 
@@ -224,7 +242,7 @@ struct FileBrowseGrid: View {
         // Folders above media, each in its own titled section at the dense landscape column count
         // (4-up on iPad). The section header turns the folder→media boundary into a deliberate break
         // (an incomplete folder row otherwise just reads as ragged empty space).
-        VStack(alignment: .leading, spacing: AppLayout.browseSectionGap(idiom: idiom)) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             if let folders {
                 FileBrowseSection(folders.title) {
                     LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
@@ -279,13 +297,12 @@ struct FileBrowseGrid: View {
     private var columns: [GridItem] { fileBrowseGridColumns(idiom: idiom) }
 }
 
-/// A titled group in the file-server browse wall (Folders / Videos). Reuses the Settings section-header
-/// vocabulary (`.sectionHeader`, uppercase, secondary label) so the browse wall reads in the same
-/// voice as the rest of the app and the header sits flush above its grid's leading card.
+/// A titled group in the file-server browse wall (Folders / Videos), under the same heading as
+/// every other wall of tiles.
 ///
 /// Its own view (not a method on `FileBrowseGrid`) because `FileBrowseLoadingSkeleton` renders the
-/// SAME container with placeholder leaves — the header type, its `Space.s8` gap and the stack's
-/// alignment are then one definition instead of two that drift (the skeleton rule).
+/// SAME container with placeholder leaves — the header type, its gap and the stack's alignment
+/// are then one definition instead of two that drift (the skeleton rule).
 struct FileBrowseSection<Content: View>: View {
     let title: String
     let content: () -> Content
@@ -295,12 +312,12 @@ struct FileBrowseSection<Content: View>: View {
         self.content = content
     }
 
+    @Environment(\.appIdiom) private var idiom
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
+        VStack(alignment: .leading, spacing: AppLayout.focusSafeHeaderGap(idiom: idiom)) {
             Text(title)
-                .font(.sectionHeader)
-                .textCase(.uppercase)
-                .foregroundStyle(Color.secondaryLabel)
+                .font(.mediaSectionTitle)
                 .accessibilityAddTraits(.isHeader)
             content()
         }
@@ -346,7 +363,7 @@ struct FolderBrowseCard: View {
         ZStack {
             Color.fill
             Image(systemName: "folder.fill")
-                .font(.system(size: 40, weight: .regular))
+                .font(.folderGlyph)
                 .foregroundStyle(Color.secondaryLabel)
         }
         .aspectRatio(MediaImage.landscape, contentMode: .fit)
@@ -357,9 +374,10 @@ struct FolderBrowseCard: View {
 
     private var nameLabel: some View {
         Text(name)
-            .font(.subheadline.weight(.medium))
+            .font(.folderName)
             .foregroundStyle(Color.label)
-            .lineLimit(1)
+            .lineLimit(2)
+            .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

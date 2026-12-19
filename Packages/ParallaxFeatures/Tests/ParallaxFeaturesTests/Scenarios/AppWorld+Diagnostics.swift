@@ -10,7 +10,7 @@ extension AppWorld {
         guard case .runs(let rows, _) = diagnostics.savedRuns else {
             throw StateNeverArrived(awaitedAt: sourceLocation)
         }
-        let row = try #require(rows.first { $0.title.hasSuffix(" (this run)") }, sourceLocation: sourceLocation)
+        let row = try #require(rows.first { $0.subtitle.hasPrefix("This run · ") }, sourceLocation: sourceLocation)
         let page = app.makeDiagnosticsSession(row.session)
         await page.load()
         guard case .loaded(let text) = page.log else { throw StateNeverArrived(awaitedAt: sourceLocation) }

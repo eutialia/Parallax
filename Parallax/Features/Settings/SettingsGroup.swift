@@ -114,7 +114,7 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title)
                     .font(.sectionHeader)
-                    .textCase(.uppercase)
+                    .capsLabel()
                     .foregroundStyle(Color.secondaryLabel)
                     .padding(.horizontal, SettingsMetrics.headerInset)
             }

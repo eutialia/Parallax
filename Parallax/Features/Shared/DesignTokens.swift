@@ -191,6 +191,37 @@ enum Radius {
     static let tile: CGFloat = 12     // posters, thumbs, small tiles
     static let chip: CGFloat = 10     // the library-banner type-glyph chip
     static let badge: CGFloat = 7     // 4K/HDR/CC metadata badges (per handoff)
+    static let titleLine: CGFloat = 6 // a loading stub standing in for a title line
+    static let textLine: CGFloat = 4  // a loading stub standing in for a line of text
+    static let flat: CGFloat = 0      // a loading stub that fills a full-bleed band
+}
+
+/// The empty and error placeholder (`StatusStateView`). The message wraps at a reading measure
+/// instead of running the width of an iPad or a television, and Apple TV's larger type takes
+/// larger gaps.
+enum StatusState {
+    static var messageMaxWidth: CGFloat {
+        #if os(tvOS)
+        1000
+        #else
+        520
+        #endif
+    }
+    /// Added to the title's own bottom padding, which the system view sizes for its description.
+    static var messageTop: CGFloat {
+        #if os(tvOS)
+        Space.s3
+        #else
+        -Space.s12
+        #endif
+    }
+    static var actionTop: CGFloat {
+        #if os(tvOS)
+        Space.s30
+        #else
+        Space.s18
+        #endif
+    }
 }
 
 /// Hero / detail action row (Play pill + circle buttons). The pill height and circle diameter
@@ -265,6 +296,22 @@ enum Space {
     static let s60: CGFloat = 60
 }
 
+extension View {
+    /// A read-only label on a soft capsule: status pills, progress notes. The font
+    /// and color stay with the role; this is the shape, fill and padding.
+    func capsuleLabel() -> some View {
+        #if os(tvOS)
+        let padding = (h: Space.s18, v: Space.s12)
+        #else
+        let padding = (h: Space.s12, v: Space.s8)
+        #endif
+        return self
+            .padding(.horizontal, padding.h)
+            .padding(.vertical, padding.v)
+            .background(Color.fill, in: Capsule(style: .continuous))
+    }
+}
+
 extension Animation {
     /// The house "organic settle" spring for user-initiated reveals and snaps (hero carousel
     /// page settle, detail overview expand). One token so the settle feel can't drift between
@@ -287,9 +334,11 @@ extension Animation {
     static let contentSwap = Animation.easeOut(duration: 0.25)
 
     /// iOS touch-down press response for full-bleed artwork tiles (`PressableTileStyle`): a
-    /// subtle press-in scale + opacity, released on the same curve, before the `.zoom` detail
-    /// push fires.
+    /// subtle press-in scale + opacity, before the `.zoom` detail push fires.
     static let tilePressResponse = Animation.easeOut(duration: 0.15)
+
+    /// The tile springing back when the finger lifts.
+    static let tilePressRelease = Animation.spring(response: 0.3, dampingFraction: 0.75)
 
     /// Player HUD chrome opacity toggle (full controls layer, `.fullHUD` vs floor/scrub) — fast
     /// and retargetable, so a rapid re-tap or Menu-press mid-reveal reverses instantly instead

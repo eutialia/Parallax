@@ -96,6 +96,11 @@ struct PlayerPullToDismiss: ViewModifier {
             // distributes to the full-bleed video and safe-area HUD as independent
             // geometries (and won't unify the AVPlayerLayer), so the card shrinks unevenly —
             // a uniform offset is the one transform that moves the whole player rigidly.
+            // The video, veil and HUD mount when the session resolves, which can be after the
+            // present slide has begun. Without the group each leaf animates its own position,
+            // and a late leaf has no animation to join: it appears at rest while the floor is
+            // still travelling.
+            .geometryGroup()
             .offset(presentation.offset)
             // Crossing the commit point in either direction ticks — pull past
             // it to feel "release will close", ease back to feel the cancel.
@@ -133,6 +138,14 @@ struct PlayerPullToDismiss: ViewModifier {
     /// bounce: it would re-introduce that glitch. The card must return to rest without crossing it.
     private var cancelSpring: Animation {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0)
+    }
+
+    /// The spring back from a released pull, starting at the finger's speed. A critically
+    /// damped spring crosses its rest point when it starts faster than its own frequency
+    /// (2π / duration) toward it, so an upward flick is capped just under that.
+    private func returnSpring(from pulled: CGFloat, velocity: CGFloat) -> Animation {
+        guard !reduceMotion, pulled > 1 else { return cancelSpring }
+        return .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: min(-velocity / pulled, 15))
     }
 
     private func startsInExclusionZone(_ start: CGPoint) -> Bool {
@@ -175,11 +188,14 @@ struct PlayerPullToDismiss: ViewModifier {
                     // isArmed / isDragging stay as-is: resetting them here would fire the
                     // disarm tick right as it dismisses. Leave the card where the finger
                     // dropped it; the host's dismiss spring continues the motion from this
-                    // exact value, and resets `isDragging` once it has unmounted.
+                    // exact value and speed, and resets `isDragging` once it has unmounted.
+                    presentation.releaseVelocity = value.velocity.height
                     onDismiss()
                 } else {
                     isArmed = false
-                    withAnimation(cancelSpring) { presentation.offset = .zero } completion: {
+                    withAnimation(returnSpring(from: presentation.offset.height, velocity: value.velocity.height)) {
+                        presentation.offset = .zero
+                    } completion: {
                         // Stale-completion guard: see the cancellation path above.
                         if !isTracking { presentation.isDragging = false }
                     }
