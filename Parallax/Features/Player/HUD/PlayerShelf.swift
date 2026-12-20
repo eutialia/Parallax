@@ -19,6 +19,9 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
     let focus: FocusState<PlayerShelfRowFocus?>.Binding
     @Binding var frames: [PlayerShelfTab: CGRect]
     let choose: (PlayerShelfTab) -> Void
+    /// A menu is open over the controls. The season chip hosts its own menu, so it is not
+    /// disabled from here.
+    let menuOpen: Bool
     @ViewBuilder let seasonChip: () -> SeasonChip
 
     var body: some View {
@@ -29,6 +32,7 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
                     .accessibilityAddTraits(open == tab ? .isSelected : [])
                     .tvFocused(focus, equals: .tab(tab))
                     .modifier(FrameAnchor(key: tab, frames: $frames))
+                    .disabled(menuOpen)
             }
             Spacer(minLength: 0)
             seasonChip()
