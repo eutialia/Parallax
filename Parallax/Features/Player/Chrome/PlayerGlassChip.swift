@@ -15,12 +15,10 @@ struct PlayerGlassChip: View {
     /// The active look lands at once on touch. A tab's shelf swaps its cards at once, and a
     /// mark fading in behind them reads as lag.
     var marksAtOnce: Bool = false
-    /// The chip has vacated its spot for the inline track panel (iOS): content goes
-    /// transparent AND the glass flips to `.identity`, which removes the material at
-    /// the source — a bare `.opacity(0)` leaves the capsule visible whenever a
-    /// `GlassEffectContainer` is rendering member glass in its own layer (the tvOS
-    /// focus-ghost class of bug; the chip row's container is gone, but identity
-    /// keeps this correct regardless of future containment).
+    /// The chip has vacated its spot for its menu: the content goes transparent and the glass
+    /// leaves the hierarchy. On iPhone and iPad that removal is what the chip's glass container
+    /// morphs into the menu's glass, and a bare `.opacity(0)` would leave the capsule drawn, since
+    /// a container ignores opacity applied outside the glass.
     var isVacated: Bool = false
     /// Work the chip already committed to is still in flight (a sidecar subtitle being
     /// fetched — a cold embedded Jellyfin stream is extracted server-side and can take
@@ -159,35 +157,32 @@ struct PlayerGlassChip: View {
         #endif
     }
 
-    /// The capsule's material: glass + dim + hairline, with the platter/vacated
-    /// states flipping the glass to `.identity` so its material (edge rim + outward
-    /// shadow, which opaque white can't cover) vanishes.
+    /// The capsule's material: glass + dim + hairline, with the platter state flipping the
+    /// glass to `.identity` so its material (edge rim + outward shadow, which opaque white
+    /// can't cover) vanishes.
     @ViewBuilder
     private func chrome(_ content: some View, platter: Bool) -> some View {
         let activeTint = usesActiveTintBase
-        let glassOff = platter || isVacated
         Group {
-            if activeTint {
+            if isVacated {
+                content
+            } else if activeTint {
                 content.glassEffect(
-                    glassOff ? .identity : .regular.tint(.white.opacity(0.22)).interactive(isEnabled),
+                    platter ? .identity : .regular.tint(.white.opacity(0.22)).interactive(isEnabled),
                     in: Capsule()
                 )
             } else {
                 // The shared over-video recipe, minus its hairline (the chip's rim is
                 // stateful, below). The material ramp is rest = clear glass · active =
                 // frosted tinted glass · focused = platter.
-                content.playerGlassSurface(in: Capsule(), off: glassOff, hairline: nil)
+                content.playerGlassSurface(in: Capsule(), off: platter, hairline: nil)
             }
         }
         .overlay {
             Capsule().strokeBorder(
                 .white.opacity(isVacated ? 0 : platter ? 0.5 : activeTint ? 0.45 : 0.20), lineWidth: 1)
         }
-        // The chip clears out ahead of its panel and comes back as the panel lands, so the
-        // two are never both on screen.
-        .animation(isVacated ? .easeOut(duration: 0.1) : .easeOut(duration: 0.16).delay(0.08)) {
-            $0.opacity(isVacated ? 0 : 1)
-        }
+        .opacity(isVacated ? 0 : 1)
         // The vacated chip is invisible but its Button isn't gone: without these the
         // tap survives by ZStack-ordering luck alone, and VoiceOver (which ignores
         // hit order) can still focus and re-fire the hidden chip under its panel.

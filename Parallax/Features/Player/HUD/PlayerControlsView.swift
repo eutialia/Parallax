@@ -124,6 +124,11 @@ struct PlayerControlsView: View {
             .spring(duration: 0.35, bounce: 0.15)
         }
     }
+    private var menuOpen: Bool { openMenu != nil }
+    #if !os(tvOS)
+    /// Ties a chip's glass to its menu's, so the chip's container morphs one into the other.
+    @Namespace private var menuGlass
+    #endif
     private var debugHUD: Bool { interaction.debugOpen }
     /// Chip frames in the "hud" coordinate space — the inline panel's anchors.
     @State private var chipFrames: [PlayerTrackMenuKind: CGRect] = [:]
@@ -352,29 +357,21 @@ struct PlayerControlsView: View {
                 #endif
                 #endif
             }
-            // The open panel owns the surface: on tvOS, disabling the chrome is the
-            // focus containment (disabled views can't take focus, so the engine
-            // resolves into the panel and stays there); on touch the catcher below
-            // already swallows taps, and disabling also hides the dead chrome from
-            // VoiceOver. Disabled glass only stops answering presses; nothing here dims for it.
-            .disabled(openMenu != nil)
-
-            // Track menus present INLINE: a corner-aligned panel over the chrome
-            // (the TV-app replace), not a popover/sheet. The catcher and the panel
-            // are separate ZStack children so the grow transition rides the panel's
-            // own inserted root — anchored at the chip's corner — and fires reliably.
-            #if !os(tvOS)
-            if openMenu != nil {
-                Color.clear
-                    .contentShape(.rect)
-                    .onTapGesture { controls.closeMenu() }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("Dismiss menu")
-            }
+            #if os(tvOS)
+            // The open panel owns the surface: disabling the chrome is the focus containment
+            // (disabled views can't take focus, so the engine resolves into the panel and
+            // stays there). iPhone and iPad host the menu inside its chip (`hostingMenu`), so
+            // there each part of the chrome is disabled on its own.
+            .disabled(menuOpen)
             #endif
+
+            #if os(tvOS)
+            // The menu presents INLINE: a corner-aligned panel over the chrome (the TV-app
+            // replace), not a popover or sheet.
             if let panel = openMenu, let chip = chipFrames[panel.kind] {
                 inlineTrackPanel(panel.kind, chip: chip)
             }
+            #endif
         }
         .coordinateSpace(name: "hud")
         .onGeometryChange(for: CGSize.self) { $0.size } action: { hudSize = $0 }
@@ -472,8 +469,8 @@ struct PlayerControlsView: View {
     /// bottom-left corner sits exactly on the (vacated) chip's bottom-left corner —
     /// replace, not popover, so there's no arrow. When a narrow screen can't fit the
     /// panel rightward, alignment mirrors to the chip's bottom-RIGHT corner so the
-    /// corners still meet. The grow/shrink scales out of that corner (a screen-space
-    /// `UnitPoint`, like the iOS context-menu bloom); content-sized up to a cap.
+    /// corners still meet. It grows out of the chip's own frame (`TrackMenuGrowth`);
+    /// content-sized up to a cap.
     /// Horizontal margin the inline track panel clamps against — matches the HUD's own `padX`
     /// so panels align to the chrome edge and never cross the tvOS 80pt overscan inset.
     private var panelEdgeInset: CGFloat {
@@ -488,12 +485,10 @@ struct PlayerControlsView: View {
         #endif
     }
 
-    @ViewBuilder
-    private func inlineTrackPanel(_ kind: PlayerTrackMenuKind, chip: CGRect) -> some View {
-        let menu = vm.menu(kind)
+    private func menuFrame(_ kind: PlayerTrackMenuKind, chip: CGRect) -> CGRect {
         let inset = panelEdgeInset
         let width = TrackMenuPanelWidth.width(
-            for: menu,
+            for: vm.menu(kind),
             chipWidth: chip.width,
             availableWidth: hudSize.width - inset * 2,
             isPad: isPad
@@ -501,30 +496,84 @@ struct PlayerControlsView: View {
         let fitsTrailing = chip.minX + width + inset <= hudSize.width
         let x = fitsTrailing ? chip.minX : max(chip.maxX - width, inset)
         let height = panelHeight(kind, anchoredTo: chip)
-        // Guard each axis: `hudSize == .zero` misses a one-axis-zero size mid-layout,
-        // and dividing by it feeds an Inf/NaN anchor into the scale transition.
-        let anchor: UnitPoint = (hudSize.width > 0 && hudSize.height > 0) ? UnitPoint(
-            x: (fitsTrailing ? chip.minX : chip.maxX) / hudSize.width,
-            y: chip.maxY / hudSize.height
-        ) : .bottomLeading
-        panelMenu(kind, menu: menu)
+        return CGRect(x: x, y: max(chip.maxY - height, 0), width: width, height: height)
+    }
+
+    #if os(tvOS)
+    /// A focused chip is a white platter with no glass under it, so there is nothing for the
+    /// system to morph from: the menu grows out of the chip's frame by hand.
+    private func inlineTrackPanel(_ kind: PlayerTrackMenuKind, chip: CGRect) -> some View {
+        let frame = menuFrame(kind, chip: chip)
+        return panelMenu(kind, menu: vm.menu(kind))
             // Keyed per OPEN, not per kind, so every open REPLACES the panel instead of
             // morphing it. Kind alone leaked the outgoing panel — and its scroll offset,
-            // mid-flight — into a menu opened during the previous one's 0.35s removal
-            // spring; for a same-kind reopen it also handed back a panel that had already
-            // seated, so the seat and its `onSeated` first focus never ran again.
+            // mid-flight — into a menu opened during the previous one's removal spring; for a
+            // same-kind reopen it also handed back a panel that had already seated, so the
+            // seat and its `onSeated` first focus never ran again.
             .id(openMenu)
-            .frame(width: width, height: height)
-            // Real layout placement instead of `.offset`: keeping the layout origin away from
-            // `y = 0` prevents `ScrollView` from bleeding into the top safe-area inset on tvOS.
-            .padding(.leading, x)
-            .padding(.top, max(chip.maxY - height, 0))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .transition(reduceMotion
-                ? .opacity
-                // Grows out of the chip it replaces, starting at the chip's own width.
-                : .scale(scale: width > 0 ? min(1, chip.width / width) : 1, anchor: anchor).combined(with: .opacity))
+            .transition(.modifier(
+                active: TrackMenuGrowth(progress: 0, chip: chip, menu: frame, reduceMotion: reduceMotion),
+                identity: TrackMenuGrowth(progress: 1, chip: chip, menu: frame, reduceMotion: reduceMotion)
+            ))
     }
+    #else
+    /// Puts a chip and its menu in one glass container, the menu laid over the chip, so the
+    /// system morphs the chip's glass into the menu's and back. The container holds this chip
+    /// alone: one around the whole HUD would draw every control's glass itself, and glass in
+    /// a container ignores the opacity the controls fade by.
+    private func hostingMenu(_ kind: PlayerTrackMenuKind, _ chip: some View) -> some View {
+        GlassEffectContainer {
+            chip
+                .glassEffectID(kind, in: menuGlass)
+                .overlay(alignment: .topLeading) {
+                    if openMenu?.kind == kind, let frame = chipFrames[kind] {
+                        openMenuLayer(kind, chip: frame)
+                    }
+                }
+        }
+        // Over the chips after it in the row.
+        .zIndex(openMenu?.kind == kind ? 1 : 0)
+    }
+
+    /// The open menu and, under it, the catcher that closes it from anywhere else on screen.
+    /// Both are placed from the chip's corner by layout, not by offset: a container draws
+    /// glass where layout put it.
+    private func openMenuLayer(_ kind: PlayerTrackMenuKind, chip: CGRect) -> some View {
+        let frame = menuFrame(kind, chip: chip)
+        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+                .frame(width: hudSize.width, height: hudSize.height)
+                .contentShape(.rect)
+                .onTapGesture { controls.closeMenu() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Dismiss menu")
+                .padding(.leading, -chip.minX)
+                .padding(.top, -chip.minY)
+            panelMenu(kind, menu: vm.menu(kind))
+                // Keyed per open, so a same-kind reopen seats its scroll again.
+                .id(openMenu)
+                .frame(width: frame.width, height: frame.height)
+                // Inside the glass, so the rim morphs with it.
+                .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+                .glassEffect(.regular, in: shape)
+                .glassEffectID(kind, in: menuGlass)
+                .glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
+                .padding(.leading, frame.minX - chip.minX)
+                .padding(.top, frame.minY - chip.minY)
+        }
+        .transition(.opacity.combined(with: LeavesUntouchable()))
+    }
+
+    /// A closing menu stays laid out at full size until its glass has finished morphing back,
+    /// and its catcher covers the screen: without this they swallow every tap, the reopening
+    /// one included, until the animation ends.
+    private struct LeavesUntouchable: Transition {
+        func body(content: Content, phase: TransitionPhase) -> some View {
+            content.allowsHitTesting(phase != .didDisappear)
+        }
+    }
+    #endif
 
     /// Content-sized (measured per kind in `TrackMenuPanel`), capped at a fixed
     /// ceiling and at the room above the chip; a 320 fallback covers each kind's
@@ -624,6 +673,7 @@ struct PlayerControlsView: View {
     private func bigControls(_ m: PlayerMetrics, topInset: CGFloat = 0, dragging: Bool = false) -> some View {
         // Everything but the bar fades while it is scrubbed, leaving the lone bar over the dim.
         topBar(m, topInset: topInset, dragging: dragging)
+            .disabled(menuOpen)
             .modifier(RestOfTheControls(visible: topBarVisible))
 
         #if !os(tvOS)
@@ -639,7 +689,7 @@ struct PlayerControlsView: View {
     private func centerTransport(_ m: PlayerMetrics) -> some View {
         FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
             .opacity(showsCenterTransport ? 1 : 0)
-            .disabled(!showsCenterTransport)
+            .disabled(!showsCenterTransport || menuOpen)
             .allowsHitTesting(showsCenterTransport)
             .animation(.playerStateCrossfade, value: showsCenterTransport)
             .modifier(RestOfTheControls(visible: restVisible))
@@ -652,6 +702,7 @@ struct PlayerControlsView: View {
         let m = PlayerMetrics.phone
         // Same collapse as the big layout: only the bar survives a scrub.
         topBar(m, topInset: topInset, dragging: dragging)
+            .disabled(menuOpen)
             .modifier(RestOfTheControls(visible: topBarVisible))
 
         centerTransport(m)
@@ -679,7 +730,10 @@ struct PlayerControlsView: View {
                     if barVisible, barScrubbing { $0.animation = .easeOut(duration: 0.1) }
                 }
                 .padding(.bottom, m.chipBarGap)
+                // An open menu reaches over the bar and the tabs under it.
+                .zIndex(menuOpen && openMenu?.kind != .seasons ? 1 : 0)
             bar(m)
+                .disabled(menuOpen)
                 .padding(.bottom, m.barTabGap)
             shelfArea(m)
                 .modifier(RestOfTheControls(visible: restVisible))
@@ -700,23 +754,30 @@ struct PlayerControlsView: View {
         let seasonMenuTitle = shownShelf == .episodes ? controls.seasonMenuTitle : nil
         return VStack(alignment: .leading, spacing: m.tabShelfGap) {
             PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus, frames: $tabFrames,
-                            choose: { controls.choose($0) }) {
+                            choose: { controls.choose($0) }, menuOpen: menuOpen) {
                 // Mounted once a multi-season series reports its season title, and hidden via
                 // `isVacated` rather than removed so it never arrives mid-move or shrinks to `""`.
                 if let title = seasonMenuTitle ?? cachedSeasonTitle {
                     let shows = seasonMenuTitle != nil && !isVacated(.seasons)
-                    PlayerGlassChip(systemImage: nil, label: title, trailingSystemImage: "chevron.down",
+                    let chip = PlayerGlassChip(systemImage: nil, label: title, trailingSystemImage: "chevron.down",
                                     isVacated: !shows, metrics: m,
                                     accessibilityLabel: "\(PlayerTrackMenuKind.seasons.accessibilityTitle), \(title)") {
                         controls.open(.seasons)
                     }
                     .modifier(FrameAnchor(key: PlayerTrackMenuKind.seasons, frames: $chipFrames))
                     .tvFocused($rowFocus, equals: .seasons)
-                    .disabled(!shows)
+                    .disabled(!shows || menuOpen)
+                    #if os(tvOS)
+                    chip
+                    #else
+                    hostingMenu(.seasons, chip)
+                    #endif
                 }
             }
             .frame(height: m.tabHeight)
             .padding(.horizontal, m.padX)
+            // The season menu reaches over the shelf under the tabs.
+            .zIndex(openMenu?.kind == .seasons ? 1 : 0)
             #if os(tvOS)
             // Up out of the open shelf lands on its own tab; down from the bar, on the tab
             // nearest the playhead.
@@ -731,6 +792,7 @@ struct PlayerControlsView: View {
                                     play: { controls.play($0) }, seek: { controls.seek(to: $0) })
                             .id(tab)
                             .transition(.opacity)
+                            .disabled(menuOpen)
                     }
                 }
         }
@@ -1005,20 +1067,27 @@ struct PlayerControlsView: View {
     @ViewBuilder
     private func chips(_ m: PlayerMetrics) -> some View {
         ForEach(vm.chips(narrow: narrowCanvas)) { chip in
-            PlayerGlassChip(systemImage: Self.glyph(chip.menu), label: chip.label, sub: chip.detail,
-                            isActive: openMenu?.kind == chip.menu, isVacated: isVacated(chip.menu),
+            let glassChip = PlayerGlassChip(systemImage: Self.glyph(chip.menu), label: chip.label, sub: chip.detail,
+                            isVacated: isVacated(chip.menu),
                             isLoading: chip.isLoading, failureTick: chip.failureCount,
                             metrics: m, accessibilityLabel: chip.accessibilityLabel) {
                 controls.open(chip.menu)
             }
             .modifier(FrameAnchor(key: chip.menu, frames: $chipFrames))
             .tvFocused($chipRowFocus, equals: .chip(chip.menu))
+            .disabled(menuOpen)
+            #if os(tvOS)
+            glassChip
+            #else
+            hostingMenu(chip.menu, glassChip)
+            #endif
         }
         #if DEBUG
         PlayerGlassChip(systemImage: "ladybug", label: nil,
                         isActive: debugHUD, metrics: m, accessibilityLabel: "Debug info") {
             controls.debugSheetChanged(open: true)
         }
+        .disabled(menuOpen)
         .trackPresentation(isPresented: debugSheet) { debugMenuList }
         #endif
     }
@@ -1353,6 +1422,7 @@ private extension View {
 private struct PlayerControlsPreviewHost: View {
     let bigWidth: CGFloat?
     var shelf: PlayerShelfTab? = nil
+    var menu: PlayerTrackMenuKind? = nil
     @State private var vm = PlayerViewModel.previewPlaying()
     @State private var controls: PlayerTouchControls?
 
@@ -1376,6 +1446,12 @@ private struct PlayerControlsPreviewHost: View {
             controls = made
         }
         .environment(\.colorScheme, .dark)
+        // Opened once the chips are laid out, as a tap would.
+        .task {
+            guard let menu else { return }
+            try? await Task.sleep(for: .seconds(1))
+            controls?.open(menu)
+        }
     }
 }
 
@@ -1383,6 +1459,11 @@ private struct PlayerControlsPreviewHost: View {
 #Preview("HUD — big (iPad)") { PlayerControlsPreviewHost(bigWidth: 1180) }
 #Preview("HUD — big (iPad), Chapters open", traits: .fixedLayout(width: 1180, height: 820)) {
     PlayerControlsPreviewHost(bigWidth: 1180, shelf: .chapters)
+}
+#Preview("HUD — phone landscape, Speed menu open", traits: .fixedLayout(width: 852, height: 393)) {
+    PlayerControlsPreviewHost(bigWidth: nil, menu: .speed)
+        .environment(\.horizontalSizeClass, .compact)
+        .environment(\.verticalSizeClass, .compact)
 }
 #Preview("HUD — phone landscape, Chapters open", traits: .fixedLayout(width: 852, height: 393)) {
     PlayerControlsPreviewHost(bigWidth: nil, shelf: .chapters)

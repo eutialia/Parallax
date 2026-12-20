@@ -388,7 +388,6 @@ struct TrackMenuPanel<Content: View>: View {
     @State private var didSeat = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
         // Clip the scroll viewport concentric with the panel, inside the uniform `Space.s8`
         // frame: scrolled-off rows disappear cleanly inside the inner frame instead of traveling
         // through the outer Liquid Glass top/bottom refraction bevel (`y = 0...6pt`), while seated
@@ -470,8 +469,6 @@ struct TrackMenuPanel<Content: View>: View {
         .clipShape(contentClip)
         .padding(Space.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .glassEffect(.regular, in: shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
         .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
         // The in-panel MenuHeader was removed; name the panel container for VoiceOver so the
@@ -481,7 +478,104 @@ struct TrackMenuPanel<Content: View>: View {
     }
 }
 
+/// The menu's glass, apart from its rows: it grows out of the chip while the rows stay laid out
+/// at the menu's full size.
+struct TrackMenuSurface: View {
+    let radius: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        Color.clear
+            .glassEffect(.regular, in: shape)
+            .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Places the menu in the HUD and grows it out of the chip it replaces. The glass runs from the
+/// chip's frame and capsule to the menu's frame and corners; the rows are laid out once, at the
+/// menu's full size and final place, and the glass uncovers them. Scaling the menu instead would
+/// squash its rows and corners by a ratio that changes with every label and list.
+struct TrackMenuGrowth: ViewModifier, Animatable {
+    /// 0 is the chip, 1 the open menu.
+    var progress: CGFloat
+    let chip: CGRect
+    let menu: CGRect
+    let reduceMotion: Bool
+
+    /// The share of the growth, next to the chip, over which the glass itself fades: the chip's
+    /// own glass is a different material, and the two swap under this fade.
+    private static let glassFade: CGFloat = 0.25
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let growth = reduceMotion ? 1 : progress
+        let frame = CGRect(
+            x: chip.minX + (menu.minX - chip.minX) * growth,
+            y: chip.minY + (menu.minY - chip.minY) * growth,
+            width: chip.width + (menu.width - chip.width) * growth,
+            height: chip.height + (menu.height - chip.height) * growth
+        )
+        let radius = chip.height / 2 + (Radius.panel - chip.height / 2) * growth
+        ZStack(alignment: .topLeading) {
+            TrackMenuSurface(radius: radius)
+                .frame(width: frame.width, height: frame.height)
+                .padding(.leading, frame.minX)
+                .padding(.top, frame.minY)
+            content
+                .frame(width: menu.width, height: menu.height)
+                // Real layout placement instead of `.offset`: keeping the layout origin away from
+                // `y = 0` prevents `ScrollView` from bleeding into the top safe-area inset on tvOS.
+                .padding(.leading, menu.minX)
+                .padding(.top, menu.minY)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .opacity(reduceMotion ? 1 : min(max(progress, 0), 1))
+                .clipShape(GrowingFrame(frame: frame, radius: radius))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .opacity(min(max(reduceMotion ? progress : progress / Self.glassFade, 0), 1))
+    }
+
+    private struct GrowingFrame: Shape {
+        let frame: CGRect
+        let radius: CGFloat
+
+        func path(in _: CGRect) -> Path {
+            Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
+        }
+    }
+}
+
 // MARK: - Previews
+
+/// The growth frozen at four stages, left to right: the chip's capsule, a quarter, half, and the
+/// open menu. The red outline is the chip's frame; every stage keeps that bottom-left corner, and
+/// the rows never change size, only how much of them the glass uncovers.
+#Preview("Menu growth · stages", traits: .fixedLayout(width: 1000, height: 400)) {
+    HStack(spacing: 0) {
+        ForEach([0, 0.25, 0.5, 1], id: \.self) { progress in
+            let chip = CGRect(x: 20, y: 340, width: 110, height: 34)
+            TrackMenuPanel(kind: .speed, leadingRowID: .rate(1), onContentHeightChange: { _ in }) {
+                TrackMenuRows(menu: .speed(PlayerViewModel.playbackRates, selected: 1), onPick: { _ in })
+            }
+            .modifier(TrackMenuGrowth(progress: progress, chip: chip,
+                                      menu: CGRect(x: 20, y: 74, width: 200, height: 300),
+                                      reduceMotion: false))
+            .overlay(alignment: .topLeading) {
+                Capsule().stroke(.red, lineWidth: 1)
+                    .frame(width: chip.width, height: chip.height)
+                    .padding(.leading, chip.minX)
+                    .padding(.top, chip.minY)
+            }
+        }
+    }
+    .background(LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom))
+    .preferredColorScheme(.dark)
+}
 
 #Preview("Audio + subtitles", traits: .sizeThatFitsLayout) {
     VStack(spacing: 24) {
@@ -596,6 +690,7 @@ struct TrackMenuPanel<Content: View>: View {
         ), onPick: { _ in })
     }
     .frame(width: 320, height: 200)
+    .background { TrackMenuSurface(radius: Radius.panel) }
     .padding(40)
     .background(Color.background)
     .preferredColorScheme(.dark)
@@ -624,6 +719,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
         TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: .jellyfinStream(10), loading: nil), onPick: { _ in })
     }
     .frame(width: 256, height: 520)
+    .background { TrackMenuSurface(radius: Radius.panel) }
     .padding(40)
     .background(Color.background)
     .preferredColorScheme(.dark)
@@ -639,6 +735,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
         TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: .jellyfinStream(28), loading: nil), onPick: { _ in })
     }
     .frame(width: 256, height: 520)
+    .background { TrackMenuSurface(radius: Radius.panel) }
     .padding(40)
     .background(Color.background)
     .preferredColorScheme(.dark)
@@ -654,6 +751,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
         TrackMenuRows(menu: .speed(PlayerViewModel.playbackRates, selected: 2), onPick: { _ in })
     }
     .frame(width: 160, height: 520)
+    .background { TrackMenuSurface(radius: Radius.panel) }
     .padding(40)
     .background(Color.background)
     .preferredColorScheme(.dark)
@@ -670,6 +768,7 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
         TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: nil, loading: nil), onPick: { _ in })
     }
     .frame(width: 256, height: 520)
+    .background { TrackMenuSurface(radius: Radius.panel) }
     .padding(40)
     .background(Color.background)
     .preferredColorScheme(.dark)
@@ -715,6 +814,7 @@ private struct GrowingViewportPanelPreview: View {
             TrackMenuRows(menu: .subtitles(previewSubtitleTracks(), selected: selectedID, loading: nil), onPick: { _ in })
         }
         .frame(width: 256, height: height)
+        .background { TrackMenuSurface(radius: Radius.panel) }
         // Trailing corner and yellow on purpose: the platter measurements scan a LEFT
         // column, and `render-ruler.py`'s rules are pure red — the label is in neither.
         .overlay(alignment: .bottomTrailing) {
