@@ -17,6 +17,11 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
     /// same slot and inherit this column's rhythm instead of re-rolling it; the three
     /// shipping call sites still pass a `HeroTitle` and infer it.
     let title: Title
+    /// When set (Home carousel), crossfades only the non-focusable header copy (`eyebrow`,
+    /// `title`, `subtitle`) when the page changes while keeping `HeroForeground` and its action
+    /// row mounted at a stable identity — preserving Liquid Glass on iOS/iPadOS, keeping tvOS
+    /// focus pinned, and avoiding in-place `InterpolatedDisplayList<ResolvedStyledText>` morphs.
+    var copyIdentity: AnyHashable? = nil
     /// Overview blurb / metadata line (Home) or the `DetailHeroMetadataRow` badge strip (detail).
     /// `@MainActor`: the slot builds view content on the main actor (and may touch main-actor VM
     /// state, e.g. `DetailMetadata`) — function types don't inherit the view's default isolation.
@@ -34,16 +39,17 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            if let eyebrow {
-                HeroEyebrowLabel(text: eyebrow)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let copyIdentity {
+                // ZStack keeps incoming and outgoing copy overlapped in one slot above the
+                // anchored action row instead of stacking two VStack siblings mid-crossfade.
+                ZStack(alignment: .bottomLeading) {
+                    copyBlock
+                        .id(copyIdentity)
+                        .transition(.opacity)
+                }
+            } else {
+                copyBlock
             }
-            title
-                .fixedSize(horizontal: false, vertical: true)
-            // The ONLY flexible row: the overview slot shrinks its line count to fill whatever
-            // height is left under `foregroundMaxHeight` (see `AdaptiveHeroOverview`). The metadata
-            // badge row (detail) is short and just fits.
-            subtitle()
             HStack(spacing: idiom == .tv ? Space.s18 : Space.s16) {
                 actions()
             }
@@ -78,6 +84,21 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
         // Cap the column so the title/actions never climb arbitrarily up the band; the fixed rows
         // hold their height and the subtitle absorbs the remainder.
         .frame(maxHeight: HeroMetrics.foregroundMaxHeight(idiom: idiom), alignment: .bottom)
+    }
+
+    private var copyBlock: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            if let eyebrow {
+                HeroEyebrowLabel(text: eyebrow)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            title
+                .fixedSize(horizontal: false, vertical: true)
+            // The ONLY flexible row: the overview slot shrinks its line count to fill whatever
+            // height is left under `foregroundMaxHeight` (see `AdaptiveHeroOverview`). The metadata
+            // badge row (detail) is short and just fits.
+            subtitle()
+        }
     }
 }
 

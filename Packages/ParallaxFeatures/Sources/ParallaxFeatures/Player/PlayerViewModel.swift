@@ -200,7 +200,11 @@ public final class PlayerViewModel {
     var pendingSubtitlePick: SubtitlePick?
     struct SubtitlePick { let track: SubtitleTrack? }
     public internal(set) var currentPosition: CMTime = .zero {
-        didSet { segmentPromptGate.playheadMoved(toSegment: segmentUnderPlayhead?.id) }
+        didSet {
+            succession.updatePosition(seconds: CMTimeGetSeconds(currentPosition))
+            recomputeCurrentChapterID()
+            segmentPromptGate.playheadMoved(toSegment: segmentUnderPlayhead?.id)
+        }
     }
     public internal(set) var currentDuration: CMTime = .zero
 
@@ -585,7 +589,10 @@ public final class PlayerViewModel {
     /// The chapters of the file a file session plays: the ones its delivery read, else the ones
     /// the engine reads from a chapter track.
     var fileChapters: [Chapter] = [] {
-        didSet { recomputeChapterFractions() }
+        didSet {
+            recomputeChapterFractions()
+            recomputeCurrentChapterID()
+        }
     }
 
     /// Chapter start fractions (0...1) of the current duration — the progress bars'
@@ -622,10 +629,12 @@ public final class PlayerViewModel {
         return chapters.last { $0.start.fractionalSeconds <= seconds } ?? chapters.first
     }
 
-    /// The id of the chapter the bar's virtual indicator sits in, so the chapter menu's
-    /// highlight walks with a step or a swipe and lands with the commit, like the bar does.
-    public var currentChapterID: Int? {
-        Self.chapter(in: chapters, atSeconds: CMTimeGetSeconds(virtualPosition))?.id
+    /// The id of the chapter the bar's virtual indicator sits in, stored so `PlayerShelf` observes
+    /// only discrete chapter transitions instead of every playback clock tick.
+    public private(set) var currentChapterID: Int?
+
+    private func recomputeCurrentChapterID() {
+        currentChapterID = Self.chapter(in: chapters, atSeconds: CMTimeGetSeconds(virtualPosition))?.id
     }
 
     /// The chapter containing `atSeconds`, formatted "Chapter N · Name" — the scrub
@@ -891,6 +900,7 @@ public final class PlayerViewModel {
     /// See `SeekFlight`. Every transition is a method below; nothing else writes it.
     public internal(set) var flight: SeekFlight? {
         didSet {
+            recomputeCurrentChapterID()
             if flight?.stage != .previewing {
                 isPreviewBubbleActive = false
                 scrubPreviews.end()
@@ -920,7 +930,9 @@ public final class PlayerViewModel {
     // Transcode track switching: the server bakes one audio + only text subs
     // into a transcode, so switching tracks means re-resolving the stream around
     // a different source index. We keep the item + the current indices to rebuild.
-    var playingItem: ItemDetail?
+    var playingItem: ItemDetail? {
+        didSet { recomputeCurrentChapterID() }
+    }
 
     /// The playing item's artwork hue, once it has been derived — the colour the scrub bar
     /// paints its provisional elements in (see `PlayerViewModel.scrubAccent`). Nil means the bar
@@ -1152,7 +1164,7 @@ public final class PlayerViewModel {
     /// Where the playhead is, whatever the phase: a seek made under a reload's scrim moves it
     /// while `activeSegment` reads nil.
     var segmentUnderPlayhead: MediaSegment? {
-        succession.activeSegment(atSeconds: CMTimeGetSeconds(currentPosition))
+        succession.currentSegment
     }
 
     /// What the contextual overlay button offers right now, if anything: Skip for

@@ -80,8 +80,9 @@ struct PlayerPullToDismiss: ViewModifier {
     /// watcher the surface stayed parked at `travel`, two-thirds down a live
     /// player.
     @GestureState private var isLivePull = false
-    /// No-pull territory (the scrub bar's touch target), in `coordinateSpace`.
-    @State private var exclusionZones: [CGRect] = []
+    /// No-pull territory storage: read only inside the drag gesture's `onChanged` callback, never in
+    /// `body`, so preference updates from the scrub bar never invalidate `PlayerPullToDismiss.body`.
+    @State private var exclusionStore = ExclusionZoneStore()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -97,7 +98,7 @@ struct PlayerPullToDismiss: ViewModifier {
             // geometries (and won't unify the AVPlayerLayer), so the card shrinks unevenly —
             // a uniform offset is the one transform that moves the whole player rigidly.
             // `PlayerView` groups the surface's geometry so leaves that mount mid-slide ride it.
-            .offset(presentation.offset)
+            .modifier(PlayerOffsetModifier(presentation: presentation))
             // Crossing the commit point in either direction ticks — pull past
             // it to feel "release will close", ease back to feel the cancel.
             .sensoryFeedback(trigger: isArmed) { _, nowArmed in
@@ -118,7 +119,7 @@ struct PlayerPullToDismiss: ViewModifier {
                     if !isTracking { presentation.isDragging = false }
                 }
             }
-            .onPreferenceChange(PullExclusionZonesKey.self) { exclusionZones = $0 }
+            .onPreferenceChange(PullExclusionZonesKey.self) { exclusionStore.zones = $0 }
             // Outermost on purpose: ancestor of the gesture's node AND of the
             // exclusion reporters inside the content, so both resolve here.
             .coordinateSpace(name: Self.coordinateSpace)
@@ -145,7 +146,7 @@ struct PlayerPullToDismiss: ViewModifier {
     }
 
     private func startsInExclusionZone(_ start: CGPoint) -> Bool {
-        exclusionsActive && exclusionZones.contains { $0.contains(start) }
+        exclusionsActive && exclusionStore.zones.contains { $0.contains(start) }
     }
 
     private var dismissDrag: some Gesture {
@@ -226,19 +227,46 @@ private struct PullExclusionReporter: ViewModifier {
     /// identity every time the controls showed or hid, and inside that animated change SwiftUI
     /// crossfaded two copies of the track.
     var active: Bool = true
+    /// Freezes geometry updates during an active pull-to-dismiss drag and its spring-back so
+    /// 60–120 Hz offset changes don't churn `onGeometryChange`, while keeping the scrubber's
+    /// last rest-position exclusion zone intact through the spring-back.
+    var suspended: Bool = false
     @State private var zone: CGRect = .null
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) {
-                active ? $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace)) : .null
+                active && !suspended ? $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace)) : .null
             } action: { frame in
-                zone = frame.isNull ? .null : CGRect(
-                    x: frame.minX, y: frame.minY,
-                    width: frame.width, height: frame.height + extendingBottom
-                )
+                if !active {
+                    zone = .null
+                } else if !suspended {
+                    zone = frame.isNull ? .null : CGRect(
+                        x: frame.minX, y: frame.minY,
+                        width: frame.width, height: frame.height + extendingBottom
+                    )
+                }
+            }
+            .onChange(of: active) { _, isActive in
+                if !isActive { zone = .null }
             }
             .preference(key: PullExclusionZonesKey.self, value: zone.isNull ? [] : [zone])
+    }
+}
+
+/// Reference box holding reported no-pull rects outside SwiftUI view invalidation.
+@MainActor
+private final class ExclusionZoneStore {
+    var zones: [CGRect] = []
+}
+
+/// Isolates the touch-rate `presentation.offset` read from `PlayerPullToDismiss.body` so live
+/// pull-to-dismiss drags never re-evaluate the gesture or preference chain.
+private struct PlayerOffsetModifier: ViewModifier {
+    let presentation: PlayerPresentation
+
+    func body(content: Content) -> some View {
+        content.offset(presentation.offset)
     }
 }
 
@@ -257,8 +285,16 @@ extension View {
     /// Mark this view's touch target as no-pull territory (see `PlayerPullToDismiss`).
     /// `active: false` for a bar that's `allowsHitTesting(false)` — nothing can start a
     /// drag there, so it has no exclusion to report; see `PullExclusionReporter`.
-    func pullToDismissExclusion(extendingBottom: CGFloat = 0, active: Bool = true) -> some View {
-        modifier(PullExclusionReporter(extendingBottom: extendingBottom, active: active))
+    func pullToDismissExclusion(
+        extendingBottom: CGFloat = 0,
+        active: Bool = true,
+        suspended: Bool = false
+    ) -> some View {
+        modifier(PullExclusionReporter(
+            extendingBottom: extendingBottom,
+            active: active,
+            suspended: suspended
+        ))
     }
 }
 #endif

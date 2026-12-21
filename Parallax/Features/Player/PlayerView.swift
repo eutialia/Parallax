@@ -79,7 +79,6 @@ struct PlayerView: View {
         ) { exitPlayer() }
         #endif
         .animation(.playerCoverFade, value: viewModel?.showsLoadingScrim ?? true)
-        .animation(.playerCoverFade, value: viewModel?.showsPicture ?? false)
         .animation(.playerCoverFade, value: viewModel?.trackSwitchScrim != nil)
         // The chip's wiggle is silent and may be off screen; VoiceOver hears it here.
         .task(id: viewModel.map(ObjectIdentifier.init)) {
@@ -176,11 +175,9 @@ struct PlayerView: View {
         ZStack {
             if let vm = viewModel {
                 // Mounted once, with stable identity across .loading→.playing, so the layer is
-                // attached before the first frame. Mounted is not visible: `showsPicture`.
-                if vm.showsVideo {
-                    videoHost(vm)
-                        .opacity(vm.showsPicture ? 1 : 0)
-                }
+                // attached before the first frame. Isolated so HUD/scrub updates in `PlayerView`
+                // don't re-evaluate `AVKitVideoLayerHost`.
+                PlayerVideoLayer(vm: vm)
                 // Under the chrome, over the video: visual only (hit testing off),
                 // so loading never blocks the HUD mounted below.
                 if vm.showsLoadingScrim {
@@ -192,13 +189,12 @@ struct PlayerView: View {
                         SubtitleOverlayView(vm: vm)
                     }
                     #if os(tvOS)
-                    // One surface identity from .idle through .playing (the video
-                    // host's lesson above): the HUD is live while the stream resolves
-                    // — the full chrome shows over the loading scrim (chips populate
-                    // as their lists arrive), Back exits immediately, and a track-switch
-                    // re-buffer no longer tears down the surface (and any open menu)
-                    // mid-switch. Engine-backed remote events are gated in `send` until .playing.
-                    tvPlaybackSurface(vm)
+                    // Isolated subview so scrub/floor HUD transitions (`dimsVideo`,
+                    // `showsFloorScrubBar`, `showsPausedOverlay`, `SeekFlight`) don't re-evaluate
+                    // `PlayerView.body` or sibling video/subtitle layers.
+                    if let controls {
+                        TVPlaybackOverlay(vm: vm, session: request.session, controls: controls)
+                    }
                     #else
                     // One identity from loading through playing (the video host's
                     // lesson above): the HUD is live the moment the player appears —
@@ -282,17 +278,23 @@ struct PlayerView: View {
         return vm.isMidSessionReload || vm.showsStallScrim ? .liveFrame : .coldStart
     }
 
-    /// The video surface, while `showsVideo`.
-    @ViewBuilder
-    private func videoHost(_ vm: PlayerViewModel) -> some View {
-        if let engine = vm.engine {
-            AVKitVideoLayerHost(engine: engine, onPiPReady: { start in
-                vm.startPiPAction = start
-            }, onFreezeReady: { freeze, unfreeze in
-                vm.freezeSurfaceAction = freeze
-                vm.unfreezeSurfaceAction = unfreeze
-            })
-            .ignoresSafeArea()
+    /// Isolated video host layer so `PlayerView` chrome/overlay updates don't re-evaluate
+    /// `AVKitVideoLayerHost` on unrelated HUD transitions.
+    private struct PlayerVideoLayer: View {
+        let vm: PlayerViewModel
+
+        var body: some View {
+            if vm.showsVideo, let engine = vm.engine {
+                AVKitVideoLayerHost(engine: engine, onPiPReady: { start in
+                    vm.startPiPAction = start
+                }, onFreezeReady: { freeze, unfreeze in
+                    vm.freezeSurfaceAction = freeze
+                    vm.unfreezeSurfaceAction = unfreeze
+                })
+                .ignoresSafeArea()
+                .opacity(vm.showsPicture ? 1 : 0)
+                .animation(.playerCoverFade, value: vm.showsPicture)
+            }
         }
     }
 
@@ -370,95 +372,91 @@ struct PlayerView: View {
     }
 
     #if os(tvOS)
-    // MARK: - tvOS floor / swipe-scrub / full-HUD surface
+    /// Isolated tvOS floor / swipe-scrub / full-HUD overlay. Kept as its own `View` so scrub and
+    /// floor transitions (`dimsVideo`, `showsFloorScrubBar`, `SeekFlight`) don't invalidate
+    /// `PlayerView.body`.
+    private struct TVPlaybackOverlay: View {
+        let vm: PlayerViewModel
+        let session: Session?
+        let controls: PlayerRemoteControls
 
-    /// The tvOS playback surface: a raw remote-input adapter under the HUD, which is
-    /// hidden on the floor, and the controls whenever `hudState.chromeUp` — `.fullHUD` plus a
-    /// swipe that began on its scrubber — or the floor's lone bar shows, for which the controls
-    /// show their bar alone. All input flows adapter → `send` → reducer → `apply`.
-    @ViewBuilder
-    private func tvPlaybackSurface(_ vm: PlayerViewModel) -> some View {
-        if let controls {
-            tvPlaybackSurface(vm, controls)
-        }
-    }
+        var body: some View {
+            // One evaluation: the mount decision below and the fade's key are the same question.
+            let showsScrubBar = controls.showsFloorScrubBar
+            let hudState = controls.state
+            ZStack {
+                // Analog pans are captured at the window level in EVERY state (one
+                // recognizer for the surface's lifetime, so an in-flight pan keeps
+                // streaming deltas across floor↔scrub↔fullHUD transitions). The controls
+                // gate what reaches the HUD per state, and every observed pan/press feeds the
+                // inactivity timer — including the focus-engine interactions in `.fullHUD`
+                // that never reach `send` — so the full HUD can auto-hide without hiding
+                // mid-interaction.
+                TVPanCatcher(progressPerPoint: 0.00005,
+                             onActivity: { controls.noteActivity() }) { controls.pan($0) }
+                    .allowsHitTesting(false)
 
-    private func tvPlaybackSurface(_ vm: PlayerViewModel, _ controls: PlayerRemoteControls) -> some View {
-        // One evaluation: the mount decision below and the fade's key are the same question.
-        let showsScrubBar = controls.showsFloorScrubBar
-        let hudState = controls.state
-        return ZStack {
-            // Analog pans are captured at the window level in EVERY state (one
-            // recognizer for the surface's lifetime, so an in-flight pan keeps
-            // streaming deltas across floor↔scrub↔fullHUD transitions). The controls
-            // gate what reaches the HUD per state, and every observed pan/press feeds the
-            // inactivity timer — including the focus-engine interactions in `.fullHUD`
-            // that never reach `send` — so the full HUD can auto-hide without hiding
-            // mid-interaction.
-            TVPanCatcher(progressPerPoint: 0.00005,
-                         onActivity: { controls.noteActivity() }) { controls.pan($0) }
-                .allowsHitTesting(false)
+                // The raw adapter owns the remote's PRESSES on the floor and during a floor
+                // scrub. It's unmounted whenever the chrome is up — `.fullHUD` and a scrub that
+                // began on its scrubber — so the focus engine drives the chips/scrubber, and
+                // while the switch-failure scrim shows, so its buttons can take focus (a mounted
+                // adapter would swallow Select/Menu).
+                if controls.takesRemotePresses {
+                    TVRemoteInputView(onEvent: { controls.send($0) })
+                        .ignoresSafeArea()
+                }
 
-            // The raw adapter owns the remote's PRESSES on the floor and during a floor
-            // scrub. It's unmounted whenever the chrome is up — `.fullHUD` and a scrub that
-            // began on its scrubber — so the focus engine drives the chips/scrubber, and
-            // while the switch-failure scrim shows, so its buttons can take focus (a mounted
-            // adapter would swallow Select/Menu).
-            if controls.takesRemotePresses {
-                TVRemoteInputView(onEvent: { controls.send($0) })
+                // Dim the video while scrubbing so the lone progress bar reads clearly (the
+                // design's brightness drop; saturation isn't feasible on a hardware layer).
+                // Animated by the parent ZStack's `.animation(.playerStateCrossfade, value: controls.dimsVideo)`.
+                Color.black.opacity(controls.dimsVideo ? 0.5 : 0)
                     .ignoresSafeArea()
-            }
+                    .allowsHitTesting(false)
 
-            // Dim the video while scrubbing so the lone progress bar reads clearly (the
-            // design's brightness drop; saturation isn't feasible on a hardware layer).
-            // Animated by the parent ZStack's `.animation(.playerStateCrossfade, value: controls.dimsVideo)`.
-            Color.black.opacity(controls.dimsVideo ? 0.5 : 0)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+                // Paused status — dim + flat center glyph. Mounted for the whole eligible
+                // window (`showsPausedOverlay`) and fed the live pause intent; the overlay owns
+                // its glyph lifecycle (pause in → hold → play morph → close) so a resume gets a
+                // play-glyph beat instead of a hard cut. On the floor it brings its own dim.
+                if controls.showsPausedOverlay {
+                    PlayerPausedOverlay(metrics: .tv, dimmed: !hudState.chromeUp, isPaused: !vm.desiredPlaying)
+                        .transition(.opacity)
+                }
 
-            // Paused status — dim + flat center glyph. Mounted for the whole eligible
-            // window (`showsPausedOverlay`) and fed the live pause intent; the overlay owns
-            // its glyph lifecycle (pause in → hold → play morph → close) so a resume gets a
-            // play-glyph beat instead of a hard cut. On the floor it brings its own dim.
-            if controls.showsPausedOverlay {
-                PlayerPausedOverlay(metrics: .tv, dimmed: !hudState.chromeUp, isPaused: !vm.desiredPlaying)
-                    .transition(.opacity)
+                // One view identity across every state that shows the bar: swipeScrub↔clickSeek↔the
+                // landing floor↔the HUD must NOT cross-fade separate bars — the one bar reads its two
+                // indicators off the model, so the hand-offs are position changes, not remounts. Back
+                // handling lives INSIDE the controls (one root handler that closes an open panel
+                // before folding).
+                if hudState.chromeUp || showsScrubBar {
+                    PlayerControlsView(vm: vm, session: session, controls: controls,
+                                       positionAnimation: scrubPositionAnimation)
+                        .transition(.opacity)
+                }
             }
-
-            // One view identity across every state that shows the bar: swipeScrub↔clickSeek↔the
-            // landing floor↔the HUD must NOT cross-fade separate bars — the one bar reads its two
-            // indicators off the model, so the hand-offs are position changes, not remounts. Back
-            // handling lives INSIDE the controls (one root handler that closes an open panel
-            // before folding).
-            if hudState.chromeUp || showsScrubBar {
-                PlayerControlsView(vm: vm, session: request.session, controls: controls,
-                                   positionAnimation: scrubPositionAnimation(controls))
-                    .transition(.opacity)
-            }
+            // Key the cross-fades on what actually changes on screen, not on `hudState`: these
+            // flags cover every kind change (a scrub flips the dim, floor↔HUD flips
+            // `hudState.chromeUp`), and every scrub shares one bar identity above, so it needs no
+            // transition at all.
+            .animation(.playerStateCrossfade, value: controls.dimsVideo)
+            // The lone bar outlives the dim — it stays for the landing on the floor — so its own fade
+            // needs its own key.
+            .animation(.playerStateCrossfade, value: showsScrubBar)
+            // Fast ease-out so a Menu press mid-reveal feels instant — the chrome is
+            // opacity-driven and the animation retargets from its current value.
+            .animation(.chromeToggle, value: hudState.chromeUp)
+            .animation(.playerStateCrossfade, value: vm.desiredPlaying)
+            // …and the stall scrim's arrival, so a paused→stall flip fades the paused
+            // glyph out instead of popping it (review-found).
+            .animation(.playerStateCrossfade, value: vm.showsStallScrim)
+            // Dedicated Play/Pause button → the HUD, in every state.
+            .onPlayPauseCommand { controls.send(.playPause) }
         }
-        // Key the cross-fades on what actually changes on screen, not on `hudState`: these
-        // flags cover every kind change (a scrub flips the dim, floor↔HUD flips
-        // `hudState.chromeUp`), and every scrub shares one bar identity above, so it needs no
-        // transition at all.
-        .animation(.playerStateCrossfade, value: controls.dimsVideo)
-        // The lone bar outlives the dim — it stays for the landing on the floor — so its own fade
-        // needs its own key.
-        .animation(.playerStateCrossfade, value: showsScrubBar)
-        // Fast ease-out so a Menu press mid-reveal feels instant — the chrome is
-        // opacity-driven and the animation retargets from its current value.
-        .animation(.chromeToggle, value: hudState.chromeUp)
-        .animation(.playerStateCrossfade, value: viewModel?.desiredPlaying ?? true)
-        // …and the stall scrim's arrival, so a paused→stall flip fades the paused
-        // glyph out instead of popping it (review-found).
-        .animation(.playerStateCrossfade, value: viewModel?.showsStallScrim ?? false)
-        // Dedicated Play/Pause button → the HUD, in every state.
-        .onPlayPauseCommand { controls.send(.playPause) }
-    }
 
-    /// The position animation every tvOS bar rides: 1:1 under an analog swipe (the displayed
-    /// head must equal what the commit lands on), a spring for a discrete step and the landing.
-    private func scrubPositionAnimation(_ controls: PlayerRemoteControls) -> Animation? {
-        controls.animatesDiscreteStep ? PlayerProgressBar.stepSpring : nil
+        /// The position animation every tvOS bar rides: 1:1 under an analog swipe (the displayed
+        /// head must equal what the commit lands on), a spring for a discrete step and the landing.
+        private var scrubPositionAnimation: Animation? {
+            controls.animatesDiscreteStep ? PlayerProgressBar.stepSpring : nil
+        }
     }
     #endif
 }

@@ -10,7 +10,13 @@ import ParallaxJellyfin
 final class EpisodeSuccession {
     /// Intro/outro markers for the playing item — empty when the server has no
     /// segment provider, which is the normal "no skip UI" case, never an error.
-    private(set) var segments: [MediaSegment] = []
+    private(set) var segments: [MediaSegment] = [] {
+        didSet { recomputeCurrentSegment() }
+    }
+    /// The actionable segment currently holding the playhead, stored so `PlayerSegmentPrompt`
+    /// observes only discrete segment transitions instead of every playback clock tick.
+    private(set) var currentSegment: MediaSegment?
+    @ObservationIgnored private var lastPositionSeconds: Double = 0
     /// Previous/next episode in airing order (`.none` for movies and at the
     /// series' first/last episode). Source for the prev/next buttons + autoplay.
     private(set) var adjacentEpisodes: AdjacentEpisodes = .none
@@ -46,9 +52,20 @@ final class EpisodeSuccession {
     }
 
     /// The actionable segment (intro/recap/outro) holding `seconds`, or nil.
-    func activeSegment(atSeconds seconds: Double) -> MediaSegment? {
+    private func activeSegment(atSeconds seconds: Double) -> MediaSegment? {
         guard !segments.isEmpty, seconds.isFinite else { return nil }
         return segments.first { $0.kind.playerAction != nil && $0.contains(seconds: seconds) }
+    }
+
+    /// Updates the cached `currentSegment` from the playhead position; `@Observable` suppresses
+    /// notifications whenever the segment is unchanged.
+    func updatePosition(seconds: Double) {
+        lastPositionSeconds = seconds
+        recomputeCurrentSegment()
+    }
+
+    private func recomputeCurrentSegment() {
+        currentSegment = activeSegment(atSeconds: lastPositionSeconds)
     }
 
     /// Best-effort fetch of intro/outro segments + the prev/next episode for the

@@ -177,4 +177,29 @@ struct RoutingScenarios {
         #expect(world.app.router.destination == .login)
         #expect(!world.app.router.presentingSettings)
     }
+
+    @Test("cold launch keeps the tab host mounted across bootstrap, while switching or signing out the active server remounts it")
+    func tabHostRemountsOnlyOnActiveServerChangeAfterBootstrap() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo").library("Movies")
+        let cellar = FakeJellyfinServer(name: "Cellar").user("cy").library("Shows")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo"), (cellar, "cy")])
+        try await world.openHome()
+
+        #expect(world.app.router.activeServerID == ServerID(rawValue: den.id))
+        #expect(world.app.router.tabRemountGeneration == 0)
+
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+
+        // A `.home → .home` source update that keeps the same active server must not remount tabs.
+        await settings.signOut(try #require(settings.sessions.first { $0.serverName == "Cellar" }))
+        #expect(world.app.router.activeServerID == ServerID(rawValue: den.id))
+        #expect(world.app.router.tabRemountGeneration == 0)
+
+        // Signing out the active server changes `activeServerID` and remounts the tab host.
+        await settings.signOut(try #require(settings.sessions.first { $0.serverName == "Den" }))
+        #expect(world.app.router.activeServerID == ServerID(rawValue: attic.id))
+        #expect(world.app.router.tabRemountGeneration == 1)
+    }
 }

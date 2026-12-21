@@ -11,12 +11,10 @@ final class BarTitleReveal {
 }
 
 extension View {
-    /// Attach to the header that names the page.
+    /// Attach to the header that names the page. Uses a `ViewModifier` so observing
+    /// `reveal.titleBottom` doesn't invalidate the host screen's `body`.
     func barTitleHeader(_ reveal: BarTitleReveal) -> some View {
-        let titleBottom = reveal.titleBottom
-        return onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < titleBottom } action: {
-            reveal.isHeaderUnderBar = $0
-        }
+        modifier(BarTitleHeaderModifier(reveal: reveal))
     }
 
     /// The page's name in the bar, shown only once its header is under it.
@@ -29,17 +27,39 @@ extension View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.barTitle)
-                        .lineLimit(1)
-                        .opacity(reveal.isHeaderUnderBar ? 1 : 0)
-                        .animation(.contentSwap, value: reveal.isHeaderUnderBar)
-                        .accessibilityHidden(!reveal.isHeaderUnderBar)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
-                            reveal.titleBottom = $0
-                        }
+                    BarTitleLabel(title: title, reveal: reveal)
                 }
             }
         #endif
     }
 }
+
+private struct BarTitleHeaderModifier: ViewModifier {
+    let reveal: BarTitleReveal
+
+    func body(content: Content) -> some View {
+        let titleBottom = reveal.titleBottom
+        content.onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < titleBottom } action: {
+            reveal.isHeaderUnderBar = $0
+        }
+    }
+}
+
+#if !os(tvOS)
+private struct BarTitleLabel: View {
+    let title: String
+    let reveal: BarTitleReveal
+
+    var body: some View {
+        Text(title)
+            .font(.barTitle)
+            .lineLimit(1)
+            .opacity(reveal.isHeaderUnderBar ? 1 : 0)
+            .animation(.contentSwap, value: reveal.isHeaderUnderBar)
+            .accessibilityHidden(!reveal.isHeaderUnderBar)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+                reveal.titleBottom = $0
+            }
+    }
+}
+#endif

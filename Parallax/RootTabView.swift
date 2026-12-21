@@ -17,11 +17,11 @@ struct RootTabView: View {
 
     var body: some View {
         tabView
-        // Remount every tab when the active server changes. `activeServerID` is owned
-        // by AppRouter and updated by every site that switches/adds/signs-out a server,
-        // so a switch tears down + rebuilds the tabs (and reloads the sidebar libraries)
-        // against the new server instead of leaving them on the previous one's content.
-        .id(router.activeServerID)
+        // Remount every tab when the active server changes after bootstrap. `tabRemountGeneration`
+        // stays steady across the initial `.bootstrapping → .home` hydration so cold launch doesn't
+        // tear down and rebuild `TabView` and `HomeView` mid-boot, while a real server switch or
+        // sign-out bumps it and remounts the tabs against the new server.
+        .id(router.tabRemountGeneration)
         // If the selected library tab's backing entry just vanished, snap to Home so the detail
         // pane isn't left on a gone tab (shared with FocusRootView via `snappedIfStale`).
         .onChange(of: groups) { _, groups in selection.snapIfStale(against: groups.allEntries) }
@@ -97,6 +97,7 @@ struct RootTabView: View {
                 NavigationStack {
                     HomeView()
                 }
+                .environment(\.isHomeTabActive, selection.selected == .home)
             }
             // iPhone only: the card-list browser. On iPad the sidebar's per-library tabs (below)
             // ARE the browser — selecting a library drills straight to its grid — so there's no

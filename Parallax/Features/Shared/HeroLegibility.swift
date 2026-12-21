@@ -1,4 +1,13 @@
 import SwiftUI
+import ParallaxFeatures
+
+extension EnvironmentValues {
+    /// Whether the Home tab is currently the selected tab. Set on the Home tab's root so
+    /// off-tab `HeroPageIndicator` timers and `HeroFloorBleed` timelines pause when the user
+    /// switches to Search, Favorites, Libraries, or Settings; defaults `true` elsewhere so
+    /// pushed detail screens in other tabs keep animating normally.
+    @Entry var isHomeTabActive: Bool = true
+}
 
 // Hero legibility — what keeps the white title/actions readable over artwork we don't control.
 // Idiom-split by STRUCTURE, not taste (owner-settled 2026-08-10): a band-level treatment only
@@ -120,27 +129,36 @@ struct HeroFloorBleed: View {
 
     /// Overall intensity of the spill. Sub-1 so the field stays the ground and ink shelf titles
     /// keep contrast over the bleed's strongest zone — it's lighting, not a second artwork.
-    private let strength: Double = 0.7
+    private static let strength: Double = 0.7
+
+    /// Quadratic fade (alpha ∝ (1−t)²): strong right at the edge where continuity matters, a long
+    /// gentle tail into the field. Folded directly into the 5-row mesh's vertex alphas so the GPU
+    /// renders the fade in one pass without an offscreen `.mask { LinearGradient }` pass 20×/s.
+    private static let rowAlphas: [Double] = [1.0, 0.56, 0.25, 0.06, 0.0].map { $0 * strength }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isHomeTabActive) private var isHomeTabActive
+    @Environment(PlaybackPresenter.self) private var playback: PlaybackPresenter?
     /// Scroll-viewport visibility (the bleed lives inside the hero's scroll content). Drives the
     /// timeline's `paused:` so the 20 fps mesh work stops once the hero is scrolled out of the
-    /// feed — without this the animation ran for the whole session after one scroll-down, burning
-    /// CPU/GPU on invisible pixels (review-caught). Starts `true`: `onScrollVisibilityChange`
+    /// feed or covered by the full-screen player. Starts `true`: `onScrollVisibilityChange`
     /// fires on appearance, and a bleed born off-screen gets paused by that first callback.
-    /// Known gap, accepted: a hero COVERED by a push or the player (not scrolled) still ticks.
     @State private var isVisibleInScroll = true
+
+    private var isPaused: Bool {
+        reduceMotion || !isVisibleInScroll || !isHomeTabActive || (playback?.isPlayerCoveringScreen ?? false)
+    }
 
     var body: some View {
         ZStack {
             // The hash is PARSED outside the timeline (base83 decode, once per hash); per tick we
-            // re-SAMPLE its cosine field — 15 evaluations, microseconds — with each row's sampling
+            // re-SAMPLE its cosine field — 25 evaluations, microseconds — with each row's sampling
             // window drifted sideways (`rowDrifts`). Rows sample artwork-y 1.0 → 0.6: the mirrored
             // read (bottom colours at the spill's top, hue-continuous across the band edge),
             // spanning about the same stretch of image the old static reflection strip showed.
             if let hash, let meshField = BlurHashDecoder.meshField(from: hash) {
                 TimelineView(
-                    .animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion || !isVisibleInScroll)
+                    .animation(minimumInterval: 1.0 / 20.0, paused: isPaused)
                 ) { context in
                     let t: TimeInterval? =
                         reduceMotion ? nil : context.date.timeIntervalSinceReferenceDate
@@ -150,23 +168,9 @@ struct HeroFloorBleed: View {
                         colors: meshField.colors(
                             columns: Self.columns, rows: Self.rows,
                             yStart: 1.0, yEnd: 0.6,
-                            rowXOffsets: Self.rowDrifts(at: t)
+                            rowXOffsets: Self.rowDrifts(at: t),
+                            rowAlphas: Self.rowAlphas
                         )
-                    )
-                }
-                .opacity(strength)
-                // Quadratic fade (alpha ∝ (1−t)²): strong right at the edge where continuity
-                // matters, a long gentle tail into the field — a linear ramp reads as a band.
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black.opacity(0.56), location: 0.25),
-                            .init(color: .black.opacity(0.25), location: 0.5),
-                            .init(color: .black.opacity(0.06), location: 0.75),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .top, endPoint: .bottom
                     )
                 }
                 // Identity = the hash: a carousel page change swaps the bleed with a crossfade,
@@ -187,8 +191,10 @@ struct HeroFloorBleed: View {
     /// (owner-observed via sped-up screen recordings): visible motion there is the product of
     /// point displacement × colour contrast between adjacent cells, and the contrast term belongs
     /// to the artwork — over a tonally flat stretch of the hash, no amount of geometry ever shows.
+    /// 5 rows carry the quadratic alpha falloff stops (`v = 0, 0.25, 0.5, 0.75, 1.0`) directly in
+    /// the mesh without an offscreen gradient mask.
     private static let columns = 5
-    private static let rows = 3
+    private static let rows = 5
 
     /// Per-row horizontal offsets for the colour SAMPLING window — the primary motion (the LED-strip
     /// model, owner-directed 2026-07-18): instead of jiggling geometry between frozen colours, each
@@ -201,22 +207,22 @@ struct HeroFloorBleed: View {
     /// The field is even + 2-periodic, so out-of-range sampling mirrors seamlessly (see
     /// `MeshField.colors`). `nil` (Reduce Motion) = the resting alignment.
     private static func rowDrifts(at t: TimeInterval?) -> [Float] {
-        guard let t else { return [0, 0, 0] }
-        return [
-            Float(0.08 * sin(2 * Double.pi * t / 19)),
-            Float(0.17 * sin(2 * Double.pi * t / 13 + 2.1)),
-            Float(0.26 * sin(2 * Double.pi * t / 23 + 4.4)),
-        ]
+        guard let t else { return [0, 0, 0, 0, 0] }
+        let d0 = Float(0.08 * sin(2 * Double.pi * t / 19))
+        let d2 = Float(0.17 * sin(2 * Double.pi * t / 13 + 2.1))
+        let d4 = Float(0.26 * sin(2 * Double.pi * t / 23 + 4.4))
+        return [d0, (d0 + d2) * 0.5, d2, (d2 + d4) * 0.5, d4]
     }
 
     /// The mesh at time `t` — now the TEXTURE layer under `rowDrifts`' colour travel: a slow
-    /// travelling wave in the middle row's vertical displacement (phase-shifted by x so a crest
-    /// rolls leading → trailing), a weaker counter-travelling term breaking the metronome, and a
-    /// ~31 s amplitude envelope letting the whole sea swell and relax. Periods are incommensurate
-    /// so it never visibly loops. Boundary rows stay pinned to the top/bottom edges and the outer
-    /// columns to the sides (the strip must always cover its box) — but the side points DO ride the
-    /// wave vertically along their edges, so the motion reaches the strip's ends instead of dying
-    /// at the last interior point. `nil` (Reduce Motion) = the flat resting grid.
+    /// travelling wave in the middle row's (`row == 2`, `v = 0.50`) vertical displacement
+    /// (phase-shifted by x so a crest rolls leading → trailing), a weaker counter-travelling term
+    /// breaking the metronome, and a ~31 s amplitude envelope letting the whole sea swell and
+    /// relax. Periods are incommensurate so it never visibly loops. Boundary rows stay pinned to
+    /// the top/bottom edges and the outer columns to the sides (the strip must always cover its
+    /// box) — but the side points DO ride the wave vertically along their edges, so the motion
+    /// reaches the strip's ends instead of dying at the last interior point. `nil` (Reduce Motion)
+    /// = the flat resting grid.
     private static func meshPoints(at t: TimeInterval?) -> [SIMD2<Float>] {
         var points: [SIMD2<Float>] = []
         points.reserveCapacity(columns * rows)
@@ -226,7 +232,7 @@ struct HeroFloorBleed: View {
                 let u = Float(col) / Float(columns - 1)
                 var x = u
                 var y = v
-                if let t, row == 1 {
+                if let t, row == 2 {
                     let travel = 2 * Double.pi * (t / 14) - Double(u) * (2 * .pi * 0.75)
                     let counter = 2 * Double.pi * (t / 9) + Double(u) * (2 * .pi * 0.5)
                     let envelope = 0.7 + 0.3 * sin(2 * Double.pi * t / 31)

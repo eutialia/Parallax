@@ -66,6 +66,7 @@ struct FileChapterScenarios {
 
         #expect(player.shelfTabs.contains(.chapters))
         #expect(player.chapterCards.map(\.text.title) == ["Opening", "Chapter 2"])
+        #expect(player.chapterCards.map(\.isSelected) == [true, false])
         #expect(player.chapterFractions == [0, 1.0 / 3])
     }
 

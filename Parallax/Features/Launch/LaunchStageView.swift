@@ -35,13 +35,13 @@ struct LaunchStageView: View {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         let clipRadius = frame.clipRadius * unit
 
-        // Field, with the iris hole cut out (the app beneath shows through).
-        let holePath: Path? = clipRadius > 0
-            ? Path(ellipseIn: CGRect(
-                x: center.x - clipRadius, y: center.y - clipRadius,
-                width: clipRadius * 2, height: clipRadius * 2
-            ))
-            : nil
+        // Field + feathered iris hole + soft-open lid collapsed into a single pass.
+        // Before the iris opens (`clipRadius <= 0`) we paint directly onto `context` with zero
+        // offscreen layers. Once the iris opens, one radial alpha mask ramps continuously from
+        // `1 - homeOpacity` inside `clipRadius - feather` (the lid) through the feathered rim to
+        // `1.0` at and beyond `clipRadius` — mathematically identical to compositing the hard
+        // inverse-clipped field, feathered rim, and fading lid separately, while eliminating 3
+        // full-screen offscreen passes per frame.
         let fieldRect = Path(CGRect(origin: .zero, size: size))
         let fieldShading = GraphicsContext.Shading.radialGradient(
             palette.fieldGradient,
@@ -49,65 +49,46 @@ struct LaunchStageView: View {
             startRadius: 0,
             endRadius: 0.66 * max(size.width, size.height)
         )
-        context.drawLayer { field in
-            if let holePath {
-                field.clip(to: holePath, options: .inverse)
-            }
-            field.fill(fieldRect, with: fieldShading)
-        }
-
-        // Feathered rim. The cut above is binary — field or app, one pixel apart —
-        // which reads as a stencil punched through the screen (and aliases as it
-        // grows). This paints the field back over the outermost `irisFeather` band
-        // of the hole through an alpha ramp: transparent at `clipRadius − feather`,
-        // opaque where the hard cut resumes at `clipRadius`. Total field alpha is
-        // therefore continuous across the edge — 0 in the clear middle, ramping
-        // through the band, 1 outside — so the aperture dissolves open instead of
-        // slicing. Deliberately below the halo/flash: those are light, not field,
-        // and stay crisp.
-        if let holePath, clipRadius > 0 {
+        if clipRadius <= 0 {
+            context.fill(fieldRect, with: fieldShading)
+        } else {
             let feather = min(LaunchStageMetrics.irisFeather * unit, clipRadius)
-            context.drawLayer { rim in
-                rim.clipToLayer { mask in
-                    mask.fill(holePath, with: .radialGradient(
+            let holeOpacity = max(0, min(1, frame.homeOpacity))
+            let maxCornerRadius = hypot(size.width / 2, size.height / 2)
+            if holeOpacity < 1 || (clipRadius - feather) < maxCornerRadius {
+                let innerStop = (clipRadius - feather) / clipRadius
+                let holePath = Path(ellipseIn: CGRect(
+                    x: center.x - clipRadius, y: center.y - clipRadius,
+                    width: clipRadius * 2, height: clipRadius * 2
+                ))
+                // Single offscreen layer using `.destinationOut` over ONLY the iris circle instead
+                // of allocating a second full-screen `clipToLayer` mask buffer on every frame.
+                context.drawLayer { field in
+                    field.fill(fieldRect, with: fieldShading)
+                    field.blendMode = .destinationOut
+                    field.fill(holePath, with: .radialGradient(
                         Gradient(stops: [
-                            .init(color: .black.opacity(0), location: (clipRadius - feather) / clipRadius),
-                            .init(color: .black, location: 1),
+                            .init(color: .black.opacity(holeOpacity), location: innerStop),
+                            .init(color: .black.opacity(0), location: 1),
                         ]),
                         center: center, startRadius: 0, endRadius: clipRadius
                     ))
                 }
-                rim.fill(fieldRect, with: fieldShading)
-            }
-        }
-
-        // Soft open: the handoff fades its home layer in (`homeOp`) under the
-        // growing hole. Our home is the real app BENEATH the canvas, so the
-        // same crossfade is drawn the other way around — a lid of field
-        // shading over the hole, fading out — which is compositionally
-        // identical (field × (1−homeOp) over app) without blending the app
-        // toward the bare window (that flashed white in light mode).
-        if let holePath, frame.homeOpacity < 1 {
-            context.drawLayer { lid in
-                lid.opacity = 1 - frame.homeOpacity
-                lid.clip(to: holePath)
-                lid.fill(fieldRect, with: fieldShading)
             }
         }
 
         // Brand halo — sits above the opening hole, like the handoff's layering.
         if let haloGradient = palette.haloGradient, frame.haloOpacity > 0.001 {
             let radius = LaunchStageMetrics.haloDiameter / 2 * unit
-            context.drawLayer { layer in
-                layer.opacity = frame.haloOpacity
-                layer.fill(
-                    Path(ellipseIn: CGRect(
-                        x: center.x - radius, y: center.y - radius,
-                        width: radius * 2, height: radius * 2
-                    )),
-                    with: .radialGradient(haloGradient, center: center, startRadius: 0, endRadius: radius)
-                )
-            }
+            var layer = context
+            layer.opacity = frame.haloOpacity
+            layer.fill(
+                Path(ellipseIn: CGRect(
+                    x: center.x - radius, y: center.y - radius,
+                    width: radius * 2, height: radius * 2
+                )),
+                with: .radialGradient(haloGradient, center: center, startRadius: 0, endRadius: radius)
+            )
         }
 
         let radius = LaunchStageMetrics.ringRadius * unit
@@ -127,14 +108,9 @@ struct LaunchStageView: View {
             height: frame.pairOffset.y * unit
         )
 
-        // The rings, in their own layer: the soft-focus blur and the group
-        // scale (entrance settle / breath pulse / iris blow-up) are scoped
-        // HERE, so the flash below stays unblurred and unscaled like the
-        // handoff's separate layer — no inverse-transform gymnastics.
-        context.drawLayer { rings in
-            if frame.ringBlur > 0.01 {
-                rings.addFilter(.blur(radius: frame.ringBlur * unit))
-            }
+        // The rings: only allocate a blur offscreen layer while `ringBlur > 0.01`, and use value
+        // copies of `GraphicsContext` for per-ring transforms instead of nested `drawLayer`s.
+        let drawRings: (inout GraphicsContext) -> Void = { rings in
             rings.translateBy(x: center.x, y: center.y)
             rings.scaleBy(x: frame.ringScale, y: frame.ringScale)
             rings.translateBy(x: -center.x, y: -center.y)
@@ -144,40 +120,44 @@ struct LaunchStageView: View {
             // normally with each other inside it, exactly like the handoff's
             // mix-blend-mode group.
             if frame.chromaOpacity > 0.001 {
-                rings.opacity = frame.chromaOpacity
-                rings.blendMode = frame.colorMix > 0.5 ? palette.chromaBlend : .normal
-                rings.drawLayer { chroma in
-                    chroma.drawLayer { main in
-                        transformRing(&main, center: center, offset: CGSize(width: -offset.width, height: -offset.height), degrees: -frame.twistDegrees)
-                        main.stroke(
-                            ringPath(center: center, radius: radius, turns: frame.turns,
-                                     wobble: frame.wobble, seed: LaunchStageMetrics.mainSeed,
-                                     phase: frame.flowPhase),
-                            with: .color(launchLerp(palette.pencil, palette.chromaMain, frame.colorMix)),
-                            style: stroke
-                        )
-                    }
-                    chroma.drawLayer { ghost in
-                        ghost.opacity = palette.ghostOpacity + (1 - palette.ghostOpacity) * frame.colorMix
-                        transformRing(&ghost, center: center, offset: offset, degrees: frame.twistDegrees)
-                        ghost.stroke(
-                            ringPath(center: center, radius: radius, turns: frame.turns,
-                                     wobble: frame.wobble * LaunchStageMetrics.ghostWobbleFactor,
-                                     seed: LaunchStageMetrics.ghostSeed, phase: -frame.flowPhase),
-                            with: .color(launchLerp(palette.pencil, palette.chromaGhost, frame.colorMix)),
-                            style: ghostStroke
-                        )
-                    }
+                let drawChroma: (inout GraphicsContext) -> Void = { chroma in
+                    var main = chroma
+                    transformRing(&main, center: center, offset: CGSize(width: -offset.width, height: -offset.height), degrees: -frame.twistDegrees)
+                    main.stroke(
+                        ringPath(center: center, radius: radius, turns: frame.turns,
+                                 wobble: frame.wobble, seed: LaunchStageMetrics.mainSeed,
+                                 phase: frame.flowPhase),
+                        with: .color(launchLerp(palette.pencil, palette.chromaMain, frame.colorMix)),
+                        style: stroke
+                    )
+                    var ghost = chroma
+                    ghost.opacity = palette.ghostOpacity + (1 - palette.ghostOpacity) * frame.colorMix
+                    transformRing(&ghost, center: center, offset: offset, degrees: frame.twistDegrees)
+                    ghost.stroke(
+                        ringPath(center: center, radius: radius, turns: frame.turns,
+                                 wobble: frame.wobble * LaunchStageMetrics.ghostWobbleFactor,
+                                 seed: LaunchStageMetrics.ghostSeed, phase: -frame.flowPhase),
+                        with: .color(launchLerp(palette.pencil, palette.chromaGhost, frame.colorMix)),
+                        style: ghostStroke
+                    )
                 }
-                rings.blendMode = .normal
-                rings.opacity = 1
+                let usesBlend = frame.colorMix > 0.5 && palette.chromaBlend != .normal
+                if usesBlend || frame.chromaOpacity < 0.999 {
+                    var group = rings
+                    group.opacity = frame.chromaOpacity
+                    if usesBlend { group.blendMode = palette.chromaBlend }
+                    group.drawLayer(content: drawChroma)
+                } else {
+                    drawChroma(&rings)
+                }
             }
 
             // The merged outcome ring — a single near-clean line in the icon's
             // pencil color. Zero until the merge moment, never earlier.
             if frame.mergedOpacity > 0.001 {
-                rings.opacity = frame.mergedOpacity
-                rings.stroke(
+                var merged = rings
+                merged.opacity = frame.mergedOpacity
+                merged.stroke(
                     ringPath(center: center, radius: radius, turns: frame.turns,
                              wobble: frame.trackWobble * LaunchStageMetrics.mergedWobbleFactor,
                              seed: LaunchStageMetrics.mainSeed, phase: 0),
@@ -186,21 +166,41 @@ struct LaunchStageView: View {
                 )
             }
         }
+        if frame.ringBlur > 0.01 {
+            let blurRadius = frame.ringBlur * unit
+            // Clip the blur layer to the rings' own scaled bounds + 3σ kernel padding so a 4K TV
+            // doesn't blur 8M empty pixels around a centered ring.
+            let halfExtent = (radius + max(abs(offset.width), abs(offset.height)) + stroke.lineWidth + 24 * unit)
+                * frame.ringScale + blurRadius * 3
+            let blurBounds = CGRect(
+                x: center.x - halfExtent, y: center.y - halfExtent,
+                width: halfExtent * 2, height: halfExtent * 2
+            ).intersection(CGRect(origin: .zero, size: size))
+            if !blurBounds.isEmpty {
+                context.drawLayer { rings in
+                    rings.clip(to: Path(blurBounds))
+                    rings.addFilter(.blur(radius: blurRadius))
+                    drawRings(&rings)
+                }
+            }
+        } else {
+            var rings = context
+            drawRings(&rings)
+        }
 
         // Focus-snap bloom at the merge (light mode only) — above the rings,
         // outside their blur/scale layer; only `flashScale` sizes it.
         if let flashGradient = palette.flashGradient, frame.flashOpacity > 0.001 {
             let radius = LaunchStageMetrics.flashDiameter / 2 * unit * frame.flashScale
-            context.drawLayer { layer in
-                layer.opacity = frame.flashOpacity
-                layer.fill(
-                    Path(ellipseIn: CGRect(
-                        x: center.x - radius, y: center.y - radius,
-                        width: radius * 2, height: radius * 2
-                    )),
-                    with: .radialGradient(flashGradient, center: center, startRadius: 0, endRadius: radius)
-                )
-            }
+            var layer = context
+            layer.opacity = frame.flashOpacity
+            layer.fill(
+                Path(ellipseIn: CGRect(
+                    x: center.x - radius, y: center.y - radius,
+                    width: radius * 2, height: radius * 2
+                )),
+                with: .radialGradient(flashGradient, center: center, startRadius: 0, endRadius: radius)
+            )
         }
     }
 

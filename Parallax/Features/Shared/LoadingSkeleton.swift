@@ -67,48 +67,50 @@ struct SkeletonText: View {
     }
 }
 
-/// One shimmer sweep for an entire skeleton screen: a single `TimelineView` clock drives
-/// one light band masked to the whole placeholder subtree. This replaces a per-block
-/// `TimelineView` (a 12-tile grid otherwise ran 12 display-link drivers); the blocks it
-/// masks are static, so each frame only repositions the one gradient. Static under
-/// Reduce Motion. Apply ONCE at the top of a skeleton screen, never per block.
+/// One shimmer sweep for an entire skeleton screen: a single GPU-animated gradient band composited
+/// over `content` via `.sourceAtop` inside a `.compositingGroup()`. This mounts `content` ONCE
+/// (`.mask(content)` instantiated a duplicate skeleton hierarchy) and runs the repeating sweep on
+/// the CoreAnimation Render Server with zero per-frame SwiftUI updates instead of ticking a 120 fps
+/// `TimelineView`. Static under Reduce Motion. Apply ONCE at the top of a skeleton screen.
 struct SkeletonShimmerModifier: ViewModifier {
-    /// Off for a placeholder nested inside a bigger one — the outer screen owns the clock.
+    /// Off for a placeholder nested inside a bigger one — the outer screen owns the sweep.
     var enabled = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The masked subtree's width, captured via `onGeometryChange` instead of a
     /// `GeometryReader` so the overlay sizes to `content` (not the other way round) and
-    /// the closure re-runs only on a real resize — the `TimelineView` already drives the
-    /// per-frame sweep. Zero until the first layout pass (band collapses to nothing, no
-    /// shimmer) — one frame, invisible.
+    /// the closure re-runs only on a real resize.
     @State private var width: CGFloat = 0
+    @State private var sweeping = false
 
     func body(content: Content) -> some View {
         if reduceMotion || !enabled {
             content
         } else {
-            content.overlay {
-                TimelineView(.animation) { context in
-                    let period: TimeInterval = 1.35
-                    let phase = context.date.timeIntervalSinceReferenceDate
-                        .truncatingRemainder(dividingBy: period) / period
-                    let band = width * 0.35
-                    LinearGradient(
-                        colors: [.clear, Color.white.opacity(0.28), .clear],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: band)
-                    // Full-height band pinned to the leading edge, then slid across — the
-                    // layout `GeometryReader` placed at top-leading and filled by default.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .offset(x: (width + band) * phase - band)
+            let band = width * 0.35
+            content
+                .overlay {
+                    if width > 0 {
+                        LinearGradient(
+                            colors: [.clear, Color.white.opacity(0.28), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: band)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .offset(x: sweeping ? width : -band)
+                        .allowsHitTesting(false)
+                        .blendMode(.sourceAtop)
+                        .onAppear {
+                            withAnimation(.linear(duration: 1.35).repeatForever(autoreverses: false)) {
+                                sweeping = true
+                            }
+                        }
+                        .onDisappear { sweeping = false }
+                    }
                 }
+                .compositingGroup()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .allowsHitTesting(false)
-                .mask(content)
-            }
         }
     }
 }

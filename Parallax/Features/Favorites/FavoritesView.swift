@@ -24,7 +24,6 @@ private enum FavoritesContentPhase: Hashable {
 struct FavoritesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var viewModel = FavoritesViewModel()
 
@@ -36,11 +35,15 @@ struct FavoritesView: View {
         content
             .crossfadeStateSwap(contentPhase)
             #if !os(tvOS)
-            .mediaWallTitle(RootTabs.favoritesTitle, filter: viewModel.genreMenu.selected, idiom: idiom)
+            .mediaWallTitle(RootTabs.favoritesTitle, filter: viewModel.selectedGenre, idiom: idiom)
             // One combined Sort menu in the nav bar, exactly as a library grid has. Unconditional
             // (not gated on loaded state): a toolbar item inserted mid-push doesn't render until
             // the transition settles, so the button was blinking in late.
-            .toolbar { favoritesControlsToolbar }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    FavoritesSortToolbarButton(viewModel: viewModel)
+                }
+            }
             #endif
             .itemDetailNavigation()
             .screenFloor()
@@ -67,7 +70,7 @@ struct FavoritesView: View {
         case .empty(let title, let message):
             VStack(spacing: 0) {
                 if idiom == .tv, viewModel.showsControls {
-                    headerControls
+                    FavoritesHeaderControls(viewModel: viewModel)
                 }
                 StatusStateView(title: title, systemImage: "heart", message: message)
             }
@@ -90,10 +93,10 @@ struct FavoritesView: View {
                         // tvOS: Genre + Sort scroll WITH the wall (in-content) so the focus engine can climb
                         // back up to them. iPhone/iPad carry the controls in the nav bar instead.
                         if idiom == .tv, viewModel.showsControls {
-                            headerControls
+                            FavoritesHeaderControls(viewModel: viewModel)
                         }
                         ForEach(viewModel.visibleSections) { section in
-                            self.section(section)
+                            FavoritesSectionView(section: section, columns: columns)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,19 +110,15 @@ struct FavoritesView: View {
         // `mediaWallContentMargins`.
         .mediaWallContentMargins(tvRootChromeBypass: true)
     }
+}
 
-    private var headerControls: some View {
-        LibraryHeaderControls(
-            sortMenu: viewModel.sortMenu,
-            genreMenu: viewModel.genreMenu,
-            onSelectField: { viewModel.sortField = $0 },
-            onSelectDirection: { viewModel.sortDirection = $0 },
-            onSelectGenre: { viewModel.selectedGenre = $0 }
-        )
-    }
+/// Per-server Favorites section whose child modifiers isolate `isRefreshing` and `isLoadingMore`
+/// state changes from sibling sections and `FavoritesView.body`.
+private struct FavoritesSectionView: View {
+    let section: FavoritesViewModel.Section
+    let columns: Int
 
-    @ViewBuilder
-    private func section(_ section: FavoritesViewModel.Section) -> some View {
+    var body: some View {
         let grid = section.grid
         GridSection(heading: section.heading) {
             if let failureMessage = section.failureMessage {
@@ -130,54 +129,99 @@ struct FavoritesView: View {
                     Task { await grid.load() }
                 }
             } else {
-                MediaGrid(
-                    items: grid.items,
-                    fixedColumns: columns,
-                    // Each section pages itself. Sections below the fold haven't materialized their
-                    // last tile yet, so they don't fetch until you scroll into them.
-                    onTileAppear: { item in Task { await grid.tileAppeared(item) } }
-                ) { item in
-                    // Each section carries its OWN session: the wall mixes servers, so a
-                    // screen-level session would build one server's poster URL against another's
-                    // host and bearer token. Sectioning makes this trivially correct — every tile
-                    // in a section belongs to that section's server, by construction.
-                    ItemNavigator(item: item, session: section.session) {
-                        MediaTile(
-                            text: item.gridText,
-                            imageRef: item.gridImageRef,
-                            session: section.session,
-                            watched: .init(item),
-                            aspectRatio: MediaImage.poster,
-                            maxImageWidth: 600
-                        )
-                    }
-                }
-                // Stale-while-revalidate dim → crossfade during the sort/genre round-trip, shared
-                // with the library grid and Home shelves so the three never drift.
-                .staleWhileRevalidate(isRefreshing: grid.isRefreshing, reduceMotion: reduceMotion)
-                if grid.isLoadingMore {
-                    AdaptivePosterGridLoadingSkeleton(tileCount: columns, fixedColumns: columns)
-                        .padding(.vertical, Space.s12)
-                }
+                FavoritesSectionItemsGrid(grid: grid, session: section.session, columns: columns)
+                    .modifier(FavoritesRefreshDimModifier(grid: grid))
+                FavoritesLoadMoreFooter(grid: grid, columns: columns)
             }
         }
     }
+}
 
-    #if !os(tvOS)
-    @ToolbarContentBuilder
-    private var favoritesControlsToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            LibrarySortMenuButton(
-                sortMenu: viewModel.sortMenu,
-                genreMenu: viewModel.genreMenu,
-                onSelectField: { viewModel.sortField = $0 },
-                onSelectDirection: { viewModel.sortDirection = $0 },
-                onSelectGenre: { viewModel.selectedGenre = $0 }
-            )
+/// Isolated items grid so `grid.isRefreshing` and `grid.isLoadingMore` changes never re-evaluate
+/// every tile inside `MediaGrid`.
+private struct FavoritesSectionItemsGrid: View {
+    let grid: LibraryGridViewModel
+    let session: Session
+    let columns: Int
+
+    var body: some View {
+        MediaGrid(
+            items: grid.items,
+            fixedColumns: columns,
+            // Each section pages itself. Sections below the fold haven't materialized their
+            // last tile yet, so they don't fetch until you scroll into them.
+            onTileAppear: { item in Task { await grid.tileAppeared(item) } }
+        ) { item in
+            // Each section carries its OWN session: the wall mixes servers, so a
+            // screen-level session would build one server's poster URL against another's
+            // host and bearer token. Sectioning makes this trivially correct — every tile
+            // in a section belongs to that section's server, by construction.
+            ItemNavigator(item: item, session: session) {
+                MediaTile(
+                    text: item.gridText,
+                    imageRef: item.gridImageRef,
+                    session: session,
+                    watched: .init(item),
+                    aspectRatio: MediaImage.poster,
+                    maxImageWidth: 600
+                )
+            }
         }
     }
-    #endif
 }
+
+private struct FavoritesRefreshDimModifier: ViewModifier {
+    let grid: LibraryGridViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // Stale-while-revalidate dim → crossfade during the sort/genre round-trip, shared
+        // with the library grid and Home shelves so the three never drift.
+        content.staleWhileRevalidate(isRefreshing: grid.isRefreshing, reduceMotion: reduceMotion)
+    }
+}
+
+private struct FavoritesLoadMoreFooter: View {
+    let grid: LibraryGridViewModel
+    let columns: Int
+
+    var body: some View {
+        if grid.isLoadingMore {
+            AdaptivePosterGridLoadingSkeleton(tileCount: columns, fixedColumns: columns)
+                .padding(.vertical, Space.s12)
+        }
+    }
+}
+
+private struct FavoritesHeaderControls: View {
+    let viewModel: FavoritesViewModel
+
+    var body: some View {
+        LibraryHeaderControls(
+            sortMenu: viewModel.sortMenu,
+            genreMenu: viewModel.genreMenu,
+            onSelectField: { viewModel.sortField = $0 },
+            onSelectDirection: { viewModel.sortDirection = $0 },
+            onSelectGenre: { viewModel.selectedGenre = $0 }
+        )
+    }
+}
+
+#if !os(tvOS)
+private struct FavoritesSortToolbarButton: View {
+    let viewModel: FavoritesViewModel
+
+    var body: some View {
+        LibrarySortMenuButton(
+            sortMenu: viewModel.sortMenu,
+            genreMenu: viewModel.genreMenu,
+            onSelectField: { viewModel.sortField = $0 },
+            onSelectDirection: { viewModel.sortDirection = $0 },
+            onSelectGenre: { viewModel.selectedGenre = $0 }
+        )
+    }
+}
+#endif
 
 /// A section whose server couldn't be reached, with its own retry. Deliberately compact — it sits
 /// inside a wall of working content, so it's a line, not a full-screen takeover.

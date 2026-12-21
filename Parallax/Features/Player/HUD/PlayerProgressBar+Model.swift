@@ -22,7 +22,8 @@ extension PlayerProgressBar {
          scrubDigitRoll: Animation? = nil,
          onScrubChanged: ((Double) -> Void)? = nil,
          onScrubEnded: ((Double) -> Void)? = nil,
-         reportsPullExclusion: Bool = true) {
+         reportsPullExclusion: Bool = true,
+         suspendPullExclusion: Bool = false) {
         // Incomplete media plays with an `.indefinite` duration that never resolves. Without a
         // known runtime there's no scrubbable timeline: the readout carries the live position
         // alone, and the bar renders its indeterminate dim-track form with no fraction, bubble or
@@ -50,7 +51,8 @@ extension PlayerProgressBar {
             onScrubChanged: known ? onScrubChanged : nil,
             onScrubEnded: known ? onScrubEnded : nil,
             scrubDigitRoll: scrubDigitRoll,
-            reportsPullExclusion: reportsPullExclusion
+            reportsPullExclusion: reportsPullExclusion,
+            suspendPullExclusion: suspendPullExclusion
         )
     }
 }

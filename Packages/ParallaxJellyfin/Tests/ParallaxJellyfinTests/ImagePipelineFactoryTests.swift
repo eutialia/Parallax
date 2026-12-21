@@ -35,6 +35,24 @@ struct ImagePipelineFactoryTests {
         await verifyMemoization { await factory.pipeline(for: $0) }
     }
 
+    @Test("cachedPipeline returns nil before build or on token rotation, and the built pipeline synchronously once warm")
+    func synchronousCachedPipelineMatchesAsyncBuild() async {
+        let caches = cacheDirectory()
+        defer { try? FileManager.default.removeItem(at: caches) }
+        let factory = ImagePipelineFactory(identityProvider: provider(), cacheDirectory: caches)
+        let first = JellyfinFixtures.session(token: "tok-1")
+        let rotated = JellyfinFixtures.session(token: "tok-2")
+
+        #expect(factory.cachedPipeline(for: first) == nil)
+        let built = await factory.pipeline(for: first)
+        #expect(factory.cachedPipeline(for: first) === built)
+        #expect(factory.cachedPipeline(for: rotated) == nil)
+
+        let rebuilt = await factory.pipeline(for: rotated)
+        #expect(factory.cachedPipeline(for: rotated) === rebuilt)
+        #expect(factory.cachedPipeline(for: first) == nil)
+    }
+
     /// The configuration is the one every API client shares, so the token header has to land on
     /// the pipeline's own copy of it. The disk cache goes where the caller says, one directory
     /// per server.

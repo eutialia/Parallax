@@ -17,7 +17,9 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
     let open: PlayerShelfTab?
     let metrics: PlayerMetrics
     let focus: FocusState<PlayerShelfRowFocus?>.Binding
-    @Binding var frames: [PlayerShelfTab: CGRect]
+    /// Reports each tab's frame in `"hud"` space (tvOS playhead-nearest focus targeting); nil on
+    /// iOS/iPadOS where tab frames are never read.
+    var onTabFrame: ((PlayerShelfTab, CGRect) -> Void)? = nil
     let choose: (PlayerShelfTab) -> Void
     /// A menu is open over the controls. The season chip hosts its own menu, so it is not
     /// disabled from here.
@@ -31,7 +33,7 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
                                 metrics: metrics, accessibilityLabel: tab.title) { choose(tab) }
                     .accessibilityAddTraits(open == tab ? .isSelected : [])
                     .tvFocused(focus, equals: .tab(tab))
-                    .modifier(FrameAnchor(key: tab, frames: $frames))
+                    .modifier(FrameAnchor(key: tab, onChange: onTabFrame))
                     .disabled(menuOpen)
             }
             Spacer(minLength: 0)

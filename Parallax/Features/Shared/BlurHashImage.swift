@@ -18,10 +18,25 @@ import SwiftUI
 /// crashes — every length/range check returns `nil` so a corrupt hash degrades to the flat
 /// placeholder rather than trapping.
 enum BlurHashDecoder {
-    /// The 83-character alphabet BlurHash packs its integers into (order is significant — it defines
-    /// each glyph's digit value).
-    private static let base83 =
-        Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~")
+    /// ASCII lookup table for the 83-character BlurHash alphabet (`-1` = invalid byte).
+    private static let base83Table: [Int8] = {
+        var table = [Int8](repeating: -1, count: 128)
+        let alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~"
+        for (index, byte) in alphabet.utf8.enumerated() {
+            table[Int(byte)] = Int8(index)
+        }
+        return table
+    }()
+
+    /// Precomputed linear `[0, 1]` → sRGB `UInt8` table (4096 entries, 4 KB) so pixel conversion
+    /// avoids `pow(_, 1 / 2.4)` on every channel of every pixel.
+    private static let linearToSRGBTable: [UInt8] = {
+        (0...4095).map { i in
+            let v = Float(i) / 4095
+            let srgb = v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055
+            return UInt8((srgb * 255).rounded())
+        }
+    }()
 
     /// Decodes `hash` into a small `UIImage`, sized so its long edge is `longEdge` points and the
     /// short edge follows `aspectRatio` (width ÷ height). Returns `nil` for any malformed hash.
@@ -44,52 +59,34 @@ enum BlurHashDecoder {
     /// the raster decode (placeholders) and the mesh sampler (the animated floor bleed) so the two
     /// consumers can't drift on the parse.
     private static func components(from hash: String) -> (numX: Int, numY: Int, colours: [(Float, Float, Float)])? {
-        // A valid hash is at least 6 chars (size flag + max-AC + DC) and each AC term adds 2 chars.
-        guard hash.count >= 6 else { return nil }
-        let chars = Array(hash)
+        let bytes = Array(hash.utf8)
+        // A valid hash is at least 6 ASCII bytes (size flag + max-AC + DC) and each AC term adds 2.
+        guard bytes.count >= 6 else { return nil }
 
-        guard let sizeFlag = decode83(chars, 0, 1) else { return nil }
+        guard let sizeFlag = decode83(bytes, 0, 1) else { return nil }
         let numY = sizeFlag / 9 + 1
         let numX = sizeFlag % 9 + 1
         // The reference range is 1...9 components per axis; anything else is corrupt.
         guard (1...9).contains(numX), (1...9).contains(numY) else { return nil }
 
         // Expected length: 1 (size) + 1 (max AC) + 4 (DC) + 2 per remaining component.
-        guard hash.count == 4 + 2 * numX * numY else { return nil }
+        guard bytes.count == 4 + 2 * numX * numY else { return nil }
 
-        guard let quantisedMax = decode83(chars, 1, 2) else { return nil }
+        guard let quantisedMax = decode83(bytes, 1, 2) else { return nil }
         let maxValue = Float(quantisedMax + 1) / 166
 
         var colours = [(Float, Float, Float)](repeating: (0, 0, 0), count: numX * numY)
         for i in 0..<colours.count {
             if i == 0 {
-                guard let value = decode83(chars, 2, 6) else { return nil }
+                guard let value = decode83(bytes, 2, 6) else { return nil }
                 colours[0] = decodeDC(value)
             } else {
                 let from = 4 + i * 2
-                guard let value = decode83(chars, from, from + 2) else { return nil }
+                guard let value = decode83(bytes, from, from + 2) else { return nil }
                 colours[i] = decodeAC(value, maximumValue: maxValue)
             }
         }
         return (numX, numY, colours)
-    }
-
-    /// Evaluates the hash's cosine field at one continuous point of the unit square (0,0 = top
-    /// leading), returning linear RGB. The continuous form of the raster loop's per-pixel basis.
-    private static func field(
-        _ colours: [(Float, Float, Float)], numX: Int, numY: Int, x: Float, y: Float
-    ) -> (Float, Float, Float) {
-        var r: Float = 0, g: Float = 0, b: Float = 0
-        for j in 0..<numY {
-            for i in 0..<numX {
-                let basis = cos(Float.pi * x * Float(i)) * cos(Float.pi * y * Float(j))
-                let colour = colours[i + j * numX]
-                r += colour.0 * basis
-                g += colour.1 * basis
-                b += colour.2 * basis
-            }
-        }
-        return (r, g, b)
     }
 
     /// A hash parsed ONCE and held for repeated continuous sampling — the animated floor bleed's
@@ -110,24 +107,55 @@ enum BlurHashDecoder {
         /// per row; `nil` = resting alignment; rows past the array's end rest at 0 rather than
         /// trapping — the caller's row count and drift table are declared independently) — THE
         /// animation input: drifting the offsets makes the field's colour features themselves
-        /// travel along the strip. Out-of-range x needs no clamping: the cosine basis is even and
-        /// 2-periodic, so sampling past [0, 1] continues the field as its own mirror image — a
-        /// drifting window never hits a wall or a seam. `columns`/`rows` must satisfy the consuming
-        /// `MeshGradient`'s own >= 2 contract; this sampler just fills whatever grid is asked of it.
-        func colors(columns: Int, rows: Int, yStart: Float, yEnd: Float, rowXOffsets: [Float]? = nil) -> [Color] {
+        /// travel along the strip. `rowAlphas` optionally folds per-row opacity into the vertex
+        /// colors directly so the caller can fade the mesh out without an offscreen `.mask` pass.
+        /// Out-of-range x needs no clamping: the cosine basis is even and 2-periodic, so sampling
+        /// past [0, 1] continues the field as its own mirror image — a drifting window never hits a
+        /// wall or a seam. `columns`/`rows` must satisfy the consuming `MeshGradient`'s own >= 2
+        /// contract; this sampler just fills whatever grid is asked of it.
+        func colors(
+            columns: Int,
+            rows: Int,
+            yStart: Float,
+            yEnd: Float,
+            rowXOffsets: [Float]? = nil,
+            rowAlphas: [Double]
+        ) -> [Color] {
             var out: [Color] = []
             out.reserveCapacity(columns * rows)
             for row in 0..<rows {
                 let ty = rows > 1 ? Float(row) / Float(rows - 1) : 0
                 let y = yStart + (yEnd - yStart) * ty
                 let xOffset = rowXOffsets.map { row < $0.count ? $0[row] : 0 } ?? 0
+                let alpha = rowAlphas[row]
+                // Collapse the y-axis cosines once per row rather than per column.
+                var rowR = [Float](repeating: 0, count: numX)
+                var rowG = [Float](repeating: 0, count: numX)
+                var rowB = [Float](repeating: 0, count: numX)
+                for j in 0..<numY {
+                    let cy = cos(Float.pi * y * Float(j))
+                    let base = j * numX
+                    for i in 0..<numX {
+                        let c = colours[base + i]
+                        rowR[i] += c.0 * cy
+                        rowG[i] += c.1 * cy
+                        rowB[i] += c.2 * cy
+                    }
+                }
                 for col in 0..<columns {
                     let x = (columns > 1 ? Float(col) / Float(columns - 1) : 0) + xOffset
-                    let (r, g, b) = BlurHashDecoder.field(colours, numX: numX, numY: numY, x: x, y: y)
+                    var r: Float = 0, g: Float = 0, b: Float = 0
+                    for i in 0..<numX {
+                        let cx = cos(Float.pi * x * Float(i))
+                        r += rowR[i] * cx
+                        g += rowG[i] * cx
+                        b += rowB[i] * cx
+                    }
                     out.append(Color(
                         red: Double(BlurHashDecoder.linearToSRGBFloat(r)),
                         green: Double(BlurHashDecoder.linearToSRGBFloat(g)),
-                        blue: Double(BlurHashDecoder.linearToSRGBFloat(b))
+                        blue: Double(BlurHashDecoder.linearToSRGBFloat(b)),
+                        opacity: alpha
                     ))
                 }
             }
@@ -142,27 +170,60 @@ enum BlurHashDecoder {
         return MeshField(numX: numX, numY: numY, colours: colours)
     }
 
-    /// Decodes `hash` into a `width × height` RGBA `CGImage` by evaluating the cosine field per
-    /// output pixel.
+    /// Decodes `hash` into a `width × height` RGBA `CGImage` by evaluating the separable 2D cosine
+    /// field with precomputed 1D cosine tables and a linear→sRGB lookup table.
     static func cgImage(from hash: String, width: Int, height: Int) -> CGImage? {
         guard let (numX, numY, colours) = components(from: hash) else { return nil }
 
+        // Precompute 1D horizontal cosines: `width * numX` entries instead of `width * height * numX * numY`.
+        var cosX = [Float](repeating: 0, count: width * numX)
+        let invWidth = Float.pi / Float(width)
+        for x in 0..<width {
+            let xBase = x * numX
+            let angle = invWidth * Float(x)
+            for i in 0..<numX {
+                cosX[xBase + i] = cos(angle * Float(i))
+            }
+        }
+
+        let invHeight = Float.pi / Float(height)
         let bytesPerRow = width * 4
         var pixels = [UInt8](repeating: 255, count: bytesPerRow * height)
+        var rowR = [Float](repeating: 0, count: numX)
+        var rowG = [Float](repeating: 0, count: numX)
+        var rowB = [Float](repeating: 0, count: numX)
+
         for y in 0..<height {
+            // Separable pass 1: fold vertical cosines once per scanline.
+            for i in 0..<numX {
+                rowR[i] = 0
+                rowG[i] = 0
+                rowB[i] = 0
+            }
+            let yAngle = invHeight * Float(y)
+            for j in 0..<numY {
+                let cy = cos(yAngle * Float(j))
+                let cBase = j * numX
+                for i in 0..<numX {
+                    let c = colours[cBase + i]
+                    rowR[i] += c.0 * cy
+                    rowG[i] += c.1 * cy
+                    rowB[i] += c.2 * cy
+                }
+            }
+
+            // Separable pass 2: dot each pixel's precomputed horizontal cosines with the scanline terms.
+            let yOffset = y * bytesPerRow
             for x in 0..<width {
                 var r: Float = 0, g: Float = 0, b: Float = 0
-                for j in 0..<numY {
-                    for i in 0..<numX {
-                        let basis = cos(Float.pi * Float(x) * Float(i) / Float(width))
-                                  * cos(Float.pi * Float(y) * Float(j) / Float(height))
-                        let colour = colours[i + j * numX]
-                        r += colour.0 * basis
-                        g += colour.1 * basis
-                        b += colour.2 * basis
-                    }
+                let xBase = x * numX
+                for i in 0..<numX {
+                    let cx = cosX[xBase + i]
+                    r += rowR[i] * cx
+                    g += rowG[i] * cx
+                    b += rowB[i] * cx
                 }
-                let offset = y * bytesPerRow + x * 4
+                let offset = yOffset + x * 4
                 pixels[offset]     = linearToSRGB(r)
                 pixels[offset + 1] = linearToSRGB(g)
                 pixels[offset + 2] = linearToSRGB(b)
@@ -206,13 +267,16 @@ enum BlurHashDecoder {
 
     // MARK: base83 + gamma
 
-    /// Decodes characters `[from, to)` of `chars` as a base-83 integer; `nil` on any glyph outside
-    /// the alphabet or an out-of-bounds range.
-    private static func decode83(_ chars: [Character], _ from: Int, _ to: Int) -> Int? {
-        guard from >= 0, to <= chars.count, from < to else { return nil }
+    /// Decodes UTF-8 bytes `[from, to)` as a base-83 integer; `nil` on any non-ASCII or out-of-alphabet
+    /// byte or an out-of-bounds range.
+    private static func decode83(_ bytes: [UInt8], _ from: Int, _ to: Int) -> Int? {
+        guard from >= 0, to <= bytes.count, from < to else { return nil }
         var value = 0
         for index in from..<to {
-            guard let digit = base83.firstIndex(of: chars[index]) else { return nil }
+            let byte = Int(bytes[index])
+            guard byte < 128 else { return nil }
+            let digit = Int(base83Table[byte])
+            guard digit >= 0 else { return nil }
             value = value * 83 + digit
         }
         return value
@@ -229,7 +293,8 @@ enum BlurHashDecoder {
     }
 
     private static func linearToSRGB(_ value: Float) -> UInt8 {
-        UInt8((linearToSRGBFloat(value) * 255).rounded())
+        let clamped = max(0, min(1, value))
+        return linearToSRGBTable[Int((clamped * 4095).rounded())]
     }
 }
 

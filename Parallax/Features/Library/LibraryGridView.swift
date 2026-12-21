@@ -166,22 +166,13 @@ struct LibraryGridView: View {
         if awaitingFirstPage {
             AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns)
         } else {
-            MediaGrid(
-                items: vm.items,
-                fixedColumns: columns,
-                onTileAppear: { item in Task { await vm.tileAppeared(item) } }
-            ) { item in
-                // Jellyfin tiles browse-first: ItemNavigator pushes detail, wearing the
-                // `.tvPosterButton()` poster focus treatment.
-                ItemNavigator(item: item, session: session) { jellyfinTile(for: item, session: session) }
-            }
-            // Stale-while-revalidate dim → crossfade during the sort/filter/genre API
-            // round-trip (shared with the Home shelves so the two never drift).
-            .staleWhileRevalidate(isRefreshing: vm.isRefreshing, reduceMotion: reduceMotion)
-            if vm.isLoadingMore {
-                AdaptivePosterGridLoadingSkeleton(tileCount: columns, fixedColumns: columns)
-                    .padding(.vertical, Space.s12)
-            }
+            LibraryItemsGrid(vm: vm, session: session, columns: columns)
+                // Isolated modifier so toggling `vm.isRefreshing` doesn't invalidate `LibraryGridView`
+                // or rebuild every `ItemNavigator` closure in the grid.
+                .modifier(LibraryRefreshDimModifier(vm: vm, reduceMotion: reduceMotion))
+            // Isolated footer so pagination (`vm.isLoadingMore`) doesn't re-evaluate `LibraryGridView`
+            // and all mounted poster tiles on every page boundary.
+            LibraryLoadMoreFooter(vm: vm, columns: columns)
         }
     }
 
@@ -217,18 +208,53 @@ struct LibraryGridView: View {
     }
     #endif
 
-    @ViewBuilder
-    private func jellyfinTile(for item: Item, session: Session) -> some View {
-        MediaTile(
-            text: item.gridText,
-            imageRef: item.gridImageRef,
-            session: session,
-            watched: .init(item),
-            aspectRatio: MediaImage.poster,
-            maxImageWidth: 600
-        )
-    }
+}
 
+/// Isolated grid body so `LibraryGridView` toolbar/loading-footer updates don't re-evaluate the grid.
+private struct LibraryItemsGrid: View {
+    let vm: LibraryGridViewModel
+    let session: Session
+    let columns: Int
+
+    var body: some View {
+        MediaGrid(
+            items: vm.items,
+            fixedColumns: columns,
+            onTileAppear: { item in Task { await vm.tileAppeared(item) } }
+        ) { item in
+            ItemNavigator(item: item, session: session) {
+                MediaTile(
+                    text: item.gridText,
+                    imageRef: item.gridImageRef,
+                    session: session,
+                    watched: .init(item),
+                    aspectRatio: MediaImage.poster,
+                    maxImageWidth: 600
+                )
+            }
+        }
+    }
+}
+
+private struct LibraryRefreshDimModifier: ViewModifier {
+    let vm: LibraryGridViewModel
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content.staleWhileRevalidate(isRefreshing: vm.isRefreshing, reduceMotion: reduceMotion)
+    }
+}
+
+private struct LibraryLoadMoreFooter: View {
+    let vm: LibraryGridViewModel
+    let columns: Int
+
+    var body: some View {
+        if vm.isLoadingMore {
+            AdaptivePosterGridLoadingSkeleton(tileCount: columns, fixedColumns: columns)
+                .padding(.vertical, Space.s12)
+        }
+    }
 }
 
 /// First-load placeholder, drawn inside the wall's scroll view: genre-pill row above a

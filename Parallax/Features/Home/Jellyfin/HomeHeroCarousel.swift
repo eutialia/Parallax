@@ -19,8 +19,9 @@ struct HomeHeroArtwork: View {
         // separately), and the carousel's modular indexing divides by the entry count.
         if !entries.isEmpty {
             CrossfadeArtwork(
-                position: carousel.position,
-                entries: entries,
+                evenEntry: entries[wrapping: carousel.evenPage],
+                oddEntry: entries[wrapping: carousel.oddPage],
+                oddOpacity: carousel.oddSlotOpacity,
                 regularWidth: regularWidth
             )
         }
@@ -60,11 +61,20 @@ struct HomeHeroCarousel: View {
     @Environment(\.appIdiom) private var idiom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.prefersReducedResourceUsage) private var prefersReducedResourceUsage
+    @Environment(\.isHomeTabActive) private var isHomeTabActive
+
+    // Pauses the auto-advance timer when the hero is scrolled completely off screen.
+    @State private var isIndicatorVisible = true
 
     // Tracks whether the next-chevron specifically holds focus, so a right-press only advances the
     // carousel when the chevron is focused — never on the ordinary Play↔Favorite↔chevron focus
     // hops. tvOS-only; inert on iOS (the chevron + `.focused` below are tvOS-gated).
     @FocusState private var chevronFocused: Bool
+    #if !os(tvOS)
+    // Measured via `onGeometryChange` instead of wrapping the whole band in `GeometryReader`, so
+    // `HeroBand` stays out of `GeometryReaderLayout` on both platforms (and tvOS measures nothing).
+    @State private var bandWidth: CGFloat = 0
+    #endif
 
     private var regularWidth: Bool { idiom.usesLandscapeHeroBand }
     private var count: Int { entries.count }
@@ -95,37 +105,38 @@ struct HomeHeroCarousel: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            content(size: proxy.size)
-        }
-        .heroBandFrame(regularWidth: regularWidth)
-        // HeroForeground's action-row section (Play/Favorite/chevron) only spans its intrinsic
-        // width, ending well short of the full 1920pt canvas — so pressing Up from a Continue
-        // Watching tile at column index ≥ 2 (0-based) finds no focusable candidate in line above
-        // it, a dead press. Wrapping this node — the `GeometryReader` this `.heroBandFrame` just
-        // stretched to `.infinity` — gives the focus engine a full-width target that diverts Up
-        // from ANY column into the nearest inner focusable. Nesting is legal, but `focusSection()`
-        // has no "landing preference" — entry into a section is purely geometric-nearest, so which
-        // control actually catches the diverted Up depends on the focused tile's column: it likely
-        // lands the chevron (the rightmost control) rather than Play for shelf columns nearer the
-        // trailing edge. That directional landing was evaluated on device and accepted. The action
-        // row DOES now carry a default-focus pin on Play (`HeroForeground`'s focus scope +
-        // `PrimaryPlayButton.tvPrefersDefaultFocus`), but that governs only DEFAULT-focus
-        // resolution on screen open — user-directed Up presses still land geometric-nearest.
-        // Same structural fix, same reasoning as `LibraryHeaderControls`'s full-width
-        // section (device-verified there) — only the "lands on Play" claim was wrong.
-        .tvFocusSection()
-        // Compare ids (not entries) so a favorite toggle doesn't reset the page; a changed entry
-        // set snaps back to the first page. `initial: true` because the page state now outlives
-        // this view (it's hoisted to HomeView for the split hero): a hero-less interlude
-        // (emptied feed, failure state) unmounts the carousel WITHOUT clearing the state, and a
-        // later remount must not open on the previous feed's page.
-        .onChange(of: entries.map(\.id), initial: true) {
-            carousel.reset()
-        }
+        content
+            .heroBandFrame(regularWidth: regularWidth)
+            #if !os(tvOS)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bandWidth = $0 }
+            #endif
+            // HeroForeground's action-row section (Play/Favorite/chevron) only spans its intrinsic
+            // width, ending well short of the full 1920pt canvas — so pressing Up from a Continue
+            // Watching tile at column index ≥ 2 (0-based) finds no focusable candidate in line above
+            // it, a dead press. Wrapping this node — the full-width band `.heroBandFrame` just
+            // stretched to `.infinity` — gives the focus engine a full-width target that diverts Up
+            // from ANY column into the nearest inner focusable. Nesting is legal, but `focusSection()`
+            // has no "landing preference" — entry into a section is purely geometric-nearest, so which
+            // control actually catches the diverted Up depends on the focused tile's column: it likely
+            // lands the chevron (the rightmost control) rather than Play for shelf columns nearer the
+            // trailing edge. That directional landing was evaluated on device and accepted. The action
+            // row DOES now carry a default-focus pin on Play (`HeroForeground`'s focus scope +
+            // `PrimaryPlayButton.tvPrefersDefaultFocus`), but that governs only DEFAULT-focus
+            // resolution on screen open — user-directed Up presses still land geometric-nearest.
+            // Same structural fix, same reasoning as `LibraryHeaderControls`'s full-width
+            // section (device-verified there) — only the "lands on Play" claim was wrong.
+            .tvFocusSection()
+            // Compare ids (not entries) so a favorite toggle doesn't reset the page; a changed entry
+            // set snaps back to the first page. `initial: true` because the page state now outlives
+            // this view (it's hoisted to HomeView for the split hero): a hero-less interlude
+            // (emptied feed, failure state) unmounts the carousel WITHOUT clearing the state, and a
+            // later remount must not open on the previous feed's page.
+            .onChange(of: entries.map(\.id), initial: true) {
+                carousel.reset()
+            }
     }
 
-    private func content(size: CGSize) -> some View {
+    private var content: some View {
         // On iPhone/iPad `HeroBand` contributes only the band-tall spacer this foreground sits in —
         // the picture is the screen's `heroBackdrop`, behind the scroll view. On tvOS the same call
         // renders `artwork` in place and applies the scroll effects to it.
@@ -133,20 +144,12 @@ struct HomeHeroCarousel: View {
             artwork
         } foreground: {
             // FOREGROUND-BOUND transition: hidden while dragging (removed → fades out); on a
-            // settled page change its `.id` flips and SwiftUI crossfades the new page over the
-            // old. No manual opacity state — and the artwork keeps crossfading underneath.
+            // settled page change the action row stays mounted at a stable identity (preserving
+            // Liquid Glass on iOS/iPadOS and focus on tvOS) while `HeroForeground` crossfades only
+            // the non-focusable copy block above it.
             if !carousel.isDragging {
-                #if os(tvOS)
-                // No `.id` flip on tvOS: a changed identity would tear down the focused Play
-                // button / next-chevron on every page, dropping focus so the next right-press
-                // couldn't page. Keeping it stable retains focus and updates the content in place —
-                // the artwork still crossfades via `CrossfadeArtwork`.
                 foregroundLayer(page: carousel.displayedPage)
-                #else
-                foregroundLayer(page: carousel.displayedPage)
-                    .id(carousel.displayedPage)
                     .transition(.opacity)
-                #endif
             }
         }
         // BAND-WRAPPING chrome: the page dots as a bottom overlay (the gesture/move-command below
@@ -158,12 +161,17 @@ struct HomeHeroCarousel: View {
                 numberOfPages: count,
                 currentPage: carousel.page(of: count),
                 autoAdvanceInterval: 6,
-                isPaused: carousel.isDragging || prefersReducedResourceUsage,
+                isPaused: carousel.isDragging
+                    || prefersReducedResourceUsage
+                    || playback.isPlayerPresent
+                    || !isHomeTabActive
+                    || !isIndicatorVisible,
                 reduceMotion: reduceMotion,
                 onAdvance: { commit(to: carousel.displayedPage + 1) }
             )
             .frame(maxWidth: .infinity)
             .padding(.bottom, HeroMetrics.pageIndicatorBottomInset(idiom: idiom))
+            .onScrollVisibilityChange(threshold: 0.01) { isIndicatorVisible = $0 }
         }
         .contentShape(Rectangle())
         // A horizontal-only UIKit pan: vertical swipes fall through to the Home ScrollView,
@@ -172,8 +180,8 @@ struct HomeHeroCarousel: View {
         #if !os(tvOS)
         .gesture(
             HorizontalPanGesture(
-                onChanged: { panChanged(translationX: $0, width: size.width) },
-                onEnded: { commit(to: carousel.endDrag(translationX: Double($0), velocityX: Double($1), width: Double(size.width))) },
+                onChanged: { panChanged(translationX: $0, width: bandWidth) },
+                onEnded: { commit(to: carousel.endDrag(translationX: Double($0), velocityX: Double($1), width: Double(bandWidth))) },
                 isEnabled: viewModel.heroPages
             )
         )
@@ -202,11 +210,15 @@ struct HomeHeroCarousel: View {
         // would bind page 2's artwork and play target to page 1's host and token.
         if let session = sourced.jellyfinSession {
             // Placement (readable column + insets) and the action-row focus section now live in
-            // `HeroBand`/`HeroForeground`; this just binds the slots for the settled page.
+            // `HeroBand`/`HeroForeground`; this just binds the slots for the settled page. Passing
+            // `copyIdentity: page` on every platform crossfades the non-focusable copy via GPU
+            // opacity while keeping the action row (Liquid Glass + tvOS focus) mounted — and avoids
+            // SwiftUI's `InterpolatedDisplayList<ResolvedStyledText>` morphing in-place text on tvOS.
             let text = HeroText(entry: entry, regularWidth: regularWidth)
             HeroForeground(
                 eyebrow: text.eyebrow,
-                title: HeroTitle(text: text, session: session, idiom: idiom, scale: .home)
+                title: HeroTitle(text: text, session: session, idiom: idiom, scale: .home),
+                copyIdentity: page
             ) {
                 switch text.subtitle {
                 case .overview(let overview):
@@ -283,29 +295,21 @@ private struct HeroArtwork: View {
     }
 }
 
-/// Just the artwork crossfade. `Animatable` on `position` is the crux: during a
-/// `withAnimation` `position` change, SwiftUI interpolates `animatableData` and re-evaluates
-/// `body` at each step, so the two images crossfade continuously rather than cutting between
-/// the start and end states. The legibility veil and the under-bar bleed are both owned by
-/// `HeroBackdrop` (one layer out), keeping this a pure crossfade — its per-tick body re-evaluation
-/// rebuilds nothing but the two images.
-private struct CrossfadeArtwork: View, Animatable {
-    var position: Double
-    let entries: [SourcedHeroEntry]
+/// Just the artwork crossfade. Two parity-pinned slots (`evenEntry` underneath, `oddEntry` on
+/// top) let CoreAnimation interpolate `oddOpacity` directly on the GPU during `withAnimation`
+/// settles with zero per-frame `body` evaluations and zero settle-frame slot swaps — while live
+/// finger drags update `oddOpacity` synchronously via `HomeHeroCarouselState`.
+private struct CrossfadeArtwork: View {
+    let evenEntry: SourcedHeroEntry
+    let oddEntry: SourcedHeroEntry
+    let oddOpacity: Double
     let regularWidth: Bool
 
-    var animatableData: Double {
-        get { position }
-        set { position = newValue }
-    }
-
     var body: some View {
-        let lower = Int(floor(position))
-        let frac = position - Double(lower)
-        return ZStack {
-            HeroArtwork(sourced: entries[wrapping: lower], regularWidth: regularWidth)
-            HeroArtwork(sourced: entries[wrapping: lower + 1], regularWidth: regularWidth)
-                .opacity(frac)
+        ZStack {
+            HeroArtwork(sourced: evenEntry, regularWidth: regularWidth)
+            HeroArtwork(sourced: oddEntry, regularWidth: regularWidth)
+                .opacity(oddOpacity)
         }
     }
 }

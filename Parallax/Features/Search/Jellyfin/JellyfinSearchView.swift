@@ -25,51 +25,12 @@ struct JellyfinSearchView: View {
 }
 
 private struct JellyfinSearchScreen: View {
-    /// Owns the query, the scope and the provider list; the field and the scope controls bind to
-    /// it directly.
+    /// Owns the query, the scope and the provider list; the `.searchable` modifier lives here
+    /// while `JellyfinSearchContent` and `SearchRefiningOverlay` hold the changing state reads.
     @Bindable var viewModel: JellyfinSearchViewModel
-    @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            // iOS/iPadOS scope row: OURS, in content — deliberately NOT `.searchScopes`.
-            // The system scope capsule renders in the search presentation layer with its
-            // own Liquid Glass drop shadow and no styling API — an unblended floating
-            // slab on the flat floor (render-proven in SearchScopeBandPreview).
-            //
-            // Keyed on the VM's STATE, not `query.isEmpty`: the query flips on the
-            // keystroke but the content swaps 350ms later (debounce), so a query-keyed
-            // row moved in its own separate step — content pushed down first when typing,
-            // row hiding first when clearing. State-keyed, the row enters exactly when
-            // the placeholder gives way to the skeleton/results (and stays up through
-            // the failure state, where switching scope re-runs the search) and leaves
-            // exactly when the placeholder returns: one coordinated, symmetric motion.
-            #if !os(tvOS)
-            if scopesVisible {
-                Picker(SearchScopeOption.groupLabel, selection: $viewModel.scope) {
-                    scopeOptions
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
-                .padding(.top, Space.s8)
-                .padding(.bottom, Space.s12)
-                // Reduce Motion drops the slide for a plain fade (movement → cross-dissolve).
-                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-            }
-            #endif
-
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        // iOS only: coordinates the scope row's slide with the content swap it rides on.
-        // tvOS draws its own scope row (`SearchScopeChips`) in-content now, inside the
-        // persistent `TVSearchScopeSurface` (see `content` below) — not the system search
-        // chrome — but that row doesn't slide in/out with a transition, so it has nothing
-        // for this transaction to coordinate.
-        #if !os(tvOS)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: scopesVisible)
-        #endif
+        JellyfinSearchContent(viewModel: viewModel)
         // The SYSTEM search FIELD on every platform — no custom in-content field. tvOS renders
         // the HIG search screen (system keyboard on top, results beneath). iPhone/iPad use the
         // DRAWER placement: the wide bar stacked below the nav bar, shown ONLY on this tab —
@@ -133,6 +94,34 @@ private struct JellyfinSearchScreen: View {
         // (see `statusStateProvidesTVFocusTarget`).
         .environment(\.statusStateProvidesTVFocusTarget, false)
     }
+}
+
+/// Content beneath the `.searchable` shell: excludes `viewModel.showsRefiningIndicator`
+/// (isolated in `SearchRefiningOverlay`) so toggling the refining pill never re-evaluates the
+/// scroll shell or results grid.
+private struct JellyfinSearchContent: View {
+    let viewModel: JellyfinSearchViewModel
+    @Environment(\.appIdiom) private var idiom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            #if !os(tvOS)
+            IOSSearchScopeBar(viewModel: viewModel)
+            #endif
+
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        // iOS only: coordinates the scope row's slide with the content swap it rides on.
+        // tvOS draws its own scope row (`SearchScopeChips`) in-content now, inside the
+        // persistent `TVSearchScopeSurface` (see `content` below) — not the system search
+        // chrome — but that row doesn't slide in/out with a transition, so it has nothing
+        // for this transaction to coordinate.
+        #if !os(tvOS)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: viewModel.hasActiveSearch)
+        #endif
+    }
 
     /// The screen's content, in ONE of two shells.
     ///
@@ -150,13 +139,13 @@ private struct JellyfinSearchScreen: View {
         if idiom == .tv {
             TVSearchScopeSurface(
                 scope: viewModel.scope,
-                showsScopes: scopesVisible,
+                showsScopes: viewModel.hasActiveSearch,
                 isShowingSkeleton: isShowingSkeleton,
                 onSelectScope: { viewModel.scope = $0 }
             ) {
                 stateBody
             }
-            .overlay(alignment: .top) { refiningIndicator }
+            .overlay(alignment: .top) { SearchRefiningOverlay(viewModel: viewModel) }
         } else if scrollsStateBody {
             ScrollView {
                 stateBody
@@ -165,7 +154,7 @@ private struct JellyfinSearchScreen: View {
             .scrollDisabled(isShowingSkeleton)
             .contentMargins(.horizontal, AppLayout.contentHMargin(idiom: idiom), for: .scrollContent)
             .contentMargins(.vertical, AppLayout.searchContentVMargin(idiom: idiom), for: .scrollContent)
-            .overlay(alignment: .top) { refiningIndicator }
+            .overlay(alignment: .top) { SearchRefiningOverlay(viewModel: viewModel) }
         } else {
             stateBody
         }
@@ -184,25 +173,11 @@ private struct JellyfinSearchScreen: View {
         case .noResults:
             StatusStateView.searchNoResults
         case .results(let results):
-            // `.equatable()` so a per-keystroke `query` change can't re-render the tiles
-            // (see JellyfinSearchResultsView). The refine overlay stays out in the shell,
-            // in the reactive parent.
+            // `.equatable()` so scope/shell updates can't re-render unchanged tiles
+            // (see JellyfinSearchResultsView).
             JellyfinSearchResultsView(results: results).equatable()
         case .failed(let title, let message):
             StatusStateView.failure(title, message: message)
-        }
-    }
-
-    /// Floating indicator while refining an on-screen result set — an overlay on the scroll shell
-    /// (not an inline row) so the results don't shift down/up on every debounced keystroke. Only
-    /// over a NON-EMPTY loaded grid: the loading skeleton is already its own progress signal.
-    @ViewBuilder
-    private var refiningIndicator: some View {
-        if viewModel.showsRefiningIndicator {
-            SearchRefiningSkeleton()
-                // Passive status capsule, not a control — on tvOS it overlays the chip row
-                // region, and without this it would swallow focus/select from underneath.
-                .allowsHitTesting(false)
         }
     }
 
@@ -220,21 +195,60 @@ private struct JellyfinSearchScreen: View {
         viewModel.state == .loading
     }
 
-    /// The scope row rides the VM's session flag so its show/hide is one motion with the
-    /// content swap (see the comment at the row).
-    private var scopesVisible: Bool {
-        viewModel.hasActiveSearch
-    }
+    private var posterCols: Int { AppLayout.searchPosterColumns(idiom: idiom) }
+}
 
-    #if !os(tvOS)
-    /// The iOS Picker's rows, from `SearchScopeOption.all`: the tvOS chip row lists the same.
-    @ViewBuilder private var scopeOptions: some View {
-        ForEach(SearchScopeOption.all) { option in
-            Text(option.title).tag(option.scope)
+#if !os(tvOS)
+/// iOS/iPadOS scope row: OURS, in content — deliberately NOT `.searchScopes`.
+/// The system scope capsule renders in the search presentation layer with its
+/// own Liquid Glass drop shadow and no styling API — an unblended floating
+/// slab on the flat floor (render-proven in SearchScopeBandPreview).
+///
+/// Keyed on the VM's STATE (`hasActiveSearch`), not `query.isEmpty`: the query flips on the
+/// keystroke but the content swaps 350ms later (debounce), so a query-keyed
+/// row moved in its own separate step — content pushed down first when typing,
+/// row hiding first when clearing. State-keyed, the row enters exactly when
+/// the placeholder gives way to the skeleton/results (and stays up through
+/// the failure state, where switching scope re-runs the search) and leaves
+/// exactly when the placeholder returns: one coordinated, symmetric motion.
+private struct IOSSearchScopeBar: View {
+    @Bindable var viewModel: JellyfinSearchViewModel
+    @Environment(\.appIdiom) private var idiom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if viewModel.hasActiveSearch {
+            Picker(SearchScopeOption.groupLabel, selection: $viewModel.scope) {
+                ForEach(SearchScopeOption.all) { option in
+                    Text(option.title).tag(option.scope)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
+            .padding(.top, Space.s8)
+            .padding(.bottom, Space.s12)
+            // Reduce Motion drops the slide for a plain fade (movement → cross-dissolve).
+            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
         }
     }
-    #endif
+}
+#endif
 
-    private var posterCols: Int { AppLayout.searchPosterColumns(idiom: idiom) }
+/// Floating indicator while refining an on-screen result set — an overlay on the scroll shell
+/// (not an inline row) so the results don't shift down/up on every debounced keystroke. Only
+/// over a NON-EMPTY loaded grid: the loading skeleton is already its own progress signal.
+/// Isolated so `showsRefiningIndicator` flips never invalidate the search scroll surface or
+/// results grid underneath.
+private struct SearchRefiningOverlay: View {
+    let viewModel: JellyfinSearchViewModel
+
+    var body: some View {
+        if viewModel.showsRefiningIndicator {
+            SearchRefiningSkeleton()
+                // Passive status capsule, not a control — on tvOS it overlays the chip row
+                // region, and without this it would swallow focus/select from underneath.
+                .allowsHitTesting(false)
+        }
+    }
 }
 

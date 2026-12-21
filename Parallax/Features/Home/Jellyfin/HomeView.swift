@@ -49,9 +49,7 @@ struct HomeView: View {
         // rest: once scrolled, the hero's text and Play pass under the clock and need the fade.
         // Gated on the bleed: with no hero the shelves DO scroll under the (transparent) bar and want the
         // system's legibility fade back. Matches the movie/series detail screens.
-        #if !os(tvOS)
-        .scrollEdgeEffectHidden(showsHeroBleed && !heroScroll.isScrolledIntoContent, for: .top)
-        #endif
+        .heroTopScrollEdgeEffect(active: showsHeroBleed, scroll: heroScroll)
         // Fill the detail width even while the loading state's content is small —
         // otherwise on a cold launch the ScrollView collapses to its content's ideal
         // width (~100pt for the loading spinner) until a later layout pass, showing a

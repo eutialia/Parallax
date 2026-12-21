@@ -16,11 +16,15 @@ struct LazyImageRenderer: View {
     var processors: [any ImageProcessing] = []
 
     @Environment(AppModel.self) private var app
-    @State private var pipeline: ImagePipeline?
+    @State private var loadedSession: Session?
 
     var body: some View {
+        // Read `loadedSession` so cold-cache tiles re-render once their `.task` populates the
+        // factory's lock cache. Warm-cache renders (every tile after the first) hit
+        // `cachedPipeline(for:)` synchronously on Frame 0 and never attach a `.task` or hop actors.
+        let _ = loadedSession
         Group {
-            if let pipeline {
+            if let activePipeline = app.services.imagePipelineFactory.cachedPipeline(for: session) {
                 LazyImage(request: ImageRequest(url: url, processors: processors)) { state in
                     if let image = state.image {
                         image.resizable().aspectRatio(contentMode: contentMode)
@@ -28,19 +32,19 @@ struct LazyImageRenderer: View {
                             .artworkFadeIn(isMemoryHit: state.isArtworkMemoryHit)
                     }
                 }
-                .pipeline(pipeline)
+                .pipeline(activePipeline)
             } else {
+                // Key on the whole session, not just session.id: when the user signs
+                // out and back into the SAME server the ServerID is unchanged but the
+                // access token rotates. `cachedPipeline(for:)` returns nil for the new
+                // token, switching back to this branch (cancelling in-flight tasks on
+                // the stale pipeline) until the rebuilt pipeline is cached.
                 Color.clear
+                    .task(id: session) {
+                        _ = await app.services.imagePipelineFactory.pipeline(for: session)
+                        loadedSession = session
+                    }
             }
-        }
-        // Key on the whole session, not just session.id: when the user signs
-        // out and back into the SAME server the ServerID is unchanged but the
-        // access token rotates. Keying on session.id alone would keep serving
-        // the stale pipeline (401s). Session is Hashable over its token, so
-        // this refires on rotation; switching the pipeline also makes NukeUI
-        // cancel the in-flight tasks bound to the old (stale-token) pipeline.
-        .task(id: session) {
-            pipeline = await app.services.imagePipelineFactory.pipeline(for: session)
         }
     }
 }

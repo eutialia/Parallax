@@ -130,8 +130,13 @@ struct PlayerControlsView: View {
     @Namespace private var menuGlass
     #endif
     private var debugHUD: Bool { interaction.debugOpen }
-    /// Chip frames in the "hud" coordinate space — the inline panel's anchors.
-    @State private var chipFrames: [PlayerTrackMenuKind: CGRect] = [:]
+    /// Non-observable cache of measured control frames in `"hud"` space. Keeping frames out of
+    /// `@State` stops HUD slide/shelf animations from invalidating `PlayerControlsView.body` on
+    /// every animation frame; only an actively open menu tracks live anchor updates via
+    /// `openMenuChipFrame`.
+    @State private var frameBox = HUDFrameBox()
+    /// Anchor frame of the currently open inline menu, updated only while that menu is open.
+    @State private var openMenuChipFrame: CGRect?
     /// Measured content height PER MENU KIND; the inline panel sizes to it. Keyed
     /// because one shared scalar carried the previous menu's height into the next
     /// menu's first frames (audio's tall list sized the short speed panel, which
@@ -163,20 +168,19 @@ struct PlayerControlsView: View {
     /// `prefersDefaultFocus` never applied here (it only matters when nothing has
     /// focus, and opening a panel relocates focus from the just-disabled chip).
     @FocusState private var menuRowFocus: PlayerMenuRow.ID?
-    /// The scrubber's frame in the "hud" space — the playhead-dot x for `playheadControl`
-    /// and `playheadTab`.
-    @State private var scrubberFrame: CGRect = .zero
-    @State private var listStepFrames: [ChipRowFocus: CGRect] = [:]
+    /// Discrete playhead-nearest focus targets, updated by `LivePlayerScrubber` only when the
+    /// nearest control ID actually changes — keeping `PlayerControlsView.body` off the per-tick
+    /// `vm.virtualFraction` path.
+    @State private var playheadChipTarget: ChipRowFocus?
+    @State private var playheadTabTarget: PlayerShelfTab?
     #endif
-    /// Tab frames in the "hud" space — `playheadTab`'s candidates.
-    @State private var tabFrames: [PlayerShelfTab: CGRect] = [:]
     /// What in the chip row holds focus (tvOS; inert on touch — bound via `tvFocused`).
     /// Written when a panel closes (focus returns to the chip that opened it — Back
     /// must peel one layer, not strand focus) and by the row's `defaultFocus` (focus
     /// moving up from the scrubber lands on the control nearest the playhead, not the
     /// geometric pick).
     @FocusState private var chipRowFocus: ChipRowFocus?
-    private enum ChipRowFocus: Hashable {
+    enum ChipRowFocus: Hashable {
         case previous, next
         case chip(PlayerTrackMenuKind)
     }
@@ -257,34 +261,39 @@ struct PlayerControlsView: View {
             // `PlayerTouchChrome.tap` (timestamp + zone): a count:2 recognizer — even composed
             // `simultaneously` — gated the second tap's delivery by ~0.5s on device while
             // it disambiguated, and `.exclusively` before it delayed the first.
-            GeometryReader { geo in
-                ZStack {
-                    Color.clear
-                        .contentShape(.rect)
-                        .gesture(
-                            SpatialTapGesture(coordinateSpace: .local)
-                                .onEnded { value in controls.tap(at: value.location, in: geo.size) }
-                        )
-                    // Hidden the moment playback drops out (track switch → loading
-                    // scrim) instead of lingering its 0.9s tail over the new scrim. The bar
-                    // that rides this dome is the HUD's own, at its own spot in the safe area;
-                    // this full-bleed layer is the dome only, gated on the same `shownBurst`
-                    // so the two always show and hide together.
-                    if let flash = controls.shownBurst {
-                        PlayerSeekFlash(
-                            direction: flash.direction, label: flash.label,
-                            accessibilityLabel: flash.accessibilityLabel,
-                            tapPoint: flash.tapPoint, trigger: flash.trigger,
-                            metrics: isPad
-                                ? PlayerMetrics(width: max(geo.size.width, geo.size.height))
-                                : .phone
-                        )
-                        // A reversal is a new burst: without the identity key the
-                        // reused view keeps the old direction's burst clock, so the
-                        // opposite dome would snap in mid-march instead of rising.
-                        .id(flash.direction)
-                    }
+            ZStack {
+                Color.clear
+                    .contentShape(.rect)
+                    .gesture(
+                        SpatialTapGesture(coordinateSpace: .local)
+                            .onEnded { value in
+                                let size = frameBox.tapSurfaceSize.width > 0 ? frameBox.tapSurfaceSize : hudPhysicalSize
+                                controls.tap(at: value.location, in: size)
+                            }
+                    )
+                // Hidden the moment playback drops out (track switch → loading
+                // scrim) instead of lingering its 0.9s tail over the new scrim. The bar
+                // that rides this dome is the HUD's own, at its own spot in the safe area;
+                // this full-bleed layer is the dome only, gated on the same `shownBurst`
+                // so the two always show and hide together.
+                if let flash = controls.shownBurst {
+                    let burstSize = frameBox.tapSurfaceSize.width > 0 ? frameBox.tapSurfaceSize : hudPhysicalSize
+                    PlayerSeekFlash(
+                        direction: flash.direction, label: flash.label,
+                        accessibilityLabel: flash.accessibilityLabel,
+                        tapPoint: flash.tapPoint, trigger: flash.trigger,
+                        metrics: isPad
+                            ? PlayerMetrics(width: max(burstSize.width, burstSize.height))
+                            : .phone
+                    )
+                    // A reversal is a new burst: without the identity key the
+                    // reused view keeps the old direction's burst clock, so the
+                    // opposite dome would snap in mid-march instead of rising.
+                    .id(flash.direction)
                 }
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                frameBox.tapSurfaceSize = $0
             }
             .ignoresSafeArea()
             #endif
@@ -372,22 +381,27 @@ struct PlayerControlsView: View {
             #if os(tvOS)
             // The menu presents INLINE: a corner-aligned panel over the chrome (the TV-app
             // replace), not a popover or sheet.
-            if let panel = openMenu, let chip = chipFrames[panel.kind] {
+            if let panel = openMenu, let chip = anchorFrame(for: panel.kind) {
                 inlineTrackPanel(panel.kind, chip: chip)
             }
             #endif
         }
         .coordinateSpace(name: "hud")
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { hudSize = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: {
+            if hudSize != $0 { hudSize = $0 }
+        }
+        .onChange(of: openMenu) { _, menu in
+            openMenuChipFrame = menu.flatMap { frameBox.chipFrames[$0.kind] }
+        }
         #if !os(tvOS)
         // Physical-bounds probe for `hudPhysicalMax` — full-bleed, so its size
         // ignores the status bar's comings and goings entirely.
         .background {
-            GeometryReader { phys in
-                Color.clear
-                    .onChange(of: phys.size, initial: true) { _, s in hudPhysicalSize = s }
-            }
-            .ignoresSafeArea()
+            Color.clear
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                    if hudPhysicalSize != $0 { hudPhysicalSize = $0 }
+                }
         }
         #endif
         .animation(menuAnimation, value: openMenu)
@@ -434,37 +448,29 @@ struct PlayerControlsView: View {
     #if !os(tvOS)
     /// Big (iPad-scale) vs. phone layout, chosen by device idiom — the production path
     /// `controls` falls into once the (DEBUG-only) `previewBigWidth` preview seam is out
-    /// of the picture. Factored out so the seam's `#if DEBUG` branch in `controls` doesn't
-    /// have to duplicate this pair of `GeometryReader`s.
+    /// of the picture. Reads `geo.safeAreaInsets` OUTSIDE `HUDInsetLatch` (whose `safeAreaPadding`
+    /// modifies inner safe-area insets, so an inner `onGeometryChange(\.safeAreaInsets)` would
+    /// feed back into itself).
     @ViewBuilder
     private var sizeAdaptiveControls: some View {
-        if isPad {
-            GeometryReader { geo in
-                // Metrics derive from the PHYSICAL max dimension (the probe in
-                // the background below): one control size across orientations
-                // AND across status-bar toggles — see `hudPhysicalMax`. The
-                // safe-bounded fallback only covers the first frame.
-                bigControls(PlayerMetrics(width: hudPhysicalMax > 0
-                                ? hudPhysicalMax
-                                : max(geo.size.width, geo.size.height)),
-                            topInset: hudInsets.top,
-                            dragging: pullDragging)
-                    .modifier(HUDInsetLatch(insets: geo.safeAreaInsets,
-                                            statusBarVisible: statusBarExpectedVisible,
-                                            canvas: hudPhysicalSize,
-                                            adoptsLandscapeTop: false,
-                                            latched: $hudInsets))
+        GeometryReader { geo in
+            Group {
+                if isPad {
+                    bigControls(PlayerMetrics(width: hudPhysicalMax > 0
+                                    ? hudPhysicalMax
+                                    : max(geo.size.width, geo.size.height)),
+                                topInset: hudInsets.top,
+                                dragging: pullDragging)
+                } else {
+                    phoneControls(topInset: hudInsets.top,
+                                  dragging: pullDragging)
+                }
             }
-        } else {
-            GeometryReader { geo in
-                phoneControls(topInset: hudInsets.top,
-                              dragging: pullDragging)
-                    .modifier(HUDInsetLatch(insets: geo.safeAreaInsets,
-                                            statusBarVisible: statusBarExpectedVisible,
-                                            canvas: hudPhysicalSize,
-                                            adoptsLandscapeTop: true,
-                                            latched: $hudInsets))
-            }
+            .modifier(HUDInsetLatch(insets: geo.safeAreaInsets,
+                                    statusBarVisible: statusBarExpectedVisible,
+                                    canvas: hudPhysicalSize,
+                                    adoptsLandscapeTop: !isPad,
+                                    latched: $hudInsets))
         }
     }
     #endif
@@ -520,7 +526,24 @@ struct PlayerControlsView: View {
                 identity: TrackMenuGrowth(progress: 1, chip: chip, menu: frame, reduceMotion: reduceMotion)
             ))
     }
-    #else
+    #endif
+
+    private func anchorFrame(for kind: PlayerTrackMenuKind) -> CGRect? {
+        if openMenu?.kind == kind, let live = openMenuChipFrame { return live }
+        return frameBox.chipFrames[kind]
+    }
+
+    private func recordChipFrame(_ kind: PlayerTrackMenuKind, _ rect: CGRect) {
+        frameBox.chipFrames[kind] = rect
+        if openMenu?.kind == kind, openMenuChipFrame != rect {
+            openMenuChipFrame = rect
+        }
+        #if os(tvOS)
+        syncPlayheadTargets(virtualFraction: vm.virtualFraction)
+        #endif
+    }
+
+    #if !os(tvOS)
     /// Puts a chip and its menu in one glass container, the menu laid over the chip, so the
     /// system morphs the chip's glass into the menu's and back. The container holds this chip
     /// alone: one around the whole HUD would draw every control's glass itself, and glass in
@@ -530,7 +553,7 @@ struct PlayerControlsView: View {
             chip
                 .glassEffectID(kind, in: menuGlass)
                 .overlay(alignment: .topLeading) {
-                    if openMenu?.kind == kind, let frame = chipFrames[kind] {
+                    if openMenu?.kind == kind, let frame = anchorFrame(for: kind) {
                         openMenuLayer(kind, chip: frame)
                     }
                 }
@@ -757,7 +780,8 @@ struct PlayerControlsView: View {
         // inside the update that moves the row.
         let seasonMenuTitle = shownShelf == .episodes ? controls.seasonMenuTitle : nil
         return VStack(alignment: .leading, spacing: m.tabShelfGap) {
-            PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus, frames: $tabFrames,
+            PlayerShelfTabs(tabs: tabs, open: shownShelf, metrics: m, focus: $rowFocus,
+                            onTabFrame: tabFrameRecorder,
                             choose: { controls.choose($0) }, menuOpen: menuOpen) {
                 // Mounted once a multi-season series reports its season title, and hidden via
                 // `isVacated` rather than removed so it never arrives mid-move or shrinks to `""`.
@@ -768,7 +792,7 @@ struct PlayerControlsView: View {
                                     accessibilityLabel: "\(PlayerTrackMenuKind.seasons.accessibilityTitle), \(title)") {
                         controls.open(.seasons)
                     }
-                    .modifier(FrameAnchor(key: PlayerTrackMenuKind.seasons, frames: $chipFrames))
+                    .modifier(FrameAnchor(key: PlayerTrackMenuKind.seasons) { recordChipFrame($0, $1) })
                     .tvFocused($rowFocus, equals: .seasons)
                     .disabled(!shows || menuOpen)
                     #if os(tvOS)
@@ -786,10 +810,13 @@ struct PlayerControlsView: View {
             // Up out of the open shelf lands on its own tab; down from the bar, on the tab
             // nearest the playhead.
             .focusSection()
-            .defaultFocus($rowFocus, (openShelf ?? playheadTab(tabs)).map { .tab($0) }, priority: .userInitiated)
+            .defaultFocus($rowFocus, (openShelf ?? playheadTabTarget ?? tabs.first).map { .tab($0) }, priority: .userInitiated)
+            .onChange(of: tabs) { _, _ in syncPlayheadTargets(virtualFraction: vm.virtualFraction) }
             #endif
             PlayerShelfSizer(metrics: m)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shelfHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    if shelfHeight != $0 { shelfHeight = $0 }
+                }
                 .overlay(alignment: .topLeading) {
                     if let tab = shownShelf {
                         PlayerShelf(tab: tab, vm: vm, session: session, metrics: m,
@@ -804,40 +831,59 @@ struct PlayerControlsView: View {
         .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
     }
 
-    /// The one bar, inset by `scrubberInsetX` and resting at `scrubberBottom`. It survives every
-    /// scrub's collapse, and shows alone for one that starts with the controls hidden: the
-    /// double-tap burst on touch, which fades it on the dome's own envelope, and the floor's
-    /// swipe and click steps on tvOS.
+    private var tabFrameRecorder: ((PlayerShelfTab, CGRect) -> Void)? {
+        #if os(tvOS)
+        return { tab, rect in
+            frameBox.tabFrames[tab] = rect
+            syncPlayheadTargets(virtualFraction: vm.virtualFraction)
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    /// The one bar, isolated into `LivePlayerScrubber` so high-frequency playback clock ticks
+    /// (`vm.currentPosition`, `vm.bufferedTo`, `vm.timeReadout`, `vm.virtualFraction`) never
+    /// invalidate `PlayerControlsView.body` or its chips/buttons/top bar.
     @ViewBuilder
     private func bar(_ m: PlayerMetrics) -> some View {
         #if os(tvOS)
-        scrubber(m)
-            .padding(.horizontal, m.scrubberInsetX)
-            .opacity(barVisible ? 1 : 0)
-            .modifier(ShelfInert(inert: shownShelf != nil))
+        LiveTVPlayerScrubber(
+            vm: vm,
+            controls: controls,
+            metrics: m,
+            barScrubbing: barScrubbing,
+            positionAnimation: positionAnimation,
+            scrubberFocused: $scrubberFocused,
+            onScrubberFrame: { rect in
+                frameBox.scrubberFrame = rect
+                syncPlayheadTargets(virtualFraction: vm.virtualFraction)
+            },
+            onFractionChanged: { fraction in
+                syncPlayheadTargets(virtualFraction: fraction)
+            }
+        )
+        .padding(.horizontal, m.scrubberInsetX)
+        .opacity(barVisible ? 1 : 0)
+        .modifier(ShelfInert(inert: shownShelf != nil))
         #else
-        let burst = controlsVisible ? nil : controls.shownBurst
-        // Ticks only while a burst fades the bar; paused, it re-renders only on a change.
-        TimelineView(.animation(paused: reduceMotion || burst == nil)) { context in
-            scrubber(m)
-                .padding(.horizontal, m.scrubberInsetX)
-                .opacity(barOpacity(burst: burst, at: context.date))
-        }
+        LiveTouchPlayerScrubber(
+            vm: vm,
+            controls: controls,
+            metrics: m,
+            barVisible: barVisible,
+            controlsVisible: controlsVisible,
+            dragScrubbing: dragScrubbing,
+            barScrubbing: barScrubbing,
+            pullDragging: pullDragging,
+            reduceMotion: reduceMotion,
+            displayScale: displayScale
+        )
         .allowsHitTesting(controlsVisible)
         .modifier(ShelfInert(inert: shownShelf != nil))
         .offset(y: revealOffset(m.hudSlide, visible: barVisible))
         #endif
     }
-
-    #if !os(tvOS)
-    private func barOpacity(burst: PlayerSeekBurst?, at date: Date) -> Double {
-        if controlsVisible { return 1 }
-        guard let burst else { return 0 }
-        return reduceMotion ? 1 : PlayerSeekFlash.envelope(
-            sinceBurstStart: date.timeIntervalSince(burst.burstStart),
-            sinceLastTap: date.timeIntervalSince(burst.lastTap))
-    }
-    #endif
 
     // MARK: - Shared HUD builders
 
@@ -952,7 +998,10 @@ struct PlayerControlsView: View {
                               accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
                 .tvFocused($chipRowFocus, equals: .previous)
                 #if os(tvOS)
-                .modifier(FrameAnchor(key: ChipRowFocus.previous, frames: $listStepFrames))
+                .modifier(FrameAnchor(key: ChipRowFocus.previous) {
+                    frameBox.listStepFrames[$0] = $1
+                    syncPlayheadTargets(virtualFraction: vm.virtualFraction)
+                })
                 #endif
         }
     }
@@ -965,7 +1014,10 @@ struct PlayerControlsView: View {
                               accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
                 .tvFocused($chipRowFocus, equals: .next)
                 #if os(tvOS)
-                .modifier(FrameAnchor(key: ChipRowFocus.next, frames: $listStepFrames))
+                .modifier(FrameAnchor(key: ChipRowFocus.next) {
+                    frameBox.listStepFrames[$0] = $1
+                    syncPlayheadTargets(virtualFraction: vm.virtualFraction)
+                })
                 #endif
         }
     }
@@ -1014,10 +1066,13 @@ struct PlayerControlsView: View {
         #if os(tvOS)
         // Focus moving UP from the full-width scrubber lands on the control nearest the
         // playhead dot — where the user is already looking — not the engine's geometric
-        // pick. The section makes the row one focus target; `userInitiated` priority makes
-        // the preference win user-driven entry too.
+        // pick. The target is refreshed discretely by `LiveTVPlayerScrubber` so playback ticks
+        // don't invalidate `PlayerControlsView.body`.
         .focusSection()
-        .defaultFocus($chipRowFocus, playheadControl, priority: .userInitiated)
+        .defaultFocus($chipRowFocus, playheadChipTarget, priority: .userInitiated)
+        .onChange(of: vm.previousButton?.isEnabled) { _, _ in syncPlayheadTargets(virtualFraction: vm.virtualFraction) }
+        .onChange(of: vm.nextButton?.isEnabled) { _, _ in syncPlayheadTargets(virtualFraction: vm.virtualFraction) }
+        .onChange(of: vm.chips.map(\.menu)) { _, _ in syncPlayheadTargets(virtualFraction: vm.virtualFraction) }
         // Focus moving along the row is HUD navigation — re-arm the auto-hide (these moves
         // never reach `send`, and directional clicks don't reliably hit the window press
         // sentinel that feeds the timer otherwise).
@@ -1042,27 +1097,31 @@ struct PlayerControlsView: View {
     }
 
     #if os(tvOS)
-    /// The playhead dot's x in the "hud" space, once the bar is measured.
-    private var playheadX: CGFloat? {
-        guard scrubberFrame.width > 0 else { return nil }
-        return scrubberFrame.minX + vm.virtualFraction * scrubberFrame.width
-    }
+    /// Recomputes the discrete playhead-nearest chip and tab targets from the cached frames and
+    /// writes `@State` ONLY when the winning target actually changes (~3–4× per movie).
+    private func syncPlayheadTargets(virtualFraction: Double) {
+        let scrubberRect = frameBox.scrubberFrame
+        let playheadX: CGFloat? = scrubberRect.width > 0
+            ? scrubberRect.minX + virtualFraction * scrubberRect.width
+            : nil
 
-    /// The chip-row control nearest the playhead dot — the `defaultFocus` target when focus
-    /// moves up from the scrubber. A previous or next that can't be pressed can't take focus,
-    /// so it is not a candidate.
-    private var playheadControl: ChipRowFocus? {
-        var row: [(key: ChipRowFocus, frame: CGRect)] = []
-        if vm.previousButton?.isEnabled == true, let frame = listStepFrames[.previous] { row.append((.previous, frame)) }
-        if vm.nextButton?.isEnabled == true, let frame = listStepFrames[.next] { row.append((.next, frame)) }
-        row += vm.chips.compactMap { chip in chipFrames[chip.menu].map { (key: .chip(chip.menu), frame: $0) } }
-        return playheadX.flatMap { Self.nearest(playheadX: $0, in: row) } ?? row.last?.key
-    }
+        var chipRow: [(key: ChipRowFocus, frame: CGRect)] = []
+        if vm.previousButton?.isEnabled == true, let frame = frameBox.listStepFrames[.previous] {
+            chipRow.append((.previous, frame))
+        }
+        if vm.nextButton?.isEnabled == true, let frame = frameBox.listStepFrames[.next] {
+            chipRow.append((.next, frame))
+        }
+        chipRow += vm.chips.compactMap { chip in
+            frameBox.chipFrames[chip.menu].map { (key: .chip(chip.menu), frame: $0) }
+        }
+        let nextChip = playheadX.flatMap { Self.nearest(playheadX: $0, in: chipRow) } ?? chipRow.last?.key
+        if playheadChipTarget != nextChip { playheadChipTarget = nextChip }
 
-    /// The tab nearest the playhead dot — where focus lands moving down from the scrubber.
-    private func playheadTab(_ tabs: [PlayerShelfTab]) -> PlayerShelfTab? {
-        let row = tabs.compactMap { tab in tabFrames[tab].map { (key: tab, frame: $0) } }
-        return playheadX.flatMap { Self.nearest(playheadX: $0, in: row) } ?? tabs.first
+        let tabs = controls.shelfTabs
+        let tabRow = tabs.compactMap { tab in frameBox.tabFrames[tab].map { (key: tab, frame: $0) } }
+        let nextTab = playheadX.flatMap { Self.nearest(playheadX: $0, in: tabRow) } ?? tabs.first
+        if playheadTabTarget != nextTab { playheadTabTarget = nextTab }
     }
     #endif
 
@@ -1077,7 +1136,7 @@ struct PlayerControlsView: View {
                             metrics: m, accessibilityLabel: chip.accessibilityLabel) {
                 controls.open(chip.menu)
             }
-            .modifier(FrameAnchor(key: chip.menu, frames: $chipFrames))
+            .modifier(FrameAnchor(key: chip.menu) { recordChipFrame($0, $1) })
             .tvFocused($chipRowFocus, equals: .chip(chip.menu))
             .disabled(menuOpen)
             #if os(tvOS)
@@ -1122,96 +1181,6 @@ struct PlayerControlsView: View {
             .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
     }
     #endif
-
-    // MARK: - Scrubber (shared visual, platform interaction)
-
-    @ViewBuilder
-    private func scrubber(_ m: PlayerMetrics) -> some View {
-        // Elapsed of total at the scrub head, AVPlayerViewController's idiom; both platforms
-        // announce the same value.
-        let positionValue = vm.scrubberAccessibilityValue
-
-        #if os(tvOS)
-        // tvOS: a focusable Button wraps the bar. Left/right reach `onMoveCommand` because the bar
-        // has no horizontal focusable neighbour; up/down ARE focus navigation to the chip row above
-        // and the shelf tabs below, and must never enter scrub. Both the step and Select go to the
-        // reducer, which owns the preview → debounced commit the same way it does on the floor. The
-        // head ring shows only while focused — the bar is its own focus indicator, so the style
-        // paints no chrome.
-        Button {
-            controls.send(.select)
-        } label: {
-            PlayerProgressBar(vm: vm, metrics: m,
-                              mode: barScrubbing ? .scrub : scrubberFocused ? .focused : .normal,
-                              playhead: .line,
-                              showsBubble: controls.showsHUDScrubBubble || controls.showsFloorScrubBubble,
-                              scrubDigitRoll: PlayerProgressBar.stepSpring)
-        }
-        .buttonStyle(TVQuietButtonStyle(pressedOpacity: 0.9))
-        // On the floor the raw remote adapter owns every press; the bar takes no focus there.
-        .disabled(!controls.state.chromeUp || controls.shelfOwnsScreen)
-        // A VoiceOver user landing on the focusable bar otherwise hears no position; announce it.
-        .accessibilityLabel("Playback position")
-        .accessibilityValue(Text(positionValue))
-        .focused($scrubberFocused)
-        // The playhead-dot x (`playheadX`, the rows' default focus) reads off
-        // this frame plus the displayed fraction.
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { scrubberFrame = $0 }
-        .animation(.chromeToggle, value: scrubberFocused)
-        .animation(.playerStateCrossfade, value: controls.showsHUDScrubBubble || controls.showsFloorScrubBubble)
-        .animation(positionAnimation, value: vm.virtualFraction)
-        .onMoveCommand { direction in
-            switch direction {
-            case .left: controls.step(.left)
-            case .right: controls.step(.right)
-            default: break
-            }
-        }
-        .onChange(of: scrubberFocused) { _, focused in controls.scrubberFocusChanged(focused) }
-        #else
-        // A finger on the bar enters drag-scrub: pause on the preview frame, collapse
-        // the chrome to the lone bar + bubble (tvOS swipe-scrub's look), then commit
-        // ONE seek at finger-up and resume iff playback was live — the same
-        // pause → [seek, play] ordering as the tvOS reducer (a per-move seek burst
-        // thrashes a transcode and wedges the player).
-        // The bubble shows only while the finger's down (`.scrub`); at rest it's the
-        // plain `.normal` dot. Same shared readout as the seek bar — only the driver
-        // (this DragGesture) and the `.normal`↔`.scrub` morph are this caller's.
-        // The drag's preview (`vm.beginPreview`) splits the head in two for its length: the
-        // pill stays on the frame the entry pause is holding and a ghost of it rides the finger,
-        // so the played fill never claims a position the video isn't at.
-        // The burst's steps glide the head and roll the bubble's digits; a finger pins it 1:1.
-        let bursting = barScrubbing && !dragScrubbing
-        PlayerProgressBar(
-            vm: vm, metrics: m,
-            mode: barScrubbing ? .scrub : .normal, playhead: .line, showsBubble: barScrubbing,
-            scrubDigitRoll: bursting ? PlayerProgressBar.stepSpring : nil,
-            onScrubChanged: { controls.scrubDragged(to: $0) },
-            onScrubEnded: { controls.scrubEnded(at: $0) },
-            // A burst's bar takes no touch, and the dome's ticks would re-declare the zone
-            // every frame.
-            reportsPullExclusion: controlsVisible
-        )
-        // The mode crossfade sits INSIDE the position animation: the grab changes the mode and
-        // the position in one transaction, and the innermost animation wins. The other way
-        // round, the position's nil cancelled the grab's morph, which then only showed on release.
-        .animation(.playerStateCrossfade, value: barScrubbing)
-        .animation(bursting ? PlayerProgressBar.stepSpring : nil, value: vm.virtualFraction)
-        .onAppear { vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * displayScale)) }
-        .onChange(of: displayScale) { _, scale in
-            vm.previewTargetPixelHeight = Int(ceil(m.scrubPreviewHeight * scale))
-        }
-        // VoiceOver/Switch Control can't drive the drag gesture; expose the bar as an
-        // adjustable element so seeking survives the loss of the old UIKit Slider.
-        .accessibilityElement()
-        .accessibilityLabel("Playback position")
-        .accessibilityValue(Text(positionValue))
-        .accessibilityAddTraits(.updatesFrequently)
-        .accessibilityAdjustableAction { direction in
-            controls.adjustScrubBar(direction == .increment ? .forward : .backward)
-        }
-        #endif
-    }
 
     // MARK: - Track menus
 
@@ -1370,16 +1339,17 @@ private struct HUDInsetLatch: ViewModifier {
         content
             .latchedSides(latched)
             .onChange(of: insets, initial: true) { _, value in
-                if statusBarVisible { latched = value }
+                if statusBarVisible, latched != value { latched = value }
             }
             .onChange(of: canvas) { old, new in
                 let toLandscape = new.width > new.height && old.width <= old.height
-                latched = EdgeInsets(
+                let next = EdgeInsets(
                     top: toLandscape && adoptsLandscapeTop ? insets.top : latched.top,
                     leading: insets.leading,
                     bottom: latched.bottom,
                     trailing: insets.trailing
                 )
+                if latched != next { latched = next }
             }
     }
 }
@@ -1395,15 +1365,174 @@ private extension View {
 }
 #endif
 
-/// Records a control's frame in the "hud" space under its key (for inline track panel
-/// anchoring and tvOS playhead-nearest focus targeting).
+/// Non-observable cache of measured HUD frames in `"hud"` space so geometry changes during slide
+/// and shelf animations never invalidate `PlayerControlsView.body`.
+@MainActor
+private final class HUDFrameBox {
+    var chipFrames: [PlayerTrackMenuKind: CGRect] = [:]
+    #if os(tvOS)
+    var scrubberFrame: CGRect = .zero
+    var listStepFrames: [PlayerControlsView.ChipRowFocus: CGRect] = [:]
+    var tabFrames: [PlayerShelfTab: CGRect] = [:]
+    #else
+    var tapSurfaceSize: CGSize = .zero
+    #endif
+}
+
+#if os(tvOS)
+/// Isolated tvOS scrubber subview so playback ticks (`vm.currentPosition`, `vm.bufferedTo`,
+/// `vm.virtualFraction`, `vm.seekSpan`, `vm.scrubPreview`) only update the progress bar and never
+/// invalidate `PlayerControlsView.body`.
+private struct LiveTVPlayerScrubber: View {
+    let vm: PlayerViewModel
+    let controls: PlayerRemoteControls
+    let metrics: PlayerMetrics
+    let barScrubbing: Bool
+    let positionAnimation: Animation?
+    let scrubberFocused: FocusState<Bool>.Binding
+    let onScrubberFrame: (CGRect) -> Void
+    let onFractionChanged: (Double) -> Void
+
+    var body: some View {
+        let fraction = vm.virtualFraction
+        let positionValue = vm.scrubberAccessibilityValue
+        let showsBubble = controls.showsHUDScrubBubble || controls.showsFloorScrubBubble
+        Button {
+            controls.send(.select)
+        } label: {
+            PlayerProgressBar(vm: vm, metrics: metrics,
+                              mode: barScrubbing ? .scrub : scrubberFocused.wrappedValue ? .focused : .normal,
+                              playhead: .line,
+                              showsBubble: showsBubble,
+                              scrubDigitRoll: PlayerProgressBar.stepSpring)
+        }
+        .buttonStyle(TVQuietButtonStyle(pressedOpacity: 0.9))
+        .disabled(!controls.state.chromeUp || controls.shelfOwnsScreen)
+        .accessibilityLabel("Playback position")
+        .accessibilityValue(Text(positionValue))
+        .focused(scrubberFocused)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { onScrubberFrame($0) }
+        .onChange(of: fraction, initial: true) { _, newValue in onFractionChanged(newValue) }
+        .animation(.chromeToggle, value: scrubberFocused.wrappedValue)
+        .animation(.playerStateCrossfade, value: showsBubble)
+        .animation(positionAnimation, value: fraction)
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: controls.step(.left)
+            case .right: controls.step(.right)
+            default: break
+            }
+        }
+        .onChange(of: scrubberFocused.wrappedValue) { _, focused in controls.scrubberFocusChanged(focused) }
+    }
+}
+#else
+/// Isolated touch scrubber subview so playback ticks never invalidate `PlayerControlsView.body`,
+/// and clean-screen playback (HUD hidden past its fade and double-tap window) unsubscribes from
+/// `vm`'s live clock completely until the HUD or a double-tap burst appears — while staying
+/// mounted when VoiceOver or Switch Control is active so the adjustable playback element remains
+/// reachable on a clean screen.
+private struct LiveTouchPlayerScrubber: View {
+    let vm: PlayerViewModel
+    let controls: PlayerTouchControls
+    let metrics: PlayerMetrics
+    let barVisible: Bool
+    let controlsVisible: Bool
+    let dragScrubbing: Bool
+    let barScrubbing: Bool
+    let pullDragging: Bool
+    let reduceMotion: Bool
+    let displayScale: CGFloat
+
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @State private var tracksLiveClock = true
+
+    private var keepMounted: Bool {
+        barVisible || tracksLiveClock || voiceOverEnabled || switchControlEnabled
+    }
+
+    var body: some View {
+        ZStack {
+            // Always reserve the exact bar height so mounting/unmounting `liveBar` never shifts
+            // the HUD layout, and clean-screen playback reads zero `@Observable` properties of `vm`.
+            Color.clear.frame(height: metrics.progressHeight)
+            if keepMounted {
+                liveBar
+                    .transition(.opacity)
+            }
+        }
+        .animation(.statusBarFade, value: keepMounted)
+        .onChange(of: barVisible) { _, visible in
+            if visible { tracksLiveClock = true }
+        }
+        .task(id: barVisible) {
+            guard !barVisible else { return }
+            // Wait past the 300ms `.statusBarFade` HUD hide fade and double-tap window so a
+            // second tap on a just-hidden HUD hits the still-mounted bar and glides smoothly.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled {
+                tracksLiveClock = false
+            }
+        }
+    }
+
+    private var liveBar: some View {
+        let burst = controlsVisible ? nil : controls.shownBurst
+        let bursting = barScrubbing && !dragScrubbing
+        let positionValue = vm.scrubberAccessibilityValue
+        return TimelineView(.animation(paused: reduceMotion || burst == nil)) { context in
+            PlayerProgressBar(
+                vm: vm, metrics: metrics,
+                mode: barScrubbing ? .scrub : .normal, playhead: .line, showsBubble: barScrubbing,
+                scrubDigitRoll: bursting ? PlayerProgressBar.stepSpring : nil,
+                onScrubChanged: { controls.scrubDragged(to: $0) },
+                onScrubEnded: { controls.scrubEnded(at: $0) },
+                reportsPullExclusion: controlsVisible,
+                suspendPullExclusion: pullDragging
+            )
+            .animation(.playerStateCrossfade, value: barScrubbing)
+            .animation(bursting ? PlayerProgressBar.stepSpring : nil, value: vm.virtualFraction)
+            .onAppear { vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * displayScale)) }
+            .onChange(of: displayScale) { _, scale in
+                vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * scale))
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(Text(positionValue))
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityAdjustableAction { direction in
+                controls.adjustScrubBar(direction == .increment ? .forward : .backward)
+            }
+            .padding(.horizontal, metrics.scrubberInsetX)
+            .opacity(barOpacity(burst: burst, at: context.date))
+        }
+    }
+
+    private func barOpacity(burst: PlayerSeekBurst?, at date: Date) -> Double {
+        if controlsVisible { return 1 }
+        guard let burst else { return 0 }
+        return reduceMotion ? 1 : PlayerSeekFlash.envelope(
+            sinceBurstStart: date.timeIntervalSince(burst.burstStart),
+            sinceLastTap: date.timeIntervalSince(burst.lastTap))
+    }
+}
+#endif
+
+/// Records a control's frame in the "hud" space via a callback (skipping the geometry observer
+/// completely when `onChange` is nil).
 struct FrameAnchor<Key: Hashable>: ViewModifier {
     let key: Key
-    @Binding var frames: [Key: CGRect]
+    let onChange: ((Key, CGRect) -> Void)?
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { frames[key] = $0 }
+        if let onChange {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { onChange(key, $0) }
+        } else {
+            content
+        }
     }
 }
 

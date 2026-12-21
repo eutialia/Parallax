@@ -1,3 +1,5 @@
+import Observation
+import os
 import ParallaxCore
 import ParallaxFeatures
 import ParallaxJellyfinTestSupport
@@ -40,8 +42,35 @@ struct PlayerChapterScenarios {
         #expect(player.titleContext?.series == "Severance")
         #expect(player.titleContext?.seasonSuffix == " · Season 1")
         #expect(player.chapterFractions.isEmpty)
+        #expect(player.currentChapterID == nil)
         try await world.streamPlays(at: .seconds(10), of: .seconds(3000))
 
         #expect(player.chapterFractions.isEmpty)
+    }
+
+    @Test("playback ticks within the same chapter do not notify observers of currentChapterID, while crossing a chapter boundary does")
+    func currentChapterIDStaysObservationSilentWithinSameChapter() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 170)
+            .chapters(of: "Heat", [("Opening", 0), ("Heist", 3600)])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Heat", on: den)
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(10), of: .seconds(10200))
+        let openingID = try #require(player.currentChapterID)
+
+        let notified = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = player.currentChapterID
+        } onChange: {
+            notified.withLock { $0 = true }
+        }
+        try await world.streamPlays(at: .seconds(25), of: .seconds(10200))
+        #expect(!notified.withLock { $0 })
+        #expect(player.currentChapterID == openingID)
+
+        try await world.streamPlays(at: .seconds(3610), of: .seconds(10200))
+        #expect(notified.withLock { $0 })
+        #expect(player.currentChapterID != openingID)
     }
 }
