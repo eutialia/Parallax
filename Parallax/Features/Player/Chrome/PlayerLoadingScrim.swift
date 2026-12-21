@@ -102,43 +102,54 @@ struct PlayerLoadingScrim: View {
 
 /// White label with a darker band swept across the glyphs (the design's shimmer:
 /// white → 45% white → white, 2.4s linear loop). Static white under Reduce Motion
-/// or `animated: false` (the scrim's hidden height-balancer — a hidden TimelineView
-/// still ticks, so the balancer must never mount one).
+/// or `animated: false` (the scrim's hidden height-balancer). Driven by a single
+/// repeating CoreAnimation visualEffect + `.blendMode(.sourceAtop)` so it never
+/// duplicates the `Text` tree or ticks a 120 Hz `TimelineView`.
 private struct ShimmerLabel: View {
     var text: String
     var size: CGFloat
     var animated: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweeping = false
 
     private static let sweepPeriod: TimeInterval = 2.4
 
     var body: some View {
+        let isSweeping = sweeping
         let base = Text(text)
             .font(.player(size, weight: .semibold))
             .foregroundStyle(.white)
         if reduceMotion || !animated {
             base
         } else {
-            base.overlay {
-                TimelineView(.animation) { context in
-                    let phase = (context.date.timeIntervalSinceReferenceDate / Self.sweepPeriod)
-                        .truncatingRemainder(dividingBy: 1)
-                    GeometryReader { geo in
-                        let w = geo.size.width
-                        // A soft dark band, masked to the glyphs, marching left→right:
-                        // the text dims to ~45% as the band passes.
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.55), .clear],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                        .frame(width: w * 0.6)
-                        .offset(x: -w * 0.8 + (w * 1.6) * phase)
+            base
+                .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.2),
+                            .init(color: .black.opacity(0.55), location: 0.5),
+                            .init(color: .clear, location: 0.8),
+                        ],
+                        startPoint: .leading, endPoint: .trailing
+                    )
+                    .visualEffect { content, proxy in
+                        let w = proxy.size.width
+                        return content.offset(x: isSweeping ? w * 0.8 : -w * 0.8)
+                    }
+                    .blendMode(.sourceAtop)
+                    .allowsHitTesting(false)
+                    .onAppear {
+                        sweeping = false
+                        withAnimation(.linear(duration: Self.sweepPeriod).repeatForever(autoreverses: false)) {
+                            sweeping = true
+                        }
+                    }
+                    .onDisappear {
+                        sweeping = false
                     }
                 }
-                .mask(base)
-                .allowsHitTesting(false)
-            }
+                .compositingGroup()
         }
     }
 }

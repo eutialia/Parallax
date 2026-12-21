@@ -5,16 +5,25 @@ import Observation
 /// view while the foreground rides the scroll content, so a `@State` inside either half would be
 /// invisible to the other. `HomeView` owns one of these and feeds both.
 ///
-/// `@Observable` also keeps the insulation the old `@State` had: the continuous `position` is read
-/// only by the artwork, so a crossfade tick re-renders the picture without touching the foreground
-/// column, the page dots, or `HomeView`'s body.
+/// `@Observable` also keeps the insulation the old `@State` had: the artwork slots (`evenPage`,
+/// `oddPage`, `oddSlotOpacity`) are read only by the artwork, so a drag or settle re-renders the
+/// picture without touching the foreground column, the page dots, or `HomeView`'s body.
 ///
 /// Every mutation is plain; the carousel view wraps each one in its own animation curve.
 @Observable
 @MainActor
 public final class HomeHeroCarouselState {
     /// Continuous artwork crossfade driver — integers are settled pages, fractions are mid-fade.
-    public private(set) var position: Double = 0
+    /// Projected into the parity-pinned artwork slots (`evenPage`, `oddPage`, `oddSlotOpacity`).
+    private var position: Double = 0
+    /// Page index held in the even-parity artwork slot (`evenPage.isMultiple(of: 2)`).
+    public private(set) var evenPage: Int = 0
+    /// Page index held in the odd-parity artwork slot (`!oddPage.isMultiple(of: 2)`).
+    public private(set) var oddPage: Int = 1
+    /// Opacity of the odd-parity slot (`0` = showing `evenPage`, `1` = showing `oddPage`).
+    /// Animated directly by CoreAnimation on settle so `CrossfadeArtwork` needs no `Animatable`
+    /// conformance and never re-evaluates its `body` per frame.
+    public private(set) var oddSlotOpacity: Double = 0
     /// The settled page the foreground + dots show. Deliberately separate from `position`: the
     /// artwork crossfades continuously while the text swaps only on settle.
     public private(set) var displayedPage = 0
@@ -28,6 +37,9 @@ public final class HomeHeroCarouselState {
     /// favorite toggle doesn't reset the carousel.
     public func reset() {
         position = 0
+        evenPage = 0
+        oddPage = 1
+        oddSlotOpacity = 0
         displayedPage = 0
         gestureStart = nil
         isDragging = false
@@ -43,6 +55,7 @@ public final class HomeHeroCarouselState {
         let start = gestureStart ?? position
         gestureStart = start
         position = clampedPage(start - translationX / width, around: start)
+        syncParitySlots()
     }
 
     /// The page a released drag settles on. Projects with velocity so a flick commits
@@ -57,6 +70,33 @@ public final class HomeHeroCarouselState {
     /// Moves the artwork onto `target`.
     public func settleArtwork(on target: Int) {
         position = Double(target)
+        syncParitySlots()
+    }
+
+    /// Keeps the two parity-pinned artwork slots (`evenPage` underneath, `oddPage` on top) in sync
+    /// with `position`. At an integer page only the landed slot updates and `oddSlotOpacity` moves
+    /// to `0` or `1`, leaving the departing slot untouched so its fade runs cleanly on the GPU
+    /// without a settle-frame swap.
+    private func syncParitySlots() {
+        let lower = Int(position.rounded(.down))
+        let frac = position - Double(lower)
+        if frac == 0 {
+            if lower.isMultiple(of: 2) {
+                evenPage = lower
+                oddSlotOpacity = 0
+            } else {
+                oddPage = lower
+                oddSlotOpacity = 1
+            }
+        } else if lower.isMultiple(of: 2) {
+            evenPage = lower
+            oddPage = lower + 1
+            oddSlotOpacity = frac
+        } else {
+            oddPage = lower
+            evenPage = lower + 1
+            oddSlotOpacity = 1 - frac
+        }
     }
 
     /// Shows the foreground for `target` — re-inserting it after a drag, or swapping its page on

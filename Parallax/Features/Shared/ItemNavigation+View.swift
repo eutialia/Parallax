@@ -174,7 +174,11 @@ struct ItemNavigator<Label: View>: View {
 
     private func detailLink(_ nav: ItemNavigation) -> some View {
         NavigationLink(value: nav) {
+            #if os(tvOS)
+            label()
+            #else
             label().environment(\.itemZoomNavigationValue, nav)
+            #endif
         }
         .pressableTileButton()
     }

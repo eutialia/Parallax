@@ -15,13 +15,18 @@ public final class AppRouter {
 
     public private(set) var destination: Destination = .bootstrapping
 
-    /// Identity of the active Jellyfin server. `RootTabView` keys its per-server view
-    /// remount on this so a server switch reloads Home/Library/Search. It lives
-    /// here (not in `RootTabView` `@State`) because `ServerStore` is an actor
-    /// with no SwiftUI observation: the app-side router is the single source of
-    /// truth, updated by every site that changes the active session. nil when no
+    /// Identity of the active Jellyfin server. It lives here (not in `RootTabView` `@State`)
+    /// because `ServerStore` is an actor with no SwiftUI observation: the app-side router is the
+    /// single source of truth, updated by every site that changes the active session. nil when no
     /// Jellyfin session is signed in — including a valid file-server-only configuration.
     public private(set) var activeServerID: ServerID?
+
+    /// Monotonic token `RootTabView` and `FocusRootView` key their per-server `.id` remount on.
+    /// Increments only when the active Jellyfin server changes while already on `.home` (server
+    /// switch, signing out to SMB-only, or adding a first Jellyfin server over SMB-only). The
+    /// initial `.bootstrapping → .home` hydration leaves it untouched so cold launch doesn't tear
+    /// down and recreate `TabView` and `HomeView` mid-boot.
+    public private(set) var tabRemountGeneration = 0
 
     /// Whether any non-Jellyfin source (file servers today; local/other later) is configured.
     /// Combined with `activeServerID` to choose login vs home: a config with no Jellyfin
@@ -105,10 +110,15 @@ public final class AppRouter {
     /// `bumpLibraryRevision()`, and two of them didn't — which is how a newly added second Jellyfin
     /// server stayed missing from the sidebar until relaunch.
     func updateForSources(_ snapshot: SourceSnapshot) {
+        let previousDestination = destination
+        let previousActiveServerID = activeServerID
         activeServerID = snapshot.activeSessionID
         hasAuxiliarySources = snapshot.hasAuxiliarySources
         sourceSetIdentity = snapshot.setIdentity
         destination = hasAnySource ? .home : .login
+        if previousDestination == .home, destination == .home, activeServerID != previousActiveServerID {
+            tabRemountGeneration += 1
+        }
         // Signed out of the last source → the panel has nothing to manage and would
         // otherwise float over the bare login root.
         if !hasAnySource { presentingSettings = false }

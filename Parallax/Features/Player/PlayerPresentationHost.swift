@@ -121,6 +121,9 @@ struct PlayerPresentationHost: View {
             .onChange(of: playback.request?.id) { _, _ in
                 sync(height: height, dismissTravel: dismissTravel)
             }
+            .onChange(of: presentation.isDragging) { _, dragging in
+                playback.setPullDragging(dragging)
+            }
         }
         // The player never keyboard-avoids: nothing in it takes text input, and the
         // keyboard safe-area region can outlive the keyboard in this overlay's

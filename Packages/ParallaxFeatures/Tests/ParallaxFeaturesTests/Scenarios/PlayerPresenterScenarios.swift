@@ -63,12 +63,19 @@ struct PlayerPresenterScenarios {
         #expect(player.showsLoadingScrim)
         #expect(!player.showsPicture)
         #expect(!world.app.playback.isPresentationSettled)
+        #expect(!world.app.playback.isPlayerCoveringScreen)
         world.playerSlidesIn()
         try await world.until { world.engine.calls.contains("play") }
         #expect(!player.showsPicture)
         #expect(world.app.playback.isPresentationSettled)
+        #expect(world.app.playback.isPlayerCoveringScreen)
+        world.app.playback.setPullDragging(true)
+        #expect(!world.app.playback.isPlayerCoveringScreen)
+        world.app.playback.setPullDragging(false)
+        #expect(world.app.playback.isPlayerCoveringScreen)
         try await world.closesPlayer()
         #expect(!world.app.playback.isPresentationSettled)
+        #expect(!world.app.playback.isPlayerCoveringScreen)
     }
 
     @Test("a play command while the player is still sliding in starts nothing until the slide lands")

@@ -110,10 +110,8 @@ struct MovieDetailView: View {
                     // `heroScreenSafeArea()`/`screenFloor()` pair applied to the outer Group, so it
                     // inherits the dropped top inset and still sits in front of the floor.
                     .heroBackdrop(scroll: heroScroll, artwork: heroImage)
+                    .heroTopScrollEdgeEffect(scroll: heroScroll)
                     #if !os(tvOS)
-                    // Hidden at rest, on once the page scrolls — see HomeView's scroll-edge
-                    // note (one rule for every hero screen).
-                    .scrollEdgeEffectHidden(!heroScroll.isScrolledIntoContent, for: .top)
                     .barTitle(
                         HeroText(item: .movie(md.movie), regularWidth: idiom.usesLandscapeHeroBand).title,
                         after: barTitle

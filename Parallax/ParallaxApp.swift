@@ -49,11 +49,7 @@ struct ParallaxApp: App {
     }
 
     private var appRoot: some View {
-        // Read the live style HERE — not only inside the window-overlay's escaping closure — so a style
-        // change registers a dependency, re-renders this content, and pushes the update into the overlay
-        // window in real time (otherwise the preview only refreshes on menu re-entry).
-        let previewStyle = app.subtitlePreferences.style
-        return RootView()
+        RootView()
             .environment(app)
             .environment(app.router)
             .environment(app.playback)
@@ -61,29 +57,17 @@ struct ParallaxApp: App {
             .environment(app.subtitlePreferences)
             .environment(subtitlePreview)
             // The subtitle-preview "lights" float above EVERYTHING and fade in while the Subtitles menu
-            // is open — only the cue + dim/spotlight float, not the menu itself. iOS uses a passthrough
-            // overlay WINDOW so it clears the iPad Settings form-sheet (an app-root `.overlay` lands
-            // behind it); tvOS (Settings is a tab, no sheet) uses a plain overlay to avoid multi-window
-            // focus risk.
+            // is open — only the cue + dim/spotlight float, not the menu itself. Isolated in
+            // `SubtitleStageLightsHost` so toggling the preview or editing subtitle styles never
+            // invalidates `ParallaxApp.body` or `RootView`.
             #if os(tvOS)
             .overlay {
-                // Scope the fade to the overlay's own container, not the whole RootView — a
-                // root-level `.animation(value:)` would also animate any unrelated change that
-                // happens to land in the same frame the lights toggle.
-                ZStack {
-                    if subtitlePreview.isActive {
-                        SubtitleStageLights(style: previewStyle)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(.smooth(duration: 0.45), value: subtitlePreview.isActive)
+                SubtitleStageLightsHost(preferences: app.subtitlePreferences, preview: subtitlePreview)
             }
             #else
-            .background(
-                WindowOverlay(isPresented: subtitlePreview.isActive) {
-                    SubtitleStageLights(style: previewStyle)
-                }
-            )
+            .background {
+                SubtitleStageLightsHost(preferences: app.subtitlePreferences, preview: subtitlePreview)
+            }
             #endif
             // tvOS: measure the true window height here, OUTSIDE the TabView, so a full-bleed hero
             // inside a `.sidebarAdaptable` tab (Home) fills the whole screen instead of its
@@ -128,5 +112,28 @@ struct ParallaxApp: App {
             // closing the player on a server switch, reachability, HDR eligibility. Its own `.task` because it
             // never returns; it shares the view's cancellation.
             .task { await app.run() }
+    }
+}
+
+/// Isolated host for the floating subtitle stage lights so observing `subtitlePreview.isActive`
+/// and `subtitlePreferences.style` never re-evaluates `ParallaxApp` or `RootView`.
+private struct SubtitleStageLightsHost: View {
+    let preferences: SubtitlePreferences
+    let preview: SubtitlePreviewState
+
+    var body: some View {
+        #if os(tvOS)
+        ZStack {
+            if preview.isActive {
+                LiveSubtitleStageLights(preferences: preferences)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.45), value: preview.isActive)
+        #else
+        WindowOverlay(isPresented: preview.isActive) {
+            LiveSubtitleStageLights(preferences: preferences)
+        }
+        #endif
     }
 }

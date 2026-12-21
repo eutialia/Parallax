@@ -64,14 +64,16 @@ public final class PlayerTouchControls {
         for await watch in Observations(watch) where watch != last {
             defer { last = watch }
             if watch.phase != last.phase {
-                chrome.phaseChanged(from: last.phase, to: watch.phase)
+                mutateChrome { $0.phaseChanged(from: last.phase, to: watch.phase) }
                 mount(watch.phase)
             }
             if watch.playing != last.playing {
-                apply(chrome.hideTimer(after: .desiredPlaying(watch.playing)))
+                apply(mutateChrome { $0.hideTimer(after: .desiredPlaying(watch.playing)) })
             }
             // A shelf whose tab has gone closes with it.
-            if let shelf = chrome.interaction.shelf, !watch.tabs.contains(shelf) { apply(chrome.closeShelf()) }
+            if let shelf = chrome.interaction.shelf, !watch.tabs.contains(shelf) {
+                apply(mutateChrome { $0.closeShelf() })
+            }
         }
         unmount()
     }
@@ -104,8 +106,10 @@ public final class PlayerTouchControls {
 
     /// A tap-up at `point` on a surface `size` big. The outer thirds are the double-tap seek zones.
     public func tap(at point: CGPoint, in size: CGSize) {
-        apply(chrome.tap(zone: PlayerTouchChrome.zone(at: point.x, width: size.width), at: point, now: now(),
-                         playbackReady: player.acceptsPlaybackCommands, durationKnown: durationSeconds > 0))
+        apply(mutateChrome {
+            $0.tap(zone: PlayerTouchChrome.zone(at: point.x, width: size.width), at: point, now: now(),
+                   playbackReady: player.acceptsPlaybackCommands, durationKnown: durationSeconds > 0)
+        })
     }
 
     /// A finger on the scrub bar moved to `fraction` of it. Before the stream has a length there is
@@ -113,7 +117,7 @@ public final class PlayerTouchControls {
     public func scrubDragged(to fraction: Double) {
         let duration = durationSeconds
         guard player.acceptsPlaybackCommands, duration > 0 else { return }
-        if !chrome.dragScrubbing { apply(chrome.scrubDragChanged()) }
+        if !chrome.dragScrubbing { apply(mutateChrome { $0.scrubDragChanged() }) }
         player.beginPreview(
             at: CMTime(seconds: fraction * duration, preferredTimescale: 600),
             continuous: true
@@ -123,26 +127,26 @@ public final class PlayerTouchControls {
     /// The finger lifted at `fraction` of the bar.
     public func scrubEnded(at fraction: Double) {
         let canCommit = player.acceptsPlaybackCommands && player.engine != nil && durationSeconds > 0
-        apply(chrome.scrubDragEnded(at: fraction, canCommit: canCommit))
+        apply(mutateChrome { $0.scrubDragEnded(at: fraction, canCommit: canCommit) })
     }
 
     /// VoiceOver's adjust on the scrub bar: one ±10 s step.
     public func adjustScrubBar(_ direction: PlayerSeekDirection) {
         guard player.acceptsPlaybackCommands, durationSeconds > 0 else { return }
-        apply(chrome.accessibilityStep(direction))
+        apply(mutateChrome { $0.accessibilityStep(direction) })
     }
 
     /// The pull-to-dismiss drag began or ended. While it is live the chrome holds still.
     public func pullDragChanged(_ dragging: Bool) {
         pullDragging = dragging
-        apply(chrome.hideTimer(after: .pullDragging(dragging)))
+        apply(mutateChrome { $0.hideTimer(after: .pullDragging(dragging)) })
     }
 
     // MARK: Buttons and menus
 
     /// Any touch on the chrome: bring it back and restart the auto-hide.
     public func reveal() {
-        apply(chrome.reveal())
+        apply(mutateChrome { $0.reveal() })
     }
 
     public func togglePlayPause() {
@@ -152,13 +156,13 @@ public final class PlayerTouchControls {
 
     public func playPrevious() {
         reveal()
-        apply(chrome.dropBurst())
+        apply(mutateChrome { $0.dropBurst() })
         Task { await player.playPrevious() }
     }
 
     public func playNext() {
         reveal()
-        apply(chrome.dropBurst())
+        apply(mutateChrome { $0.dropBurst() })
         Task { await player.playNext() }
     }
 
@@ -168,27 +172,27 @@ public final class PlayerTouchControls {
     }
 
     public func open(_ menu: PlayerTrackMenuKind) {
-        apply(chrome.openPanel(menu))
+        apply(mutateChrome { $0.openPanel(menu) })
     }
 
     /// A tap outside the open panel: close it, and keep the chrome up.
     public func closeMenu() {
-        apply(chrome.closePanel())
+        apply(mutateChrome { $0.closePanel() })
         reveal()
     }
 
     public func debugSheetChanged(open: Bool) {
-        apply(chrome.debugSheetChanged(open: open))
+        apply(mutateChrome { $0.debugSheetChanged(open: open) })
     }
 
     /// Picks `row` and closes its panel. An audio switch drops a queued burst, whose commit would
     /// land after it and drag playback back.
     public func pick(_ row: PlayerMenuRow) {
         player.armIndicator(for: row)
-        apply(chrome.closePanel())
+        apply(mutateChrome { $0.closePanel() })
         reveal()
         switch row.choice {
-        case .audio: apply(chrome.dropBurst())
+        case .audio: apply(mutateChrome { $0.dropBurst() })
         case .subtitle, .rate, .season: break
         }
         Task { await player.choose(row) }
@@ -197,33 +201,43 @@ public final class PlayerTouchControls {
     /// A tab under the bar: it opens its shelf, or closes it when it is the open one.
     public func choose(_ tab: PlayerShelfTab) {
         if chrome.interaction.shelf == tab {
-            apply(chrome.closeShelf())
+            apply(mutateChrome { $0.closeShelf() })
         } else {
-            chrome.openShelf(tab)
+            mutateChrome { $0.openShelf(tab) }
             player.shelfOpened(tab)
         }
     }
 
     /// A swipe down on the open shelf.
     public func closeShelf() {
-        apply(chrome.closeShelf())
+        apply(mutateChrome { $0.closeShelf() })
     }
 
     /// An episode or video card: it plays at once, and the shelf closes. A queued burst would
     /// seek the new item's stream. The card of what is playing does nothing.
     public func play(_ entry: PlayerViewModel.PlaylistEntry) {
         guard entry.id != player.playingEntryID else { return }
-        apply(chrome.closeShelf())
-        apply(chrome.dropBurst())
+        apply(mutateChrome { $0.closeShelf() })
+        apply(mutateChrome { $0.dropBurst() })
         Task { await player.play(entry) }
     }
 
     /// A chapter card: playback seeks to its start, and the shelf closes. A queued burst would
     /// land after it and drag playback back.
     public func seek(to card: PlayerChapterCard) {
-        apply(chrome.closeShelf())
-        apply(chrome.dropBurst())
+        apply(mutateChrome { $0.closeShelf() })
+        apply(mutateChrome { $0.dropBurst() })
         Task { await player.seekToChapter(card.chapter) }
+    }
+
+    /// Runs `step` on a local copy and assigns `chrome = next` so `@Observable`'s `set` runs its
+    /// `Equatable` `shouldNotifyObservers` check (in-place `mutating` calls go through `_modify`,
+    /// notifying observers unconditionally even on no-ops like `reveal()` while already visible).
+    private func mutateChrome<T>(_ step: (inout PlayerTouchChrome) -> T) -> T {
+        var next = chrome
+        let result = step(&next)
+        chrome = next
+        return result
     }
 
     // MARK: Effects
@@ -246,7 +260,7 @@ public final class PlayerTouchControls {
             stepSeek(by: seconds)
         case .rearmBurstDismissal:
             burstTimer?.cancel()
-            burstTimer = after(PlayerTouchChrome.burstDuration) { $0.chrome.burstExpired() }
+            burstTimer = after(PlayerTouchChrome.burstDuration) { $0.mutateChrome { $0.burstExpired() } }
         case .cancelBurstDismissal:
             burstTimer?.cancel()
         case .dropPendingSeek:
@@ -267,7 +281,7 @@ public final class PlayerTouchControls {
                 await player.commitSeek(to: target)
                 // Cancelled: the player went away mid-seek.
                 guard !Task.isCancelled else { return }
-                self?.chrome.scrubCommitLanded(generation: generation)
+                self?.mutateChrome { $0.scrubCommitLanded(generation: generation) }
             }
         }
     }
@@ -276,7 +290,7 @@ public final class PlayerTouchControls {
         hideTimer?.cancel()
         guard mounted, chrome.autoHideEligible(pullDragging: pullDragging, desiredPlaying: player.desiredPlaying)
         else { return }
-        hideTimer = after(PlayerTouchChrome.autoHideDelay) { $0.chrome.autoHideFired() }
+        hideTimer = after(PlayerTouchChrome.autoHideDelay) { $0.mutateChrome { $0.autoHideFired() } }
     }
 
     /// One step from where the bar shows: the model previews it and the coalescer commits once the

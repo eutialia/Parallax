@@ -79,6 +79,7 @@ struct PrimaryPlayButton: View {
                     .opacity(0)
                     .accessibilityHidden(true)
                 Label(title, systemImage: systemImage)
+                    .contentTransition(.opacity)
             }
         } else {
             Label(title, systemImage: systemImage)

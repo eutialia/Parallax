@@ -212,16 +212,15 @@ struct MediaThumbnail: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let progress = footer.progress {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(.white.opacity(0.28))
+                    Capsule()
+                        .fill(.white.opacity(0.28))
+                        .overlay(alignment: .leading) {
                             Rectangle()
                                 .fill(.white)
-                                .frame(width: geo.size.width * progress)
+                                .scaleEffect(x: progress, y: 1, anchor: .leading)
                         }
-                    }
-                    .frame(height: 5)
-                    .clipShape(.capsule)
+                        .frame(height: 5)
+                        .clipShape(.capsule)
                 }
             }
             .padding(.horizontal, HomeShelf.footerCaptionInsetX)

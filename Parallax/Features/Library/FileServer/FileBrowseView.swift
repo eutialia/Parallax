@@ -48,7 +48,6 @@ private struct FileBrowseLevelView: View {
     let path: FileBrowsePath
 
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.prefersReducedResourceUsage) private var prefersReducedResourceUsage
     @State private var model: FileBrowseViewModel
     /// Drives the pushed password-recovery form. One level at a time can be in a failure state, so
@@ -101,11 +100,7 @@ private struct FileBrowseLevelView: View {
         // settles.
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                FileBrowseSortButton(
-                    menu: model.sortMenu,
-                    onSelectField: { model.sortField = $0 },
-                    onSelectDirection: { model.sortDirection = $0 }
-                )
+                FileBrowseToolbarSortButton(model: model)
             }
         }
         #endif
@@ -183,39 +178,76 @@ private struct FileBrowseLevelView: View {
     }
 
     private var wall: some View {
-            VStack(spacing: 0) {
-                // The sort chip stays OUTSIDE `.staleWhileRevalidate` below — that modifier
-                // applies `.allowsHitTesting(false)` while refreshing, and a pushed tvOS level
-                // hides the tab sidebar, so trapping the chip too would leave the level with
-                // zero focusable elements for the length of the re-list (the tvOS empty-focus
-                // trap this scoping avoids; mirrors `LibraryGridView.gridScrollContent`, whose
-                // header controls sit outside its own `MediaGrid`-scoped modifier).
-                #if os(tvOS)
-                FileBrowseSortHeader(
-                    menu: model.sortMenu,
-                    onSelectField: { model.sortField = $0 },
-                    onSelectDirection: { model.sortDirection = $0 }
-                )
-                #endif
-                FileBrowseGrid(
-                    folders: model.folderGroup,
-                    videos: model.videoGroup,
-                    level: path,
-                    tileRevision: model.tileRevision,
-                    tile: { await model.tile(for: $0) },
-                    onMediaTileAppeared: { model.prefetchWindow(from: $0, lookahead: prefetchLookahead) },
-                    onPlay: { model.play($0) }
-                )
-                // Stale-while-revalidate dim → crossfade during a foreground re-list (shared
-                // with the library grid so the two never drift). Scoped to the grid, not the
-                // whole scroll subtree — see the comment on the sort chip above.
-                .staleWhileRevalidate(
-                    isRefreshing: model.isRefreshing,
-                    reduceMotion: reduceMotion
-                )
-            }
+        VStack(spacing: 0) {
+            // The sort chip stays OUTSIDE `.staleWhileRevalidate` below — that modifier
+            // applies `.allowsHitTesting(false)` while refreshing, and a pushed tvOS level
+            // hides the tab sidebar, so trapping the chip too would leave the level with
+            // zero focusable elements for the length of the re-list (the tvOS empty-focus
+            // trap this scoping avoids; mirrors `LibraryGridView.gridScrollContent`, whose
+            // header controls sit outside its own `MediaGrid`-scoped modifier).
+            #if os(tvOS)
+            FileBrowseHeaderSortControls(model: model)
+            #endif
+            FileBrowseWallGrid(model: model, path: path, prefetchLookahead: prefetchLookahead)
+                .modifier(FileBrowseRefreshDimModifier(model: model))
+        }
     }
 }
+
+/// Grid observer kept separate from `FileBrowseRefreshDimModifier` and the sort controls so
+/// `model.isRefreshing` and `model.sortMenu` updates never re-evaluate `FileBrowseGrid`.
+private struct FileBrowseWallGrid: View {
+    let model: FileBrowseViewModel
+    let path: FileBrowsePath
+    let prefetchLookahead: Int
+
+    var body: some View {
+        FileBrowseGrid(
+            folders: model.folderGroup,
+            videos: model.videoGroup,
+            level: path,
+            tileRevision: model.tileRevision,
+            tile: { await model.tile(for: $0) },
+            onMediaTileAppeared: { model.prefetchWindow(from: $0, lookahead: prefetchLookahead) },
+            onPlay: { model.play($0) }
+        )
+    }
+}
+
+private struct FileBrowseRefreshDimModifier: ViewModifier {
+    let model: FileBrowseViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.staleWhileRevalidate(isRefreshing: model.isRefreshing, reduceMotion: reduceMotion)
+    }
+}
+
+#if os(tvOS)
+private struct FileBrowseHeaderSortControls: View {
+    let model: FileBrowseViewModel
+
+    var body: some View {
+        FileBrowseSortHeader(
+            menu: model.sortMenu,
+            onSelectField: { model.sortField = $0 },
+            onSelectDirection: { model.sortDirection = $0 }
+        )
+    }
+}
+#else
+private struct FileBrowseToolbarSortButton: View {
+    let model: FileBrowseViewModel
+
+    var body: some View {
+        FileBrowseSortButton(
+            menu: model.sortMenu,
+            onSelectField: { model.sortField = $0 },
+            onSelectDirection: { model.sortDirection = $0 }
+        )
+    }
+}
+#endif
 
 /// The folders-then-media wall for one browse level. Standalone (plain inputs, no environment or network)
 /// so it renders in a `#Preview` and stays the single place the two cell kinds + layout live.

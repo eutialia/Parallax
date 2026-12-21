@@ -87,19 +87,19 @@ public final class PlayerRemoteControls {
     /// Runs for as long as the player is on screen.
     public func run() async {
         var last = watch()
-        if !last.failed { apply(hud.surfaceAppeared()) }
+        if !last.failed { apply(mutateHUD { $0.surfaceAppeared() }) }
         if last.landing { landingLingers = true }
         for await watch in Observations(watch) where watch != last {
             defer { last = watch }
-            if last.failed, !watch.failed { apply(hud.surfaceAppeared()) }
+            if last.failed, !watch.failed { apply(mutateHUD { $0.surfaceAppeared() }) }
             // A failed player's surface is down: nothing on it follows the player until it is back.
             guard !watch.failed else { continue }
-            if watch.accepts != last.accepts { apply(hud.acceptanceChanged(to: watch.accepts)) }
+            if watch.accepts != last.accepts { apply(mutateHUD { $0.acceptanceChanged(to: watch.accepts) }) }
             if watch.playing != last.playing, hud.state == .fullHUD {
                 if watch.playing { restartIdleTimer() } else { idleTimer?.cancel() }
             }
             if last.flightAlive, !watch.flightAlive {
-                hud.seekSettled()
+                mutateHUD { $0.seekSettled() }
                 if hud.state.chromeUp { restartIdleTimer() }
             }
             if watch.landing != last.landing { landingChanged(watch.landing) }
@@ -162,7 +162,7 @@ public final class PlayerRemoteControls {
 
     /// The full HUD's scrubber took or lost focus.
     public func scrubberFocusChanged(_ focused: Bool) {
-        hud.scrubberFocused = focused
+        if hud.scrubberFocused != focused { hud.scrubberFocused = focused }
         noteActivity()
     }
 
@@ -273,11 +273,21 @@ public final class PlayerRemoteControls {
 
     private var durationSeconds: Double { CMTimeGetSeconds(player.currentDuration) }
 
+    /// Runs `step` on a local copy and assigns `hud = next` so `@Observable`'s `set` runs its
+    /// `Equatable` `shouldNotifyObservers` check (in-place `inout` mutations go through `_modify`,
+    /// notifying observers unconditionally even on no-op pan deltas while already in `.swipeScrub`).
+    private func mutateHUD<T>(_ step: (inout PlayerTVHUD) -> T) -> T {
+        var next = hud
+        let result = step(&next)
+        hud = next
+        return result
+    }
+
     /// One step of the HUD. An open menu suspends the full HUD's auto-hide; closing the last one
     /// re-arms it, whichever step closed it.
     private func update(_ step: (inout PlayerTVHUD) -> [PlayerTVHUDEffect]) {
         let menuWasOpen = hud.interaction.menuOpen
-        apply(step(&hud))
+        apply(mutateHUD(step))
         switch (menuWasOpen, hud.interaction.menuOpen) {
         case (false, true): idleTimer?.cancel()
         case (true, false): restartIdleTimer()

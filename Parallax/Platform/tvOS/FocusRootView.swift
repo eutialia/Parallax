@@ -28,7 +28,7 @@ struct FocusRootView: View {
             }
         }
         .environment(\.appIdiom, .tv)
-        .id(router.activeServerID)
+        .id(router.tabRemountGeneration)
         .onChange(of: router.presentingSettings) {
             if router.takeSettingsRequest() { selectedTab = .settings }
         }
@@ -102,6 +102,7 @@ struct FocusRootView: View {
                 NavigationStack {
                     HomeView()
                 }
+                .environment(\.isHomeTabActive, selectedTab == .home)
             }
             // Search is Jellyfin-backed (SMB has no search index) — omitted in an SMB-only config
             // rather than shown as a permanently-empty tab. `role: .search` = the system search

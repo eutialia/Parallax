@@ -10,6 +10,16 @@ import SwiftUI
 /// what the lights show is what plays (size, backing, and the cue's distance from the video's
 /// bottom edge — the stage bottom stands in for it). Non-interactive — the dimmed menu stays fully
 /// tappable underneath; the cue re-renders live as the user adjusts the style.
+/// Observes `SubtitlePreferences.style` inside the overlay window / overlay container so editing
+/// subtitle appearance never invalidates `ParallaxApp`, `RootView`, or `WindowOverlay`.
+struct LiveSubtitleStageLights: View {
+    let preferences: SubtitlePreferences
+
+    var body: some View {
+        SubtitleStageLights(style: preferences.style)
+    }
+}
+
 struct SubtitleStageLights: View {
     let style: SubtitleStyle
 
@@ -21,22 +31,32 @@ struct SubtitleStageLights: View {
         GeometryReader { geo in
             let size = geo.size
             let cue = cueLayout(in: size)
-            let spot = UnitPoint(x: 0.5, y: max(0.12, min(0.94, cue.center.y / size.height)))
+            let spotY = max(0.12, min(0.94, cue.center.y / size.height)) * size.height
+            let spotOffsetY = spotY - size.height / 2
             let pool = min(size.width, size.height) * 0.55
 
             ZStack {
-                // The dim is a spotlight: LEAST dimmed at the cue (the menu shows through brightest
-                // there), deepening outward — so the surround recedes and the cue reads as the subject.
+                // Static center-anchored RadialGradients sized to 2× height and translated by
+                // `.offset(y:)` — mathematically identical to animating `center: UnitPoint(0.5, y)`
+                // across `0.12...0.94`, but animates as a pure GPU layer transform instead of
+                // re-resolving `ShapeStyleResolver<RadialGradient>` on every frame (which caused
+                // 241 LONG updates / 153 ms / 45 hitches on Apple TV 4K).
                 RadialGradient(
                     colors: [.black.opacity(0.10), .black.opacity(0.40), .black.opacity(0.58)],
-                    center: spot, startRadius: 0, endRadius: pool * 1.5
+                    center: .center, startRadius: 0, endRadius: pool * 1.5
                 )
+                .frame(width: size.width, height: size.height * 2)
+                .offset(y: spotOffsetY)
+
                 // A soft beam of light on the cue.
                 RadialGradient(
                     colors: [.white.opacity(0.10), .clear],
-                    center: spot, startRadius: 0, endRadius: pool
+                    center: .center, startRadius: 0, endRadius: pool
                 )
+                .frame(width: size.width, height: size.height * 2)
+                .offset(y: spotOffsetY)
                 .blendMode(.plusLighter)
+
                 // Floor pool just under the cue, to seat it.
                 Ellipse()
                     .fill(.white.opacity(0.10))
@@ -52,6 +72,8 @@ struct SubtitleStageLights: View {
                         .position(cue.center)
                 }
             }
+            .frame(width: size.width, height: size.height)
+            .clipped()
             // Motion note: the cue and spotlight glide because the preview
             // wraps its async frame/lift assignments in withAnimation — an
             // .animation(value:) here would be inert, nothing in this subtree

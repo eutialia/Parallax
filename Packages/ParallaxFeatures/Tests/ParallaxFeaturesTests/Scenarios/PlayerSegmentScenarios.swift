@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import os
 import ParallaxCore
 import ParallaxFeatures
 import ParallaxJellyfin
@@ -207,5 +209,37 @@ struct PlayerSegmentScenarios {
         #expect(den.playbackRequests.map(\.item) == ["Severance S1E2", "Severance S1E1"])
         #expect(player.engine === world.engines.live)
         #expect(player.engine !== world.engines.first)
+    }
+
+    @Test("playback ticks that stay outside or inside the same segment do not notify observers of segmentPrompt")
+    func segmentPromptStaysObservationSilentBetweenBoundaries() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 170)
+            .intro(of: "Heat", from: 60, to: 120)
+        let (world, player) = try await openHeat(den)
+        try await world.streamPlays(at: .seconds(10), of: Self.heatLength)
+        #expect(player.segmentPrompt == nil)
+
+        let outsideNotified = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = player.segmentPrompt
+        } onChange: {
+            outsideNotified.withLock { $0 = true }
+        }
+        try await world.streamPlays(at: .seconds(25), of: Self.heatLength)
+        #expect(!outsideNotified.withLock { $0 })
+
+        try await world.streamPlays(at: .seconds(70), of: Self.heatLength)
+        #expect(outsideNotified.withLock { $0 })
+        #expect(player.segmentPrompt != nil)
+
+        let insideNotified = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = player.segmentPrompt
+        } onChange: {
+            insideNotified.withLock { $0 = true }
+        }
+        try await world.streamPlays(at: .seconds(85), of: Self.heatLength)
+        #expect(!insideNotified.withLock { $0 })
     }
 }

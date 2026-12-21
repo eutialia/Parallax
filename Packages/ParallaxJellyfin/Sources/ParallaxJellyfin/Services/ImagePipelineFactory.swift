@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Nuke
 import ParallaxCore
 
@@ -12,8 +13,12 @@ public actor ImagePipelineFactory {
     // deviceID the auth layer uses, so image traffic and API traffic present
     // one consistent device identity instead of a per-launch random UUID.
     private var cachedIdentity: DeviceIdentity?
-    // Store (token, pipeline) so we can detect token rotation.
-    private var pipelinesByServer: [ServerID: (token: String, pipeline: ImagePipeline)] = [:]
+    // Store (token, pipeline) behind a lock so `cachedPipeline(for:)` can hand already-built
+    // pipelines to `LazyImageRenderer` synchronously on Frame 0 without an actor hop or a
+    // second `body` pass, while writes stay serialized on this actor.
+    private let pipelinesByServer = OSAllocatedUnfairLock<[ServerID: (token: String, pipeline: ImagePipeline)]>(
+        initialState: [:]
+    )
 
     public init(
         identityProvider: DeviceIdentityProvider,
@@ -25,20 +30,31 @@ public actor ImagePipelineFactory {
         self.cacheDirectory = cacheDirectory
     }
 
-    public func pipeline(for session: Session) async -> ImagePipeline {
-        if let entry = pipelinesByServer[session.id], entry.token == session.accessToken {
+    /// Synchronous fast-path lookup for a pipeline already built for `session`'s current token.
+    /// Returns `nil` before the first `pipeline(for:)` call or after token rotation, letting
+    /// callers fall back to the async `pipeline(for:)` path once while avoiding per-tile actor
+    /// hops and placeholder frames on every subsequent render.
+    nonisolated public func cachedPipeline(for session: Session) -> ImagePipeline? {
+        pipelinesByServer.withLock { map in
+            guard let entry = map[session.id], entry.token == session.accessToken else { return nil }
             return entry.pipeline
+        }
+    }
+
+    public func pipeline(for session: Session) async -> ImagePipeline {
+        if let cached = cachedPipeline(for: session) {
+            return cached
         }
         // Either no cached pipeline OR token has rotated (sign-out + sign-in
         // to same server). Drop our reference to any stale pipeline so it (and
         // its old-token URLSession) can be torn down once the view layer
         // switches over and cancels the in-flight tasks bound to it.
-        pipelinesByServer[session.id] = nil
+        pipelinesByServer.withLock { $0[session.id] = nil }
         let identity = await resolveIdentity()
         let pipeline = Self.makePipeline(
             session: session, identity: identity, base: sessionConfiguration, cacheDirectory: cacheDirectory
         )
-        pipelinesByServer[session.id] = (session.accessToken, pipeline)
+        pipelinesByServer.withLock { $0[session.id] = (session.accessToken, pipeline) }
         return pipeline
     }
 

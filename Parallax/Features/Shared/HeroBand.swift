@@ -429,10 +429,16 @@ private extension View {
     func heroFloorBleed(hash: String?, idiom: AppIdiom) -> some View {
         let bleed = HeroMetrics.floorBleedHeight(idiom: idiom)
         return overlay(alignment: .bottom) {
-            HeroFloorBleed(hash: hash)
+            // Static layout carrier owns the height, safe-area extension, and offset so
+            // `HeroFloorBleed`'s 20 fps `TimelineView` stays inside the leaf overlay instead of
+            // invalidating `_SafeAreaRegionsIgnoringLayout` on every tick.
+            Color.clear
                 .frame(height: bleed)
                 // Out under a side bar too, where the backdrop's extension already reaches.
                 .ignoresSafeArea(.container, edges: .horizontal)
+                .overlay {
+                    HeroFloorBleed(hash: hash)
+                }
                 .offset(y: bleed)
         }
     }
@@ -510,7 +516,29 @@ extension View {
             state.update(adjustment: newValue)
         }
     }
+
+    /// Isolates the `isScrolledIntoContent` observation from the screen's own `body` so scrolling
+    /// past the hero doesn't invalidate `HomeView`, `SeriesDetailView`, or `MovieDetailView`.
+    @ViewBuilder
+    func heroTopScrollEdgeEffect(active: Bool = true, scroll: HeroScrollState) -> some View {
+        #if os(tvOS)
+        self
+        #else
+        modifier(HeroScrollEdgeEffectModifier(active: active, scroll: scroll))
+        #endif
+    }
 }
+
+#if !os(tvOS)
+private struct HeroScrollEdgeEffectModifier: ViewModifier {
+    let active: Bool
+    let scroll: HeroScrollState
+
+    func body(content: Content) -> some View {
+        content.scrollEdgeEffectHidden(active && !scroll.isScrolledIntoContent, for: .top)
+    }
+}
+#endif
 
 /// Shared hero geometry so the Home `HomeHeroCarousel` and the detail headers can't
 /// drift apart. A plain namespace (not a static on the generic `HeroBand`, which would

@@ -51,21 +51,40 @@ struct HeroPageIndicator: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UIPageControlTimerProgressDelegate {
+        private struct AppliedState: Equatable {
+            let pages: Int
+            let page: Int
+            let interval: TimeInterval
+            let paused: Bool
+            let reduceMotion: Bool
+        }
+
         weak var pageControl: UIPageControl?
         var onAdvance: () -> Void
         private var timer: UIPageControlTimerProgress?
+        private var lastApplied: AppliedState?
 
         init(onAdvance: @escaping () -> Void) { self.onAdvance = onAdvance }
 
         func apply(pages: Int, page: Int, interval: TimeInterval, paused: Bool, reduceMotion: Bool) {
             guard let pc = pageControl else { return }
-            pc.numberOfPages = pages
-            pc.currentPage = page
+            let next = AppliedState(
+                pages: pages,
+                page: page,
+                interval: interval,
+                paused: paused,
+                reduceMotion: reduceMotion
+            )
+            guard next != lastApplied else { return }
+            lastApplied = next
+
+            if pc.numberOfPages != pages { pc.numberOfPages = pages }
+            if pc.currentPage != page { pc.currentPage = page }
 
             guard pages > 1, !reduceMotion else {
                 // No auto-advance: drop the pill, keep the (static) dots.
                 timer?.pauseTimer()
-                pc.progress = nil
+                if pc.progress != nil { pc.progress = nil }
                 timer = nil
                 return
             }
@@ -75,17 +94,15 @@ struct HeroPageIndicator: UIViewRepresentable {
                 // recreates it below with a fresh dwell for the settled page.
                 timer?.pauseTimer()
                 timer = nil
-            } else {
+            } else if timer == nil {
                 // Recreate whenever the timer was torn down (first run or after a pause); a
                 // continuously running timer self-resets its fill as it auto-advances.
-                if timer == nil {
-                    let progress = UIPageControlTimerProgress(preferredDuration: interval)
-                    progress.delegate = self
-                    progress.resetsToInitialPageAfterEnd = true
-                    pc.progress = progress
-                    timer = progress
-                }
-                timer?.resumeTimer()
+                let progress = UIPageControlTimerProgress(preferredDuration: interval)
+                progress.delegate = self
+                progress.resetsToInitialPageAfterEnd = true
+                pc.progress = progress
+                timer = progress
+                progress.resumeTimer()
             }
         }
 

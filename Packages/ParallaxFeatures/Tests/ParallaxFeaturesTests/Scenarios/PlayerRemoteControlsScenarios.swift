@@ -1,5 +1,7 @@
 import CoreMedia
 import Foundation
+import Observation
+import os
 import ParallaxCore
 import ParallaxFeatures
 import ParallaxJellyfinTestSupport
@@ -736,6 +738,33 @@ struct PlayerRemoteControlsScenarios {
         controls.back()
         #expect(!controls.barOwnsScreen)
         #expect(!controls.dimsVideo)
+        #expect(controls.state == .fullHUD)
+        await world.closePlayer()
+    }
+
+    @Test("redundant remote HUD focus and swipe-delta calls do not trigger spurious observation notifications")
+    func redundantRemoteHUDCallsStayObservationSilent() async throws {
+        let (world, _, controls) = try await openPlaying()
+        controls.scrubberFocusChanged(true)
+        controls.pan(.swipeHorizontal(deltaProgress: 0.05))
+        #expect(controls.barOwnsScreen)
+
+        let hudNotified = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = controls.state
+            _ = controls.barOwnsScreen
+            _ = controls.dimsVideo
+        } onChange: {
+            hudNotified.withLock { $0 = true }
+        }
+        // Repeated focus=true and additional swipe deltas keep PlayerTVHUD unchanged.
+        controls.scrubberFocusChanged(true)
+        controls.pan(.swipeHorizontal(deltaProgress: 0.05))
+        #expect(!hudNotified.withLock { $0 })
+
+        // Cancelling the scrub returns to .fullHUD and must notify observers.
+        controls.back()
+        #expect(hudNotified.withLock { $0 })
         #expect(controls.state == .fullHUD)
         await world.closePlayer()
     }

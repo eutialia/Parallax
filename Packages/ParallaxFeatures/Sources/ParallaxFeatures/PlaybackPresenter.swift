@@ -78,6 +78,20 @@ public final class PlaybackPresenter {
     /// the surface can be pulled.
     public var isPresentationSettled: Bool { settledRequest != nil }
 
+    /// True while an interactive iOS pull-to-dismiss drag is uncovering the browse UI underneath.
+    private var isPullDragging = false
+
+    /// True ONLY while the opaque player completely covers the browse UI underneath (settled on
+    /// screen, not being pulled down, and not sliding out). Ambient animations beneath the player
+    /// (such as the hero floor bleed) pause on this so they neither burn GPU behind an opaque
+    /// surface nor freeze while uncovered during present/pull/dismiss.
+    public var isPlayerCoveringScreen: Bool { isPresentationSettled && !isPullDragging }
+
+    /// Reports whether the iOS overlay host is interactively dragged (revealing the UI beneath).
+    public func setPullDragging(_ dragging: Bool) {
+        isPullDragging = dragging
+    }
+
     /// The host's present motion for `requestID` has landed. Counted once, and only for the
     /// request presented: a present that a dismissal retargeted still reports its landing, by
     /// then to no player or to the next one's.

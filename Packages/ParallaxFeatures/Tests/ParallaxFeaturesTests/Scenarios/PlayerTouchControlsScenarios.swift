@@ -1,5 +1,7 @@
 import CoreMedia
 import Foundation
+import Observation
+import os
 import ParallaxCore
 import ParallaxFeatures
 import ParallaxJellyfinTestSupport
@@ -563,5 +565,69 @@ struct PlayerTouchControlsScenarios {
         #expect(!controls.visible)
         #expect(controls.shownBurst == nil)
         den.releaseResponses()
+    }
+
+    @Test("picking an episode from the shelf under a double-tap's burst drops the burst's seek and plays that episode from its start")
+    func aShelfPickDropsTheBurst() async throws {
+        let (world, player, controls) = try await openSeverance("Severance S1E2", of: 3, at: .seconds(600))
+        controls.choose(.episodes)
+        try await world.until {
+            if case .loaded(let episodes) = player.seasonShelf?.episodes { episodes.count == 3 } else { false }
+        }
+        guard case .loaded(let episodes) = player.seasonShelf?.episodes, let target = episodes.last else {
+            Issue.record("expected loaded episodes on the shelf")
+            return
+        }
+        controls.closeShelf()
+        tap(controls, Self.rightThird, in: world)
+        tap(controls, Self.rightThird, after: .milliseconds(100), in: world)
+        try #require(player.pendingSeekTarget != nil)
+
+        controls.play(.episode(target))
+
+        #expect(player.pendingSeekTarget == nil)
+        try await world.until { player.title == "3. Severance S1E3" && world.engines.count == 2 && world.engine.calls.contains("play") }
+        world.clock.advance(by: SeekCommitCoalescer.interval)
+        try await world.streamPlays(at: .zero, of: Self.episodeLength)
+        #expect(!world.engines.engines.contains { $0.calls.contains { $0.hasPrefix("seek(") } })
+    }
+
+    @Test("no-op touch chrome calls do not trigger spurious observation notifications")
+    func noOpChromeCallsStayObservationSilent() async throws {
+        let (world, _, controls) = try await openHeat()
+
+        let chromeNotified = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = controls.visible
+            _ = controls.interaction
+        } onChange: {
+            chromeNotified.withLock { $0 = true }
+        }
+        // Already visible, no burst, pull already false — chrome struct is unchanged.
+        controls.reveal()
+        controls.pullDragChanged(false)
+        #expect(!chromeNotified.withLock { $0 })
+
+        // A real change (opening a menu) must still notify observers.
+        controls.open(.audio)
+        #expect(chromeNotified.withLock { $0 })
+        controls.closeMenu()
+        try await world.clock.waitForSleep(dueIn: Self.hideDelay)
+
+        // Manual hide leaves the existing auto-hide timer armed; when it later fires on an
+        // already-hidden chrome, it must stay observation-silent.
+        tap(controls, Self.middle, in: world)
+        #expect(!controls.visible)
+        let hideNotified = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = controls.visible
+            _ = controls.interaction
+        } onChange: {
+            hideNotified.withLock { $0 = true }
+        }
+        world.clock.advance(by: Self.hideDelay)
+        await letTimersRun()
+        #expect(!hideNotified.withLock { $0 })
+        await world.closePlayer()
     }
 }
