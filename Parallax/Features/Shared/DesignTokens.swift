@@ -340,10 +340,16 @@ extension Animation {
     /// The tile springing back when the finger lifts.
     static let tilePressRelease = Animation.spring(response: 0.3, dampingFraction: 0.75)
 
-    /// Player HUD chrome opacity toggle (full controls layer, `.fullHUD` vs floor/scrub) — fast
+    /// tvOS player HUD chrome opacity toggle (full controls layer, `.fullHUD` vs floor/scrub) — fast
     /// and retargetable, so a rapid re-tap or Menu-press mid-reveal reverses instantly instead
     /// of replaying the whole curve from zero.
     static let chromeToggle = Animation.easeOut(duration: 0.15)
+
+    /// The system's fade when the status bar hides or shows, measured off the simulator: SwiftUI
+    /// hands the status bar no transaction, so its timing is the system's and the app can only
+    /// match it. The touch player's chrome shows and hides on it, so the top bar and the status
+    /// bar above it move as one.
+    static let statusBarFade = Animation.easeInOut(duration: 0.3)
 
     /// Player HUD/transport sub-element crossfade — the shared pace for the controls' own
     /// scrim/transport swaps (drag-scrub scrim, stall ring, centre transport) and the floor's

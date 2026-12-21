@@ -230,7 +230,7 @@ struct PlayerControlsView: View {
 
     /// Directional reveal offset for a chrome section (see `PlayerMetrics.hudSlide`):
     /// the section parks at `distance` while hidden and rides the same retargetable
-    /// 0.15s curve as the fade, so a mid-animation tap reverses position and opacity
+    /// curve as the fade, so a mid-animation tap reverses position and opacity
     /// together. Zero under Reduce Motion (crossfade only) and on tvOS, where the reducer
     /// owns visibility and the view mounts with it.
     private func revealOffset(_ distance: CGFloat, visible: Bool) -> CGFloat {
@@ -295,7 +295,11 @@ struct PlayerControlsView: View {
             // replayed the whole curve on every quick second tap.
             chromeLayer
         }
+        #if os(tvOS)
         .animation(.chromeToggle, value: controlsVisible)
+        #else
+        .animation(.statusBarFade, value: controlsVisible)
+        #endif
         .animation(.playerStateCrossfade, value: dragScrubbing)
         .animation(.playerStateCrossfade, value: restVisible)
         // The centre transport swaps with the stall scrim's ring — fade, don't pop.
