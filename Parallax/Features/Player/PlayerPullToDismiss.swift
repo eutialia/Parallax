@@ -96,11 +96,7 @@ struct PlayerPullToDismiss: ViewModifier {
             // distributes to the full-bleed video and safe-area HUD as independent
             // geometries (and won't unify the AVPlayerLayer), so the card shrinks unevenly —
             // a uniform offset is the one transform that moves the whole player rigidly.
-            // The video, veil and HUD mount when the session resolves, which can be after the
-            // present slide has begun. Without the group each leaf animates its own position,
-            // and a late leaf has no animation to join: it appears at rest while the floor is
-            // still travelling.
-            .geometryGroup()
+            // `PlayerView` groups the surface's geometry so leaves that mount mid-slide ride it.
             .offset(presentation.offset)
             // Crossing the commit point in either direction ticks — pull past
             // it to feel "release will close", ease back to feel the cancel.

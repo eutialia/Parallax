@@ -46,6 +46,17 @@ struct PlayerView: View {
                 .ignoresSafeArea()
 
             playbackSurface
+                #if !os(tvOS)
+                // The video, veil and HUD mount when the session resolves, which can be after
+                // the present slide has begun. Without the group each leaf animates its own
+                // position, and a late leaf has no animation to join: it appears at rest while
+                // the floor is still travelling. The floor stays outside the group: a group
+                // resolves its children's safe area where it was laid out — parked below the
+                // screen, clear of the status bar — and keeps that until something inside
+                // re-lays it out, so a floor in here stopped at the status bar's edge through
+                // the slide and then snapped up under it.
+                .geometryGroup()
+                #endif
         }
         // The artwork hue, published ONCE for every scrub surface under the player — the HUD
         // scrubber, the floor bar, the seek-flash bar. It is a property of the session, not of
