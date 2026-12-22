@@ -8,11 +8,8 @@ import SwiftUI
 /// intercepts touches, so live chrome underneath stays usable in the non-fatal
 /// flavor; only the centred content takes hits.
 ///
-/// Buttons are supplied by the owner (they differ per flavor and platform) and
-/// should use the native Liquid Glass styles: `.glassProminent` + white tint for
-/// the primary action, `.glass` for the rest. The prominent style draws its label
-/// white whatever the tint, so the primary label is painted `playerInk` or it
-/// vanishes into the white pill.
+/// Buttons are supplied by the owner (they differ per flavor and platform) and are the HUD's own
+/// `PlayerGlassChip`, active for the primary action.
 ///
 /// App target only: pure SwiftUI, no platform conditionals.
 struct PlayerErrorScrim<Buttons: View>: View {
@@ -50,12 +47,9 @@ struct PlayerErrorScrim<Buttons: View>: View {
                 .frame(maxWidth: metrics.errorBodyMaxWidth)
             // Outside the body column's max-width so the row never compresses the
             // buttons into wrapping; it sizes to its natural width.
-            HStack(spacing: metrics.errorButtonGap) {
+            HStack(spacing: metrics.chipRowGap) {
                 buttons
             }
-            .font(.player(metrics.errorButtonSize, weight: .semibold))
-            .lineLimit(1)
-            .controlSize(.large)
             .fixedSize()
             .padding(.top, metrics.errorButtonsTop)
         }
@@ -72,7 +66,7 @@ struct PlayerErrorScrim<Buttons: View>: View {
                 .glassEffect(.regular, in: Circle())
                 .accessibilityHidden(true)
             Text(title)
-                .font(.player(metrics.errorTitleSize, weight: .bold))
+                .font(.player(metrics.titleSize, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.top, metrics.errorTitleTop)
             Text(message)
@@ -103,46 +97,54 @@ struct PlayerErrorScrim<Buttons: View>: View {
 }
 
 #Preview("Playback Stopped") {
-    ZStack {
-        Color.black.ignoresSafeArea()
+    GeometryReader { geo in
+        let metrics = PlayerMetrics.forSurface(geo.size)
         PlayerErrorScrim(
             title: "Playback Stopped",
             message: "Couldn’t decode that file.",
             details: "playback: assetNotPlayable\nffmpeg: hevc — concealing errors in frame 18342",
             announcement: "Playback Stopped. Couldn’t decode that file.",
-            metrics: PlayerMetrics(width: 1280)
+            metrics: metrics
         ) {
-            Button("Try Again", systemImage: "arrow.clockwise") {}
-                .buttonStyle(.glassProminent)
-                .tint(.white)
-                .foregroundStyle(Color.playerInk)
-            Button("Copy Details") {}
-                .buttonStyle(.glass)
-            Button("Close") {}
-                .buttonStyle(.glass)
+            PlayerGlassChip(systemImage: "arrow.clockwise", label: "Try Again", isActive: true,
+                            metrics: metrics, accessibilityLabel: "Try Again") {}
+            PlayerGlassChip(systemImage: nil, label: "Copy Details", metrics: metrics,
+                            accessibilityLabel: "Copy Details") {}
+            PlayerGlassChip(systemImage: nil, label: "Close", metrics: metrics,
+                            accessibilityLabel: "Close") {}
         }
     }
-    .frame(width: 1280, height: 720)
+    .background(.black)
     .environment(\.colorScheme, .dark)
 }
 
+// Over the HUD's own chips, which stay up under this flavor: the buttons and the chips are the
+// same height.
 #Preview("Couldn’t Switch Audio") {
-    ZStack {
-        PlayerScrimStyle.previewBackdrop.ignoresSafeArea()
-        PlayerErrorScrim(
-            title: "Couldn’t Switch Audio",
-            message: "The English · 5.1 source didn’t respond. Playback stayed on English · Stereo. Nothing was lost.",
-            announcement: "Couldn’t Switch Audio. The English · 5.1 source didn’t respond.",
-            metrics: PlayerMetrics(width: 1280)
-        ) {
-            Button("Try Again", systemImage: "arrow.clockwise") {}
-                .buttonStyle(.glassProminent)
-                .tint(.white)
-                .foregroundStyle(Color.playerInk)
-            Button("Keep Current Track") {}
-                .buttonStyle(.glass)
+    GeometryReader { geo in
+        let metrics = PlayerMetrics.forSurface(geo.size)
+        ZStack(alignment: .bottomLeading) {
+            PlayerScrimStyle.previewBed
+            HStack(spacing: metrics.chipRowGap) {
+                PlayerGlassChip(systemImage: "waveform", label: "English", sub: "Stereo",
+                                metrics: metrics, accessibilityLabel: "Audio") {}
+                PlayerGlassChip(systemImage: "captions.bubble", label: "French",
+                                metrics: metrics, accessibilityLabel: "Subtitles") {}
+            }
+            .padding(.horizontal, metrics.padX)
+            .padding(.bottom, metrics.chipsBottom)
+            PlayerErrorScrim(
+                title: "Couldn’t Switch Audio",
+                message: "The English · 5.1 source didn’t respond. Playback stayed on English · Stereo. Nothing was lost.",
+                announcement: "Couldn’t Switch Audio. The English · 5.1 source didn’t respond.",
+                metrics: metrics
+            ) {
+                PlayerGlassChip(systemImage: "arrow.clockwise", label: "Try Again", isActive: true,
+                                metrics: metrics, accessibilityLabel: "Try Again") {}
+                PlayerGlassChip(systemImage: nil, label: "Keep Current Track", metrics: metrics,
+                                accessibilityLabel: "Keep Current Track") {}
+            }
         }
     }
-    .frame(width: 1280, height: 720)
     .environment(\.colorScheme, .dark)
 }

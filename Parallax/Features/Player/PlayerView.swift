@@ -309,34 +309,36 @@ struct PlayerView: View {
 
     /// Fatal failure: the general playback error scrim ("Playback Stopped"), with
     /// the raw diagnostics in a monospace support block. White-on-dark over the
-    /// black player surface (the overlay pins dark, so the native Liquid Glass
-    /// buttons resolve white-on-dark regardless of the app theme).
+    /// black player surface.
     @ViewBuilder
     private func errorOverlay(_ scrim: PlayerFailureScrim, vm: PlayerViewModel) -> some View {
         GeometryReader { geo in
+            let metrics = PlayerMetrics.forSurface(geo.size)
             PlayerErrorScrim(
                 title: scrim.title,
                 message: scrim.message,
                 details: scrim.details,
                 announcement: scrim.announcement,
-                metrics: .forSurface(geo.size)
+                metrics: metrics
             ) {
                 if let retry = scrim.retry {
-                    Button(retry, systemImage: "arrow.clockwise") { Task { await vm.retry() } }
-                        .buttonStyle(.glassProminent)
-                        .tint(.white)
-                        .foregroundStyle(Color.playerInk)
+                    PlayerGlassChip(systemImage: "arrow.clockwise", label: retry, isActive: true,
+                                    metrics: metrics, accessibilityLabel: retry) {
+                        Task { await vm.retry() }
+                    }
                 }
                 #if !os(tvOS)
                 // tvOS has no pasteboard; elsewhere the raw block is one tap from a
                 // bug report.
                 if let copyDetails = scrim.copyDetails {
-                    Button(copyDetails) { UIPasteboard.general.string = scrim.details }
-                        .buttonStyle(.glass)
+                    PlayerGlassChip(systemImage: nil, label: copyDetails, metrics: metrics,
+                                    accessibilityLabel: copyDetails) {
+                        UIPasteboard.general.string = scrim.details
+                    }
                 }
                 #endif
-                Button(scrim.dismiss) { exitPlayer() }
-                    .buttonStyle(.glass)
+                PlayerGlassChip(systemImage: nil, label: scrim.dismiss, metrics: metrics,
+                                accessibilityLabel: scrim.dismiss) { exitPlayer() }
             }
         }
         #if os(tvOS)
@@ -356,22 +358,21 @@ struct PlayerView: View {
         _ scrim: PlayerFailureScrim, vm: PlayerViewModel
     ) -> some View {
         GeometryReader { geo in
+            let metrics = PlayerMetrics.forSurface(geo.size)
             PlayerErrorScrim(
                 title: scrim.title,
                 message: scrim.message,
                 announcement: scrim.announcement,
-                metrics: .forSurface(geo.size)
+                metrics: metrics
             ) {
                 if let retry = scrim.retry {
-                    Button(retry, systemImage: "arrow.clockwise") {
+                    PlayerGlassChip(systemImage: "arrow.clockwise", label: retry, isActive: true,
+                                    metrics: metrics, accessibilityLabel: retry) {
                         Task { await vm.retryFailedTrackSwitch() }
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(.white)
-                    .foregroundStyle(Color.playerInk)
                 }
-                Button(scrim.dismiss) { vm.dismissTrackSwitchFailure() }
-                    .buttonStyle(.glass)
+                PlayerGlassChip(systemImage: nil, label: scrim.dismiss, metrics: metrics,
+                                accessibilityLabel: scrim.dismiss) { vm.dismissTrackSwitchFailure() }
             }
         }
         #if os(tvOS)

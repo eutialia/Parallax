@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Pill control for the chips above the bar and the tabs under it: a capsule when it reads words,
-/// a circle when it shows only its symbol. Liquid Glass off-state with
+/// Pill control for the chips above the bar, the tabs under it and the error scrim's buttons: a
+/// capsule when it reads words, a circle when it shows only its symbol. Liquid Glass off-state with
 /// a white hairline; solid-white on-state with dark ink label (the active/menu-open
 /// look). All sizes scale via `metrics`. `tvChipButton()` supplies the tvOS focus lift
 /// (no system platter) and `.plain` on iOS.
@@ -11,6 +11,7 @@ struct PlayerGlassChip: View {
     var sub: String? = nil
     /// After the words: the chevron of a chip that opens a menu and reads its current choice.
     var trailingSystemImage: String? = nil
+    /// The menu is open, the tab is picked, or this is the error scrim's primary action.
     var isActive: Bool = false
     /// The active look lands at once on touch. A tab's shelf swaps its cards at once, and a
     /// mark fading in behind them reads as lag.

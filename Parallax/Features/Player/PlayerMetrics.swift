@@ -242,6 +242,8 @@ struct PlayerMetrics: Equatable {
     var splitPillIcon: CGFloat { deviceClass == .phone ? 17 : 26 * u }
 
     // Title
+    /// The HUD's title on iPad and Apple TV, and the error scrim's on every device. The iPhone
+    /// HUD's title is a 17pt bar label instead.
     var titleSize: CGFloat { 34 * u }
     /// The show-and-season line under the title.
     var titleContextSize: CGFloat { 22 * u }
@@ -299,7 +301,8 @@ struct PlayerMetrics: Equatable {
 
     // Scrims — error surface (see PlayerErrorScrim)
     /// The error surface is words to read, so it runs larger than the controls' scale: at `u`
-    /// its message came out under 13pt on iPhone and iPad and 18pt on Apple TV.
+    /// its message came out under 13pt on iPhone and iPad and 18pt on Apple TV. Its title is the
+    /// HUD's `titleSize` and its buttons are HUD chips.
     private var errorU: CGFloat {
         switch deviceClass {
         case .phone: u * 1.2
@@ -309,7 +312,6 @@ struct PlayerMetrics: Equatable {
     }
     var errorChipSize: CGFloat { 78 * errorU }
     var errorGlyphSize: CGFloat { 38 * errorU }
-    var errorTitleSize: CGFloat { 28 * errorU }
     var errorTitleTop: CGFloat { 24 * errorU }
     var errorBodySize: CGFloat { 18 * errorU }
     var errorBodyTop: CGFloat { 12 * errorU }
@@ -320,8 +322,6 @@ struct PlayerMetrics: Equatable {
     var errorDetailPadY: CGFloat { 12 * errorU }
     var errorDetailRadius: CGFloat { 10 * errorU }
     var errorDetailMaxWidth: CGFloat { 440 * errorU }
-    var errorButtonSize: CGFloat { 19 * errorU }
-    var errorButtonGap: CGFloat { 14 * errorU }
     var errorButtonsTop: CGFloat { 28 * errorU }
 
     // iPhone chrome layout — fixed values, not u-scaled: the phone HUD is authored at 1×
