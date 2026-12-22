@@ -54,13 +54,13 @@ struct PrimaryPlayButton: View {
             .frame(height: ActionRow.controlHeight(idiom))
             .frame(maxWidth: fillWidth ? .infinity : nil)
             #if os(tvOS)
-            .flatControlFill(focused: focused, rest: .white, in: Capsule())
+            .flatControlFill(focused: focused, rest: .platter, in: Capsule())
             #else
             // Glass ON THE LABEL, not a glass buttonStyle: `tvChipButton()` keeps `.plain`, so
             // the geometry tokens (control height, s22 inset, capsule) stay the single source —
             // a glass style would wrap its own insets around them and break pill/circle parity.
             // `.interactive()` gives the press response a plain style otherwise loses.
-            .glassEffect(.regular.tint(.white).interactive(), in: Capsule())
+            .glassEffect(.regular.tint(.platter).interactive(), in: Capsule())
             // Pin the glass to its dark variant: `glassEffect` resolves light/dark from the
             // environment, and this row rides dark-pinned artwork — unpinned, the row flips
             // with the app theme (the exact drift the theme-fixed rule forbids). Same recipe

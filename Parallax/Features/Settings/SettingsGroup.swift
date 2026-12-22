@@ -1,52 +1,5 @@
 import SwiftUI
 
-/// Shared geometry for the inset-grouped settings surface, so the section card, its rows, and the
-/// hairlines that divide them line up from one source. Lifted from the redesign handoff (`sx.css`):
-/// rows inset ~15–16pt, the inter-row hairline starts under the title past the leading glyph column.
-enum SettingsMetrics {
-    /// Horizontal inset of a row's content from the card edge. iOS keeps the handoff's ~16pt grouped-list
-    /// inset; tvOS widens to the 10-foot scale (handoff `.tv-row{padding:0 26px}` ≈ 39pt on the 1920
-    /// canvas, dialed to 34). The focus platter insets only `Space.s8` from the row, so this also sets the
-    /// breathing room INSIDE the highlight chrome around the content (interior gap = rowHInset − 8).
-    static var rowHInset: CGFloat {
-        #if os(tvOS)
-        34
-        #else
-        16
-        #endif
-    }
-    /// Leading glyph column width (icon + gap to the title) — the SINGLE source `SettingsListRow`
-    /// renders its glyph column at too, so the hairline (derived below) starts exactly at the title
-    /// edge instead of 4px shy of it. The gap to the title is `Space.s12`. tvOS widens with the
-    /// `glyphSize` step-up so the larger 10-foot glyphs (wide marks like `externaldrive.badge.wifi`
-    /// included) still center inside the column.
-    static var glyphColumn: CGFloat {
-        #if os(tvOS)
-        44
-        #else
-        26
-        #endif
-    }
-
-    /// tvOS step-up for a row's leading glyph. The row TEXT tokens jump ~1.6× from their iOS sizes
-    /// on the 10-foot canvas (`rowBody` 17 → 29, `rowTitle` 17 → 31) but glyph point sizes were
-    /// passed through raw — an 18–22pt icon beside 29pt text read miniature from the couch (the
-    /// Choose Shares report). Call sites keep declaring the iOS size; the platform ratio lives here
-    /// so glyphs and text can't drift apart again.
-    static func glyphSize(_ base: CGFloat) -> CGFloat {
-        #if os(tvOS)
-        (base * 1.6).rounded()
-        #else
-        base
-        #endif
-    }
-    /// Inset of the inter-row hairline so it begins under the title, clearing the glyph column — the
-    /// iOS grouped-list look (`.row + .row::before{left:49px}`). = rowHInset + glyph + gap.
-    static let rowSeparatorInset: CGFloat = rowHInset + glyphColumn + Space.s12
-    /// Leading inset for the section header + footer text (handoff `.sec-hd/.sec-ft{padding:… 16px}`).
-    static let headerInset: CGFloat = rowHInset
-}
-
 /// A one-pixel separator in `Color.separator`, optionally inset on the leading edge so it aligns under
 /// a row's title the way iOS grouped lists do. Reads `displayScale` so the line stays a true hairline
 /// at every Retina factor (and a crisp 1pt on the 10-foot tvOS canvas).
@@ -57,7 +10,7 @@ struct Hairline: View {
     var body: some View {
         Rectangle()
             .fill(Color.separator)
-            .frame(height: 1.0 / displayScale)
+            .frame(height: SettingsMetrics.rowSeparatorHeight(displayScale: displayScale))
             .padding(.leading, leadingInset)
     }
 }
@@ -77,7 +30,7 @@ struct SettingsSectionFooter: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.headerInset)
-            .padding(.top, 2)
+            .padding(.top, Space.s3)
     }
 }
 
@@ -110,7 +63,7 @@ struct SettingsGroup<Content: View>: View {
             if let footer { Text(footer) }
         }
         #else
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             if let title {
                 Text(title)
                     .font(.sectionHeader)

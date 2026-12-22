@@ -62,7 +62,7 @@ struct SMBShareSelectionView: View {
         ShareRow(name: "Photos", subtitle: "Family photos", isSelected: true, isUnavailable: false),
     ]
     ScrollView {
-        VStack(spacing: Space.s18) {
+        VStack(spacing: Space.s16) {
             SettingsGroup(title: "Shares") {
                 ForEach(stubShares) { row in
                     ShareSelectionRow(row: row) {}
@@ -71,7 +71,7 @@ struct SMBShareSelectionView: View {
             Button {} label: { Text("Add 2 Shares").formActionLabel() }
                 .formActionButton(.solid)
         }
-        .padding(Space.s18)
+        .padding(Space.s16)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(Color.background)

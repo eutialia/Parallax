@@ -23,15 +23,15 @@ struct ShareSelectionRow: View {
             )
             #else
             HStack(spacing: Space.s12) {
-                SelectionCircle(state: row.isSelected ? .on : .off)
+                SelectionCircle(isOn: row.isSelected)
 
                 HStack(spacing: Space.s12) {
                     Image(systemName: row.isUnavailable ? "externaldrive.badge.xmark" : "externaldrive")
-                        .font(.glyph(SettingsMetrics.glyphSize(18), weight: .medium))
+                        .font(.leadingSymbol())
                         .foregroundStyle(Color.secondaryLabel)
-                        .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
+                        .frame(width: SettingsMetrics.glyphColumn, alignment: .center)
 
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: Space.s3) {
                         Text(row.name)
                             .font(.rowBody)
                             .foregroundStyle(row.isUnavailable ? Color.secondaryLabel : Color.label)
@@ -48,7 +48,7 @@ struct ShareSelectionRow: View {
             }
             .padding(.horizontal, SettingsMetrics.rowHInset)
             .padding(.vertical, Space.s12)
-            .frame(minHeight: SettingsListRow.rowMinHeight, alignment: .leading)
+            .frame(minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             #endif
@@ -61,7 +61,7 @@ struct ShareSelectionRow: View {
 #if DEBUG
 #Preview("Share selection rows · states", traits: .fixedLayout(width: 540, height: 620)) {
     ScrollView {
-        VStack(spacing: Space.s18) {
+        VStack(spacing: Space.s16) {
             // Footer mirrors FileServerSettingsView.sharesFooter's unavailable-present variant, so the
             // render shows the full combined state: live rows + an unavailable row + the recovery hint.
             SettingsGroup(
@@ -75,7 +75,7 @@ struct ShareSelectionRow: View {
                 ShareSelectionRow(row: ShareRow(name: "OldArchive", subtitle: "Unavailable on server", isSelected: true, isUnavailable: true)) {}
             }
         }
-        .padding(Space.s18)
+        .padding(Space.s16)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .screenFloor()

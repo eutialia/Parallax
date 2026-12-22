@@ -47,7 +47,7 @@ struct LaunchStageView: View {
             palette.fieldGradient,
             center: CGPoint(x: size.width / 2, y: size.height * palette.fieldCenterY),
             startRadius: 0,
-            endRadius: 0.66 * max(size.width, size.height)
+            endRadius: max(size.width, size.height) * LaunchDrawing.fieldReach
         )
         if clipRadius <= 0 {
             context.fill(fieldRect, with: fieldShading)
@@ -68,8 +68,8 @@ struct LaunchStageView: View {
                     field.blendMode = .destinationOut
                     field.fill(holePath, with: .radialGradient(
                         Gradient(stops: [
-                            .init(color: .black.opacity(holeOpacity), location: innerStop),
-                            .init(color: .black.opacity(0), location: 1),
+                            .init(color: .maskOpaque.opacity(holeOpacity), location: innerStop),
+                            .init(color: .clear, location: 1),
                         ]),
                         center: center, startRadius: 0, endRadius: clipRadius
                     ))
@@ -78,7 +78,7 @@ struct LaunchStageView: View {
         }
 
         // Brand halo — sits above the opening hole, like the handoff's layering.
-        if let haloGradient = palette.haloGradient, frame.haloOpacity > 0.001 {
+        if let haloGradient = palette.haloGradient, frame.haloOpacity > LaunchDrawing.faintest {
             let radius = LaunchStageMetrics.haloDiameter / 2 * unit
             var layer = context
             layer.opacity = frame.haloOpacity
@@ -108,7 +108,7 @@ struct LaunchStageView: View {
             height: frame.pairOffset.y * unit
         )
 
-        // The rings: only allocate a blur offscreen layer while `ringBlur > 0.01`, and use value
+        // The rings: only allocate a blur offscreen layer for a blur one can see, and use value
         // copies of `GraphicsContext` for per-ring transforms instead of nested `drawLayer`s.
         let drawRings: (inout GraphicsContext) -> Void = { rings in
             rings.translateBy(x: center.x, y: center.y)
@@ -119,7 +119,7 @@ struct LaunchStageView: View {
             // (screen on ink, multiply on paper); the two lines composite
             // normally with each other inside it, exactly like the handoff's
             // mix-blend-mode group.
-            if frame.chromaOpacity > 0.001 {
+            if frame.chromaOpacity > LaunchDrawing.faintest {
                 let drawChroma: (inout GraphicsContext) -> Void = { chroma in
                     var main = chroma
                     transformRing(&main, center: center, offset: CGSize(width: -offset.width, height: -offset.height), degrees: -frame.twistDegrees)
@@ -141,8 +141,8 @@ struct LaunchStageView: View {
                         style: ghostStroke
                     )
                 }
-                let usesBlend = frame.colorMix > 0.5 && palette.chromaBlend != .normal
-                if usesBlend || frame.chromaOpacity < 0.999 {
+                let usesBlend = frame.colorMix > LaunchDrawing.blendOnset && palette.chromaBlend != .normal
+                if usesBlend || frame.chromaOpacity < 1 - LaunchDrawing.faintest {
                     var group = rings
                     group.opacity = frame.chromaOpacity
                     if usesBlend { group.blendMode = palette.chromaBlend }
@@ -154,7 +154,7 @@ struct LaunchStageView: View {
 
             // The merged outcome ring — a single near-clean line in the icon's
             // pencil color. Zero until the merge moment, never earlier.
-            if frame.mergedOpacity > 0.001 {
+            if frame.mergedOpacity > LaunchDrawing.faintest {
                 var merged = rings
                 merged.opacity = frame.mergedOpacity
                 merged.stroke(
@@ -166,12 +166,12 @@ struct LaunchStageView: View {
                 )
             }
         }
-        if frame.ringBlur > 0.01 {
+        if frame.ringBlur > LaunchDrawing.leastBlur {
             let blurRadius = frame.ringBlur * unit
-            // Clip the blur layer to the rings' own scaled bounds + 3σ kernel padding so a 4K TV
+            // Clip the blur layer to the rings' own scaled bounds and the blur's spread so a 4K TV
             // doesn't blur 8M empty pixels around a centered ring.
-            let halfExtent = (radius + max(abs(offset.width), abs(offset.height)) + stroke.lineWidth + 24 * unit)
-                * frame.ringScale + blurRadius * 3
+            let halfExtent = (radius + max(abs(offset.width), abs(offset.height)) + stroke.lineWidth + LaunchDrawing.wobbleRoom * unit)
+                * frame.ringScale + blurRadius * LaunchDrawing.blurSpread
             let blurBounds = CGRect(
                 x: center.x - halfExtent, y: center.y - halfExtent,
                 width: halfExtent * 2, height: halfExtent * 2
@@ -190,7 +190,7 @@ struct LaunchStageView: View {
 
         // Focus-snap bloom at the merge (light mode only) — above the rings,
         // outside their blur/scale layer; only `flashScale` sizes it.
-        if let flashGradient = palette.flashGradient, frame.flashOpacity > 0.001 {
+        if let flashGradient = palette.flashGradient, frame.flashOpacity > LaunchDrawing.faintest {
             let radius = LaunchStageMetrics.flashDiameter / 2 * unit * frame.flashScale
             var layer = context
             layer.opacity = frame.flashOpacity

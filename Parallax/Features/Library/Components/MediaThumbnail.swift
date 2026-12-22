@@ -28,20 +28,15 @@ extension View {
 private struct PlayingMark: ViewModifier {
     let isPlaying: Bool
 
-    #if !os(tvOS)
-    private static let ringWidth: CGFloat = 2
-    private static let ringGap: CGFloat = 2
-    #endif
-
     func body(content: Content) -> some View {
         #if os(tvOS)
         content
         #else
-        let inset = Self.ringGap + Self.ringWidth / 2
+        let inset = Space.s3 + TileMark.ring / 2
         content.overlay {
             if isPlaying {
                 RoundedRectangle(cornerRadius: Radius.tile + inset, style: .continuous)
-                    .stroke(.white, lineWidth: Self.ringWidth)
+                    .stroke(Color.onArt, lineWidth: TileMark.ring)
                     .padding(-inset)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -59,7 +54,10 @@ struct MediaThumbnail: View {
     /// the per-session auth pipeline; other sources (file servers) pass a neutral `ArtworkSource` (a local
     /// thumbnail, or `.none` for the placeholder).
     private enum Artwork {
-        case jellyfin(ImageRef?, Session)
+        /// `renderWidth` is the point width the thumbnail renders at, when the caller knows it
+        /// (fixed-width shelves): the request then trims to the panel's native pixels instead of
+        /// always fetching `maxWidth`. The grid passes nil and requests `maxWidth`.
+        case jellyfin(ImageRef?, Session, maxWidth: Int, renderWidth: CGFloat?)
         case artwork(ArtworkSource)
     }
 
@@ -69,12 +67,6 @@ struct MediaThumbnail: View {
     /// rows carry the bar alone, poster grids pass nil.
     let footer: TileText.Footer?
     let aspectRatio: CGFloat
-    let maxImageWidth: Int
-    /// The point width the thumbnail renders at, when the caller knows it (fixed-width shelves).
-    /// Forwarded to `MediaImage` as `renderPointWidth` so the boxed Jellyfin request trims to the
-    /// panel's native pixels instead of always fetching the @3x `maxImageWidth`. nil = legacy
-    /// behavior (the grid passes nil and keeps requesting `maxImageWidth`).
-    let maxImageRenderWidth: CGFloat?
     /// The VoiceOver label for the thumbnail-as-element. `MediaTile` folds the metadata into this;
     /// shelves pass the title.
     let accessibilityLabel: String
@@ -85,16 +77,14 @@ struct MediaThumbnail: View {
         watched: WatchedBadge = .none,
         footer: TileText.Footer? = nil,
         aspectRatio: CGFloat = MediaImage.poster,
-        maxImageWidth: Int = 600,
+        maxImageWidth: Int = ImageWidth.tile,
         maxImageRenderWidth: CGFloat? = nil,
         accessibilityLabel: String
     ) {
-        self.artworkSource = .jellyfin(ref, session)
+        self.artworkSource = .jellyfin(ref, session, maxWidth: maxImageWidth, renderWidth: maxImageRenderWidth)
         self.watched = watched
         self.footer = footer
         self.aspectRatio = aspectRatio
-        self.maxImageWidth = maxImageWidth
-        self.maxImageRenderWidth = maxImageRenderWidth
         self.accessibilityLabel = accessibilityLabel
     }
 
@@ -105,15 +95,12 @@ struct MediaThumbnail: View {
         watched: WatchedBadge = .none,
         footer: TileText.Footer? = nil,
         aspectRatio: CGFloat = MediaImage.poster,
-        maxImageWidth: Int = 600,
         accessibilityLabel: String
     ) {
         self.artworkSource = .artwork(artwork)
         self.watched = watched
         self.footer = footer
         self.aspectRatio = aspectRatio
-        self.maxImageWidth = maxImageWidth
-        self.maxImageRenderWidth = nil
         self.accessibilityLabel = accessibilityLabel
     }
 
@@ -133,7 +120,7 @@ struct MediaThumbnail: View {
         // token — ink-on-paper by day, white-on-graphite by night — the Apple TV app treatment.
         .overlay {
             RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                .strokeBorder(Color.separator, lineWidth: 1)
+                .hairline()
         }
         .playingMark(isPlaying)
         // After the clip: the disc rides over the rounded corner instead of being shaved by it.
@@ -147,16 +134,6 @@ struct MediaThumbnail: View {
         .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(watched.accessibilityValue(beside: footer))
     }
-
-    #if os(tvOS)
-    private static let badgeDiameter: CGFloat = 36
-    private static let badgeInset: CGFloat = 12
-    private static let badgeRing: CGFloat = 3
-    #else
-    private static let badgeDiameter: CGFloat = 22
-    private static let badgeInset: CGFloat = 6
-    private static let badgeRing: CGFloat = 2
-    #endif
 
     /// Watched marker — Jellyfin's top-corner check, restated quietly: a white check on a dark scrim
     /// disc, hairline-ringed so it separates from light posters without shouting over dark ones.
@@ -172,27 +149,27 @@ struct MediaThumbnail: View {
             badgeDisc {
                 Circle()
                     .trim(from: 0, to: watched.ring ?? 0)
-                    .stroke(.white, style: StrokeStyle(lineWidth: Self.badgeRing, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                    .stroke(Color.onArt, style: StrokeStyle(lineWidth: TileMark.ring, lineCap: .round))
+                    .rotationEffect(.twelveOClock)
                     // Center the arc on the hairline track: inset the path so the stroke straddles
                     // the disc's border instead of clipping at it.
-                    .padding(Self.badgeRing / 2)
+                    .padding(TileMark.ring / 2)
             }
         case .watched:
             badgeDisc {
                 Image(systemName: "checkmark")
                     .font(Font.tileBadgeGlyph)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onArt)
             }
         }
     }
 
     private func badgeDisc(@ViewBuilder content: () -> some View) -> some View {
         content()
-            .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
-            .background(.black.opacity(0.45), in: .circle)
-            .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
-            .padding(Self.badgeInset)
+            .frame(width: TileMark.badge, height: TileMark.badge)
+            .background(Color.onArtFill, in: .circle)
+            .overlay(Circle().hairline(.onArtBorder))
+            .padding(TileMark.badgeInset)
             .allowsHitTesting(false)
     }
 
@@ -200,7 +177,7 @@ struct MediaThumbnail: View {
     /// the decoded poster bitmap via `TileFooterBlur` (cached once off-main-thread) instead of
     /// mounting a live `.ultraThinMaterial` + `.mask` per tile.
     private var bakedFooterBlur: TileFooterBlur.Preset? {
-        guard let footer, case .jellyfin(let ref, _) = artworkSource, ref != nil else { return nil }
+        guard let footer, case .jellyfin(let ref, _, _, _) = artworkSource, ref != nil else { return nil }
         return footer.bakedBlurPreset
     }
 
@@ -211,23 +188,23 @@ struct MediaThumbnail: View {
         let featherBleed = footer.caption == nil ? HomeShelf.footerBarOnlyFeatherBleed : HomeShelf.footerBlurFeatherBleed
         let footerContent = VStack(spacing: 0) {
             Color.clear.frame(height: featherBleed)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: Space.s3) {
                 if let caption = footer.caption {
                     Text(caption)
                         .font(.tileFooterCaption)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onArt)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let progress = footer.progress {
                     Capsule()
-                        .fill(.white.opacity(0.28))
+                        .fill(Color.onArtTrack)
                         .overlay(alignment: .leading) {
                             Rectangle()
-                                .fill(.white)
+                                .fill(Color.onArt)
                                 .scaleEffect(x: progress, y: 1, anchor: .leading)
                         }
-                        .frame(height: 5)
+                        .frame(height: TileMark.progressBar)
                         .clipShape(.capsule)
                 }
             }
@@ -239,11 +216,7 @@ struct MediaThumbnail: View {
         Group {
             if bakedFooterBlur != nil {
                 footerContent.background {
-                    LinearGradient(
-                        colors: [.clear, .black.opacity(HomeShelf.footerScrimOpacity)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    LinearGradient(gradient: .footerScrim, startPoint: .top, endPoint: .bottom)
                 }
             } else {
                 footerContent.shelfTileFooterGlass()
@@ -256,17 +229,17 @@ struct MediaThumbnail: View {
     @ViewBuilder
     private var mediaImage: some View {
         switch artworkSource {
-        case .jellyfin(let ref, let session):
+        case .jellyfin(let ref, let session, let maxWidth, let renderWidth):
             MediaImage(
                 jellyfin: ref,
                 session: session,
-                maxWidth: maxImageWidth,
+                maxWidth: maxWidth,
                 aspectRatio: aspectRatio,
-                renderPointWidth: maxImageRenderWidth,
+                renderPointWidth: renderWidth,
                 footerBlur: bakedFooterBlur
             )
         case .artwork(let source):
-            MediaImage(artwork: source, maxWidth: maxImageWidth, aspectRatio: aspectRatio)
+            MediaImage(artwork: source, aspectRatio: aspectRatio)
         }
     }
 

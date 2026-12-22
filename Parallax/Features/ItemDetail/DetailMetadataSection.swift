@@ -86,7 +86,7 @@ struct DetailMetadataSection: View {
                 // the lion's share; the ledger holds a fixed reading column.
                 if !info.fields.isEmpty {
                     ledger
-                        .frame(width: idiom == .tv ? 520 : 300, alignment: .leading)
+                        .frame(width: AppLayout.ledgerWidth(idiom: idiom), alignment: .leading)
                 }
             }
         }
@@ -97,7 +97,7 @@ struct DetailMetadataSection: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             if let tagline = column.tagline {
                 Text(tagline)
-                    .font(.detailProse).italic()
+                    .font(.detailAside)
                     .foregroundStyle(Color.secondaryLabel)
             }
             if let overview = column.overview {
@@ -106,7 +106,7 @@ struct DetailMetadataSection: View {
                 // Tertiary ink: an absence, not content. On tvOS it also gives the fallback focus
                 // region real text to announce.
                 Text(placeholder)
-                    .font(.detailProse).italic()
+                    .font(.detailAside)
                     .foregroundStyle(Color.tertiaryLabel)
             }
         }
@@ -153,7 +153,7 @@ private struct DetailOverview: View {
         displayText = OverviewFormatting.paragraphs(from: text).joined(separator: "\n\n")
     }
 
-    private var isTruncated: Bool { fullHeight > clampedHeight + 0.5 }
+    private var isTruncated: Bool { fullHeight > clampedHeight + LineLimit.slop }
     private var showAffordance: Bool { isTruncated || isExpanded }
 
     var body: some View {
@@ -248,7 +248,7 @@ private struct DetailOverview: View {
     /// user dwells on the longest texts) skips the two hidden full-text layouts.
     private var measuredOverview: some View {
         overviewText
-            .frame(maxWidth: measureWidth, alignment: .leading)
+            .frame(maxWidth: AppLayout.proseWidth(idiom: idiom), alignment: .leading)
             .background(alignment: .topLeading) {
                 if !isExpanded { truncationProbe }
             }
@@ -263,7 +263,7 @@ private struct DetailOverview: View {
             .mask {
                 let dimmed = !isExpanded && isTruncated
                 ZStack {
-                    Color.black.opacity(dimmed ? 0 : 1)
+                    Color.maskOpaque.opacity(dimmed ? 0 : 1)
                     collapsedFade.opacity(dimmed ? 1 : 0)
                 }
             }
@@ -295,15 +295,7 @@ private struct DetailOverview: View {
     }
 
     private var collapsedFade: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: .black, location: 0),
-                .init(color: .black, location: 0.72),
-                .init(color: .black.opacity(0.35), location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        LinearGradient(gradient: .overviewFade, startPoint: .top, endPoint: .bottom)
     }
 
     // Regular/tv clamp at 10, not a teaser: in the two-column layout the ledger column is nearly
@@ -311,8 +303,7 @@ private struct DetailOverview: View {
     // overview shows whole — no More button (it self-hides under the limit) and no extra section
     // height. The clamp only bites on pathological synopses, which would otherwise shove a series'
     // season shelves below the fold (and would make the tvOS block's Select a permanent no-op).
-    private var collapsedLineLimit: Int { idiom == .compact ? 4 : 10 }
-    private var measureWidth: CGFloat { idiom == .tv ? 980 : 600 }
+    private var collapsedLineLimit: Int { LineLimit.overview(idiom: idiom) }
 }
 
 #if os(tvOS)
@@ -332,21 +323,21 @@ private struct DetailOverviewReadingPanel: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: Space.s26) {
+            Color.screenDim.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: Space.s30) {
                 Text(title)
                     // Title 2 over the text view's Callout body — the panel is screen-level chrome,
                     // so it takes a screen-level heading rather than the page's `detailProse` ramp.
-                    .font(.panelTitle)
+                    .font(.pageTitle)
                     .foregroundStyle(Color.label)
-                    .lineLimit(2)
+                    .lineLimit(LineLimit.title)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                FocusableScrollText(text: text)
+                FocusableScrollText(text: text, font: .readingProse)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
             .padding(Space.s40)
-            .frame(maxWidth: 1500)
-            .containerRelativeFrame(.vertical) { height, _ in height * 0.86 }
+            .frame(maxWidth: AppLayout.readingPanelWidth)
+            .containerRelativeFrame(.vertical) { height, _ in height * AppLayout.readingPanelHeight }
             .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .focusSection()

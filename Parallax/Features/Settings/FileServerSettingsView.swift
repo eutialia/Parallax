@@ -127,7 +127,7 @@ struct FileServerSettingsView: View {
             switch model.loadState {
             case .loading:
                 ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 80)
+                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.loadingHeight)
 
             case .failed(let message, let offersPasswordRecovery):
                 SettingsRetryError(message: message, retryFocus: ($focus, .retry)) {

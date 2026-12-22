@@ -21,13 +21,7 @@ struct MarqueeText: View {
     /// list-row behavior). Non-focusable surfaces — the segment prompt is a
     /// visual-only overlay there — opt in to loop whenever the text overflows.
     var loopsWithoutFocus: Bool = false
-    /// Pause before the loop starts. The default suits persistent rows; a
-    /// transient host (the 5s segment prompt) shortens it so the tail of a
-    /// long text is actually reached before the host disappears.
-    var startDelay: TimeInterval = 1.5
-    /// Scroll speed. Same tradeoff as `startDelay`: transient hosts run
-    /// faster so one pass fits their lifetime.
-    var pointsPerSecond: CGFloat = 30
+    var pace: MarqueePace = .row
 
     /// Intrinsic single-line width of the text, from the hidden probe.
     @State private var textWidth: CGFloat = 0
@@ -40,14 +34,7 @@ struct MarqueeText: View {
     @Environment(\.isFocused) private var isFocused
     #endif
 
-    /// Gap between the looping copies — wide enough that the restart reads as
-    /// a loop, not a glitch.
-    private let gap: CGFloat = 56
-    /// Soft fade at the clip edges while scrolling, so glyphs slide under a
-    /// feather instead of guillotining at the frame.
-    private let edgeFade: CGFloat = 12
-
-    private var overflows: Bool { textWidth > containerWidth + 0.5 }
+    private var overflows: Bool { textWidth > containerWidth + LineLimit.slop }
 
     private var animates: Bool {
         guard overflows, !reduceMotion, marqueeEnabled else { return false }
@@ -70,7 +57,7 @@ struct MarqueeText: View {
                 .hidden()
 
             if animates {
-                HStack(spacing: gap) {
+                HStack(spacing: MarqueePace.gap) {
                     label.fixedSize()
                     label.fixedSize()
                 }
@@ -78,11 +65,11 @@ struct MarqueeText: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .mask(
                     HStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: edgeFade)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: edgeFade)
+                        LinearGradient(colors: [.clear, .maskOpaque], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: MarqueePace.edgeFade)
+                        Color.maskOpaque
+                        LinearGradient(colors: [.maskOpaque, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: MarqueePace.edgeFade)
                     }
                 )
             } else {
@@ -112,16 +99,10 @@ struct MarqueeText: View {
     /// One loop travels exactly one copy + gap, so the second copy lands where
     /// the first began and `repeatForever` reads as a seamless cycle.
     private func startScrolling() {
-        let travel = textWidth + gap
+        let travel = textWidth + MarqueePace.gap
         guard travel > 0 else { return }
         offset = 0
-        withAnimation(
-            .linear(duration: travel / pointsPerSecond)
-            .delay(startDelay)
-            .repeatForever(autoreverses: false)
-        ) {
-            offset = -travel
-        }
+        withAnimation(.marquee(travel: travel, pace: pace)) { offset = -travel }
     }
 
     private func stopScrolling() {

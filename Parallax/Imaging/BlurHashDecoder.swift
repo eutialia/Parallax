@@ -38,17 +38,18 @@ enum BlurHashDecoder {
         }
     }()
 
-    /// Decodes `hash` into a small `UIImage`, sized so its long edge is `longEdge` points and the
+    /// Decodes `hash` into a small `UIImage`, sized so its long edge is 32 pixels and the
     /// short edge follows `aspectRatio` (width ÷ height). Returns `nil` for any malformed hash.
-    static func image(from hash: String, aspectRatio: CGFloat, longEdge: CGFloat = 32) -> UIImage? {
+    static func image(from hash: String, aspectRatio: CGFloat) -> UIImage? {
+        let longEdge: CGFloat = 32
         let ratio = aspectRatio > 0 ? aspectRatio : 1
         let width: Int
         let height: Int
         if ratio >= 1 {
-            width = max(1, Int(longEdge.rounded()))
+            width = Int(longEdge)
             height = max(1, Int((longEdge / ratio).rounded()))
         } else {
-            height = max(1, Int(longEdge.rounded()))
+            height = Int(longEdge)
             width = max(1, Int((longEdge * ratio).rounded()))
         }
         guard let cg = cgImage(from: hash, width: width, height: height) else { return nil }
@@ -302,8 +303,7 @@ enum BlurHashDecoder {
 
 /// Process-wide decode cache keyed by the hash string. A scrolling grid re-visits the same hashes
 /// as cells recycle; without a cache every appearance re-runs the (cheap but non-free) cosine
-/// evaluation. `NSCache` gives us memory-pressure eviction for free. The cache key folds in the
-/// requested long-edge so a hero-sized decode and a tile-sized decode of the same hash don't clash.
+/// evaluation. `NSCache` gives us memory-pressure eviction for free.
 final class BlurHashImageCache {
     static let shared = BlurHashImageCache()
     private let cache = NSCache<NSString, UIImage>()
@@ -313,115 +313,13 @@ final class BlurHashImageCache {
     /// a placeholder that must be on-screen the instant the cell appears. The key folds in the
     /// aspect too: the same item's hash backs a 2:3 poster cell and a 16:9 band, and those decode
     /// different rasters — one shared key would serve whichever shape decoded first to both.
-    func image(for hash: String, aspectRatio: CGFloat, longEdge: CGFloat) -> UIImage? {
+    func image(for hash: String, aspectRatio: CGFloat) -> UIImage? {
         // Aspect keyed at 1/1000 precision as a plain Int — `String(format:)` here allocated a
         // formatter pass on EVERY probe, including warm hits from long-lived placeholders.
-        let key = "\(hash)@\(Int(longEdge.rounded()))@\(Int((aspectRatio * 1000).rounded()))" as NSString
+        let key = "\(hash)@\(Int((aspectRatio * 1000).rounded()))" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard let image = BlurHashDecoder.image(
-            from: hash, aspectRatio: aspectRatio, longEdge: longEdge
-        ) else { return nil }
+        guard let image = BlurHashDecoder.image(from: hash, aspectRatio: aspectRatio) else { return nil }
         cache.setObject(image, forKey: key)
         return image
     }
 }
-
-// MARK: - View
-
-/// Renders a decoded BlurHash as a placeholder — or the flat `Color.artworkPlaceholder` when the
-/// hash is malformed. Drawn behind the real artwork by `MediaImage`, it pins the cell's box and the
-/// loaded image crossfades on top. Works identically on iOS and tvOS (`UIImage` is the shared
-/// currency; nothing here touches iOS-only API).
-///
-/// LAYOUT-NEUTRAL BY CONSTRUCTION: the layout element is a `Color` — flexible in both axes, tiny
-/// ideal size — exactly like the flat placeholder this view replaces; the decoded image is painted
-/// as a clipped overlay that can never answer a layout proposal. A bare `.resizable().fill` image
-/// here once let the raster's own shape leak into `MediaImage`'s boxed/fill sizing under width-only
-/// proposals — posters squared off, hero bands inflated past the screen, shelf tiles stretched
-/// (device-reproduced 2026-07-18). The blur is paint, never geometry.
-struct BlurHashPlaceholder: View {
-    let hash: String
-    /// The box shape the blur will back (width ÷ height), used only to pick the decode raster's
-    /// proportions so the overlay's cover-crop discards nothing meaningful. NOT a layout input.
-    var aspectRatio: CGFloat = MediaImage.poster
-    /// Long-edge resolution to decode at. 32pt is plenty — it is a blur, so more pixels only cost
-    /// cache memory.
-    var longEdge: CGFloat = 32
-
-    var body: some View {
-        Color.artworkPlaceholder
-            .overlay {
-                if let image = BlurHashImageCache.shared.image(
-                    for: hash, aspectRatio: aspectRatio, longEdge: longEdge
-                ) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .accessibilityIgnoresInvertColors()
-                }
-            }
-            .clipped()
-    }
-}
-
-#if DEBUG
-#Preview("BlurHash vs flat placeholder") {
-    // Known-good sample hashes (from the BlurHash reference set) so the visual win is inspectable
-    // without a live server: each poster box compares a decoded blur against the flat gray fill.
-    let hashes = [
-        "LEHLh[WB2yk8pyoJadR*.7kCMdnj",
-        "LGF5]+Yk^6#M@-5c,1J5@[or[Q6.",
-        "L6Pj0^jE.AyE_3t7t7R**0o#DgR4",
-        "LKO2?U%2Tw=w]~RBVZRi};RPxuwH",
-    ]
-    return VStack(spacing: 16) {
-        HStack(spacing: 12) {
-            posterBox { Color.artworkPlaceholder }
-            ForEach(hashes, id: \.self) { hash in
-                posterBox { BlurHashPlaceholder(hash: hash) }
-            }
-        }
-    }
-    .padding()
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color.background)
-}
-
-@ViewBuilder
-private func posterBox<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-    content()
-        .aspectRatio(2.0 / 3.0, contentMode: .fit)
-        .frame(width: 110)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-}
-
-/// Layout-neutrality regression proof — the 2026-07-18 device breakage. Reproduces `MediaImage`'s
-/// `.boxed` composition (`placeholder.overlay{}.aspectRatio(_, .fit)`) under a WIDTH-ONLY proposal
-/// (plain VStack, no height constraint): exactly where a placeholder with intrinsic geometry let the
-/// decoded raster dictate the box (posters squared, cells inflated). Every tile here must render at
-/// its labeled aspect — a square "2:3" tile means the leak is back. The renders-only harness never
-/// caught it because previews without a server exercise the flat-Color branch alone.
-#Preview("BlurHash · boxed layout proof", traits: .fixedLayout(width: 560, height: 420)) {
-    let hash = "LGF5]+Yk^6#M@-5c,1J5@[or[Q6."
-    HStack(alignment: .top, spacing: 20) {
-        ForEach(
-            [("2:3 poster", 2.0 / 3.0), ("16:9 landscape", 16.0 / 9.0), ("1:1 square", 1.0)],
-            id: \.0
-        ) { label, ratio in
-            VStack(spacing: 8) {
-                BlurHashPlaceholder(hash: hash, aspectRatio: ratio)
-                    .overlay { EmptyView() }
-                    .aspectRatio(ratio, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-                    .frame(width: 150)
-                Text(label)
-                    .font(.rowSubtitle)
-                    .foregroundStyle(Color.secondaryLabel)
-            }
-        }
-    }
-    .padding()
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(Color.background)
-}
-#endif

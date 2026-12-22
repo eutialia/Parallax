@@ -101,22 +101,14 @@ struct PlayerMetrics: Equatable {
     }
     /// A shelf card's width; its picture is 16:9.
     var shelfCardWidth: CGFloat { deviceClass == .phone ? 168 : 300 * u }
-    /// Fixed player-scale card caption sizes so shelf height stays predictable across
-    /// Dynamic Type sizes and matches the surrounding player chrome on Apple TV.
-    var shelfTitleFontSize: CGFloat {
-        switch deviceClass {
-        case .phone: 13
-        case .pad: 22 * u
-        case .tv: 24
-        }
-    }
-    var shelfDetailFontSize: CGFloat {
-        switch deviceClass {
-        case .phone: 11
-        case .pad: 18 * u
-        case .tv: 20
-        }
-    }
+
+    /// The size of everything the player labels: chips, times, the line under the title, a card's
+    /// name, a scrubbed chapter, a loading caption. 24 at u=1.0 clears the HIG's 23pt tvOS text
+    /// floor; iPhone fixes at 14pt.
+    var labelSize: CGFloat { deviceClass == .phone ? 14 : 24 * u }
+    /// The quieter line under a label.
+    var captionSize: CGFloat { deviceClass == .phone ? 11 : 20 * u }
+
     /// 24 at u=1.0 — the HIG's spacing floor for bezel-less controls, so a focused
     /// chip's 1.06 lift + shadow clears its neighbour instead of crowding it.
     var chipsGap: CGFloat { 24 * u }
@@ -142,7 +134,7 @@ struct PlayerMetrics: Equatable {
     var progressLabelGap: CGFloat { 6 * u }
     /// The times' row under the track. Fixed, so the bar's height is known to everything that
     /// stacks on it.
-    var timeRowHeight: CGFloat { (timeLabelSize * 1.25).rounded(.up) }
+    var timeRowHeight: CGFloat { (labelSize * 1.25).rounded(.up) }
     /// The whole bar: the track's row and the times under it.
     var progressHeight: CGFloat { progressTrackRowHeight + progressLabelGap + timeRowHeight }
     /// The chips rest this far above the bar.
@@ -152,13 +144,22 @@ struct PlayerMetrics: Equatable {
     /// controls come up under it.
     var segmentPromptBottom: CGFloat { chipsBottom + chipHeight + (deviceClass == .phone ? 12 : 24 * u) }
     var progressRowGap: CGFloat { 20 * u }
-    /// 24 at u=1.0 — above the HIG's 23pt tvOS text floor; iPhone fixes at 14pt so the
-    /// timestamps match the chips instead of rivaling the 17pt title.
-    var timeLabelSize: CGFloat { deviceClass == .phone ? 14 : 24 * u }
     var chapterTickWidth: CGFloat { 3 * u }
     var handleDiameter: CGFloat { 22 * u }
     var handleDiameterFocused: CGFloat { 26 * u }
     var scrubHandleWidth: CGFloat { 7 * u }
+    /// How far the handle stands out of the bar while it is dragged.
+    var scrubHandleOverhang: CGFloat { 22 * u }
+    /// The outline of the hollow handle a scrub leaves where it would land.
+    var ghostHandleStroke: CGFloat { 2 * u }
+    /// The soft light around that hollow handle.
+    var ghostHandleGlow: CGFloat { 7 * u }
+    /// How close the two handles come before they read as one.
+    var handleClearance: CGFloat { 14 * u }
+    /// The ring around the handle while the bar has focus.
+    var handleFocusRing: CGFloat { 3 * u }
+    /// The flare as a seek lands, against the handle's longer side.
+    static let landingBloom: CGFloat = 1.9
     /// The couch-tuned tvOS ratio (44 vs the 24u labels, under 2× — the old 54 dwarfed
     /// them) read oversized at handheld distance: riding `44u`, the phone's fixed 0.7
     /// put the bubble at 30.8 — louder than the 26.6 title. Same fork the chips took
@@ -171,7 +172,9 @@ struct PlayerMetrics: Equatable {
         case .tv: 44
         }
     }
-    var scrubChapterSize: CGFloat { deviceClass == .phone ? 14 : 23 * u }
+    /// Between the picture, the time and the chapter over a scrub.
+    var scrubBubbleGap: CGFloat { 10 * u }
+    var scrubBubbleLineHeight: CGFloat { scrubBubbleSize * 1.2 }
 
     // Scrub preview thumbnail card above the playhead during continuous scrubs.
     /// Landscape iPhone (393pt tall) leaves ~310pt above the bar; 96pt keeps breathing room.
@@ -184,7 +187,6 @@ struct PlayerMetrics: Equatable {
         }
     }
     var scrubPreviewCornerRadius: CGFloat { deviceClass == .phone ? 8 : 12 * u }
-    var scrubPreviewGap: CGFloat { 10 * u }
 
     /// Size of the preview card for a video with display `aspectRatio` (`width / height`),
     /// clamped to `0.5...2.5` so extreme or degenerate values cannot blow out the bubble.
@@ -229,8 +231,6 @@ struct PlayerMetrics: Equatable {
     var chipHeight: CGFloat { deviceClass == .phone ? Self.phoneChipHeight : 64 * u }
     var chipPadX: CGFloat { deviceClass == .phone ? Self.phoneChipPadX : 18 * u }
     var chipGap: CGFloat { deviceClass == .phone ? Self.phoneChipGap : 9 * u }
-    /// 24 at u=1.0 — clears the HIG's 23pt tvOS text floor.
-    var chipFontSize: CGFloat { deviceClass == .phone ? Self.phoneChipFontSize : 24 * u }
     var chipIconSize: CGFloat { deviceClass == .phone ? Self.phoneChipIconSize : 26 * u }
     /// Indeterminate spinner size for the chip's glyph slot: the 10-foot chip carries a 26pt
     /// glyph where `.small` reads as a speck; touch chips use `.small`.
@@ -245,8 +245,6 @@ struct PlayerMetrics: Equatable {
     /// The HUD's title on iPad and Apple TV, and the error scrim's on every device. The iPhone
     /// HUD's title is a 17pt bar label instead.
     var titleSize: CGFloat { 34 * u }
-    /// The show-and-season line under the title.
-    var titleContextSize: CGFloat { 22 * u }
 
     // Subtitles (client-rendered overlay — SubtitleOverlayView). Cue size tracks
     // viewing distance, not canvas scale, so each class anchors its own value:
@@ -272,6 +270,14 @@ struct PlayerMetrics: Equatable {
         SubtitleCueTuning(pointSize: subtitleFontSize, bottom: subtitleBottom, insetX: subtitleInsetX)
     }
 
+    // Skip Intro and Next Episode, one size of pill for both: between "Skip Intro looks stranded"
+    // and "the episode title has no room". On a phone it stays well inside a portrait screen. A
+    // title that doesn't fit scrolls.
+    var promptWidth: CGFloat { deviceClass == .phone ? 280 : 460 * u }
+    var promptPadX: CGFloat { deviceClass == .phone ? 16 : chipPadX }
+    var promptIconSize: CGFloat { deviceClass == .phone ? 15 : chipIconSize }
+    var promptIconGap: CGFloat { deviceClass == .phone ? 8 : 10 * u }
+
     // Scrims — loading ring + caption (see PlayerLoadingScrim).
     // On touch platforms the ring's diameter MATCHES the centre play/pause disc
     // (`transportPlay` / `phoneTransportPlay`) so the loading arc traces the disc's exact
@@ -291,13 +297,16 @@ struct PlayerMetrics: Equatable {
     var scrimShowsCaption: Bool { deviceClass != .phone }
     var scrimCaptionGap: CGFloat { 26 * u }
     var scrimCaptionLineGap: CGFloat { 6 * u }
-    var scrimLabelSize: CGFloat { 24 * u }
-    var scrimSubSize: CGFloat { 16 * u }
 
     // Scrims — double-tap seek flash (see PlayerSeekFlash)
     var seekChevronSize: CGFloat { 40 * u }
-    var seekLabelSize: CGFloat { 23 * u }
+    var seekChevronGap: CGFloat { 2 * u }
+    /// The ripple under a double-tap, before it grows.
+    var seekRippleSize: CGFloat { 27 * u }
     var seekContentGap: CGFloat { 18 * u }
+
+    /// How far the light crossing the loading caption goes to either side, against its width.
+    static let captionSweepReach: CGFloat = 0.8
 
     // Scrims — error surface (see PlayerErrorScrim)
     /// The error surface is words to read, so it runs larger than the controls' scale: at `u`
@@ -314,9 +323,11 @@ struct PlayerMetrics: Equatable {
     var errorGlyphSize: CGFloat { 38 * errorU }
     var errorTitleTop: CGFloat { 24 * errorU }
     var errorBodySize: CGFloat { 18 * errorU }
+    var errorBodyLeading: CGFloat { errorBodySize * 0.3 }
     var errorBodyTop: CGFloat { 12 * errorU }
     var errorBodyMaxWidth: CGFloat { 520 * errorU }
     var errorDetailSize: CGFloat { 14 * errorU }
+    var errorDetailLeading: CGFloat { errorDetailSize * 0.5 }
     var errorDetailTop: CGFloat { 18 * errorU }
     var errorDetailPadX: CGFloat { 16 * errorU }
     var errorDetailPadY: CGFloat { 12 * errorU }
@@ -342,6 +353,45 @@ struct PlayerMetrics: Equatable {
     static let phoneChipHeight: CGFloat = 34
     static let phoneChipPadX: CGFloat = 12
     static let phoneChipGap: CGFloat = 6
-    static let phoneChipFontSize: CGFloat = 14
     static let phoneChipIconSize: CGFloat = 15
+}
+
+/// The panel a chip opens into. It is as wide as its widest row, within these.
+enum MenuSize {
+    #if os(tvOS)
+    static let checkColumn: CGFloat = 26
+    static let minWidth: CGFloat = 156
+    /// A menu that ends in a sentence is wide enough to read it.
+    static let footnoteMinWidth: CGFloat = 320
+    static func maxWidth(isPad: Bool) -> CGFloat { 400 }
+    #else
+    static let checkColumn: CGFloat = 20
+    static let minWidth: CGFloat = 116
+    /// A menu that ends in a sentence is wide enough to read it.
+    static let footnoteMinWidth: CGFloat = 230
+    static func maxWidth(isPad: Bool) -> CGFloat { isPad ? 300 : 256 }
+    #endif
+
+    /// As tall as its rows, up to a ceiling and to the room over the chip it opens from. The rows
+    /// are measured once a menu has opened; until then it takes a middling height.
+    static func height(rows: CGFloat?, chipBottom: CGFloat) -> CGFloat {
+        let rows = rows ?? 320
+        #if os(tvOS)
+        return min(rows, 840, max(chipBottom - 60, 280))
+        #else
+        return min(rows, 520, max(chipBottom - 24, 160))
+        #endif
+    }
+}
+
+/// The dark side of a double-tap seek (`PlayerSeekFlash`): an ellipse centered near the screen's
+/// edge that fades out just past the dome's inner side, against the size it is given.
+enum SeekDome {
+    static let width: CGFloat = 0.46
+    /// Past the top and the bottom of the screen.
+    static let height: CGFloat = 1.16
+    static let ellipse = CGSize(width: 2.4, height: 1.44)
+    /// Where the ellipse's middle stands across the dome, from its inner side.
+    static let middle: CGFloat = 0.78
+    static let chevrons = 3
 }

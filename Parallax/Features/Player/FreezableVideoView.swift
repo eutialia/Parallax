@@ -39,7 +39,7 @@ class FreezableVideoView: UIView {
         guard let snapshot = frozenFrame else { return }
         frozenFrame = nil
         fadingFrame = snapshot
-        UIView.animate(withDuration: 0.25, animations: { snapshot.alpha = 0 }) { [weak self] _ in
+        UIView.animate(withDuration: PlayerFade.frozenFrame, animations: { snapshot.alpha = 0 }) { [weak self] _ in
             snapshot.removeFromSuperview()
             if self?.fadingFrame === snapshot { self?.fadingFrame = nil }
         }

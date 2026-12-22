@@ -22,7 +22,7 @@ struct ScrubIndicatorProperties {
 
     @Test("the sweep phase runs from 0 toward 1 once per sweep, from any anchor, before it as well as after")
     func phaseRampsOncePerSweep() {
-        let sweep = ScrubDeltaPulse.sweepSeconds
+        let sweep = ScrubTravel.sweepSeconds
         let anchors = [Date(timeIntervalSinceReferenceDate: 0), Date(timeIntervalSinceReferenceDate: 817_000_000)]
         let offsets = [-sweep * 3.5, -sweep, -0.3, -0.001, 0, 0.001, sweep / 4, sweep * 0.999, sweep, sweep * 2.5, 3600]
             + stride(from: -2.0, through: 2.0, by: 0.013).map { $0 }
@@ -43,13 +43,13 @@ struct ScrubIndicatorProperties {
     @Test("the settle breath swells once per sweep, symmetric about the middle, and stays faint")
     func breathSwellsOncePerSweep() {
         let phases = stride(from: 0.0, through: 1.0, by: 0.01).map { $0 }
-        let breaths = phases.map(ScrubDeltaPulse.breath(atPhase:))
+        let breaths = phases.map(ScrubTravel.breath(atPhase:))
         #expect(breaths.allSatisfy { $0 > 0 && $0 <= 0.12 })
-        #expect(abs(ScrubDeltaPulse.breath(atPhase: 0) - ScrubDeltaPulse.breath(atPhase: 1)) < 1e-12)
+        #expect(abs(ScrubTravel.breath(atPhase: 0) - ScrubTravel.breath(atPhase: 1)) < 1e-12)
         for phase in phases {
-            #expect(abs(ScrubDeltaPulse.breath(atPhase: phase) - ScrubDeltaPulse.breath(atPhase: 1 - phase)) < 1e-12)
+            #expect(abs(ScrubTravel.breath(atPhase: phase) - ScrubTravel.breath(atPhase: 1 - phase)) < 1e-12)
         }
-        let rising = phases.filter { $0 <= 0.5 }.map(ScrubDeltaPulse.breath(atPhase:))
+        let rising = phases.filter { $0 <= 0.5 }.map(ScrubTravel.breath(atPhase:))
         #expect(zip(rising, rising.dropFirst()).allSatisfy { $0 < $1 })
     }
 
@@ -104,11 +104,11 @@ struct ScrubIndicatorProperties {
     /// the bar stays up until the crossing, the flare and the comet's fade have all played.
     @Test("the landing's timings nest: crossing inside one sweep, the flare's decay inside one crossing, the bar outlasting both")
     func landingTimingsNest() {
-        #expect(ScrubTravel.seconds > 0 && ScrubTravel.seconds < ScrubDeltaPulse.sweepSeconds)
+        #expect(ScrubTravel.seconds > 0 && ScrubTravel.seconds < ScrubTravel.sweepSeconds)
         #expect(ScrubTravel.bloomOnset > 0 && ScrubTravel.bloomOnset < 1)
         #expect(ScrubTravel.bloomFadeSeconds > 0 && ScrubTravel.bloomFadeSeconds <= ScrubTravel.seconds)
         #expect(ScrubTravel.landingSeconds >= ScrubTravel.seconds + ScrubTravel.bloomFadeSeconds)
-        #expect(ScrubTravel.landingSeconds >= ScrubTravel.seconds + ScrubDeltaPulse.fadeSeconds)
+        #expect(ScrubTravel.landingSeconds >= ScrubTravel.seconds + ScrubTravel.fadeSeconds)
     }
 
     /// The model drops the flight on the beat the seek lands, which is the beat the crossing
@@ -154,6 +154,18 @@ struct ScrubIndicatorProperties {
                 #expect(tinted[0].color == stops[0].color, "the ink over the fill ignores the artwork at \(edge)")
                 #expect(tinted[2].color != stops[2].color, "the lift past the fill takes the artwork's accent at \(edge)")
             }
+        }
+    }
+
+    @Test("the band fades with its pulse, from nothing, on both sides of the fill's edge")
+    func bandFadesWithItsPulse() {
+        let strengths = stride(from: 0.0, through: 1.0, by: 0.1).map { intensity in
+            ScrubSpanBand<EmptyView>.stops(span: SeekDelta(from: 0.2, to: 0.8), fillEdge: 0.5, intensity: intensity)
+                .map { $0.color.resolve(in: EnvironmentValues()).opacity }
+        }
+        #expect(strengths[0].allSatisfy { $0 == 0 })
+        for (fainter, stronger) in zip(strengths, strengths.dropFirst()) {
+            #expect(zip(fainter, stronger).allSatisfy { $0 < $1 }, "\(fainter) then \(stronger)")
         }
     }
 }

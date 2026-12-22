@@ -31,8 +31,8 @@ struct AirPlayRouteButton: UIViewControllerRepresentable {
 final class AirPlayRoutePickerController: UIViewController {
     override func loadView() {
         let picker = AVRoutePickerView()
-        picker.tintColor = .white
-        picker.activeTintColor = .white
+        picker.tintColor = UIColor(Color.onArt)
+        picker.activeTintColor = UIColor(Color.onArt)
         picker.backgroundColor = .clear     // let the surrounding glass be the backing
         picker.prioritizesVideoDevices = true
         // An empty mask renders nothing while leaving hit-testing fully intact

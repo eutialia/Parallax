@@ -17,8 +17,8 @@ struct AdaptiveHeroOverview: View {
     var body: some View {
         Text(text)
             .font(.heroOverview(compact: idiom == .compact))
-            .foregroundStyle(.white)
-            .lineLimit(idiom == .tv ? 5 : 3)
+            .foregroundStyle(Color.onArt)
+            .lineLimit(LineLimit.heroOverview(idiom: idiom))
             .truncationMode(.tail)
             // Wide band carries no veil — the blurb wears the subtitle-style contour instead.
             .heroTypeContour(idiom: idiom)

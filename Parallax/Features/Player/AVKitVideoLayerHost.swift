@@ -28,7 +28,7 @@ struct AVKitVideoLayerHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
-        view.backgroundColor = .black
+        view.backgroundColor = UIColor(Color.videoFloor)
         if let hosting = engine as? AVPlayerHosting {
             view.playerLayer.player = hosting.avPlayer
         }

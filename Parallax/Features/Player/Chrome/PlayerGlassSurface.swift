@@ -38,7 +38,7 @@ private struct PlayerGlassSurface<S: InsettableShape>: ViewModifier {
             .background(Color.playerGlassDim.opacity(off ? 0 : 1), in: shape)
             .overlay {
                 if hairline {
-                    shape.strokeBorder(Color.playerHairline.opacity(off ? 0 : 1), lineWidth: 1)
+                    shape.hairline(.playerHairline.opacity(off ? 0 : 1))
                 }
             }
     }

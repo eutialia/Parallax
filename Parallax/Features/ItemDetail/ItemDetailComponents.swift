@@ -23,7 +23,7 @@ struct DetailHeroMetadataRow: View {
             metadataRow(axis: .vertical)
         }
         .font(.heroMetadata)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.onArt)
         .accessibilityElement(children: .combine)
     }
 
@@ -35,7 +35,7 @@ struct DetailHeroMetadataRow: View {
                 if let line = metadata.line {
                     Text(line)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(MinimumScale.title)
                         // Bare text on the bare wide band — same subtitle-style contour as the
                         // Home overview. The badges stay clean: their filled capsules are their
                         // own backing.
@@ -44,7 +44,7 @@ struct DetailHeroMetadataRow: View {
                 badgeRow
             }
         case .vertical:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s8) {
                 if let line = metadata.line {
                     Text(line)
                         .heroTypeContour(idiom: idiom)
@@ -59,7 +59,7 @@ struct DetailHeroMetadataRow: View {
     private var badgeRow: some View {
         let badges = metadata.badges
         if !badges.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s8) {
                 ForEach(badges, id: \.self) { badge in
                     DetailMetadataBadge(label: badge.label, accessibilityLabel: badge.accessibilityLabel)
                 }
@@ -69,7 +69,7 @@ struct DetailHeroMetadataRow: View {
 }
 
 /// Flat filled badge for a quality or accessibility label (4K, HDR, CC, …) — radius-7
-/// rounded rect + hairline, caption-bold, per the handoff. Dark `heroGlass` fill + white ink,
+/// rounded rect + hairline, caption-bold, per the handoff. Dark `onArtFill` fill + white ink,
 /// so it stays legible over the hero's photography (its only home now the ledger is plain text).
 struct DetailMetadataBadge: View {
     let label: String
@@ -81,14 +81,10 @@ struct DetailMetadataBadge: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.badge, style: .continuous)
         Text(label)
             .font(.metadataBadge)
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(Color.heroGlass, in: shape)
-            .overlay(shape.strokeBorder(Color.heroGlassBorder, lineWidth: 1))
+            .foregroundStyle(Color.onArt)
+            .badgeLabel(fill: .onArtFill, rim: .onArtBorder)
             .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -125,7 +121,7 @@ struct DetailSectionLabel: View {
 }
 
 #if DEBUG
-/// Badge legibility: the dark `heroGlass` fill + white ink must stay readable over bright hero
+/// Badge legibility: the dark `onArtFill` fill + white ink must stay readable over bright hero
 /// photography (its only surface now the ledger renders metadata as plain text).
 #Preview("Metadata badges · over artwork", traits: .sizeThatFitsLayout) {
     ZStack {

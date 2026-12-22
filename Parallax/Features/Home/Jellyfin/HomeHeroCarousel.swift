@@ -160,7 +160,7 @@ struct HomeHeroCarousel: View {
             HeroPageIndicator(
                 numberOfPages: count,
                 currentPage: carousel.page(of: count),
-                autoAdvanceInterval: 6,
+                autoAdvanceInterval: HeroMetrics.pageSeconds,
                 isPaused: carousel.isDragging
                     || prefersReducedResourceUsage
                     || playback.isPlayerPresent
@@ -171,7 +171,7 @@ struct HomeHeroCarousel: View {
             )
             .frame(maxWidth: .infinity)
             .padding(.bottom, HeroMetrics.pageIndicatorBottomInset(idiom: idiom))
-            .onScrollVisibilityChange(threshold: 0.01) { isIndicatorVisible = $0 }
+            .onScrollVisibilityChange(threshold: HeroMetrics.visibleSliver) { isIndicatorVisible = $0 }
         }
         .contentShape(Rectangle())
         // A horizontal-only UIKit pan: vertical swipes fall through to the Home ScrollView,
@@ -226,7 +226,7 @@ struct HomeHeroCarousel: View {
                 case .metadata(let meta):
                     Text(meta)
                         .font(.cardHeaderSubtitle)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onArt)
                         // Same contour as the overview it stands in for (bare wide band).
                         .heroTypeContour(idiom: idiom)
                 case nil:
@@ -285,7 +285,7 @@ private struct HeroArtwork: View {
             MediaImage(
                 jellyfin: artwork.ref,
                 session: session,
-                maxWidth: 1600,
+                maxWidth: ImageWidth.heroBackdrop,
                 aspectRatio: HeroMetrics.bandAspectRatio(regularWidth: regularWidth),
                 style: .fill
             )
@@ -321,6 +321,7 @@ private extension Array {
 
 // MARK: - Preview harness
 
+#if DEBUG
 /// Permanent diagnostic for the carousel's PAGE-DOT placement — the real carousel needs a
 /// `Session`, so this rebuilds the band's bottom chrome over a mock backdrop + the actual action
 /// row (Play pill + Favorite) so the dots' clearance above the band's bottom edge can be judged in
@@ -357,7 +358,7 @@ private extension Array {
     .heroBandFrame(regularWidth: false)
     .overlay(alignment: .bottom) {
         HeroPageIndicator(
-            numberOfPages: 5, currentPage: 1, autoAdvanceInterval: 6,
+            numberOfPages: 5, currentPage: 1, autoAdvanceInterval: HeroMetrics.pageSeconds,
             isPaused: false, reduceMotion: false, onAdvance: {}
         )
         .frame(maxWidth: .infinity)
@@ -365,3 +366,4 @@ private extension Array {
     }
     .heroBackdrop(scroll: nil, artwork: art)
 }
+#endif

@@ -21,7 +21,7 @@ private struct StaleWhileRevalidate: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(isRefreshing && !reduceMotion ? 0.45 : 1)
+            .opacity(isRefreshing && !reduceMotion ? Dim.inactive : 1)
             .allowsHitTesting(!suspendsInput)
             // Keyed on `isRefreshing` — the only input the opacity derives from — so the
             // crossfade runs in BOTH directions (dim down, brighten back).

@@ -144,12 +144,9 @@ private struct FileBrowseLevelView: View {
     /// Rows of thumbnails warmed BEYOND the tile that just appeared — a perception buffer, not the
     /// whole folder (explicit user policy: scroll landings should be warm, but a huge directory must
     /// not fetch wall-to-wall; un-approached items wait until the viewport nears them).
-    /// Cut to 3 rows while the system asks apps to defer non-essential prefetching.
-    private var prefetchLookaheadRows: Int { prefersReducedResourceUsage ? 3 : 12 }
-
-    /// Items past the tile that just appeared to warm: `prefetchLookaheadRows` rows of the wall.
+    /// Fewer rows while the system asks apps to defer non-essential prefetching.
     private var prefetchLookahead: Int {
-        prefetchLookaheadRows * AppLayout.landscapeGridColumns(idiom: idiom)
+        AppLayout.prefetchRows(sparing: prefersReducedResourceUsage) * AppLayout.landscapeGridColumns(idiom: idiom)
     }
 
     private var showsSkeleton: Bool {
@@ -406,9 +403,9 @@ struct FolderBrowseCard: View {
 
     private var nameLabel: some View {
         Text(name)
-            .font(.folderName)
+            .font(.tileTitle)
             .foregroundStyle(Color.label)
-            .lineLimit(2)
+            .lineLimit(LineLimit.title)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

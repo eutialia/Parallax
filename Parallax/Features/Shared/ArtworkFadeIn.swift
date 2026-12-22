@@ -16,8 +16,8 @@ import ParallaxJellyfin
 /// that race — on iOS the insertion usually commits before the state write lands, on tvOS the
 /// focus-driven `LazyVGrid` materialises rows ahead of time and coalesces the write into the
 /// insertion transaction, so the tile's first committed frame is already opaque. Deferring the write
-/// past one run-loop turn (`.task` + a 1ms sleep) makes the hidden frame's commit a precondition
-/// rather than a coincidence, on both platforms.
+/// past one run-loop turn (`.task` + `untilHiddenFrameCommits`) makes the hidden frame's commit a
+/// precondition rather than a coincidence, on both platforms.
 private struct ArtworkFadeIn: ViewModifier {
     let isMemoryHit: Bool
     @State private var shown = false
@@ -33,7 +33,7 @@ private struct ArtworkFadeIn: ViewModifier {
                 // Resumes on a later run-loop turn, after the opacity-0 frame's CA commit.
                 // Disappearing cancels the sleep; bail so `shown` stays false and a re-appearance
                 // re-fades (a swallowed `try?` would fall through and flip it off-screen).
-                guard (try? await Task.sleep(for: .milliseconds(1))) != nil else { return }
+                guard (try? await Task.sleep(for: .untilHiddenFrameCommits)) != nil else { return }
                 withAnimation(.artworkReveal) { shown = true }
             }
     }

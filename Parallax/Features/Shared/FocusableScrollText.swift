@@ -20,18 +20,10 @@ import UIKit
 /// - No `isEditable = false` guard is needed (or even possible): `UITextView.isEditable` is
 ///   `API_UNAVAILABLE(tvos)` — tvOS text views are never editable, so Select can only pan here.
 ///
-/// `textStyle` / `design` are the styling knobs — they pick the Dynamic-Type ramp the text scales on
-/// and its typeface design, so a host can match its own type scale without reaching into the view.
+/// `font` is a UIKit face from `TypeScale.swift`: prose to read, or a plain listing.
 struct FocusableScrollText: UIViewRepresentable {
     let text: String
-    var textStyle: UIFont.TextStyle = .callout
-    var design: UIFontDescriptor.SystemDesign = .default
-
-    private var resolvedFont: UIFont {
-        let baseDescriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: textStyle)
-        let descriptor = baseDescriptor.withDesign(design) ?? baseDescriptor
-        return UIFont(descriptor: descriptor, size: 0)
-    }
+    let font: UIFont
 
     func makeUIView(context: Context) -> FocusableTextView {
         let view = FocusableTextView()
@@ -45,7 +37,7 @@ struct FocusableScrollText: UIViewRepresentable {
         view.textContainerInset = UIEdgeInsets(top: Space.s8, left: Space.s8, bottom: Space.s8, right: Space.s8)
         view.textContainer.lineFragmentPadding = 0
         view.textColor = UIColor(Color.label)
-        view.font = resolvedFont
+        view.font = font
         view.adjustsFontForContentSizeCategory = true
         return view
     }
@@ -65,7 +57,6 @@ struct FocusableScrollText: UIViewRepresentable {
             // the reader back to the top of what they were reading.
             view.setContentOffset(.zero, animated: false)
         }
-        let font = resolvedFont
         if view.font != font { view.font = font }
     }
 

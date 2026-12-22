@@ -117,15 +117,15 @@ struct PlayerShelf: View {
         switch vm.seasonShelf?.episodes {
         case .loading?:
             ProgressView()
-                .tint(.white)
+                .tint(Color.onArt)
                 .frame(height: pictureHeight)
                 .padding(.horizontal, metrics.padX)
         case .failed(let message)?:
             HStack(spacing: metrics.chipRowGap) {
                 Text(message)
-                    .font(.player(metrics.chipFontSize))
+                    .font(metrics.noticeFont)
                     .foregroundStyle(Color.playerSecondary)
-                    .lineLimit(3)
+                    .lineLimit(LineLimit.shelfNotice)
                 PlayerGlassChip(systemImage: "arrow.clockwise", label: "Retry", metrics: metrics,
                                 accessibilityLabel: "Retry") {
                     if let shown = vm.seasonShelf?.shown { vm.showSeason(shown) }
@@ -291,7 +291,7 @@ struct PlayerChapterPicture: View {
         }
         .frame(width: metrics.shelfCardWidth, height: height)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.separator, lineWidth: 1))
+        .overlay(shape.hairline())
         .playingMark(card.isSelected)
         .contentShape(shape)
         .tvPosterHighlight(cornerRadius: Radius.tile)
@@ -307,7 +307,7 @@ struct PlayerChapterPicture: View {
         switch card.picture {
         case .image(let ref)?:
             if let session {
-                MediaImage(jellyfin: ref, session: session, maxWidth: Int(metrics.shelfCardWidth * 3),
+                MediaImage(jellyfin: ref, session: session, maxWidth: Int(metrics.shelfCardWidth * ImageWidth.sharpestScale),
                            aspectRatio: MediaImage.landscape, renderPointWidth: metrics.shelfCardWidth)
             }
         case .frame?:
@@ -321,7 +321,7 @@ struct PlayerChapterPicture: View {
             }
         case nil:
             Text(card.number)
-                .font(.player(metrics.shelfCardWidth * 0.17, weight: .light).monospacedDigit())
+                .font(metrics.shelfNumberFont)
                 .foregroundStyle(Color.playerSecondary)
         }
     }

@@ -22,7 +22,7 @@ struct VisibleLibrariesView: View {
             switch model.phase {
             case .loading:
                 ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 140)
+                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.loadingHeight)
                     // A pushed tvOS screen with no focusable content traps the remote (Menu
                     // suspends the app instead of popping) — the loading and empty states here
                     // are exactly that, so each keeps a focus target. The error branch has its
@@ -39,7 +39,6 @@ struct VisibleLibrariesView: View {
                         Button { Task { await model.toggle(row.collection) } } label: {
                             SettingsRowLabel(
                                 systemImage: row.symbolName,
-                                iconSize: 20,
                                 title: row.title,
                                 accessory: row.isVisible ? .checkmark : .none
                             )
@@ -70,7 +69,7 @@ struct VisibleLibrariesView: View {
             Button {} label: { SettingsRowLabel(systemImage: "books.vertical", iconSize: 20, title: "Audiobooks", accessory: .checkmark) }.buttonStyle(.plain)
             Button {} label: { SettingsRowLabel(systemImage: "photo", iconSize: 20, title: "Home Videos", accessory: .none) }.buttonStyle(.plain)
         }
-        .padding(Space.s18)
+        .padding(Space.s16)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .screenFloor()

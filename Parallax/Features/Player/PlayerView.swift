@@ -42,7 +42,7 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Color.videoFloor
                 .ignoresSafeArea()
 
             playbackSurface
@@ -62,7 +62,7 @@ struct PlayerView: View {
         // scrubber, the floor bar, the seek-flash bar. It is a property of the session, not of
         // any one bar, so no mount point has to know it exists in order to forward it. White
         // until the poster's accent lands, and white forever if it never does.
-        .environment(\.scrubAccent, viewModel?.scrubAccent ?? .white)
+        .environment(\.scrubAccent, viewModel?.scrubAccent ?? .onArt)
         // VoiceOver's two-finger double-tap toggles playback from anywhere on the surface.
         .accessibilityAction(.magicTap) { viewModel?.togglePlayPause() }
         // On the whole stack, floor included: the pull moves ONE layer — the
@@ -106,7 +106,7 @@ struct PlayerView: View {
         // instead of dismissing. Single-swipe access to the system overlays wins.
         #endif
         .persistentSystemOverlays(systemOverlaysVisible ? .automatic : .hidden)
-        .animation(.playerStateCrossfade, value: chromeVisible)
+        .animation(.stateCrossfade, value: chromeVisible)
         .task { await beginSession() }
         // The controls follow the player for as long as the surface lives; their timers end
         // with it.
@@ -402,8 +402,7 @@ struct PlayerView: View {
                 // inactivity timer — including the focus-engine interactions in `.fullHUD`
                 // that never reach `send` — so the full HUD can auto-hide without hiding
                 // mid-interaction.
-                TVPanCatcher(progressPerPoint: 0.00005,
-                             onActivity: { controls.noteActivity() }) { controls.pan($0) }
+                TVPanCatcher(onActivity: { controls.noteActivity() }) { controls.pan($0) }
                     .allowsHitTesting(false)
 
                 // The raw adapter owns the remote's PRESSES on the floor and during a floor
@@ -418,8 +417,8 @@ struct PlayerView: View {
 
                 // Dim the video while scrubbing so the lone progress bar reads clearly (the
                 // design's brightness drop; saturation isn't feasible on a hardware layer).
-                // Animated by the parent ZStack's `.animation(.playerStateCrossfade, value: controls.dimsVideo)`.
-                Color.playerVideoDim.opacity(controls.dimsVideo ? 1 : 0)
+                // Animated by the parent ZStack's `.animation(.stateCrossfade, value: controls.dimsVideo)`.
+                Color.screenDim.opacity(controls.dimsVideo ? 1 : 0)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 
@@ -447,17 +446,17 @@ struct PlayerView: View {
             // flags cover every kind change (a scrub flips the dim, floor↔HUD flips
             // `hudState.chromeUp`), and every scrub shares one bar identity above, so it needs no
             // transition at all.
-            .animation(.playerStateCrossfade, value: controls.dimsVideo)
+            .animation(.stateCrossfade, value: controls.dimsVideo)
             // The lone bar outlives the dim — it stays for the landing on the floor — so its own fade
             // needs its own key.
-            .animation(.playerStateCrossfade, value: showsScrubBar)
+            .animation(.stateCrossfade, value: showsScrubBar)
             // Fast ease-out so a Menu press mid-reveal feels instant — the chrome is
             // opacity-driven and the animation retargets from its current value.
             .animation(.chromeToggle, value: hudState.chromeUp)
-            .animation(.playerStateCrossfade, value: vm.desiredPlaying)
+            .animation(.stateCrossfade, value: vm.desiredPlaying)
             // …and the stall scrim's arrival, so a paused→stall flip fades the paused
             // glyph out instead of popping it (review-found).
-            .animation(.playerStateCrossfade, value: vm.showsStallScrim)
+            .animation(.stateCrossfade, value: vm.showsStallScrim)
             // Dedicated Play/Pause button → the HUD, in every state.
             .onPlayPauseCommand { controls.send(.playPause) }
         }
@@ -465,7 +464,7 @@ struct PlayerView: View {
         /// The position animation every tvOS bar rides: 1:1 under an analog swipe (the displayed
         /// head must equal what the commit lands on), a spring for a discrete step and the landing.
         private var scrubPositionAnimation: Animation? {
-            controls.animatesDiscreteStep ? PlayerProgressBar.stepSpring : nil
+            controls.animatesDiscreteStep ? .playerStep : nil
         }
     }
     #endif

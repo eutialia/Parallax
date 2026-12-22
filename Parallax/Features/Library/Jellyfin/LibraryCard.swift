@@ -10,7 +10,7 @@ import ParallaxFeatures
 struct LibraryBannerCard<Background: View>: View {
     let text: LibraryCardText
     /// Oversized corner watermark for the self-painted file-server card; nil for banner art.
-    let watermark: (glyph: String, size: CGFloat)?
+    let watermark: String?
     @ViewBuilder let background: Background
 
     var body: some View {
@@ -19,29 +19,29 @@ struct LibraryBannerCard<Background: View>: View {
                 .overlay(alignment: .bottomTrailing) {
                     if let watermark {
                         // Quiet watermark so the tile doesn't read as a loading placeholder.
-                        Image(systemName: watermark.glyph)
-                            .font(.glyph(watermark.size))
-                            .foregroundStyle(Color.label.opacity(0.07))
-                            .rotationEffect(.degrees(-10))
-                            .offset(x: 16, y: 22)
+                        Image(systemName: watermark)
+                            .font(.watermark)
+                            .foregroundStyle(Color.watermark)
+                            .rotationEffect(.watermark)
+                            .offset(x: Space.s16, y: Space.s22)
                     }
                 }
             // A frosted type-glyph chip is the one piece of chrome shared across all flavors — a
             // glanceable cue for libraries whose art is a generic collage. Same dark frosted Liquid
             // Glass as the hero's photo-context chrome (this chip floats on artwork too).
             Image(systemName: text.chipSymbol)
-                .font(.libraryCardChip).foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .glassEffect(.regular.tint(Color.heroGlass), in: .rect(cornerRadius: Radius.chip, style: .continuous))
+                .font(.libraryCardChip).foregroundStyle(Color.onArt)
+                .frame(width: IconSize.chip, height: IconSize.chip)
+                .glassEffect(.regular.tint(Color.onArtFill), in: .rect(cornerRadius: Radius.chip, style: .continuous))
                 .environment(\.colorScheme, .dark)
-                .padding(Space.s14)
+                .padding(Space.s16)
             // Self-painted cards set the name in text where the banner art would carry it.
             if let drawnName = text.drawnName {
                 Text(drawnName)
-                    .scaledFont(22, relativeTo: .title3, weight: .bold)
+                    .font(.cardHeaderTitle)
                     .foregroundStyle(Color.label)
-                    .lineLimit(2)
-                    .padding(Space.s14)
+                    .lineLimit(LineLimit.title)
+                    .padding(Space.s16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
@@ -53,7 +53,7 @@ struct LibraryBannerCard<Background: View>: View {
         // tvOS system highlight masked to the banner's corners — pairs with `.borderless` (`tvPosterButton`).
         .tvPosterHighlight(cornerRadius: Radius.card)
         // The single sanctioned chrome shadow (DESIGN.md shadow vocabulary), under 16:9 banners.
-        .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+        .dropShadow(.card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text.accessibilityLabel)
     }
@@ -71,10 +71,10 @@ struct LibraryCard: View {
         case .jellyfin(let session):
             LibraryBannerCard(text: LibraryCardText(entry), watermark: nil) {
                 MediaImage(jellyfin: entry.collection.imageRef(.primary), session: session,
-                           maxWidth: 1200, aspectRatio: MediaImage.landscape)
+                           maxWidth: ImageWidth.libraryCard, aspectRatio: MediaImage.landscape)
             }
         case .fileServer:
-            LibraryBannerCard(text: LibraryCardText(entry), watermark: ("externaldrive.connected.to.line.below.fill", 92)) {
+            LibraryBannerCard(text: LibraryCardText(entry), watermark: "externaldrive.connected.to.line.below.fill") {
                 Rectangle().fill(Color.fill)
             }
         }

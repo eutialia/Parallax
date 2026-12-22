@@ -324,7 +324,7 @@ struct SettingsContentView<Storage: View>: View {
                 Button { onSelectJellyfin(server) } label: {
                     SettingsRowLabel(
                         image: "JellyfinGlyph",
-                        iconSize: 22,
+                        iconSize: IconSize.server,
                         title: server.title,
                         subtitle: SettingsRowLabel.serverSubtitle(full: server.subtitle, short: server.shortSubtitle),
                         accessory: .chevron
@@ -344,7 +344,7 @@ struct SettingsContentView<Storage: View>: View {
                 Button { onSelectFileServer(row.ref) } label: {
                     SettingsRowLabel(
                         systemImage: row.systemImage,
-                        iconSize: 22,
+                        iconSize: IconSize.server,
                         title: row.title,
                         subtitle: row.subtitle,
                         accessory: .chevron

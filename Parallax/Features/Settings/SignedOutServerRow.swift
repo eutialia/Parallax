@@ -31,7 +31,7 @@ struct SignedOutServerButton: View {
         Button { isPrompting = true } label: {
             SettingsRowLabel(
                 image: "JellyfinGlyph",
-                iconSize: 22,
+                iconSize: IconSize.server,
                 title: server.title,
                 subtitle: SettingsRowLabel.serverSubtitle(full: server.subtitle, short: server.shortSubtitle)
             )

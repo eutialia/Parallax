@@ -46,23 +46,22 @@ struct ThumbnailCacheCard: View {
     private var cacheRow: some View {
         HStack(spacing: Space.s12) {
             Image(systemName: "photo.on.rectangle")
-                .font(.glyph(18, weight: .medium))
+                .font(.leadingSymbol())
                 .foregroundStyle(Color.secondaryLabel)
-                .frame(width: SettingsListRow.glyphColumnWidth)
+                .frame(width: SettingsMetrics.glyphColumn)
             Text("Thumbnail Cache")
                 .font(.rowBody)
                 .foregroundStyle(Color.label)
             Spacer(minLength: Space.s12)
             Text(model.sizeLabel)
-                .font(.rowValue)
-                .monospacedDigit()
+                .font(.rowCounter)
                 .foregroundStyle(Color.secondaryLabel)
             // Grow the ~20pt-tall text button to the 44pt HIG tap minimum without shifting the row:
             // pad out, hit-test the padded rect, reclaim the height with negative padding (the row's
             // 48pt min height absorbs the overflow). Visuals unchanged.
             Button { isConfirming = true } label: {
                 Text("Clear")
-                    .font(.rowValue.weight(.semibold))
+                    .font(.rowValueAction)
                     .foregroundStyle(model.canClear ? Color.destructive : Color.tertiaryLabel)
                     .padding(.vertical, Space.s12)
                     .contentShape(.rect)
@@ -74,7 +73,7 @@ struct ThumbnailCacheCard: View {
         }
         .padding(.horizontal, SettingsMetrics.rowHInset)
         .padding(.vertical, Space.s12)
-        .frame(minHeight: SettingsListRow.rowMinHeight, alignment: .leading)
+        .frame(minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     #endif

@@ -16,8 +16,6 @@ struct BrandTile: View, Equatable {
     }
 
     let glyph: Glyph
-    /// The tile's side length.
-    var size: CGFloat = 64
     /// The ambient color scheme, passed IN as a value (NOT read from `@Environment` here) so it's part
     /// of the identity `.equatable()` compares. The `brandIcon` variant is chosen by INVERTING this; if
     /// it were a hidden `@Environment` read, the `.equatable()` short-circuit below would skip the body
@@ -25,16 +23,17 @@ struct BrandTile: View, Equatable {
     /// `@Environment(\.colorScheme)`, so they (not the equatable-gated tile) re-render on the change.
     var colorScheme: ColorScheme
 
-    private var cornerRadius: CGFloat { size * 0.225 }
+    private var size: CGFloat { SettingsMetrics.lockupTile }
+    private var cornerRadius: CGFloat { Radius.iconTile(size) }
 
-    // Equatable on the VALUE inputs (glyph, size, colorScheme — everything the body reads): the tile is
+    // Equatable on the VALUE inputs (glyph, colorScheme — everything the body reads): the tile is
     // identical across every focus move AND every settings nav push on the same screen, so `.equatable()`
     // lets SwiftUI skip re-rendering it. Otherwise a tvOS focus/transition recompute tears down and
     // re-decodes the multi-variant `BrandIcon` asset — a one-frame blank that reads as the icon
     // "flashing". `colorScheme` IS compared, so a real appearance change still re-renders (focus moves
     // don't change it, so the flash fix holds).
     static func == (lhs: BrandTile, rhs: BrandTile) -> Bool {
-        lhs.glyph == rhs.glyph && lhs.size == rhs.size && lhs.colorScheme == rhs.colorScheme
+        lhs.glyph == rhs.glyph && lhs.colorScheme == rhs.colorScheme
     }
 
     var body: some View {
@@ -45,7 +44,7 @@ struct BrandTile: View, Equatable {
             // installed icons — on top of the contrasting ground the `tile` itself resolves.
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.glassBorder, lineWidth: 1)
+                    .hairline(.glassBorder)
             )
             // No decorative shadow: depth in Parallax is glass + scrim, never shadow stacking off
             // media (DESIGN.md). The hairline border + the colorScheme-inverted icon ground already
@@ -70,16 +69,16 @@ struct BrandTile: View, Equatable {
             Color.label
                 .overlay {
                     Image(systemName: name)
-                        .scaledFont(size * 30 / 64, relativeTo: .title, weight: .semibold)
+                        .font(.tileSymbol(on: size))
                         .foregroundStyle(Color.background)
                 }
         case .templateImage(let name):
             // Same inverted treatment as `.symbol`, for a template asset (e.g. `JellyfinGlyph`). A light
-            // template mark must out-size a symbol to read equal, so the symbol case's `scaledFont(30)`
+            // template mark must out-size a symbol to read equal, so the symbol case's glyph
             // becomes a `TemplateGlyph` at the same size (which applies the optical upsize).
             Color.label
                 .overlay {
-                    TemplateGlyph(name: name, size: size * 30 / 64)
+                    TemplateGlyph(name: name, size: size / 2)
                         .foregroundStyle(Color.background)
                 }
         }
@@ -92,23 +91,17 @@ struct BrandTile: View, Equatable {
 struct BrandMark: View {
     let glyph: BrandTile.Glyph
     let title: String
-    /// The icon tile's side length.
-    var tileSize: CGFloat = 64
-    /// The "Parallax" title point size.
-    var titleSize: CGFloat = 30
 
     /// Read here (not inside the equatable `BrandTile`) and forwarded down, so an appearance flip
     /// re-renders this mark and hands the tile a fresh `colorScheme` value.
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(spacing: tileSize * 0.19) {
-            BrandTile(glyph: glyph, size: tileSize, colorScheme: colorScheme)
+        VStack(spacing: Space.s12) {
+            BrandTile(glyph: glyph, colorScheme: colorScheme)
                 .equatable()
             Text(title)
-                // tvOS tames the 10-foot inflation (the iOS `.title`-scale mark balloons against
-                // the screen); iOS keeps the Dynamic-Type-scaled display size.
-                .brandTitleType(size: titleSize)
+                .brandTitleType()
                 .foregroundStyle(Color.label)
         }
     }

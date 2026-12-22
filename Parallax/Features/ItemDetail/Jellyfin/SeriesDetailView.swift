@@ -95,7 +95,7 @@ struct SeriesDetailView: View {
                                     // load is over, so "looks normal, does nothing" would just be
                                     // a lie. Opacity, NOT `.disabled()`: disabling drops it out of
                                     // the tvOS focus chain, which is the focus bug all over again.
-                                    .opacity(playAction.availability == .unavailable ? 0.5 : 1)
+                                    .opacity(playAction.availability == .unavailable ? Dim.inactive : 1)
                                     FavoriteActionButton(toggle: vm.favoriteToggle) {
                                         Task { await vm.toggleFavorite() }
                                     }

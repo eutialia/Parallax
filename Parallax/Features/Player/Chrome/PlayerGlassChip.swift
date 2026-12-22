@@ -108,11 +108,11 @@ struct PlayerGlassChip: View {
     // matchedGeometry morph and snaps with no crossfade. Only the active/rest glass
     // split stays structural — that flips on click, not focus.
     private func chipLabel(platter: Bool) -> some View {
-        let fg: Color = platter ? .playerInk : .white
+        let fg: Color = platter ? .playerInk : .onArt
         return HStack(spacing: metrics.chipGap) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.player(metrics.chipIconSize, weight: .semibold))
+                    .font(metrics.chipSymbolFont)
                     .symbolEffect(.wiggle, value: failureTick)
                     .opacity(isLoading ? 0 : 1)
                     // The spinner rides in an OVERLAY, so it contributes no width: the chip
@@ -125,28 +125,28 @@ struct PlayerGlassChip: View {
                             .tint(fg)
                             .opacity(isLoading ? 1 : 0)
                     }
-                    .animation(.playerStateCrossfade, value: isLoading)
+                    .animation(.stateCrossfade, value: isLoading)
             }
             if let label {
                 Text(label)
-                    .font(.player(metrics.chipFontSize, weight: .semibold))
+                    .font(metrics.labelFont)
                     .lineLimit(1)
                 if let sub {
                     Text(sub)
-                        .font(.player(metrics.chipFontSize, weight: .semibold))
+                        .font(metrics.labelFont)
                         .foregroundStyle(platter ? Color.playerInkSecondary : .playerSecondary)
                         .lineLimit(1)
                 }
             }
             if let trailingSystemImage {
                 Image(systemName: trailingSystemImage)
-                    .font(.player(metrics.chipFontSize * 0.7, weight: .bold))
+                    .font(metrics.chipArrowFont)
             }
         }
         .foregroundStyle(fg)
         .frame(minWidth: label == nil ? metrics.chipHeight : nil, minHeight: metrics.chipHeight, maxHeight: metrics.chipHeight)
         .padding(.horizontal, label == nil ? 0 : metrics.chipPadX)
-        .background(Capsule().fill(.white).opacity(platter ? 1 : 0))
+        .background(Capsule().fill(Color.platter).opacity(platter ? 1 : 0))
     }
 
     /// On tvOS the platter is focus and always fades; on touch it is `isActive`.
@@ -180,9 +180,8 @@ struct PlayerGlassChip: View {
             }
         }
         .overlay {
-            Capsule().strokeBorder(
-                isVacated ? .clear : platter || activeTint ? Color.playerHairlineActive : .playerHairline,
-                lineWidth: 1)
+            Capsule().hairline(
+                isVacated ? .clear : platter || activeTint ? .playerHairlineActive : .playerHairline)
         }
         .opacity(isVacated ? 0 : 1)
         // The vacated chip is invisible but its Button isn't gone: without these the

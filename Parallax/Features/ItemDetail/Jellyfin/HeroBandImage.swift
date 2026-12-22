@@ -22,7 +22,7 @@ struct HeroBandImage: View {
         MediaImage(
             jellyfin: displayedRef,
             session: session,
-            maxWidth: 1600,
+            maxWidth: ImageWidth.heroBackdrop,
             aspectRatio: HeroMetrics.bandAspectRatio(regularWidth: regularWidth),
             style: .fill
         )

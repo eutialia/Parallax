@@ -79,7 +79,7 @@ struct ScrubGesture: ViewModifier {
             content
         } else {
             content.gesture(
-                DragGesture(minimumDistance: 9, coordinateSpace: .local)
+                DragGesture(minimumDistance: PlayerDrag.scrubSlop, coordinateSpace: .local)
                     .updating($dragActive) { _, active, _ in active = true }
                     .onChanged { v in
                         guard width > 0 else { return }
@@ -137,7 +137,7 @@ struct ScrubGhostGlow: ViewModifier {
 
     func body(content: Content) -> some View {
         if radius > 0 {
-            content.compositingGroup().shadow(color: color.opacity(0.5), radius: radius)
+            content.compositingGroup().dropShadow(.playerGlow(color, radius: radius))
         } else {
             content
         }

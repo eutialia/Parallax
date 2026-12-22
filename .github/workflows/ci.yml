@@ -19,7 +19,7 @@ jobs:
         run: ./scripts/check-tests-at-the-ends.sh
       - name: Check that packages reach the clock, defaults and device through what they are handed
         run: ./scripts/check-edges-through-environment.sh
-      - name: Check that type and shape values come from the design tokens
+      - name: Check that every style value comes from Parallax/Style
         run: ./scripts/check-design-tokens.sh
       - name: Run acknowledgements drift check
         run: ./scripts/check-acknowledgements.sh

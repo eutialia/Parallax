@@ -105,7 +105,6 @@ struct PlayerProgressBar: View {
     @Environment(\.scrubAccent) private var accent
 
     private var trackH: CGFloat { metrics.trackHeight }
-    private var labelSize: CGFloat { metrics.timeLabelSize }
     /// Reserve the tallest handle of ANY mode, not just the current one, so the row —
     /// and with it the track's vertical center — is identical across normal/focused/
     /// scrub and the HUD↔scrub switch can't shift the bar.
@@ -146,7 +145,7 @@ struct PlayerProgressBar: View {
                                              + indicators.travelOffset, 0), w)
                             let cf = w > 0 ? cx / w : 0
 
-                            Capsule().fill(.white).frame(width: cx, height: trackH)
+                            Capsule().fill(Color.onArt).frame(width: cx, height: trackH)
 
                             // The gap the gesture has opened up, differentiated but kept well
                             // under the pulse's strength — the scrub bubble sits directly over
@@ -154,7 +153,7 @@ struct PlayerProgressBar: View {
                             if let concrete {
                                 ScrubSpanBand(span: SeekDelta(from: concrete.unitClamped, to: p),
                                               fillEdge: cf, width: w, height: trackH,
-                                              unit: metrics.u, intensity: 0.6)
+                                              unit: metrics.u, intensity: Dim.scrubGap)
                             }
 
                             ScrubDeltaPulse(flight: flight, fillEdge: cf, width: w,
@@ -196,7 +195,7 @@ struct PlayerProgressBar: View {
                                     // Off the handle's LONG side, so the line grammar's flare is
                                     // a pool around a tall sliver rather than a 7pt-wide dab.
                                     ScrubArrivalBloom(
-                                        diameter: max(handleWidth, handleHeight) * 1.9,
+                                        diameter: max(handleWidth, handleHeight) * PlayerMetrics.landingBloom,
                                         opacity: indicators.bloom)
                                 }
                                 // The bloom is ADDITIVE, and additive light needs a defined
@@ -217,7 +216,7 @@ struct PlayerProgressBar: View {
                                 barWidth: w, playheadX: w * p,
                                 estimatedWidth: estimatedBubbleWidth(for: bubble),
                                 estimatedHeight: estimatedBubbleHeight(for: bubble),
-                                clearance: 14 * metrics.u))
+                                clearance: metrics.handleClearance))
                             .transition(.opacity)
                     }
                 }
@@ -252,12 +251,12 @@ struct PlayerProgressBar: View {
             // `rowHeight` exists to prevent.
             HStack(alignment: .firstTextBaseline, spacing: metrics.progressRowGap) {
                 Text(elapsed)
-                    .font(.player(labelSize, weight: .semibold).monospacedDigit())
+                    .font(metrics.clockFont)
                     .contentTransition(.numericText(value: elapsedSeconds))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onArt)
                 Spacer(minLength: 0)
                 Text(remaining)
-                    .font(.player(labelSize, weight: .semibold).monospacedDigit())
+                    .font(metrics.clockFont)
                     .contentTransition(.numericText(value: remainingSeconds))
                     .foregroundStyle(Color.playerSecondary)
             }
@@ -268,7 +267,7 @@ struct PlayerProgressBar: View {
 
     /// How far the grab reaches below the track: over the times, and at least to the 44pt floor.
     private var grabExtension: CGFloat {
-        max(metrics.progressLabelGap + metrics.timeRowHeight, 44 - rowHeight)
+        max(metrics.progressLabelGap + metrics.timeRowHeight, PlayerMetrics.tapTarget - rowHeight)
     }
 
     private var handleWidth: CGFloat {
@@ -295,34 +294,31 @@ struct PlayerProgressBar: View {
     /// plain white and never glows.
     private func handle(ghost: Bool) -> some View {
         RoundedRectangle(cornerRadius: handleCornerRadius, style: .continuous)
-            .fill(ghost ? accent.opacity(0.22) : .white)
+            .fill(ghost ? accent.scrubGhostFill : .onArt)
             .frame(width: handleWidth, height: handleHeight)
             .overlay {
                 RoundedRectangle(cornerRadius: handleCornerRadius, style: .continuous)
-                    .strokeBorder(accent.opacity(0.9), lineWidth: 2 * metrics.u)
+                    .strokeBorder(accent.scrubGhostRim, lineWidth: metrics.ghostHandleStroke)
                     .opacity(ghost ? 1 : 0)
             }
-            .modifier(ScrubGhostGlow(color: accent, radius: ghost ? 7 * metrics.u : 0))
+            .modifier(ScrubGhostGlow(color: accent, radius: ghost ? metrics.ghostHandleGlow : 0))
             .overlay {
-                Circle().strokeBorder(Color.playerHairlineActive, lineWidth: 3 * metrics.u)
-                    .padding(-3 * metrics.u)
+                Circle().strokeBorder(Color.playerHairlineActive, lineWidth: metrics.handleFocusRing)
+                    .padding(-metrics.handleFocusRing)
                     .opacity(!ghost && mode == .focused ? 1 : 0)
             }
-            .shadow(color: .playerShadow,
-                    radius: (mode == .scrub ? 5 : 2) * metrics.u, y: 1)
+            .dropShadow(.playerMark(metrics.u))
     }
 
     private var handleHeight: CGFloat {
         switch mode {
         case .normal: metrics.handleDiameter
         case .focused: metrics.handleDiameterFocused
-        case .scrub: isScrubLine ? trackH + 22 * metrics.u : metrics.handleDiameter
+        case .scrub: isScrubLine ? trackH + metrics.scrubHandleOverhang : metrics.handleDiameter
         }
     }
 
-    private var handleCornerRadius: CGFloat {
-        isScrubLine ? 5 * metrics.u : handleWidth / 2
-    }
+    private var handleCornerRadius: CGFloat { handleWidth / 2 }
 
     /// No `.fixedSize()` on the stack: `.position` forwards the bar's width as the
     /// proposal (render-proven — a `frame(maxWidth:)` here filled to it), so the chapter
@@ -332,24 +328,24 @@ struct PlayerProgressBar: View {
     /// stack still sizes to content, so the clamp's edge-parking keeps working. The time
     /// keeps its own `.fixedSize()` — a timestamp must never truncate or wrap.
     private func bubbleView(_ bubble: ScrubBubble) -> some View {
-        VStack(spacing: bubble.preview != nil ? metrics.scrubPreviewGap : 10 * metrics.u) {
+        VStack(spacing: metrics.scrubBubbleGap) {
             if let preview = bubble.preview {
                 previewCard(preview)
             }
-            VStack(spacing: 10 * metrics.u) {
+            VStack(spacing: metrics.scrubBubbleGap) {
                 Text(bubble.time)
-                    .font(.player(metrics.scrubBubbleSize, weight: .bold).monospacedDigit())
+                    .font(metrics.scrubClockFont)
                     .contentTransition(.numericText(value: elapsedSeconds))
                     .modifier(OptionalDigitRoll(animation: scrubDigitRoll, value: elapsedSeconds))
                     // White, not the accent: the bubble is the one piece of CONTENT the scrub HUD
                     // exists to show, and it sits over live video behind nothing but a shadow. See
                     // `accent` above for why the artwork band is no contrast floor.
-                    .foregroundStyle(.white)
-                    .shadow(color: .playerShadow, radius: 20 * metrics.u, y: 2)
+                    .foregroundStyle(Color.onArt)
+                    .dropShadow(.playerFloat(metrics.u))
                     .fixedSize()
                 if let chapter = bubble.chapter {
                     Text(chapter)
-                        .font(.player(metrics.scrubChapterSize, weight: .medium))
+                        .font(metrics.tileTitleFont)
                         .foregroundStyle(Color.playerSecondary)
                         .lineLimit(1)
                 }
@@ -362,11 +358,11 @@ struct PlayerProgressBar: View {
     }
 
     private func estimatedBubbleHeight(for bubble: ScrubBubble) -> CGFloat {
-        let textHeight = metrics.scrubBubbleSize * 1.2
-            + (bubble.chapter != nil ? 10 * metrics.u + metrics.scrubChapterSize * 1.25 : 0)
+        let textHeight = metrics.scrubBubbleLineHeight
+            + (bubble.chapter != nil ? metrics.scrubBubbleGap + metrics.timeRowHeight : 0)
         guard let preview = bubble.preview else { return textHeight }
         return metrics.scrubPreviewSize(aspectRatio: preview.aspectRatio).height
-            + metrics.scrubPreviewGap + textHeight
+            + metrics.scrubBubbleGap + textHeight
     }
 
     private func previewCard(_ preview: ScrubPreview) -> some View {
@@ -383,9 +379,9 @@ struct PlayerProgressBar: View {
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(Color.playerHairline, lineWidth: 1)
+            shape.hairline(.playerHairline)
         }
-        .shadow(color: .playerShadow, radius: 14 * metrics.u, y: 4 * metrics.u)
+        .dropShadow(.playerFloat(metrics.u))
         .accessibilityHidden(true)
     }
 }

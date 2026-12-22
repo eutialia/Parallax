@@ -32,9 +32,8 @@ extension View {
 private struct FormActionLabelModifier: ViewModifier {
     var isWorking = false
     #if !os(tvOS)
-    /// Matches the iOS text fields' `baseControlHeight` so the CTA reads as the same height; scales
-    /// with Dynamic Type so the label never clips.
-    @ScaledMetric(relativeTo: .headline) private var height: CGFloat = 50
+    /// Scales with Dynamic Type so the label never clips.
+    @ScaledMetric(relativeTo: .headline) private var height = ControlHeight.form
     #endif
 
     func body(content: Content) -> some View {
@@ -71,18 +70,11 @@ private struct FlatFormButtonStyle: ButtonStyle {
     private var restFill: Color { role == .solid ? Color.buttonFill : Color.fill }
     private var hairline: Color? { role == .solid ? nil : Color.separator }
 
-    private var labelColor: Color {
-        // Disabled: re-resolve the label against the pill's OWN fill, not the page ink (page ink over
-        // `buttonFill` lands ~1.1:1). The solid pill keeps off-white `buttonLabel` dimmed to 72% (legible
-        // on the ink/white fill); the glass pill's ground is the page-tinted `fill`, where
-        // `secondaryLabel` stays legible.
-        if !isEnabled { return role == .solid ? Color.buttonLabel.opacity(0.72) : Color.secondaryLabel }
-        return role == .solid ? Color.buttonLabel : Color.label
-    }
+    private var labelColor: Color { role == .solid ? Color.buttonLabel : Color.label }
 
     private func opacity(pressed: Bool) -> Double {
-        if !isEnabled { return role == .solid ? 0.5 : 0.55 }
-        return pressed ? 0.9 : 1
+        if !isEnabled { return Dim.inactive }
+        return pressed ? Dim.pressed : 1
     }
 }
 
@@ -137,7 +129,7 @@ private struct FlatFormButtonStyle: ButtonStyle {
 /// pill. Left column enabled, right disabled.
 private struct DisabledCTAProof: View {
     var body: some View {
-        Grid(horizontalSpacing: Space.s18, verticalSpacing: Space.s22) {
+        Grid(horizontalSpacing: Space.s16, verticalSpacing: Space.s22) {
             GridRow {
                 cta(.solid, disabled: false)
                 cta(.solid, disabled: true)

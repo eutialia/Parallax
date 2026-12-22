@@ -41,7 +41,7 @@ struct PlayerSegmentPrompt: View {
 
     var body: some View {
         // Respects safe area identically to `PlayerControlsView.bottomStack`, so the prompt
-        // aligns to `padX` on landscape iPhone / Apple TV and always clears the chips below.
+        // aligns to `metrics.padX` on landscape iPhone / Apple TV and always clears the chips below.
         // Metrics still derive from the physical window size so status-bar toggles never resize it.
         GeometryReader { geo in
             let physical = CGSize(
@@ -62,13 +62,13 @@ struct PlayerSegmentPrompt: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
-        .animation(.playerStateCrossfade, value: visible)
+        .animation(.stateCrossfade, value: visible)
         // Arm/disarm: a new shown segment resets the drain and (re)starts it; clearing
         // resets so the next segment opens full.
         .onChange(of: shownKey, initial: true) { _, key in
             drain = 1
             if key != nil, !reduceMotion {
-                withAnimation(.linear(duration: SegmentPromptGate.countdown / .seconds(1))) { drain = 0 }
+                withAnimation(.promptCountdown(duration: SegmentPromptGate.countdown / .seconds(1))) { drain = 0 }
             }
         }
         // Keyed on the shown segment, so the countdown cancels the moment the button hides
@@ -133,27 +133,23 @@ private struct SegmentPromptButton: View {
 
     var body: some View {
         let shape = Capsule(style: .continuous)
-        HStack(spacing: iconGap) {
+        HStack(spacing: metrics.promptIconGap) {
             Image(systemName: icon)
-                .font(.player(iconSize, weight: .semibold))
+                .font(metrics.promptSymbolFont)
             Text(label)
-                .font(.player(fontSize, weight: .semibold))
+                .font(metrics.labelFont)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)   // never clip the CTA
             if let sub {
                 // Fills the fixed pill's remaining width; a title that overflows it
                 // loops (marquee) instead of stretching the capsule. Loops without
                 // focus: on tvOS this capsule is a visual-only, non-focusable overlay.
-                // Faster than the menu-row defaults: the prompt lives 5s, so the
-                // default 1.5s delay at 30pt/s could never reach a long title's
-                // tail before the auto-hide.
                 MarqueeText(
                     text: sub,
-                    font: .player(fontSize, weight: .semibold),
+                    font: metrics.labelFont,
                     color: .playerInkSecondary,
                     loopsWithoutFocus: true,
-                    startDelay: 0.75,
-                    pointsPerSecond: 45
+                    pace: .prompt
                 )
             }
         }
@@ -163,8 +159,8 @@ private struct SegmentPromptButton: View {
         .frame(maxWidth: .infinity, alignment: sub == nil ? .center : .leading)
         .foregroundStyle(Color.playerInk)
         .frame(height: height)
-        .padding(.horizontal, padX)
-        .frame(width: width)
+        .padding(.horizontal, metrics.promptPadX)
+        .frame(width: metrics.promptWidth)
         // The reverse-fill countdown: an ink wash over the white face, its width
         // scaled by the remaining time. Behind the label, above the fill; the outer
         // clip rounds it to the capsule.
@@ -181,9 +177,9 @@ private struct SegmentPromptButton: View {
         // Unlike the hero pill, nothing else carries visibility here — no focus
         // platter, no `tvChipButton()` lift/shadow — so a soft ink hairline keeps
         // the capsule's silhouette when the video behind it is near-white.
-        .flatControlFill(focused: false, rest: .white, hairline: .playerInkFill, in: shape)
+        .flatControlFill(focused: false, rest: .platter, hairline: .playerInkFill, in: shape)
         #else
-        .glassEffect(.regular.tint(.white).interactive(), in: shape)
+        .glassEffect(.regular.tint(.platter).interactive(), in: shape)
         .environment(\.colorScheme, .dark)
         #endif
         .clipShape(shape)
@@ -195,17 +191,6 @@ private struct SegmentPromptButton: View {
     }
 
     private var height: CGFloat { Self.height(for: metrics) }
-    private var fontSize: CGFloat { metrics.deviceClass == .phone ? 15 : metrics.chipFontSize }
-    private var iconSize: CGFloat { metrics.deviceClass == .phone ? 15 : metrics.chipIconSize }
-    private var padX: CGFloat { metrics.deviceClass == .phone ? 16 : metrics.chipPadX }
-    private var iconGap: CGFloat { metrics.deviceClass == .phone ? 8 : 10 * metrics.u }
-    /// The shared fixed pill width — one size for Skip Intro and Next Episode, sized
-    /// between "Skip Intro looks stranded" and "the episode title has no room": on
-    /// phone it stays well inside a portrait viewport (the old content-driven pill
-    /// could span nearly all of it); big screens balance against the ~200pt-natural
-    /// skip pill. Titles that overflow the leftover slot roll to reveal more within
-    /// the prompt's 5s life (see the tuned `MarqueeText` speed above).
-    private var width: CGFloat { metrics.deviceClass == .phone ? 280 : 460 * metrics.u }
 }
 
 #Preview("Segment prompts", traits: .fixedLayout(width: 1000, height: 620)) {

@@ -38,60 +38,16 @@ private struct TrackMenuRowFocus: ViewModifier {
     }
 }
 
-/// Row metrics per platform, drawn near the size of the chip a menu opens from. tvOS has no
-/// Dynamic Type and its semantic text styles run ~1.5× (10-foot UI), so its sizes are fixed;
-/// touch uses the semantic styles a step under the system menu's.
+/// Row metrics, drawn near the size of the chip a menu opens from. The type is `MenuType`.
 private enum MenuMetrics {
     /// Selected / focused row platter radius, CONCENTRIC with the panel: `Radius.panel` minus
     /// `TrackMenuPanel`'s `Space.s8` content inset. At the first/last row the platter sits in the
     /// panel's rounded corner, so its corner has to curve parallel to the panel's — a smaller radius
     /// balls up a wider gap at the diagonal (the corners look mismatched).
     static let platterRadius = Radius.panel - Space.s8
-    /// Dim for a row that can't be picked (a codec the engine has no decoder for). The
-    /// `.plain`/quiet button styles don't dim their own label, so the row draws it.
-    static let unavailableOpacity: Double = 0.4
-    static let rowPadY: CGFloat = 11
-    static let rowStackSpacing: CGFloat = 2
-    static let titleLineSpacing: CGFloat = 2
-    static let badgeGap: CGFloat = 6
-    static let badgeTracking: CGFloat = 0.3
-    #if os(tvOS)
-    static let spinnerControlSize: ControlSize = .small
-    static let checkColumn: CGFloat = 26
-    static let badgeRadius: CGFloat = Radius.badge
-    static let badgePadX: CGFloat = Space.s8
-    static let badgePadY: CGFloat = 4
-    static var titleUIFont: UIFont { .systemFont(ofSize: 24, weight: .semibold) }
-    static var detailUIFont: UIFont { .systemFont(ofSize: 20, weight: .regular) }
-    static var badgeUIFont: UIFont { .systemFont(ofSize: 19, weight: .bold) }
-    static let titleFont = Font.player(24, weight: .semibold)
-    static let detailFont = Font.player(20)
-    static let checkFont = Font.player(22, weight: .bold)
-    static let badgeFont = Font.player(19, weight: .bold)
-    static let footnoteFont = Font.player(18)
-    #else
-    static let spinnerControlSize: ControlSize = .small
-    static let checkColumn: CGFloat = 20
-    static let badgeRadius: CGFloat = 5
-    static let badgePadX: CGFloat = 6
-    static let badgePadY: CGFloat = Space.s3
-    static var titleUIFont: UIFont { preferredUIFont(for: .footnote, weight: .semibold) }
-    static var detailUIFont: UIFont { preferredUIFont(for: .caption2, weight: .regular) }
-    static var badgeUIFont: UIFont { preferredUIFont(for: .caption2, weight: .bold) }
-    static let titleFont = Font.footnote.weight(.semibold)
-    static let detailFont = Font.caption2
-    static let checkFont = Font.footnote.weight(.bold)
-    static let badgeFont = Font.caption2.weight(.bold)
-    static let footnoteFont = Font.caption2
-
-    private static func preferredUIFont(for style: UIFont.TextStyle, weight: UIFont.Weight) -> UIFont {
-        let base = UIFont.preferredFont(forTextStyle: style)
-        let descriptor = base.fontDescriptor.addingAttributes([
-            .traits: [UIFontDescriptor.TraitKey.weight: weight],
-        ])
-        return UIFont(descriptor: descriptor, size: base.pointSize)
-    }
-    #endif
+    static let rowPadY = Space.s12
+    static let rowStackSpacing = Space.s3
+    static let titleLineSpacing = Space.s3
 }
 
 /// Content-adaptive width for `TrackMenuPanel`: measures every row synchronously before frame 1
@@ -120,14 +76,11 @@ enum TrackMenuPanelWidth {
         availableWidth: CGFloat,
         isPad: Bool
     ) -> CGFloat {
-        let titleAttrs: [NSAttributedString.Key: Any] = [.font: MenuMetrics.titleUIFont]
-        let detailAttrs: [NSAttributedString.Key: Any] = [.font: MenuMetrics.detailUIFont]
-        let badgeAttrs: [NSAttributedString.Key: Any] = [
-            .font: MenuMetrics.badgeUIFont,
-            .kern: MenuMetrics.badgeTracking,
-        ]
+        let titleAttrs: [NSAttributedString.Key: Any] = [.font: MenuType.titleUIFont]
+        let detailAttrs: [NSAttributedString.Key: Any] = [.font: MenuType.detailUIFont]
+        let badgeAttrs: [NSAttributedString.Key: Any] = [.font: MenuType.badgeUIFont]
         // Panel outer inset + row horizontal padding + check column + check→title gap.
-        let leadingChrome = Space.s8 * 2 + Space.s12 * 2 + MenuMetrics.checkColumn + Space.s12
+        let leadingChrome = Space.s8 * 2 + Space.s12 * 2 + MenuSize.checkColumn + Space.s12
         let natural = menu.rows.reduce(CGFloat(0)) { widest, row in
             let titleW = (row.title as NSString).size(withAttributes: titleAttrs).width
             let detailW = row.detail.map { ($0 as NSString).size(withAttributes: detailAttrs).width } ?? 0
@@ -138,30 +91,21 @@ enum TrackMenuPanelWidth {
                 trailingW = Space.s8
             } else {
                 let badgesW = row.badges.reduce(CGFloat(0)) { total, badge in
-                    total + (badge as NSString).size(withAttributes: badgeAttrs).width + MenuMetrics.badgePadX * 2
-                } + MenuMetrics.badgeGap * CGFloat(max(row.badges.count - 1, 0))
+                    total + (badge as NSString).size(withAttributes: badgeAttrs).width + BadgeInset.x * 2
+                } + Space.s8 * CGFloat(max(row.badges.count - 1, 0))
                 // Matches `HStack(spacing: Space.s12)` around `Spacer(minLength: Space.s8)`.
                 trailingW = Space.s12 * 2 + Space.s8 + badgesW
             }
             return max(widest, (leadingChrome + textW + trailingW).rounded(.up))
         }
 
-        #if os(tvOS)
-        let minWidth: CGFloat = 156
-        let footnoteMinWidth: CGFloat = 320
-        let maxWidth: CGFloat = 400
-        #else
-        let minWidth: CGFloat = isPad ? 116 : 112
-        let footnoteMinWidth: CGFloat = isPad ? 240 : 220
-        let maxWidth: CGFloat = isPad ? 300 : 256
-        #endif
         return clamped(
             natural: natural,
             chipWidth: chipWidth,
             hasFootnotes: !menu.footnotes.isEmpty,
-            minWidth: minWidth,
-            footnoteMinWidth: footnoteMinWidth,
-            maxWidth: maxWidth,
+            minWidth: MenuSize.minWidth,
+            footnoteMinWidth: MenuSize.footnoteMinWidth,
+            maxWidth: MenuSize.maxWidth(isPad: isPad),
             availableWidth: availableWidth
         )
     }
@@ -180,7 +124,7 @@ private struct MenuCheckColumn: View {
         ZStack {
             if let loadingLabel {
                 ProgressView()
-                    .controlSize(MenuMetrics.spinnerControlSize)
+                    .controlSize(.menuSpinner)
                     // An unlabeled indeterminate ProgressView contributes no text, so the
                     // row's merged VoiceOver label would be byte-identical loading or not.
                     .accessibilityLabel(loadingLabel)
@@ -188,15 +132,15 @@ private struct MenuCheckColumn: View {
                     .transition(.opacity)
             } else if isSelected {
                 Image(systemName: "checkmark")
-                    .font(MenuMetrics.checkFont)
+                    .font(MenuType.check)
                     .foregroundStyle(Color.label)
                     .transition(.opacity)
             }
         }
-        .frame(width: MenuMetrics.checkColumn)
+        .frame(width: MenuSize.checkColumn)
         // Spinner→checkmark is a completion, not a glitch: crossfade it, like every
         // other state change in this row.
-        .animation(.playerStateCrossfade, value: loadingLabel != nil)
+        .animation(.stateCrossfade, value: loadingLabel != nil)
     }
 }
 
@@ -210,12 +154,12 @@ private struct MenuRowTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MenuMetrics.titleLineSpacing) {
             Text(name)
-                .font(MenuMetrics.titleFont)
+                .font(MenuType.title)
                 .foregroundStyle(Color.label)
                 .lineLimit(1)
             if let detail {
                 Text(detail)
-                    .font(MenuMetrics.detailFont)
+                    .font(MenuType.detail)
                     .foregroundStyle(Color.secondaryLabel)
                     .lineLimit(1)
             }
@@ -231,13 +175,9 @@ private struct MenuMiniBadge: View {
 
     var body: some View {
         Text(text)
-            .font(MenuMetrics.badgeFont)
-            .tracking(MenuMetrics.badgeTracking)
+            .font(MenuType.badge)
             .foregroundStyle(Color.label)
-            .padding(.horizontal, MenuMetrics.badgePadX)
-            .padding(.vertical, MenuMetrics.badgePadY)
-            .background(Color.playerFill, in: RoundedRectangle(cornerRadius: MenuMetrics.badgeRadius,
-                                                                         style: .continuous))
+            .badgeLabel(fill: .playerFill)
     }
 }
 
@@ -247,10 +187,10 @@ private struct MenuFootnote: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s8) {
             Image(systemName: "bolt.fill")
-                .font(MenuMetrics.footnoteFont)
+                .font(MenuType.detail)
                 .foregroundStyle(Color.secondaryLabel)
             Text(text)
-                .font(MenuMetrics.footnoteFont)
+                .font(MenuType.detail)
                 .foregroundStyle(Color.secondaryLabel)
                 // Wrap across the full inner width without competing against a Spacer.
                 .fixedSize(horizontal: false, vertical: true)
@@ -291,7 +231,7 @@ private struct MenuRow<Trailing: View>: View {
                     // nearer than the selection fill so the crossfade runs over it.
                     .background(
                         RoundedRectangle(cornerRadius: MenuMetrics.platterRadius, style: .continuous)
-                            .fill(.white)
+                            .fill(Color.platter)
                             .opacity(focused ? 1 : 0)
                     )
                     .background(
@@ -300,11 +240,11 @@ private struct MenuRow<Trailing: View>: View {
                     )
                     .environment(\.colorScheme, focused ? .light : .dark)
                     .contentShape(.rect)
-                    .opacity(isUnavailable ? MenuMetrics.unavailableOpacity : 1)
+                    .opacity(isUnavailable ? Dim.inactive : 1)
                     .animation(.tvFocusChrome(focused), value: focused)
                     // The selection can move under an open panel (a track switch landing):
                     // the fill hands over by crossfade, not a snap.
-                    .animation(.playerStateCrossfade, value: isSelected)
+                    .animation(.stateCrossfade, value: isSelected)
             }
         }
         .tvMenuRowButton()
@@ -338,7 +278,7 @@ struct TrackMenuRows: View {
                     // Direct-play rows stay quiet: a badge marks the exceptional pick.
                     if !row.badges.isEmpty {
                         Spacer(minLength: Space.s8)
-                        HStack(spacing: MenuMetrics.badgeGap) {
+                        HStack(spacing: Space.s8) {
                             ForEach(row.badges, id: \.self) { MenuMiniBadge(text: $0) }
                         }
                     }
@@ -360,7 +300,7 @@ struct TrackMenuRows: View {
 /// the end resolves to an offset past the end, which the scroll view clamps to its own
 /// maximum; no manual math. The seat runs ONCE; a separate re-clamp keeps that maximum
 /// honest as the geometry settles under it (both below).
-/// Width and height are the presenting panel's to set (`TrackMenuPanelWidth` / `panelHeight`),
+/// Width and height are the presenting panel's to set (`TrackMenuPanelWidth` / `MenuSize.height`),
 /// fed by the content-height report.
 struct TrackMenuPanel<Content: View>: View {
     let kind: PlayerTrackMenuKind
@@ -406,7 +346,7 @@ struct TrackMenuPanel<Content: View>: View {
         .scrollPosition($position, anchor: .top)
         // The panel has a laid-out viewport for the seat below to resolve against.
         .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { viewportReady = $0 }
-        // RE-CLAMP, never re-anchor. `PlayerControlsView.panelHeight` serves a
+        // RE-CLAMP, never re-anchor. `MenuSize.height` serves a
         // 320pt placeholder until the kind's content measurement lands, so on a kind's
         // FIRST open this panel's viewport GROWS after the seat (later opens read the kept
         // measurement; on tvOS the controls unmount with the HUD, so every summon is a
@@ -487,7 +427,7 @@ struct TrackMenuSurface: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Color.clear
             .glassEffect(.regular, in: shape)
-            .overlay { shape.strokeBorder(Color.playerHairline, lineWidth: 1) }
+            .overlay { shape.hairline(.playerHairline) }
             .environment(\.colorScheme, .dark)
     }
 }
@@ -502,10 +442,6 @@ struct TrackMenuGrowth: ViewModifier, Animatable {
     let chip: CGRect
     let menu: CGRect
     let reduceMotion: Bool
-
-    /// The share of the growth, next to the chip, over which the glass itself fades: the chip's
-    /// own glass is a different material, and the two swap under this fade.
-    private static let glassFade: CGFloat = 0.25
 
     var animatableData: CGFloat {
         get { progress }
@@ -537,7 +473,7 @@ struct TrackMenuGrowth: ViewModifier, Animatable {
                 .clipShape(GrowingFrame(frame: frame, radius: radius))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .opacity(min(max(reduceMotion ? progress : progress / Self.glassFade, 0), 1))
+        .opacity(min(max(reduceMotion ? progress : progress / PlayerFade.menuGlass, 0), 1))
     }
 
     private struct GrowingFrame: Shape {
@@ -551,6 +487,8 @@ struct TrackMenuGrowth: ViewModifier, Animatable {
 }
 
 // MARK: - Previews
+
+#if DEBUG
 
 /// The growth frozen at four stages, left to right: the chip's capsule, a quarter, half, and the
 /// open menu. The red outline is the chip's frame; every stage keeps that bottom-left corner, and
@@ -775,13 +713,13 @@ private func previewSubtitleTracks() -> [SubtitleTrack] {
 }
 
 /// The re-clamp in pixels. Every specimen above pins a FIXED viewport, which is the one shape the
-/// live panel never has: `PlayerControlsView.panelHeight` serves a 320pt placeholder until
+/// live panel never has: `MenuSize.height` serves a 320pt placeholder until
 /// the kind's content measurement lands, then grows to the cap. An offset resolved against
 /// the placeholder is past the taller panel's maximum, and the list hangs lifted — the top
 /// row clipped by the panel edge, a blank band under the last one.
 ///
 /// The host reproduces that ordering with no timer to race the snapshot: the height it
-/// grows TO is the panel's own content report (the real `panelHeight` input), and it
+/// grows TO is the panel's own content report (the real `MenuSize.height` input), and it
 /// applies it one turn after `onSeated` — the hop is what makes the seat provably resolve
 /// against 320 first, since a same-turn write coalesces into the seat's own update and the
 /// scroll then resolves against the final height (which is why this had to be measured,
@@ -847,3 +785,4 @@ private struct GrowingViewportPanelPreview: View {
         .background(Color.background)
         .preferredColorScheme(.dark)
 }
+#endif

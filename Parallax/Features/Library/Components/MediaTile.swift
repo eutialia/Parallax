@@ -11,8 +11,8 @@ struct TileCaptionFonts: Equatable {
 
     static func player(_ metrics: PlayerMetrics) -> TileCaptionFonts {
         TileCaptionFonts(
-            title: .player(metrics.shelfTitleFontSize, weight: .medium),
-            detail: .player(metrics.shelfDetailFontSize)
+            title: metrics.tileTitleFont,
+            detail: metrics.tileDetailFont
         )
     }
 }
@@ -40,7 +40,7 @@ struct MediaTile: View {
         session: Session,
         watched: WatchedBadge = .none,
         aspectRatio: CGFloat = MediaImage.poster,
-        maxImageWidth: Int = 600,
+        maxImageWidth: Int = ImageWidth.tile,
         maxImageRenderWidth: CGFloat? = nil
     ) {
         self.text = text
@@ -58,13 +58,12 @@ struct MediaTile: View {
         text: TileText,
         artwork: ArtworkSource,
         watched: WatchedBadge = .none,
-        aspectRatio: CGFloat = MediaImage.poster,
-        maxImageWidth: Int = 600
+        aspectRatio: CGFloat = MediaImage.poster
     ) {
         self.text = text
         self.thumbnail = MediaThumbnail(
             artwork: artwork,
-            watched: watched, footer: text.footer, aspectRatio: aspectRatio, maxImageWidth: maxImageWidth,
+            watched: watched, footer: text.footer, aspectRatio: aspectRatio,
             accessibilityLabel: text.accessibilityLabel
         )
     }
@@ -76,13 +75,8 @@ struct MediaTile: View {
     /// Gap between the row's two lines, shared with `MediaTileSkeleton`. The LINE HEIGHTS used to
     /// live here too, as hand-measured constants (19 / 12) — right only at the default Dynamic Type
     /// size, and wrong by 30pt at AX3 (render-measured). The skeleton takes its line boxes from
-    /// `metadataTitleFont` / `metadataDetailFont` now, so nothing here has a size to drift.
-    static let metadataLineSpacing: CGFloat = 2
-
-    /// The row's two type tiers, named so `MediaTileSkeleton` reserves the SAME line boxes at every
-    /// Dynamic Type size and on the tvOS ramp — the fonts are the contract, not a measurement of them.
-    static let metadataTitleFont: Font = .subheadline.weight(.medium)
-    static let metadataDetailFont: Font = .caption2
+    /// `Font.tileTitle` / `Font.tileDetail` now, so nothing here has a size to drift.
+    static let metadataLineSpacing: CGFloat = Space.s3
 
     var body: some View {
         // The tvOS focus highlight + zoom transition live on the thumbnail (inside MediaThumbnail),
@@ -162,11 +156,11 @@ private struct TileMetadataRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MediaTile.metadataLineSpacing) {
             Text(text.title)
-                .font(captionFonts?.title ?? MediaTile.metadataTitleFont)
+                .font(captionFonts?.title ?? .tileTitle)
                 .foregroundStyle(Color.label)
                 // A file's name takes up to two lines, enough to reach the episode number a
                 // release name opens with.
-                .lineLimit(text.titleIsFileName ? 2 : 1)
+                .lineLimit(text.titleIsFileName ? LineLimit.title : 1)
             if let line = text.line {
                 HStack(spacing: Space.s8) {
                     if let leading = line.leading {
@@ -179,7 +173,7 @@ private struct TileMetadataRow: View {
                         Text(trailing).lineLimit(1).layoutPriority(1)
                     }
                 }
-                .font(captionFonts?.detail ?? MediaTile.metadataDetailFont)
+                .font(captionFonts?.detail ?? .tileDetail)
                 .foregroundStyle(Color.secondaryLabel)
             }
         }

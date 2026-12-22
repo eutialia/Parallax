@@ -144,7 +144,7 @@ struct LibraryGridView: View {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.notice)
                 .foregroundStyle(Color.secondaryLabel)
-                .lineLimit(2)
+                .lineLimit(LineLimit.notice)
             Spacer(minLength: Space.s8)
             Button("Try Again") { Task { await vm.retryRefresh() } }
                 .font(.noticeAction)
@@ -164,7 +164,7 @@ struct LibraryGridView: View {
     @ViewBuilder
     private func gridScrollContent(vm: LibraryGridViewModel, awaitingFirstPage: Bool) -> some View {
         if awaitingFirstPage {
-            AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns)
+            AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns)
         } else {
             LibraryItemsGrid(vm: vm, session: session, columns: columns)
                 // Isolated modifier so toggling `vm.isRefreshing` doesn't invalidate `LibraryGridView`
@@ -228,8 +228,7 @@ private struct LibraryItemsGrid: View {
                     imageRef: item.gridImageRef,
                     session: session,
                     watched: .init(item),
-                    aspectRatio: MediaImage.poster,
-                    maxImageWidth: 600
+                    aspectRatio: MediaImage.poster
                 )
             }
         }
@@ -276,7 +275,7 @@ private struct LibraryGridLoadingPlaceholder: View {
             if idiom == .tv {
                 LibraryHeaderControlsSkeleton()
             }
-            AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
+            AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns, shimmer: false)
         }
         // ONE shimmer clock for the whole placeholder, so the tvOS chip row sweeps with the
         // tiles instead of standing still beside them (hence the un-shimmered grid).

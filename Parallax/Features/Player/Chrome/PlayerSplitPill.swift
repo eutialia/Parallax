@@ -19,8 +19,8 @@ struct PlayerSplitPill: View {
         HStack(spacing: 0) {
             if airPlayAvailable {
                 Image(systemName: "airplay.video")
-                    .font(.player(metrics.splitPillIcon, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(metrics.splitPillSymbolFont)
+                    .foregroundStyle(Color.onArt)
                     .accessibilityHidden(true)   // the picker carries the a11y element
                     .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
                     // Overlay gives the UIKit picker its own full 44pt-tall bounds without
@@ -38,8 +38,8 @@ struct PlayerSplitPill: View {
             if pipAvailable {
                 Button(action: onPiP) {
                     Image(systemName: "pip.enter")
-                        .font(.player(metrics.splitPillIcon, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(metrics.splitPillSymbolFont)
+                        .foregroundStyle(Color.onArt)
                         .frame(width: metrics.splitPillSegment, height: metrics.splitPillHeight)
                         // The 44pt HIG tap minimum without growing the pill, as the chips do.
                         .padding(.vertical, hitSlop)

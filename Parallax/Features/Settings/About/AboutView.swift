@@ -138,12 +138,12 @@ struct LicenseTextView: View {
             #if os(tvOS)
             // Full-contrast `.label` here (not iOS's `.secondaryLabel` below) is a deliberate
             // divergence for 10-foot legibility, not an oversight.
-            FocusableScrollText(text: license.text, textStyle: .footnote, design: .monospaced)
+            FocusableScrollText(text: license.text, font: .plainText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.headerInset)
             #else
             Text(license.text)
-                .font(.licenseText)
+                .font(.plainText)
                 .foregroundStyle(Color.secondaryLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.headerInset)

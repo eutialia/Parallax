@@ -91,8 +91,7 @@ struct FileThumbnailTile: View {
             text: tile.text,
             artwork: tile.artwork,
             watched: tile.badge,
-            aspectRatio: aspectRatio,
-            maxImageWidth: 600
+            aspectRatio: aspectRatio
         )
     }
 }

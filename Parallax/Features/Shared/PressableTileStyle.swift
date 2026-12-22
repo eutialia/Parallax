@@ -24,13 +24,13 @@ struct PressableTileStyle: ButtonStyle {
     /// Reduce Motion pins the scale — the grow/shrink is the movement WCAG 2.3.3 targets — mirroring
     /// the `TVFocusEffect` precedent that drops its focus lift under RM.
     private func pressedScale(_ pressed: Bool) -> CGFloat {
-        pressed && !reduceMotion ? 0.97 : 1
+        pressed && !reduceMotion ? Scale.pressed : 1
     }
 
     /// With motion, scale is the whole cue (opacity stays 1). Under RM, where scale is pinned, a gentle
     /// dim is the non-motion substitute so the tap still acknowledges — a pure-opacity fade, the RM
     /// convention in this codebase.
     private func pressedOpacity(_ pressed: Bool) -> Double {
-        pressed && reduceMotion ? 0.85 : 1
+        pressed && reduceMotion ? Dim.pressed : 1
     }
 }

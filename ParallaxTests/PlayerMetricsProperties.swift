@@ -1,5 +1,6 @@
-import CoreGraphics
 import ParallaxFeatures
+import ParallaxPlayback
+import SwiftUI
 import Testing
 @testable import Parallax
 
@@ -44,9 +45,7 @@ struct PlayerMetricsProperties {
             }
         }
         // Apple TV clears the 23pt HIG text floor and the 40pt focus-safe inter-card floor.
-        #expect(PlayerMetrics.tv.chipFontSize >= 23)
-        #expect(PlayerMetrics.tv.timeLabelSize >= 23)
-        #expect(PlayerMetrics.tv.scrubChapterSize >= 23)
+        #expect(PlayerMetrics.tv.labelSize >= 23)
         #expect(PlayerMetrics.tv.shelfCardGap >= 40)
         #expect(PlayerMetrics.tv.tabShelfGap < PlayerMetrics.tv.shelfCardGap)
 
@@ -55,8 +54,7 @@ struct PlayerMetricsProperties {
         for (smaller, larger) in zip(ladder, ladder.dropFirst()) {
             #expect(smaller.closeSize <= larger.closeSize)
             #expect(smaller.chipHeight <= larger.chipHeight)
-            #expect(smaller.chipFontSize <= larger.chipFontSize)
-            #expect(smaller.timeLabelSize <= larger.timeLabelSize)
+            #expect(smaller.labelSize <= larger.labelSize)
             #expect(smaller.transportPlay <= larger.transportPlay)
             #expect(smaller.transportSkip <= larger.transportSkip)
         }
@@ -104,9 +102,28 @@ struct PlayerMetricsProperties {
             }
         }
 
-        // Speed stays compact; a long audio menu grows up to the cap.
+        // Speed stays compact.
         let speedMenu = PlayerMenu.speed(PlayerViewModel.playbackRates, selected: 1)
         let speedWidth = TrackMenuPanelWidth.width(for: speedMenu, chipWidth: 42, availableWidth: 1000, isPad: true)
         #expect(speedWidth >= 116 && speedWidth <= 140)
+    }
+
+    /// A row whose title is its widest line, and one whose detail is, with a badge.
+    private static let menus: [PlayerMenu] = [
+        .audio([AudioTrack(id: .jellyfinStream(1), displayName: "Director's Commentary", languageCode: "eng",
+                           detailLabel: "Dolby Digital · 5.1", isTranscode: false, transcodeTarget: nil)],
+               selected: nil),
+        .subtitles([SubtitleTrack(id: .jellyfinStream(2), displayName: "Spanish", languageCode: "spa",
+                                  isForced: true, detailLabel: "ASS · Embedded")],
+                   selected: nil, loading: nil),
+    ]
+
+    /// The panel sets its width from UIKit fonts before SwiftUI draws a row.
+    @Test("a track menu is as wide as its widest row draws", arguments: menus)
+    func menuHoldsItsWidestRow(menu: PlayerMenu) {
+        let width = TrackMenuPanelWidth.width(for: menu, chipWidth: 42, availableWidth: 1000, isPad: true)
+        let rows = VStack { TrackMenuRows(menu: menu, onPick: { _ in }) }.fixedSize().padding(.horizontal, Space.s8)
+        let drawn = UIHostingController(rootView: rows).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width
+        #expect(width >= drawn && width <= drawn + Space.s12, "\(width) for \(drawn)")
     }
 }
