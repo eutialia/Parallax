@@ -43,7 +43,7 @@ struct SettingsScaffold<Header: View, Content: View>: View {
                 header
                 content
             }
-            .padding(Space.s18)
+            .padding(Space.s16)
             .frame(maxWidth: AppLayout.settingsContentWidth)
             .frame(maxWidth: .infinity)
         }
@@ -73,7 +73,7 @@ struct SettingsScaffold<Header: View, Content: View>: View {
                 .scrollClipDisabled()
                 .contentMargins(.top, pageTopInset, for: .scrollContent)
         } else {
-            VStack(alignment: .leading, spacing: Space.s26) { content }
+            VStack(alignment: .leading, spacing: Space.s30) { content }
                 .padding(.top, pageTopInset)
                 .frame(maxHeight: .infinity, alignment: .top)
         }
@@ -93,7 +93,7 @@ struct SettingsScaffold<Header: View, Content: View>: View {
 
     #if !os(tvOS)
     private var brand: some View {
-        VStack(spacing: Space.s14) {
+        VStack(spacing: Space.s16) {
             BrandMark(glyph: .brandIcon, title: "Parallax")
             if let brandSubtitle {
                 Text(brandSubtitle)
@@ -126,7 +126,7 @@ struct SettingsFormStack<Content: View>: View {
         #if os(tvOS)
         content
         #else
-        VStack(spacing: Space.s18) { content }
+        VStack(spacing: Space.s16) { content }
         #endif
     }
 }
@@ -169,7 +169,7 @@ private struct TVRowPlatter: View {
     @Environment(\.isFocused) private var isFocused
 
     var body: some View {
-        Capsule().fill(isFocused ? Color.white : Color.fill)
+        Capsule().fill(isFocused ? Color.platter : Color.fill)
             .animation(.tvFocusChrome(isFocused), value: isFocused)
     }
 }

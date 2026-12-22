@@ -8,7 +8,7 @@ import Testing
 @Suite("The loading ring's arc")
 @MainActor
 struct PlayerScrimRingProperties {
-    private nonisolated static let period = PlayerScrimRing.dashPeriod
+    private nonisolated static let period = LoadingArc.cycleSeconds
 
     /// The ring draws at `timeIntervalSinceReferenceDate`, so the windows start at zero and at
     /// the kind of time a device reads today.
@@ -26,9 +26,9 @@ struct PlayerScrimRingProperties {
         return (steps + seams).sorted()
     }
 
-    private static func tail(_ t: TimeInterval) -> Double { PlayerScrimRing.arcRotation(t) }
+    private static func tail(_ t: TimeInterval) -> Double { LoadingArc.rotation(t) }
     private static func head(_ t: TimeInterval) -> Double {
-        PlayerScrimRing.arcRotation(t) + PlayerScrimRing.arcSweep(t) * 360
+        LoadingArc.rotation(t) + LoadingArc.sweep(t) * 360
     }
 
     /// Degrees an end moved forward round the circle; a step backward reads as nearly 360.
@@ -53,10 +53,10 @@ struct PlayerScrimRingProperties {
           arguments: windowStarts)
     func sweepBreathes(start: TimeInterval) {
         let base = (start / Self.period).rounded(.down) * Self.period
-        let longest = PlayerScrimRing.arcSweep(base + Self.period / 2)
-        let shortest = PlayerScrimRing.arcSweep(base + Self.period)
+        let longest = LoadingArc.sweep(base + Self.period / 2)
+        let shortest = LoadingArc.sweep(base + Self.period)
         for t in Self.instants(from: start) {
-            let sweep = PlayerScrimRing.arcSweep(t)
+            let sweep = LoadingArc.sweep(t)
             #expect(sweep <= longest + 1e-6 && sweep >= shortest - 1e-6, "\(t)")
         }
         #expect(shortest > 0 && longest < 1)

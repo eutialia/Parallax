@@ -11,7 +11,8 @@ import SwiftUI
 struct PlayerRoundButton: View {
     let systemImage: String
     let size: CGFloat
-    var iconScale: CGFloat = 0.46
+    /// The symbol has a bar or a frame beside its shape: skip, rotate.
+    var hasWideSymbol = false
     /// Dim + non-interactive when false (a prev/next-episode button at a series
     /// boundary). On tvOS a disabled button is also unfocusable, so the focus engine
     /// skips it instead of stranding on a dead target.
@@ -28,9 +29,9 @@ struct PlayerRoundButton: View {
                 // no crossfade). Rest = the shared over-video recipe; `off` while
                 // focused so the material (edge rim + outward shadow) vanishes
                 // under the platter.
-                icon(color: focused ? .playerInk : .white)
+                icon(color: focused ? .playerInk : .onArt)
                     .frame(width: size, height: size)
-                    .background(Circle().fill(.white).opacity(focused ? 1 : 0))
+                    .background(Circle().fill(Color.platter).opacity(focused ? 1 : 0))
                     .playerGlassSurface(in: Circle(), off: focused)
                     .animation(.tvFocusChrome(focused), value: focused)
                     #if os(tvOS)
@@ -51,8 +52,8 @@ struct PlayerRoundButton: View {
         .hoverEffect(.highlight)
         #endif
         .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.4)
-        .animation(.playerStateCrossfade, value: isEnabled)
+        .opacity(isEnabled ? 1 : Dim.inactive)
+        .animation(.stateCrossfade, value: isEnabled)
         .accessibilityLabel(accessibilityLabel)
     }
 
@@ -60,7 +61,7 @@ struct PlayerRoundButton: View {
 
     private func icon(color: Color) -> some View {
         Image(systemName: systemImage)
-            .font(.player(size * iconScale, weight: .semibold))
+            .font(.playerDisc(size, wideSymbol: hasWideSymbol))
             .foregroundStyle(color)
             // Play/pause glyph swaps arrive from engine beats, not taps — after a
             // drag-scrub the resume's .playing often lands mid HUD fade-in, and a
@@ -70,13 +71,13 @@ struct PlayerRoundButton: View {
             // animation is keyed on the glyph name, so static-glyph buttons (episode
             // skip, Close) never get a transaction out of it.
             .contentTransition(.symbolEffect(.replace))
-            .animation(.default, value: systemImage)
+            .animation(.symbolSwap, value: systemImage)
     }
 }
 
 // Episode transport: prev · play · next at iPad scale inside the `GlassEffectContainer`
 // PlayerControlsView wraps them in, with `next` disabled (a series finale / movie) to
-// check the 0.4 dim and the `.end.fill` glyph weight (0.42 iconScale) against the 0.46
+// check the 0.4 dim and the wide `.end.fill` symbol against the
 // play disc. `play.fill` measures ~5% of the font size RIGHT of the disc center: Apple's
 // optical margin baked into the symbol canvas. Don't "fix" it.
 #Preview("Episode transport") {
@@ -85,11 +86,11 @@ struct PlayerRoundButton: View {
             .ignoresSafeArea()
         GlassEffectContainer(spacing: Space.s8) {
             HStack(spacing: 76) {
-                PlayerRoundButton(systemImage: "backward.end.fill", size: 96, iconScale: 0.42,
+                PlayerRoundButton(systemImage: "backward.end.fill", size: 96, hasWideSymbol: true,
                                   accessibilityLabel: "Previous episode") {}
-                PlayerRoundButton(systemImage: "pause.fill", size: 140, iconScale: 0.46,
+                PlayerRoundButton(systemImage: "pause.fill", size: 140,
                                   accessibilityLabel: "Pause") {}
-                PlayerRoundButton(systemImage: "forward.end.fill", size: 96, iconScale: 0.42,
+                PlayerRoundButton(systemImage: "forward.end.fill", size: 96, hasWideSymbol: true,
                                   isEnabled: false, accessibilityLabel: "Next episode") {}
             }
         }

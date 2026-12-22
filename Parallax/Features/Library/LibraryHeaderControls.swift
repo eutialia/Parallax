@@ -2,17 +2,6 @@ import SwiftUI
 import ParallaxCore
 import ParallaxFeatures
 
-/// Capsule metrics for the ONE placeholder the live header still draws itself: the Genre slot while
-/// genres are in flight (`genreSlot` below). It's a hand-sized stand-in for a control that doesn't
-/// exist yet — the genre list decides the Menu's label, so there is nothing to measure — and it's
-/// deliberately the only one left. `LibraryHeaderControlsSkeleton` no longer copies these: it
-/// renders THIS view redacted, so the first-load row is the real control's footprint by
-/// construction. (A `sortWidth` sibling used to guess the Sort chip too; it's gone with the copies.)
-enum LibraryHeaderChip {
-    static let height: CGFloat = AppLayout.tvControlHeight
-    static let genreWidth: CGFloat = 140
-}
-
 /// The tvOS in-content Genre + Sort control row.
 ///
 /// Value-driven (plain values in, callbacks out) rather than taking a view model, because the two
@@ -76,7 +65,7 @@ struct LibraryHeaderControls: View {
     private var genreSlot: some View {
         switch genreMenu.slot {
         case .loading:
-            Capsule().fill(Color.fill).frame(width: LibraryHeaderChip.genreWidth, height: LibraryHeaderChip.height)
+            Capsule().fill(Color.fill).frame(width: AppLayout.tvGenreChipWidth, height: AppLayout.tvControlHeight)
         case .menu:
             chipOrStandIn(genrePicker)
         case .none:

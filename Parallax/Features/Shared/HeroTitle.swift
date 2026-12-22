@@ -6,60 +6,6 @@ import ParallaxFeatures
 /// Hero title treatment: text over `.primary` poster art (logo is often baked in),
 /// transparent logo over landscape/backdrop art.
 struct HeroTitle: View {
-    enum Scale {
-        case home
-        case detail
-
-        // tv sizes anchor the hero to the tvOS type ramp (HIG Title 1 = 76pt) — the 10-foot
-        // canvas needs ~1.5× the iPad point size, same ramp the shelf headers adopted (audit C2).
-        // iPad-sized hero type on tv was the audit's C1/C3 defect class, missed here.
-        func pointSize(idiom: AppIdiom) -> CGFloat {
-            switch self {
-            case .home:
-                switch idiom {
-                // The portrait poster behind the compact band already carries the title lettering,
-                // so the text is its caption, not a second wordmark.
-                case .compact: 24
-                case .regular: 52
-                case .tv: 76
-                }
-            case .detail:
-                switch idiom {
-                case .compact: 30
-                case .regular: 48
-                case .tv: 70
-                }
-            }
-        }
-
-        func weight(idiom: AppIdiom) -> Font.Weight {
-            self == .home && idiom == .compact ? .bold : .heavy
-        }
-    }
-
-    /// Logo box height per idiom. The wordmark replaces the text title, so it keeps the title's
-    /// established ~1.85× visual mass (60/32, 96/52) at each idiom's scale — tv = 76pt × 1.85.
-    static func logoHeight(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact: 60
-        case .regular: 96
-        case .tv: 140
-        }
-    }
-
-    /// Width cap for the TRIMMED logo — deliberately tighter than the column
-    /// (`contentMaxWidth`, the old cap): with the alpha margins cropped away
-    /// (`LogoAlphaTrim`), an ultra-wide wordmark would otherwise span the whole readable
-    /// column and dwarf its neighbors. Height × this cap is the box every mark aspect-fits
-    /// into, which is what keeps different logos at a SIMILAR visual size.
-    static func logoMaxWidth(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact: 300
-        case .regular: 440
-        case .tv: 640
-        }
-    }
-
     let title: String
     let logoRef: ImageRef?
     let session: Session
@@ -79,10 +25,10 @@ struct HeroTitle: View {
 
     private var textTitle: some View {
         Text(title)
-            .scaledFont(scale.pointSize(idiom: idiom), relativeTo: .largeTitle, weight: scale.weight(idiom: idiom))
-            .foregroundStyle(.white)
-            .lineLimit(2)
-            .minimumScaleFactor(0.7)
+            .heroTitleType(scale, idiom: idiom)
+            .foregroundStyle(Color.onArt)
+            .lineLimit(LineLimit.title)
+            .minimumScaleFactor(MinimumScale.title)
             // The logo's stand-in carries the logo-tier readability treatment on the bare wide
             // band, same as the mark it replaces.
             .heroTypeContour(idiom: idiom)
@@ -96,11 +42,11 @@ struct HeroTitle: View {
         MediaImage(
             jellyfin: ref,
             session: session,
-            maxWidth: Int(Self.logoMaxWidth(idiom: idiom) * 3),
+            maxWidth: Int(HeroMetrics.logoMaxWidth(idiom: idiom) * ImageWidth.sharpestScale),
             style: .logo
         )
-        .frame(height: Self.logoHeight(idiom: idiom), alignment: .leading)
-        .frame(maxWidth: Self.logoMaxWidth(idiom: idiom), alignment: .leading)
+        .frame(height: HeroMetrics.logoHeight(idiom: idiom), alignment: .leading)
+        .frame(maxWidth: HeroMetrics.logoMaxWidth(idiom: idiom), alignment: .leading)
         // SwiftUI shadows follow the rendered alpha, so the trimmed PNG casts a
         // letterform-shaped plate — the wide band's whole logo legibility story.
         .heroLogoContour(idiom: idiom)
@@ -125,11 +71,13 @@ extension HeroTitle {
 
 // MARK: - Preview harness
 
+#if DEBUG
+
 /// Mock logo artwork standing in for a Jellyfin `.logo` image — a static render can't load
 /// `MediaImage` over the network. Drawn on a fixed 340×100 design canvas (3.4:1, a typical
 /// transparent-wordmark aspect — pre-trimmed, since production crops alpha margins via
 /// `LogoAlphaTrim` before layout ever sees the image), then scaled exactly like the real `.fit`
-/// path: height pinned to `HeroTitle.logoHeight`'s box, width following the aspect, capped at
+/// path: height pinned to `HeroMetrics.logoHeight`'s box, width following the aspect, capped at
 /// `logoMaxWidth`, leading-aligned, with the shipping logo contour.
 private struct PreviewHeroLogo: View {
     let idiom: AppIdiom
@@ -137,7 +85,7 @@ private struct PreviewHeroLogo: View {
     private static let designSize = CGSize(width: 340, height: 100)
 
     var body: some View {
-        let height = HeroTitle.logoHeight(idiom: idiom)
+        let height = HeroMetrics.logoHeight(idiom: idiom)
         let scale = height / Self.designSize.height
         VStack(spacing: 4) {
             Text("ORBITAL")
@@ -147,11 +95,11 @@ private struct PreviewHeroLogo: View {
                 .font(.system(size: 24, weight: .medium))
                 .kerning(14)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.onArt)
         .frame(width: Self.designSize.width, height: Self.designSize.height)
         .scaleEffect(scale, anchor: .topLeading)
         .frame(width: Self.designSize.width * scale, height: height, alignment: .topLeading)
-        .frame(maxWidth: HeroTitle.logoMaxWidth(idiom: idiom), alignment: .leading)
+        .frame(maxWidth: HeroMetrics.logoMaxWidth(idiom: idiom), alignment: .leading)
         .heroLogoContour(idiom: idiom)
     }
 }
@@ -169,16 +117,16 @@ private struct PreviewLogoForeground: View {
             Text("FEATURED")
                 .font(.system(size: tv ? 25 : 12, weight: .bold))
                 .tracking(1.5)
-                .foregroundStyle(.white)
-                .padding(.horizontal, tv ? Space.s18 : Space.s12)
+                .foregroundStyle(Color.onArt)
+                .padding(.horizontal, tv ? Space.s16 : Space.s12)
                 .padding(.vertical, tv ? Space.s8 : Space.s3)
-                .background(.black.opacity(0.5), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                .background(Color.onArtFill, in: Capsule())
+                .overlay(Capsule().hairline(.onArtBorder))
                 .fixedSize(horizontal: false, vertical: true)
             PreviewHeroLogo(idiom: idiom)
             Text("A crew on humanity's last orbital station races to prevent a cascade failure before re-entry, rationing oxygen while the ground crew fights to reach them in time.")
                 .font(.system(size: tv ? 29 : 15))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onArt)
                 .lineLimit(3)
                 .frame(maxWidth: HeroMetrics.overviewMaxWidth(idiom: idiom), alignment: .leading)
             Label("Play", systemImage: "play.fill")
@@ -257,7 +205,7 @@ private struct HeroLogoScalePanel: View {
 /// Permanent diagnostic: the hero logo's proportion of the screen, tvOS vs iPad. Both mock
 /// screens are normalized to the SAME displayed width — how each screen fills your field of
 /// view — so the logo sizes are directly comparable. The logo box is the real production
-/// geometry (`HeroTitle.logoHeight` + `contentMaxWidth`, shared by the Home carousel and both
+/// geometry (`HeroMetrics.logoHeight` + `contentMaxWidth`, shared by the Home carousel and both
 /// detail headers); only the artwork is mocked. Regression check: the tv wordmark should read
 /// at-or-above parity with iPad's — before the 2026-07-15 idiom ramp both idioms shared the
 /// iPad 96pt box and the tv logo rendered ~40% smaller relative to its screen.
@@ -283,3 +231,4 @@ private struct HeroLogoScalePanel: View {
     .background(Color(white: 0.08))
     .preferredColorScheme(.dark)
 }
+#endif

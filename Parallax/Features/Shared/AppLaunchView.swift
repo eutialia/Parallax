@@ -13,7 +13,7 @@ struct AppLaunchView: View {
     var body: some View {
         Color.background
             .ignoresSafeArea()
-            .overlay { ProgressView().controlSize(.large) }
+            .overlay { ProgressView().controlSize(.launchSpinner) }
     }
 }
 

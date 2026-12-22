@@ -17,12 +17,11 @@ struct TileFooterBlur: ImageProcessing, Hashable, Sendable {
         /// Tile carrying a progress bar without a caption.
         case barOnly
 
-        /// Fraction of the bitmap height covered by the progressive blur band, aligned with the
-        /// measured footer heights on Home and Series shelves.
+        /// The share of the bitmap's height the blur covers.
         var heightFraction: Double {
             switch self {
-            case .captioned: 0.34
-            case .barOnly: 0.27
+            case .captioned: FooterFrost.captionedHeight
+            case .barOnly: FooterFrost.barOnlyHeight
             }
         }
     }
@@ -70,7 +69,9 @@ struct TileFooterBlur: ImageProcessing, Hashable, Sendable {
         // it so the top edge of the kernel samples real poster pixels instead of repeating row 0).
         let bandHeight = max(8, min(height, Int((Double(height) * preset.heightFraction).rounded())))
         let bandTop = height - bandHeight
-        let rawKernel = max(9, min(51, Int((Double(height) / 14.0).rounded())))
+        let rawKernel = max(FooterFrost.blurRange.lowerBound, min(
+            FooterFrost.blurRange.upperBound, Int((Double(height) / FooterFrost.blurDivisor).rounded())
+        ))
         let kernelSize = UInt32(rawKernel | 1) // vImageBoxConvolve requires an odd kernel size
         let padTop = min(bandTop, Int(kernelSize))
         let workTop = bandTop - padTop
@@ -114,12 +115,10 @@ struct TileFooterBlur: ImageProcessing, Hashable, Sendable {
         guard convolved else { return image }
 
         // Progressive blend over the bottom `bandHeight` rows using the 5-stop ramp from
-        // `shelfTileFooterBlurRampMask`, plus a subtle dark-frost tint.
+        // `Gradient.footerFrost`, plus a subtle dark-frost tint.
         // Byte order is BGRA (byteOrder32Little + noneSkipFirst -> [B, G, R, X]).
-        let tintB = 26
-        let tintG = 24
-        let tintR = 24
-        let frostMix = 56 // ~22% dark frost tint at full mask opacity (56 / 255)
+        let tint = FooterFrost.tint
+        let frostMix = FooterFrost.tintStrength
 
         tmpStrip.withUnsafeBufferPointer { blurBuf in
             let denom = Double(max(1, bandHeight - 1))
@@ -134,9 +133,9 @@ struct TileFooterBlur: ImageProcessing, Hashable, Sendable {
                 for x in 0..<width {
                     let dIdx = dstRow + x * 4
                     let bIdx = blurRow + x * 4
-                    let bb = (Int(blurBuf[bIdx]) * (255 - frostMix) + tintB * frostMix) / 255
-                    let bg = (Int(blurBuf[bIdx + 1]) * (255 - frostMix) + tintG * frostMix) / 255
-                    let br = (Int(blurBuf[bIdx + 2]) * (255 - frostMix) + tintR * frostMix) / 255
+                    let bb = (Int(blurBuf[bIdx]) * (255 - frostMix) + tint.blue * frostMix) / 255
+                    let bg = (Int(blurBuf[bIdx + 1]) * (255 - frostMix) + tint.green * frostMix) / 255
+                    let br = (Int(blurBuf[bIdx + 2]) * (255 - frostMix) + tint.red * frostMix) / 255
 
                     pixelBase[dIdx] = UInt8((bb * maskAlpha + Int(pixelBase[dIdx]) * invMask) / 255)
                     pixelBase[dIdx + 1] = UInt8((bg * maskAlpha + Int(pixelBase[dIdx + 1]) * invMask) / 255)
@@ -169,15 +168,13 @@ struct TileFooterBlur: ImageProcessing, Hashable, Sendable {
         return UIImage(cgImage: outCG, scale: image.scale, orientation: image.imageOrientation)
     }
 
-    /// 5-stop piecewise linear ramp matching `shelfTileFooterBlurRampMask`:
-    /// `(0.0, 0.0), (0.35, 0.15), (0.60, 0.55), (0.82, 0.90), (1.0, 1.0)`.
+    /// How strong the frost is at `t` of the way down the band: `Gradient.footerFrost`, as a number.
     static func rampAlpha(at t: Double) -> Double {
-        if t <= 0 { return 0 }
-        if t < 0.35 { return (t / 0.35) * 0.15 }
-        if t < 0.60 { return 0.15 + ((t - 0.35) / 0.25) * 0.40 }
-        if t < 0.82 { return 0.55 + ((t - 0.60) / 0.22) * 0.35 }
-        if t < 1.0 { return 0.90 + ((t - 0.82) / 0.18) * 0.10 }
-        return 1.0
+        let ramp = HomeShelf.footerFrostRamp
+        guard let next = ramp.firstIndex(where: { $0.location > t }) else { return 1 }
+        guard next > 0 else { return 0 }
+        let (from, to) = (ramp[next - 1], ramp[next])
+        return from.strength + (t - from.location) / (to.location - from.location) * (to.strength - from.strength)
     }
 }
 

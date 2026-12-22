@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 /// Shared layout metrics — one source of truth for content insets so every
 /// scrollable surface uses the same leading/trailing gap. Before this, Home
@@ -53,6 +53,9 @@ enum AppLayout {
     /// This library-header chip stays its own knob. Pairs with `contentHMargin(.tv)` for the gutter.
     static let tvControlHeight: CGFloat = 64
 
+    /// Holds the Genre chip's place while the genres load.
+    static let tvGenreChipWidth: CGFloat = 140
+
     /// Max content width for the settings / form surfaces (the Settings tab's server + storage cards,
     /// the file-server add forms). tvOS widens it for the same reason as `tvControlHeight`: the 10-foot type
     /// renders ~1.5× the iOS size, so the iOS measure crammed the rows into wrapping, oversized lines.
@@ -82,6 +85,21 @@ enum AppLayout {
         case .tv: 40
         }
     }
+
+    /// A paragraph's measure, about 70 characters.
+    static func proseWidth(idiom: AppIdiom) -> CGFloat {
+        idiom == .tv ? 1000 : 600
+    }
+    /// The facts beside the overview on a detail page.
+    static func ledgerWidth(idiom: AppIdiom) -> CGFloat {
+        idiom == .tv ? 520 : 300
+    }
+    /// The Apple TV panel a clamped overview opens into.
+    static let readingPanelWidth: CGFloat = 1500
+    /// The same panel's height against the screen's.
+    static let readingPanelHeight: CGFloat = 0.86
+    /// A view that only has to be in the window, under one that covers it.
+    static let coveredView: CGFloat = 1
 
     static func posterGridColumnSpacing(idiom: AppIdiom) -> CGFloat {
         switch idiom {
@@ -131,7 +149,7 @@ enum AppLayout {
     /// iPhone/iPad have no lift and keep the tighter measure the grid always used.
     static func searchContentVMargin(idiom: AppIdiom) -> CGFloat {
         switch idiom {
-        case .compact, .regular: Space.s18
+        case .compact, .regular: Space.s16
         case .tv: Space.s40
         }
     }
@@ -199,6 +217,9 @@ enum AppLayout {
         }
     }
 
+    /// Rows of thumbnails fetched past the last tile on screen.
+    static func prefetchRows(sparing: Bool) -> Int { sparing ? 3 : 12 }
+
     /// Inter-card gap (both axes) for the library-banner grid. On tvOS the cards take the same
     /// 1.1× focus lift as posters, so they need the same 40pt canonical spacing — at 12pt a
     /// focused 16:9 banner's lift grew wider than the gap and overlapped its neighbour. iPhone/iPad
@@ -230,4 +251,12 @@ enum AppLayout {
         case .tv: 280
         }
     }
+}
+
+/// Width ÷ height.
+extension MediaImage {
+    /// A movie, a series or a season.
+    static let poster: CGFloat = 2 / 3
+    /// A video's still, a library's banner.
+    static let landscape: CGFloat = 16 / 9
 }

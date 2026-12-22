@@ -10,15 +10,15 @@ struct CredentialFieldRow<Content: View>: View {
     let icon: String
     @ViewBuilder var content: Content
 
-    /// Scales with Dynamic Type so the editor never clips; the handoff field row is ~50pt tall.
-    @ScaledMetric(relativeTo: .body) private var minHeight: CGFloat = 50
+    /// Scales with Dynamic Type so the editor never clips.
+    @ScaledMetric(relativeTo: .body) private var minHeight = ControlHeight.form
 
     var body: some View {
         HStack(spacing: Space.s12) {
             Image(systemName: icon)
-                .font(.glyph(18, weight: .medium))
+                .font(.leadingSymbol())
                 .foregroundStyle(Color.tertiaryLabel)
-                .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
+                .frame(width: SettingsMetrics.glyphColumn, alignment: .center)
             content
                 .font(.rowBody)
                 .tint(Color.label)
@@ -35,7 +35,7 @@ struct PasswordRevealToggle: View {
 
     var body: some View {
         Button(isRevealed ? "Hide" : "Show") { isRevealed.toggle() }
-            .font(.rowValue.weight(.semibold))
+            .font(.rowValueAction)
             .foregroundStyle(Color.secondaryLabel)
             .buttonStyle(.borderless)
     }
@@ -47,7 +47,7 @@ struct PasswordRevealToggle: View {
     @Previewable @State var user = ""
     @Previewable @State var pass = "hunter2"
     @Previewable @State var reveal = false
-    return VStack(spacing: Space.s18) {
+    return VStack(spacing: Space.s16) {
         SettingsGroup(title: "Server") {
             CredentialFieldRow(icon: "globe") { TextField("Server", text: $server) }
         }
@@ -61,7 +61,7 @@ struct PasswordRevealToggle: View {
             }
         }
     }
-    .padding(Space.s18)
+    .padding(Space.s16)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .screenFloor()
 }
@@ -72,7 +72,7 @@ struct PasswordRevealToggle: View {
     @Previewable @State var user = ""
     @Previewable @State var pass = ""
     @Previewable @State var reveal = false
-    return VStack(spacing: Space.s18) {
+    return VStack(spacing: Space.s16) {
         SettingsGroup(title: "Server", footer: "Your server’s address, then the name of the shared folder to open.") {
             CredentialFieldRow(icon: "externaldrive.badge.wifi") {
                 HStack(spacing: 0) {
@@ -92,7 +92,7 @@ struct PasswordRevealToggle: View {
             }
         }
     }
-    .padding(Space.s18)
+    .padding(Space.s16)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .screenFloor()
 }

@@ -27,14 +27,14 @@ struct PlayerErrorScrim<Buttons: View>: View {
 
     var body: some View {
         ZStack {
-            PlayerScrimStyle.dim(PlayerScrimStyle.errorDim)
+            PlayerScrimStyle.dim(.playerScrim)
             content
                 .opacity(entered ? 1 : 0)
-                .offset(y: entered ? 0 : PlayerScrimStyle.riseOffset)
+                .offset(y: entered ? 0 : Space.s12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
-            withAnimation(reduceMotion ? nil : PlayerScrimStyle.rise) { entered = true }
+            withAnimation(reduceMotion ? nil : .scrimRise) { entered = true }
             // VoiceOver focus may be on the video surface (mid-scrub or HUD hidden),
             // so the scrim's appearance is otherwise silent — announce the failure.
             AccessibilityNotification.Announcement(AttributedString(announcement)).post()
@@ -54,37 +54,37 @@ struct PlayerErrorScrim<Buttons: View>: View {
             .padding(.top, metrics.errorButtonsTop)
         }
         .multilineTextAlignment(.center)
-        .padding(Space.s26)
+        .padding(Space.s22)
     }
 
     private var column: some View {
         VStack(spacing: 0) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.player(metrics.errorGlyphSize, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(metrics.errorSymbolFont)
+                .foregroundStyle(Color.onArt)
                 .frame(width: metrics.errorChipSize, height: metrics.errorChipSize)
                 .glassEffect(.regular, in: Circle())
                 .accessibilityHidden(true)
             Text(title)
-                .font(.player(metrics.titleSize, weight: .bold))
-                .foregroundStyle(.white)
+                .font(metrics.errorTitleFont)
+                .foregroundStyle(Color.onArt)
                 .padding(.top, metrics.errorTitleTop)
             Text(message)
-                .font(.player(metrics.errorBodySize))
+                .font(metrics.errorBodyFont)
                 .foregroundStyle(Color.playerSecondary)
-                .lineSpacing(metrics.errorBodySize * 0.3)
+                .lineSpacing(metrics.errorBodyLeading)
                 .padding(.top, metrics.errorBodyTop)
             if let details {
                 Text(details)
-                    .font(.player(metrics.errorDetailSize, design: .monospaced))
+                    .font(metrics.errorDetailFont)
                     .foregroundStyle(Color.playerSecondary)
-                    .lineSpacing(metrics.errorDetailSize * 0.5)
+                    .lineSpacing(metrics.errorDetailLeading)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(4)
+                    .lineLimit(LineLimit.errorDetail)
                     .padding(.horizontal, metrics.errorDetailPadX)
                     .padding(.vertical, metrics.errorDetailPadY)
                     .background(Color.playerFill, in: detailShape)
-                    .overlay { detailShape.strokeBorder(Color.playerHairline, lineWidth: 1) }
+                    .overlay { detailShape.hairline(.playerHairline) }
                     .frame(maxWidth: metrics.errorDetailMaxWidth)
                     .padding(.top, metrics.errorDetailTop)
             }
@@ -96,6 +96,7 @@ struct PlayerErrorScrim<Buttons: View>: View {
     }
 }
 
+#if DEBUG
 #Preview("Playback Stopped") {
     GeometryReader { geo in
         let metrics = PlayerMetrics.forSurface(geo.size)
@@ -148,3 +149,4 @@ struct PlayerErrorScrim<Buttons: View>: View {
     }
     .environment(\.colorScheme, .dark)
 }
+#endif

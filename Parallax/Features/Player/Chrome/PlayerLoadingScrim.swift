@@ -29,19 +29,17 @@ struct PlayerLoadingScrim: View {
 
     var body: some View {
         ZStack {
-            PlayerScrimStyle.dim(
-                mode == .coldStart ? PlayerScrimStyle.coldStartDim : PlayerScrimStyle.liveFrameDim
-            )
+            PlayerScrimStyle.dim(mode == .coldStart ? .playerScrim : .playerScrimOverPicture)
             FoldClearingCenter(footprint: metrics.transportFootprint) {
                 content
                     .opacity(entered ? 1 : 0)
                     // Over a live frame the ring takes the centre button's place, so it fades
                     // where it stands on the button's own curve; only a cold start rises.
-                    .offset(y: entered || mode == .liveFrame ? 0 : PlayerScrimStyle.riseOffset)
+                    .offset(y: entered || mode == .liveFrame ? 0 : Space.s12)
             }
         }
         .onAppear {
-            let rise: Animation? = if reduceMotion { nil } else if mode == .liveFrame { .playerStateCrossfade } else { PlayerScrimStyle.rise }
+            let rise: Animation? = if reduceMotion { nil } else if mode == .liveFrame { .stateCrossfade } else { .scrimRise }
             withAnimation(rise) {
                 entered = true
             }
@@ -89,10 +87,9 @@ struct PlayerLoadingScrim: View {
     /// balancer's variant — no second shimmer timeline).
     private func caption(_ label: String, animated: Bool) -> some View {
         VStack(spacing: metrics.scrimCaptionLineGap) {
-            ShimmerLabel(text: label, size: metrics.scrimLabelSize, animated: animated)
+            ShimmerLabel(text: label, font: metrics.labelFont, animated: animated)
             Text(sublabel ?? " ")
-                .font(.player(metrics.scrimSubSize, weight: .medium))
-                .monospacedDigit()
+                .font(metrics.captionFont)
                 .foregroundStyle(Color.playerSecondary)
                 .opacity(sublabel == nil ? 0 : 1)
         }
@@ -107,41 +104,34 @@ struct PlayerLoadingScrim: View {
 /// duplicates the `Text` tree or ticks a 120 Hz `TimelineView`.
 private struct ShimmerLabel: View {
     var text: String
-    var size: CGFloat
+    var font: Font
     var animated: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sweeping = false
 
-    private static let sweepPeriod: TimeInterval = 2.4
-
     var body: some View {
         let isSweeping = sweeping
         let base = Text(text)
-            .font(.player(size, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(font)
+            .foregroundStyle(Color.onArt)
         if reduceMotion || !animated {
             base
         } else {
             base
                 .overlay {
                     LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.2),
-                            .init(color: .black.opacity(0.55), location: 0.5),
-                            .init(color: .clear, location: 0.8),
-                        ],
-                        startPoint: .leading, endPoint: .trailing
+                        gradient: .captionSweep, startPoint: .leading, endPoint: .trailing
                     )
                     .visualEffect { content, proxy in
-                        let w = proxy.size.width
-                        return content.offset(x: isSweeping ? w * 0.8 : -w * 0.8)
+                        let reach = proxy.size.width * PlayerMetrics.captionSweepReach
+                        return content.offset(x: isSweeping ? reach : -reach)
                     }
                     .blendMode(.sourceAtop)
                     .allowsHitTesting(false)
                     .onAppear {
                         sweeping = false
-                        withAnimation(.linear(duration: Self.sweepPeriod).repeatForever(autoreverses: false)) {
+                        withAnimation(.captionSweep) {
                             sweeping = true
                         }
                     }
@@ -154,6 +144,7 @@ private struct ShimmerLabel: View {
     }
 }
 
+#if DEBUG
 /// Diagnostic: the loading veil (ring + caption) composited over the centre play/pause
 /// disc, in the real full-bleed layout. Proves BOTH the ask (the ring traces the disc's
 /// exact circumference — same center, same diameter, `scrimRing == transportPlay`) AND
@@ -172,10 +163,10 @@ private struct RingDiscParityPreview: View {
             if fullVeil {
                 PlayerScrimStyle.previewBed
             } else {
-                Color.black.ignoresSafeArea()
+                Color.videoFloor.ignoresSafeArea()
             }
             PlayerRoundButton(systemImage: "play.fill", size: m.transportPlay,
-                              iconScale: 0.46, accessibilityLabel: "Play") {}
+                              accessibilityLabel: "Play") {}
                 .opacity(fullVeil ? 0.5 : 1)
             if fullVeil {
                 PlayerLoadingScrim(mode: .liveFrame, label: "Loading video",
@@ -246,3 +237,4 @@ private struct RingDiscParityPreview: View {
     }
     .frame(width: 1280, height: 720)
 }
+#endif

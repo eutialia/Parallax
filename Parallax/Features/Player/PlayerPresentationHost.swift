@@ -56,11 +56,6 @@ struct PlayerPresentationHost: View {
     @State private var presentation = PlayerPresentation()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// One spring for present and dismiss — matches the system cover feel.
-    private static let spring = Animation.spring(duration: 0.45, bounce: 0)
-    /// Reduce Motion fades the player in place of the full-height slide.
-    private static let reducedPresent = Animation.easeOut(duration: 0.2)
-    private static let reducedDismiss = Animation.easeOut(duration: 0.15)
     @State private var fade = 1.0
 
     var body: some View {
@@ -106,7 +101,7 @@ struct PlayerPresentationHost: View {
                         // view's first values are its identity).
                         .opacity(fade)
                         .onAppear {
-                            var transaction = Transaction(animation: reduceMotion ? Self.reducedPresent : Self.spring)
+                            var transaction = Transaction(animation: reduceMotion ? .playerFadeIn : .playerCover)
                             transaction.addAnimationCompletion(criteria: .logicallyComplete) {
                                 // Arms the pull and lets the video start. The presenter
                                 // ignores the landing of a present a dismiss retargeted, so
@@ -173,9 +168,9 @@ struct PlayerPresentationHost: View {
             let flung = presentation.releaseVelocity
             presentation.releaseVelocity = 0
             let slide = flung > 0 && remaining > 0
-                ? Animation.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: flung / remaining)
-                : Self.spring
-            withAnimation(reduceMotion ? Self.reducedDismiss : slide) {
+                ? Animation.playerCover(velocity: flung / remaining)
+                : .playerCover
+            withAnimation(reduceMotion ? .playerFadeOut : slide) {
                 if reduceMotion {
                     fade = 0
                 } else {

@@ -116,7 +116,7 @@ final class OrientationController {
     private func verifySettled(on newMask: UIInterfaceOrientationMask) {
         settleTask?.cancel()
         settleTask = Task {
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: PlayerWait.rotation)
             guard !Task.isCancelled, mask == newMask,
                   let scene = activeWindowScene else { return }
             let current = scene.effectiveGeometry.interfaceOrientation

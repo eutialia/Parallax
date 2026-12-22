@@ -38,8 +38,7 @@ struct LaunchRevealHost<Content: View>: View {
             .overlay {
                 if stageActive {
                     LaunchStageOverlay(gate: gate) {
-                        // ≈ the spec's cubic ease-out for the homeScale settle.
-                        withAnimation(.timingCurve(0.33, 1, 0.68, 1, duration: LaunchClock.settleRealDuration)) {
+                        withAnimation(.launchSettle(duration: LaunchClock.settleRealDuration)) {
                             settleProgress = 0
                         }
                     }

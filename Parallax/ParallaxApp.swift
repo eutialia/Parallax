@@ -12,7 +12,6 @@ import ParallaxFeatures
 import ParallaxJellyfin
 import ParallaxFileBrowse
 import ParallaxPlayback
-import ParallaxSubtitles
 
 @main
 struct ParallaxApp: App {
@@ -35,15 +34,7 @@ struct ParallaxApp: App {
         environment.diagnosticsLog.start()
         AppDiagnostics.lifecycle.mark("launch")
 
-        Task.detached(priority: .utility) {
-            RetiredCaches.prune()
-            // Defer subtitle font warm-up (Latin libass registration + Latin metrics) past the
-            // initial Home launch burst so it doesn't contend with launch UI, JSON decoding, or
-            // hero artwork. `warmUp()` itself runs at `.userInitiated` so it never holds the
-            // libass lock at utility priority.
-            try? await Task.sleep(for: .seconds(3))
-            SubtitleFontBundle.warmUp()
-        }
+        Task.detached(priority: .utility) { await LaunchUpkeep.run() }
 
         let app = AppModel(environment: environment)
         _app = State(initialValue: app)
@@ -136,7 +127,7 @@ private struct SubtitleStageLightsHost: View {
                     .transition(.opacity)
             }
         }
-        .animation(.smooth(duration: 0.45), value: preview.isActive)
+        .animation(.stageLights, value: preview.isActive)
         #else
         WindowOverlay(isPresented: preview.isActive) {
             LiveSubtitleStageLights(preferences: preferences)

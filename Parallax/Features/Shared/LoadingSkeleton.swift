@@ -45,14 +45,13 @@ struct SkeletonText: View {
     /// nil inherits the enclosing font (the `.scaledFont` hero-title case).
     var font: Font? = nil
     var width: CGFloat? = nil
-    var cornerRadius: CGFloat = 4
 
     var body: some View {
         lineBox
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(width: width)
-            .skeletonStandIn(cornerRadius: cornerRadius)
+            .skeletonStandIn(cornerRadius: Radius.textLine)
     }
 
     // `.font(nil)` would CLEAR an inherited font rather than pass it through, so the two cases
@@ -87,22 +86,18 @@ struct SkeletonShimmerModifier: ViewModifier {
         if reduceMotion || !enabled {
             content
         } else {
-            let band = width * 0.35
+            let band = width * StubCount.sweepBand
             content
                 .overlay {
                     if width > 0 {
-                        LinearGradient(
-                            colors: [.clear, Color.white.opacity(0.28), .clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
+                        LinearGradient(gradient: .skeletonSweep, startPoint: .leading, endPoint: .trailing)
                         .frame(width: band)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .offset(x: sweeping ? width : -band)
                         .allowsHitTesting(false)
                         .blendMode(.sourceAtop)
                         .onAppear {
-                            withAnimation(.linear(duration: 1.35).repeatForever(autoreverses: false)) {
+                            withAnimation(.skeletonSweep) {
                                 sweeping = true
                             }
                         }
@@ -194,17 +189,17 @@ struct MediaTileSkeleton: View {
     }
 
     /// Stub lines reserving the real `MediaTile.metadataRow`'s rendered height so the
-    /// loading→loaded swap doesn't shift the grid. Both the spacing AND the two fonts come from
-    /// MediaTile's shared statics, and `SkeletonText` derives each bar's height from its font's
+    /// loading→loaded swap doesn't shift the grid. The spacing and the two fonts are
+    /// the ones the row itself uses, and `SkeletonText` derives each bar's height from its font's
     /// line box — so the reserve tracks Dynamic Type and the tvOS ramp instead of freezing at the
     /// iOS default size.
     @ViewBuilder
     private var captionStubs: some View {
         if metadataLines > 0 {
             VStack(alignment: .leading, spacing: MediaTile.metadataLineSpacing) {
-                SkeletonText(font: MediaTile.metadataTitleFont)
+                SkeletonText(font: .tileTitle)
                 if metadataLines > 1 {
-                    SkeletonText(font: MediaTile.metadataDetailFont, width: 56)
+                    SkeletonText(font: .tileDetail, width: StubWidth.word)
                 }
             }
         }
@@ -239,7 +234,7 @@ struct ShelfSkeleton: View {
     /// landscape and overflows an iPhone. `.up + 1` errs toward overflow, which the disabled
     /// ScrollView clips, so the row never falls short of the edge.
     private var tiles: [SkeletonItem] {
-        guard rowWidth > 0 else { return (0..<4).map(SkeletonItem.init) }
+        guard rowWidth > 0 else { return (0..<StubCount.shelfTiles).map(SkeletonItem.init) }
         let gap = AppLayout.shelfTileGap(idiom: idiom)
         let count = Int((rowWidth / (tileWidth + gap)).rounded(.up)) + 1
         return (0..<count).map(SkeletonItem.init)
@@ -417,7 +412,7 @@ struct FileBrowseLoadingSkeleton: View {
                 // Folders carry a single name line under the card; videos the filename + duration
                 // pair — mirror both so neither section's rows land short/tall before the swap.
                 section("Folders", rows: 1, metadataLines: 1)
-                section("Videos", rows: 2, metadataLines: 2)
+                section("Videos", rows: StubCount.videoRows, metadataLines: StubCount.tileLines)
             }
             // Redaction masks the two headers' glyphs while keeping their line boxes, so each bar
             // is exactly the height (and, for these known titles, the width) the loaded header
@@ -478,7 +473,7 @@ struct LibraryListLoadingSkeleton: View {
             columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns),
             spacing: gap
         ) {
-            ForEach(0..<(columns * 3), id: \.self) { _ in
+            ForEach(0..<(columns * StubCount.gridRows), id: \.self) { _ in
                 SkeletonBlock(cornerRadius: Radius.card)
                     .aspectRatio(MediaImage.landscape, contentMode: .fit)
             }
@@ -512,9 +507,9 @@ struct LibraryListLoadingPlaceholder: View {
 /// below it stay put while a taller real title takes the extra height. Don't over-reserve here;
 /// reserving two title lines would push the action row down on every one-line title.
 ///
-/// It used to re-implement all three by hand and had drifted off every one: an `Space.s18` gap
+/// It used to re-implement all three by hand and had drifted off every one: an 18pt gap
 /// where the page uses 30/34/48, 44pt action stubs where `ActionRow.controlHeight` is 50/52/76, and
-/// a magic `.padding(.top, -Space.s60)` standing in for the foreground's real bottom-anchored
+/// a magic negative top padding standing in for the foreground's real bottom-anchored
 /// placement. The band's own artwork rides `.background` because on iPhone/iPad the shipping band
 /// is a transparent spacer whose picture is mounted OUTSIDE the scroll (`HeroBackdrop`) — the
 /// skeleton has no picture to mount, so it fills the reserved rect instead.
@@ -535,8 +530,7 @@ struct DetailLoadingSkeleton: View {
                     SkeletonBlock(cornerRadius: Radius.flat)
                 } foreground: {
                     HeroForeground(eyebrow: nil, title: titleStub) {
-                        // The metadata badge strip's tier (`DetailHeroMetadataRow` is `.subheadline`).
-                        SkeletonText(font: .subheadline, width: 200)
+                        SkeletonText(font: .heroMetadata, width: StubWidth.line)
                     } actions: {
                         actionStubs
                     }
@@ -545,11 +539,11 @@ struct DetailLoadingSkeleton: View {
                 .background { SkeletonBlock(cornerRadius: Radius.flat) }
 
                 VStack(alignment: .leading, spacing: Space.s8) {
-                    ForEach(0..<4, id: \.self) { i in
+                    ForEach(0..<StubCount.overviewLines, id: \.self) { i in
                         // The ledger opens with the overview paragraph — reserve ITS line box
                         // (`.detailProse`), not a fixed 14.
                         SkeletonText(font: .detailProse)
-                            .padding(.trailing, CGFloat(40 + i * 18))
+                            .padding(.trailing, Space.s40 + CGFloat(i) * Space.s16)
                     }
                 }
                 // The loaded detail body (overview, metadata lines) insets by
@@ -569,15 +563,11 @@ struct DetailLoadingSkeleton: View {
         .tvFocusableSurface()
     }
 
-    /// The hero title's own line box: `HeroTitle` sizes its text with `scaledFont` at the idiom's
-    /// detail point size, so the stub inherits that font rather than naming a height.
+    /// The hero title's own line box: the stub wears `HeroTitle`'s own type at the detail
+    /// scale rather than naming a height.
     private var titleStub: some View {
         SkeletonText()
-            .scaledFont(
-                HeroTitle.Scale.detail.pointSize(idiom: idiom),
-                relativeTo: .largeTitle,
-                weight: .heavy
-            )
+            .heroTitleType(.detail, idiom: idiom)
             .padding(.trailing, Space.s40)
     }
 
@@ -609,15 +599,15 @@ struct EpisodeListLoadingSkeleton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-            ForEach(1...2, id: \.self) { season in
-                // `metadataLines: 2`: the season-row tiles carry a title + time row BELOW the
+            ForEach(1...StubCount.seasons, id: \.self) { season in
+                // The season-row tiles carry a title + time row BELOW the
                 // still (the one-text-region law moved the caption there), so the skeleton must
                 // reserve those lines or the load→loaded swap jumps.
                 ShelfSkeleton(
                     title: "Season \(season)",
                     tileWidth: AppLayout.seriesEpisodeTileWidth(idiom: idiom),
                     aspectRatio: MediaImage.landscape,
-                    metadataLines: 2
+                    metadataLines: StubCount.tileLines
                 )
             }
         }
@@ -630,24 +620,21 @@ struct EpisodeListLoadingSkeleton: View {
 struct ServerListLoadingSkeleton: View {
     var body: some View {
         VStack(spacing: Space.s12) {
-            ForEach(0..<2, id: \.self) { _ in
-                HStack(spacing: Space.s14) {
+            ForEach(0..<StubCount.servers, id: \.self) { _ in
+                HStack(spacing: Space.s12) {
                     SkeletonBlock(cornerRadius: Radius.chip)
-                        .frame(width: 44, height: 44)
-                    VStack(alignment: .leading, spacing: 6) {
-                        SkeletonBlock(cornerRadius: Radius.titleLine, height: 16)
-                        SkeletonBlock(cornerRadius: Radius.textLine, height: 12)
-                            .frame(width: 180)
-                        SkeletonBlock(cornerRadius: Radius.textLine, height: 10)
-                            .frame(width: 120)
+                        .frame(width: IconSize.chip, height: IconSize.chip)
+                    VStack(alignment: .leading, spacing: Space.s3) {
+                        SkeletonText(font: .rowBody)
+                        SkeletonText(font: .rowSubtitle, width: StubWidth.line)
                     }
                 }
-                .padding(Space.s14)
+                .padding(Space.s16)
                 .background(Color.fillSecondary, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             }
-            SkeletonBlock(cornerRadius: Radius.field, height: 50)
+            SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
         }
-        .padding(Space.s18)
+        .padding(Space.s16)
         .skeletonShimmer()
     }
 }
@@ -659,11 +646,11 @@ struct LoginCardLoadingSkeleton: View {
     var body: some View {
         VStack(spacing: Space.s22) {
             VStack(spacing: Space.s12) {
-                SkeletonBlock(cornerRadius: Radius.field, height: 50)
-                SkeletonBlock(cornerRadius: Radius.field, height: 50)
-                SkeletonBlock(cornerRadius: Radius.field, height: 50)
+                SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
+                SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
+                SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
             }
-            SkeletonBlock(cornerRadius: Radius.field, height: 50)
+            SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
         }
         .skeletonShimmer()
     }
@@ -671,12 +658,17 @@ struct LoginCardLoadingSkeleton: View {
 
 struct QuickConnectLoadingSkeleton: View {
     var body: some View {
-        VStack(spacing: 16) {
-            SkeletonBlock(cornerRadius: Radius.titleLine, height: 14)
+        VStack(spacing: Space.s16) {
+            SkeletonText(font: .formStatus)
                 .padding(.horizontal, Space.s8)
-            SkeletonBlock(cornerRadius: Radius.card, height: 88)
-            SkeletonBlock(cornerRadius: Radius.textLine, height: 12)
-                .frame(width: 160)
+            Text(verbatim: "000000")
+                .pairingCodeType()
+                .lineLimit(1)
+                .minimumScaleFactor(MinimumScale.code)
+                .padding(.horizontal, Space.s22)
+                .padding(.vertical, Space.s16)
+                .skeletonStandIn(cornerRadius: Radius.card)
+            SkeletonText(font: .formStatus, width: StubWidth.line)
         }
         .skeletonShimmer()
     }
@@ -685,14 +677,13 @@ struct QuickConnectLoadingSkeleton: View {
 /// Compact pill for in-flight search refinement (replaces a trailing `ProgressView`).
 struct SearchRefiningSkeleton: View {
     var body: some View {
-        SkeletonBlock(cornerRadius: Radius.titleLine, height: 12)
-            .frame(width: 72)
+        SkeletonText(font: .tileDetail, width: StubWidth.word)
             .skeletonShimmer()
-            .padding(10)
+            .padding(Space.s8)
             // Flat app-drawn chrome (matches `surfacePanel`): this pill floats over the search RESULTS
             // grid, not the player or a system bar, so Liquid Glass isn't earned here (material rule).
             .background(Color.surface, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.separator, lineWidth: 1) }
+            .overlay { Capsule().hairline() }
             .padding(.top, Space.s8)
     }
 }
@@ -961,9 +952,9 @@ private struct LoadedEpisodeShelves: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        let episodes = (0..<4).map(SkeletonItem.init)
+        let episodes = (0..<StubCount.shelfTiles).map(SkeletonItem.init)
         VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-            ForEach(1...2, id: \.self) { season in
+            ForEach(1...StubCount.seasons, id: \.self) { season in
                 MetadataRow(
                     title: "Season \(season)",
                     items: episodes,
@@ -1131,8 +1122,8 @@ private func fileParityGrid<Cell: View>(
 /// which is why the placeholder refuses focus rather than disabling itself.
 #Preview("tv lockup gap · skeleton compositions", traits: .fixedLayout(width: 1400, height: 400)) {
     let stubs = VStack(alignment: .leading, spacing: MediaTile.metadataLineSpacing) {
-        SkeletonText(font: MediaTile.metadataTitleFont)
-        SkeletonText(font: MediaTile.metadataDetailFont, width: 56)
+        SkeletonText(font: .tileTitle)
+        SkeletonText(font: .tileDetail, width: StubWidth.word)
     }
     let art = MediaThumbnail(
         artwork: .none, aspectRatio: MediaImage.landscape, accessibilityLabel: ""

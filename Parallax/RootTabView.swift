@@ -208,7 +208,7 @@ struct RootTabView: View {
             HStack(spacing: Space.s12) {
                 Image(systemName: "gearshape.fill")
                     .font(.sidebarRow)
-                    .frame(width: 36, height: 36)
+                    .frame(width: IconSize.chip, height: IconSize.chip)
                     .background(Color.fill, in: .circle)
                     .accessibilityHidden(true)
                 Text(RootTabs.settingsTitle)
@@ -225,7 +225,7 @@ struct RootTabView: View {
     }
 
     private var sidebarChromeLabel: AnyShapeStyle {
-        colorScheme == .dark ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.label)
+        colorScheme == .dark ? AnyShapeStyle(.systemLabel) : AnyShapeStyle(Color.label)
     }
 
     private func openSettings() {
@@ -279,7 +279,7 @@ private struct SMBSidebarTabGlyphPreview: View {
             tabRowLabel("network", "network")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.vertical, Space.s26)
+        .padding(.vertical, Space.s30)
         .screenFloor()
         .tint(Color.label)
     }

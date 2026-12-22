@@ -158,9 +158,9 @@ struct LoginView: View {
 
             #if !os(tvOS)
             HStack(spacing: Space.s12) {
-                Rectangle().fill(Color.separator).frame(height: 1)
+                Hairline()
                 Text("or").font(.sectionHeader).capsLabel().foregroundStyle(Color.tertiaryLabel)
-                Rectangle().fill(Color.separator).frame(height: 1)
+                Hairline()
             }
             #endif
 

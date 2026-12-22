@@ -8,15 +8,6 @@ import SwiftUI
 /// focus on its descendants, which is why this wrapper exists instead of a property on
 /// the component view itself. Cross-platform on purpose: iOS simply always yields
 /// `false`, so call sites need no `#if os` and chrome logic stays identical.
-extension Animation {
-    /// Focus chrome timing, for the lift and for the platter and ink inside the control. Gaining
-    /// focus runs faster than losing it, as the system's own focus animations do, so a moving
-    /// focus leaves a trail behind it.
-    static func tvFocusChrome(_ focused: Bool) -> Animation {
-        .spring(duration: focused ? 0.2 : 0.35, bounce: 0)
-    }
-}
-
 struct TVFocusReader<Content: View>: View {
     private let content: (Bool) -> Content
 
@@ -273,7 +264,7 @@ private struct TVPrefersDefaultFocusModifier: ViewModifier {
 struct TVGlassChipButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .opacity(configuration.isPressed ? Dim.pressed : 1)
             .animation(.pressDim, value: configuration.isPressed)
             .modifier(TVFocusEffect(isPressed: configuration.isPressed))
     }
@@ -286,39 +277,37 @@ struct TVGlassChipButtonStyle: ButtonStyle {
 /// track-menu rows (white platter via `TVFocusReader` — a lift overflows the panel).
 /// Slight dim on press for Select feedback.
 struct TVQuietButtonStyle: ButtonStyle {
-    var pressedOpacity: Double = 0.85
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? pressedOpacity : 1)
+            .opacity(configuration.isPressed ? Dim.pressed : 1)
             .animation(.pressDim, value: configuration.isPressed)
     }
 }
 
 /// The quiet READING-surface focus platter (detail overview block and its no-prose fallback):
-/// `Color.fill` + an inset 1pt `Color.separator` hairline crossfading on the shared
-/// `.tvFocusChrome` curve — NO lift/scale and NO white inversion,
-/// so a focused text region reads as gently lit, not a jumping control. Inner padding breathes the
-/// platter past the content; the matching negative outer padding keeps the text column on the page
-/// edge. Lives here with the other focus chrome so a timing/geometry revisit can't miss it.
+/// `Color.fill` + a `Color.separator` hairline crossfading on the shared `.tvFocusChrome` curve —
+/// NO lift/scale and NO white inversion, so a focused text region reads as gently lit, not a
+/// jumping control. Inner padding breathes the platter past the content; the matching negative
+/// outer padding keeps the text column on the page edge. Lives here with the other focus chrome so
+/// a timing/geometry revisit can't miss it.
 struct TVQuietReadingPlatter: ViewModifier {
     let focused: Bool
 
     func body(content: Content) -> some View {
         content
             .padding(.vertical, Space.s16)
-            .padding(.horizontal, Space.s18)
+            .padding(.horizontal, Space.s16)
             .background {
                 let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 ZStack {
                     shape.fill(Color.fill)
-                    shape.inset(by: 1).stroke(Color.separator, lineWidth: 1)
+                    shape.hairline()
                 }
                 .opacity(focused ? 1 : 0)
                 .animation(.tvFocusChrome(focused), value: focused)
             }
             .padding(.vertical, -Space.s16)
-            .padding(.horizontal, -Space.s18)
+            .padding(.horizontal, -Space.s16)
     }
 }
 
@@ -329,7 +318,6 @@ struct TVQuietReadingPlatter: ViewModifier {
 /// Apple TV. Defaults are the gentle chip lift. (Posters no longer use this: they wear the
 /// native `.borderless` lockup — see `tvPosterButton()`.)
 private struct TVFocusEffect: ViewModifier {
-    private let scale: CGFloat = 1.06
     let isPressed: Bool
 
     @Environment(\.isFocused) private var isFocused
@@ -342,9 +330,9 @@ private struct TVFocusEffect: ViewModifier {
         content
             // Reduce Motion pins the scale-lift: the white platter + drop shadow still mark focus at
             // 10 feet (legibility cues, not motion), but the grow/shrink is the part WCAG 2.3.3 targets.
-            .scaleEffect(lifted ? scale : 1)
+            .scaleEffect(lifted ? Scale.focusLift : 1)
             // Only the shadow's opacity moves: a radius that animates redraws the blur every frame.
-            .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: 18, y: 12)
+            .dropShadow(.focusLift.opacity(isFocused ? 1 : 0))
             .animation(.tvFocusChrome(isFocused), value: isFocused)
             .animation(isPressed ? .tilePressResponse : .tilePressRelease, value: isPressed)
     }

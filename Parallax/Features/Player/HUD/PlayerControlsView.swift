@@ -114,14 +114,13 @@ struct PlayerControlsView: View {
     /// The open panel, IDENTITY AND ALL (`nil` = none) — see `PlayerPanel`.
     private var openMenu: PlayerPanel? { interaction.panel }
 
-    /// A menu leaves faster than it arrives, and without the bounce.
     private var menuAnimation: Animation {
         if reduceMotion {
             .chromeToggle
         } else if openMenu == nil {
-            .spring(duration: 0.24, bounce: 0)
+            .menuClose
         } else {
-            .spring(duration: 0.35, bounce: 0.15)
+            .menuOpen
         }
     }
     private var menuOpen: Bool { openMenu != nil }
@@ -309,14 +308,14 @@ struct PlayerControlsView: View {
         #else
         .animation(.statusBarFade, value: controlsVisible)
         #endif
-        .animation(.playerStateCrossfade, value: dragScrubbing)
-        .animation(.playerStateCrossfade, value: restVisible)
+        .animation(.stateCrossfade, value: dragScrubbing)
+        .animation(.stateCrossfade, value: restVisible)
         // The centre transport swaps with the stall scrim's ring — fade, don't pop.
-        .animation(.playerStateCrossfade, value: vm.showsStallScrim)
+        .animation(.stateCrossfade, value: vm.showsStallScrim)
         #if !os(tvOS)
         // …and fades back in when an in-flight scrub commit lands (the transport
         // is held out through `scrubInFlight` so the paused glyph can't flash).
-        .animation(.playerStateCrossfade, value: controls.chrome.scrubInFlight)
+        .animation(.stateCrossfade, value: controls.chrome.scrubInFlight)
         // The hide task is already armed when a pull starts, so it is cancelled on engage and
         // re-armed on release.
         .onChange(of: pullDragging) { _, dragging in controls.pullDragChanged(dragging) }
@@ -344,7 +343,7 @@ struct PlayerControlsView: View {
             // An open shelf takes the same dim: its cards and the lifted bar sit over mid-frame,
             // where the gradient is clear.
             if dragScrubbing || shownShelf != nil {
-                Color.playerVideoDim
+                Color.screenDim
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             } else {
@@ -410,11 +409,10 @@ struct PlayerControlsView: View {
                 shownShelf = new
                 return
             }
-            // The shelf leaves faster than it arrives.
             let shelfAnimation: Animation = if reduceMotion {
                 .chromeToggle
             } else if new == nil {
-                .spring(response: 0.3, dampingFraction: 1)
+                .shelfClose
             } else {
                 .organicSettle
             }
@@ -428,10 +426,10 @@ struct PlayerControlsView: View {
         // whose pull-to-dismiss stands down while `shelf != nil`). Ignores horizontal card scrolls
         // and vertical scrolls inside an open season menu.
         .simultaneousGesture(
-            DragGesture(minimumDistance: 24).onEnded { drag in
+            DragGesture(minimumDistance: PlayerDrag.slop).onEnded { drag in
                 guard shownShelf != nil, openMenu == nil else { return }
                 let down = drag.translation.height
-                if down > 40, down > abs(drag.translation.width) { controls.closeShelf() }
+                if down > PlayerDrag.closesShelf, down > abs(drag.translation.width) { controls.closeShelf() }
             }
         )
         #endif
@@ -505,7 +503,7 @@ struct PlayerControlsView: View {
         )
         let fitsTrailing = chip.minX + width + inset <= hudSize.width
         let x = fitsTrailing ? chip.minX : max(chip.maxX - width, inset)
-        let height = panelHeight(kind, anchoredTo: chip)
+        let height = MenuSize.height(rows: panelContentHeights[kind], chipBottom: chip.maxY)
         return CGRect(x: x, y: max(chip.maxY - height, 0), width: width, height: height)
     }
 
@@ -582,7 +580,7 @@ struct PlayerControlsView: View {
                 .id(openMenu)
                 .frame(width: frame.width, height: frame.height)
                 // Inside the glass, so the rim morphs with it.
-                .overlay { shape.strokeBorder(Color.playerHairline, lineWidth: 1) }
+                .overlay { shape.hairline(.playerHairline) }
                 .glassEffect(.regular, in: shape)
                 .glassEffectID(kind, in: menuGlass)
                 .glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
@@ -601,18 +599,6 @@ struct PlayerControlsView: View {
         }
     }
     #endif
-
-    /// Content-sized (measured per kind in `TrackMenuPanel`), capped at a fixed
-    /// ceiling and at the room above the chip; a 320 fallback covers each kind's
-    /// first open before its measurement lands.
-    private func panelHeight(_ kind: PlayerTrackMenuKind, anchoredTo chip: CGRect) -> CGFloat {
-        let content = panelContentHeights[kind] ?? 320
-        #if os(tvOS)
-        return min(content, 840, max(chip.maxY - 60, 280))
-        #else
-        return min(content, 520, max(chip.maxY - 24, 160))
-        #endif
-    }
 
     @ViewBuilder
     private func panelMenu(_ kind: PlayerTrackMenuKind, menu: PlayerMenu) -> some View {
@@ -671,19 +657,10 @@ struct PlayerControlsView: View {
     #endif
 
     private var scrim: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .black.opacity(0.62), location: 0),
-                .init(color: .black.opacity(0.26), location: 0.24),
-                .init(color: .black.opacity(0.26), location: 0.5),
-                .init(color: .black.opacity(0.52), location: 0.72),
-                .init(color: .black.opacity(0.8), location: 1)
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-        .ignoresSafeArea()
-        // Don't swallow taps: empty video-area taps must reach the toggle layer beneath.
-        .allowsHitTesting(false)
+        LinearGradient(gradient: .playerControls, startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
+            // Don't swallow taps: empty video-area taps must reach the toggle layer beneath.
+            .allowsHitTesting(false)
     }
 
     // MARK: - HUD layout (one metric-parameterized set for phone + big)
@@ -718,7 +695,7 @@ struct PlayerControlsView: View {
             .opacity(showsCenterTransport ? 1 : 0)
             .disabled(!showsCenterTransport || menuOpen)
             .allowsHitTesting(showsCenterTransport)
-            .animation(.playerStateCrossfade, value: showsCenterTransport)
+            .animation(.stateCrossfade, value: showsCenterTransport)
             .modifier(RestOfTheControls(visible: restVisible))
     }
     #endif
@@ -754,7 +731,7 @@ struct PlayerControlsView: View {
                 // The scrub bubble rises into the chips' place, so a grab clears them ahead
                 // of it; the release keeps the shared crossfade.
                 .transaction(value: restVisible) {
-                    if barVisible, barScrubbing { $0.animation = .easeOut(duration: 0.1) }
+                    if barVisible, barScrubbing { $0.animation = .chipsClear }
                 }
                 .padding(.bottom, m.chipBarGap)
                 // An open menu reaches over the bar and the tabs under it.
@@ -896,7 +873,7 @@ struct PlayerControlsView: View {
         VStack(alignment: .leading, spacing: m.topBarGap) {
             HStack(spacing: m.topBarGap) {
                 #if !os(tvOS)
-                PlayerRoundButton(systemImage: "chevron.down", size: m.closeSize, iconScale: 0.46,
+                PlayerRoundButton(systemImage: "chevron.down", size: m.closeSize,
                                   accessibilityLabel: "Close") { onDismiss() }
                 #endif
                 if !narrowCanvas { titleText(m) }
@@ -945,7 +922,7 @@ struct PlayerControlsView: View {
             let toLandscape = verticalSizeClass == .regular
             PlayerRoundButton(
                 systemImage: toLandscape ? "rectangle.landscape.rotate" : "rectangle.portrait.rotate",
-                size: m.splitPillHeight, iconScale: 0.42,
+                size: m.splitPillHeight, hasWideSymbol: true,
                 accessibilityLabel: toLandscape ? "Rotate to Landscape" : "Rotate to Portrait"
             ) {
                 controls.reveal()
@@ -959,22 +936,14 @@ struct PlayerControlsView: View {
     }
     #endif
 
-    /// Player title. iPhone rides Dynamic Type off a 17pt headline; big screens scale a
-    /// fixed size from `u` (a `scaledFont` at 10 feet would swing wildly with the accessibility
-    /// setting on a canvas that's already distance-anchored).
     /// On its own row on an upright phone, the title may take a second line.
     private func titleText(_ m: PlayerMetrics) -> some View {
         let isPhone = m.deviceClass == .phone
-        return VStack(alignment: .leading, spacing: 2) {
-            Group {
-                if isPhone {
-                    Text(vm.title).scaledFont(17, relativeTo: .headline, weight: .bold)
-                } else {
-                    Text(vm.title).font(.player(m.titleSize, weight: .bold))
-                }
-            }
-            .foregroundStyle(.white)
-            .lineLimit(narrowCanvas ? 2 : 1)
+        return VStack(alignment: .leading, spacing: Space.s3) {
+            Text(vm.title)
+                .font(.playerTitle(bigScreenSize: isPhone ? nil : m.titleSize))
+                .foregroundStyle(Color.onArt)
+                .lineLimit(narrowCanvas ? LineLimit.title : 1)
             if let context = vm.titleContext {
                 HStack(spacing: 0) {
                     Text(context.series)
@@ -982,7 +951,7 @@ struct PlayerControlsView: View {
                         Text(season).fixedSize()
                     }
                 }
-                .font(.playerTitleContext(bigScreenSize: isPhone ? nil : m.titleContextSize))
+                .font(.playerTitleContext(bigScreenSize: isPhone ? nil : m.labelSize))
                 .foregroundStyle(Color.playerSecondary)
                 .lineLimit(1)
                 .accessibilityElement(children: .combine)
@@ -993,7 +962,7 @@ struct PlayerControlsView: View {
     @ViewBuilder
     private func previousButton(size: CGFloat) -> some View {
         if let previous = vm.previousButton {
-            PlayerRoundButton(systemImage: "backward.end.fill", size: size, iconScale: 0.42,
+            PlayerRoundButton(systemImage: "backward.end.fill", size: size, hasWideSymbol: true,
                               isEnabled: previous.isEnabled,
                               accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
                 .tvFocused($chipRowFocus, equals: .previous)
@@ -1009,7 +978,7 @@ struct PlayerControlsView: View {
     @ViewBuilder
     private func nextButton(size: CGFloat) -> some View {
         if let next = vm.nextButton {
-            PlayerRoundButton(systemImage: "forward.end.fill", size: size, iconScale: 0.42,
+            PlayerRoundButton(systemImage: "forward.end.fill", size: size, hasWideSymbol: true,
                               isEnabled: next.isEnabled,
                               accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
                 .tvFocused($chipRowFocus, equals: .next)
@@ -1034,7 +1003,6 @@ struct PlayerControlsView: View {
                 // move it, so the glyph stops flickering through a scrub commit's transient
                 // pause/seek/resume beats without any latch pinning it.
                 PlayerRoundButton(systemImage: vm.desiredPlaying ? "pause.fill" : "play.fill", size: m.transportPlay,
-                                  iconScale: 0.46,
                                   accessibilityLabel: vm.playPauseButton.accessibilityLabel) { controls.togglePlayPause() }
                 nextButton(size: m.transportSkip)
             }
@@ -1178,7 +1146,7 @@ struct PlayerControlsView: View {
             .frame(maxHeight: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .glassEffect(.regular, in: shape)
-            .overlay { shape.strokeBorder(Color.playerHairline, lineWidth: 1) }
+            .overlay { shape.hairline(.playerHairline) }
     }
     #endif
 
@@ -1278,7 +1246,7 @@ private struct ShelfInert: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(inert ? 0.35 : 1)
+            .opacity(inert ? Dim.inactive : 1)
             .allowsHitTesting(!inert)
             .disabled(inert)
     }
@@ -1404,9 +1372,9 @@ private struct LiveTVPlayerScrubber: View {
                               mode: barScrubbing ? .scrub : scrubberFocused.wrappedValue ? .focused : .normal,
                               playhead: .line,
                               showsBubble: showsBubble,
-                              scrubDigitRoll: PlayerProgressBar.stepSpring)
+                              scrubDigitRoll: .playerStep)
         }
-        .buttonStyle(TVQuietButtonStyle(pressedOpacity: 0.9))
+        .buttonStyle(TVQuietButtonStyle())
         .disabled(!controls.state.chromeUp || controls.shelfOwnsScreen)
         .accessibilityLabel("Playback position")
         .accessibilityValue(Text(positionValue))
@@ -1414,7 +1382,7 @@ private struct LiveTVPlayerScrubber: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { onScrubberFrame($0) }
         .onChange(of: fraction, initial: true) { _, newValue in onFractionChanged(newValue) }
         .animation(.chromeToggle, value: scrubberFocused.wrappedValue)
-        .animation(.playerStateCrossfade, value: showsBubble)
+        .animation(.stateCrossfade, value: showsBubble)
         .animation(positionAnimation, value: fraction)
         .onMoveCommand { direction in
             switch direction {
@@ -1470,7 +1438,7 @@ private struct LiveTouchPlayerScrubber: View {
             guard !barVisible else { return }
             // Wait past the 300ms `.statusBarFade` HUD hide fade and double-tap window so a
             // second tap on a just-hidden HUD hits the still-mounted bar and glides smoothly.
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: PlayerWait.hiddenBar)
             if !Task.isCancelled {
                 tracksLiveClock = false
             }
@@ -1485,14 +1453,14 @@ private struct LiveTouchPlayerScrubber: View {
             PlayerProgressBar(
                 vm: vm, metrics: metrics,
                 mode: barScrubbing ? .scrub : .normal, playhead: .line, showsBubble: barScrubbing,
-                scrubDigitRoll: bursting ? PlayerProgressBar.stepSpring : nil,
+                scrubDigitRoll: bursting ? .playerStep : nil,
                 onScrubChanged: { controls.scrubDragged(to: $0) },
                 onScrubEnded: { controls.scrubEnded(at: $0) },
                 reportsPullExclusion: controlsVisible,
                 suspendPullExclusion: pullDragging
             )
-            .animation(.playerStateCrossfade, value: barScrubbing)
-            .animation(bursting ? PlayerProgressBar.stepSpring : nil, value: vm.virtualFraction)
+            .animation(.stateCrossfade, value: barScrubbing)
+            .animation(bursting ? .playerStep : nil, value: vm.virtualFraction)
             .onAppear { vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * displayScale)) }
             .onChange(of: displayScale) { _, scale in
                 vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * scale))
@@ -1512,7 +1480,7 @@ private struct LiveTouchPlayerScrubber: View {
     private func barOpacity(burst: PlayerSeekBurst?, at date: Date) -> Double {
         if controlsVisible { return 1 }
         guard let burst else { return 0 }
-        return reduceMotion ? 1 : PlayerSeekFlash.envelope(
+        return reduceMotion ? 1 : SeekFlashMotion.envelope(
             sinceBurstStart: date.timeIntervalSince(burst.burstStart),
             sinceLastTap: date.timeIntervalSince(burst.lastTap))
     }

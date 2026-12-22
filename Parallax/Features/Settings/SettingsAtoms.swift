@@ -1,56 +1,26 @@
 import SwiftUI
 
-/// The leading selection circle on a library/folder picker row (handoff `.selc`). Three states:
-/// `off` (empty ring), `on` (filled disc + check — this path becomes a library), and `mixed` (filled
-/// disc + dash — a parent some of whose children are chosen). Filled with `Color.buttonFill` so it
+/// The leading selection circle on a library/folder picker row (handoff `.selc`). An empty ring,
+/// or a filled disc and check once the path becomes a library. Filled with `Color.buttonFill` so it
 /// reads as the same ink/white "selected" token the primary button uses.
 struct SelectionCircle: View {
-    enum SelectionState: Equatable { case off, on, mixed }
-
-    /// Platform default diameter. iOS keeps the handoff's 25pt; tvOS steps up to 34 so the circle
-    /// reads as a control beside the 29–31pt 10-foot row text instead of a fleck (a fixed 25 was
-    /// one of the "everything is small" offenders on the Choose Shares screen).
-    static var defaultSize: CGFloat {
-        #if os(tvOS)
-        34
-        #else
-        25
-        #endif
-    }
-
-    let state: SelectionState
-    var size: CGFloat = SelectionCircle.defaultSize
-
-    private var lineWidth: CGFloat { size * 0.1 }
+    let isOn: Bool
 
     var body: some View {
         ZStack {
             Circle()
-                .strokeBorder(state == .off ? Color.tertiaryLabel : Color.clear, lineWidth: lineWidth)
+                .strokeBorder(isOn ? Color.clear : Color.tertiaryLabel, lineWidth: SettingsMetrics.selectionCircleStroke)
             Circle()
-                .fill(state == .off ? Color.clear : Color.buttonFill)
-            glyph
+                .fill(isOn ? Color.buttonFill : Color.clear)
+            if isOn {
+                Image(systemName: "checkmark")
+                    .font(.selectionCheck)
+                    .foregroundStyle(Color.buttonLabel)
+            }
         }
-        .frame(width: size, height: size)
-        .animation(.pressDim, value: state)
+        .frame(width: SettingsMetrics.selectionCircle, height: SettingsMetrics.selectionCircle)
+        .animation(.pressDim, value: isOn)
         .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private var glyph: some View {
-        switch state {
-        case .off:
-            EmptyView()
-        case .on:
-            Image(systemName: "checkmark")
-                .font(.glyph(size * 0.5, weight: .bold))
-                .foregroundStyle(Color.buttonLabel)
-        case .mixed:
-            // A dash (indeterminate) — a rounded bar, not a check.
-            RoundedRectangle(cornerRadius: lineWidth, style: .continuous)
-                .fill(Color.buttonLabel)
-                .frame(width: size * 0.42, height: lineWidth)
-        }
     }
 }
 
@@ -74,7 +44,7 @@ struct StatusPill: View {
             case .led(let color):
                 Circle()
                     .fill(color)
-                    .frame(width: 8, height: 8)
+                    .frame(width: IconSize.led, height: IconSize.led)
             case .symbol(let name):
                 Image(systemName: name)
                     .font(.rowSubtitle)
@@ -117,16 +87,14 @@ struct ServerIdentityHero: View {
     var body: some View {
         VStack(spacing: heroSpacing) {
             #if os(tvOS)
-            IconTile(systemImage: systemImage, image: image, size: SettingsLockup.tileSize,
-                     cornerRadius: SettingsLockup.tileSize * 0.225, glyphSize: SettingsLockup.tileSize * 0.5,
-                     fill: Color.surface, foreground: Color.label)
+            IconTile(systemImage: systemImage, image: image)
             #else
             if let image {
-                TemplateGlyph(name: image, size: 32)
+                TemplateGlyph(name: image, size: IconSize.lockup)
                     .foregroundStyle(Color.label)
             } else if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.glyph(32, weight: .medium))
+                    .font(.leadingSymbol(IconSize.lockup))
                     .foregroundStyle(Color.label)
             }
             #endif
@@ -155,21 +123,9 @@ struct ServerIdentityHero: View {
 
     private var heroSpacing: CGFloat {
         #if os(tvOS)
-        Space.s26
+        Space.s30
         #else
         Space.s8
-        #endif
-    }
-}
-
-/// A page's picture tile. Beside a tvOS settings list it is the size the system's Settings app
-/// draws the picture in its left half.
-enum SettingsLockup {
-    static var tileSize: CGFloat {
-        #if os(tvOS)
-        320
-        #else
-        64
         #endif
     }
 }
@@ -186,8 +142,8 @@ struct FormIntroHeader: View {
 
     var body: some View {
         #if os(tvOS)
-        VStack(spacing: Space.s26) {
-            BrandTile(glyph: glyph, size: SettingsLockup.tileSize, colorScheme: colorScheme)
+        VStack(spacing: Space.s30) {
+            BrandTile(glyph: glyph, colorScheme: colorScheme)
                 .equatable()
             VStack(spacing: Space.s8) {
                 Text(title)
@@ -197,18 +153,18 @@ struct FormIntroHeader: View {
                         .font(.lockupSubtitle)
                         .foregroundStyle(Color.secondaryLabel)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 640)
+                        .frame(maxWidth: AppLayout.settingsContentWidth)
                 }
             }
         }
         .frame(maxWidth: .infinity)
         #else
-        VStack(spacing: Space.s14) {
-            BrandTile(glyph: glyph, size: SettingsLockup.tileSize, colorScheme: colorScheme)
+        VStack(spacing: Space.s16) {
+            BrandTile(glyph: glyph, colorScheme: colorScheme)
                 .equatable()
             VStack(spacing: Space.s3) {
                 Text(title)
-                    .scaledFont(24, relativeTo: .title2, weight: .bold)
+                    .font(.pageTitle)
                     .foregroundStyle(Color.label)
                 if let subtitle {
                     Text(subtitle)

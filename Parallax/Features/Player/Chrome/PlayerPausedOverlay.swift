@@ -27,33 +27,28 @@ struct PlayerPausedOverlay: View {
     @State private var closeTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// How long the play glyph lingers after a resume before the scrim closes — long
-    /// enough to read the morph, short enough to feel like an acknowledgement.
-    private let resumeHold: Duration = .milliseconds(450)
-    private let fade: Duration = .milliseconds(280)
-
     var body: some View {
         // Always mounted and driven by opacity, so a pause pressed while the glyph is closing
         // reverses it instead of drawing a second one over the first.
         ZStack {
             if dimmed {
-                PlayerScrimStyle.dim(PlayerScrimStyle.pausedDim)
+                PlayerScrimStyle.dim(.playerScrimOverPicture)
                     .opacity(visible ? 1 : 0)
             }
             Image(systemName: glyph)
-                .font(.player(metrics.pausedGlyph, weight: .semibold))
+                .font(metrics.pausedSymbolFont)
                 .foregroundStyle(Color.playerSecondary)
-                .shadow(color: .playerShadow, radius: 10 * metrics.u, y: 2 * metrics.u)
+                .dropShadow(.playerFloat(metrics.u))
                 // pause.fill ⇄ play.fill morph the bars into the triangle in place.
                 .contentTransition(.symbolEffect(.replace))
-                .animation(.snappy(duration: 0.32), value: glyph)
+                .animation(.pausedGlyphMorph, value: glyph)
                 // Scale-in on appear / scale-out on close, distinct from the morph.
                 // Reduce Motion keeps the fade and drops the scale.
-                .scaleEffect(visible || reduceMotion ? 1 : 0.82)
+                .scaleEffect(visible || reduceMotion ? 1 : Scale.entering)
                 .opacity(visible ? 1 : 0)
         }
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: fade / .seconds(1)), value: visible)
+        .animation(.pausedFade, value: visible)
         .onChange(of: isPaused, initial: true) { _, paused in
             closeTask?.cancel()
             if paused {
@@ -64,12 +59,12 @@ struct PlayerPausedOverlay: View {
                 // Resume: morph the held pause glyph into play, linger, then close.
                 glyph = "play.fill"
                 closeTask = Task {
-                    try? await Task.sleep(for: resumeHold)
+                    try? await Task.sleep(for: PlayerWait.resumeGlyph)
                     guard !Task.isCancelled else { return }
                     visible = false
                     // Back to the pause glyph once the fade is over, so the next pause scales it
                     // in instead of morphing it out of the play glyph.
-                    try? await Task.sleep(for: fade)
+                    try? await Task.sleep(for: .seconds(PlayerFade.paused))
                     guard !Task.isCancelled else { return }
                     glyph = "pause.fill"
                 }

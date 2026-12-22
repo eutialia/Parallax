@@ -17,5 +17,5 @@ extension PlayerViewModel {
     /// the span band, the comet, the settle pulse, the arrival bloom. White until the artwork's
     /// accent lands (and forever, if it never does), which is exactly the pre-accent look.
     /// Reaches the bar through `\.scrubAccent`, set once on the player root.
-    var scrubAccent: Color { accentHSB.map(Color.init) ?? .white }
+    var scrubAccent: Color { accentHSB.map(Color.init) ?? .onArt }
 }

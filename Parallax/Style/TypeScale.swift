@@ -50,6 +50,9 @@ extension Font {
         #endif
     }
 
+    /// A crash report's lines, in columns.
+    static let crashReport = rowSubtitle.monospaced()
+
     /// A settings row's body label (plain action rows). tvOS `Body` (the 29pt default). iOS `.body`.
     static var rowBody: Font {
         #if os(tvOS)
@@ -58,6 +61,9 @@ extension Font {
         .body
         #endif
     }
+
+    /// The label of a row that stands out from its neighbors.
+    static let rowBodyEmphasized = rowBody.weight(.semibold)
 
     /// The centered secondary line under the auth brand mark ("Choose how to connect"). tvOS
     /// `Caption 1`. iOS `.subheadline`.
@@ -121,6 +127,9 @@ extension Font {
         #endif
     }
 
+    /// A tagline over the overview, or the line where an overview is missing.
+    static let detailAside = detailProse.italic()
+
     /// Uppercase caption heading a ledger field (GENRES, DIRECTOR, …). tvOS 19 — the design pins
     /// this caption tier BELOW the 23pt floor on purpose (de-emphasized beside 26pt values);
     /// revisit against the floor doctrine above if it reads dim from the couch. iOS `.footnote`
@@ -131,6 +140,12 @@ extension Font {
         #else
         .footnote.weight(.semibold)
         #endif
+    }
+
+    /// The player's title. A phone rides Dynamic Type; big screens pass the player's
+    /// distance-scaled size.
+    static func playerTitle(bigScreenSize: CGFloat?) -> Font {
+        bigScreenSize.map { .system(size: $0, weight: .bold) } ?? .headline.weight(.bold)
     }
 
     /// The show-and-season line under the player's title. A phone rides Dynamic Type; big screens
@@ -148,8 +163,8 @@ extension Font {
     static let notice = Font.subheadline
     /// The retry beside a notice.
     static let noticeAction = Font.subheadline.weight(.semibold)
-    /// The heading of a panel that covers the page, such as the full overview.
-    static let panelTitle = Font.title2.weight(.bold)
+    /// The heading of a page that has no navigation bar: a sign-in form, the full overview.
+    static let pageTitle = Font.title2.weight(.bold)
     /// The overview under a hero title. The wide band has bare artwork behind it, where regular
     /// weight breaks up.
     static func heroOverview(compact: Bool) -> Font {
@@ -166,8 +181,10 @@ extension Font {
     static let tileFooterCaption = Font.caption2.weight(.semibold)
     /// A glass chip that opens a menu or picks a scope: Sort, Genre, search scopes.
     static let controlChip = Font.subheadline.weight(.medium)
-    /// A folder's name under its tile.
-    static let folderName = Font.subheadline.weight(.medium)
+    /// The name under a tile: a movie, an episode, a folder.
+    static let tileTitle = Font.subheadline.weight(.medium)
+    /// The line under that name.
+    static let tileDetail = Font.caption2
     /// The folder glyph on a folder tile. Fixed: the tile does not grow with the text size.
     static let folderGlyph = Font.system(size: 40)
     /// The label of the Play pill and the buttons beside it.
@@ -177,16 +194,18 @@ extension Font {
     /// A server's name above its rows in the iPad sidebar.
     static let sidebarSectionHeader = Font.caption.weight(.semibold)
 
-    /// A symbol sized to the fixed container it sits in. Never for text.
-    static func glyph(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight)
-    }
-
-    /// Player type. The size comes from `PlayerMetrics`, which scales it to the surface.
-    static func player(
-        _ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default
-    ) -> Font {
-        .system(size: size, weight: weight, design: design)
+    /// A symbol leading a row or standing over a server's name, at an `IconSize`.
+    static func leadingSymbol(_ size: CGFloat = IconSize.row) -> Font { .system(size: size, weight: .medium) }
+    /// The symbol on a rounded square tile, half as large as the tile.
+    static func tileSymbol(on tile: CGFloat) -> Font { .system(size: tile / 2, weight: .semibold) }
+    /// The check in a picker's filled circle.
+    static let selectionCheck = Font.system(size: SettingsMetrics.selectionCircle / 2, weight: .bold)
+    /// The oversized symbol on a card with no artwork.
+    static let watermark = Font.system(size: IconSize.watermark)
+    /// The symbol in one of the player's glass discs. A wide one, like the arrows with a bar, is
+    /// drawn smaller to look the same size.
+    static func playerDisc(_ diameter: CGFloat, wideSymbol: Bool) -> Font {
+        .system(size: diameter * (wideSymbol ? 0.42 : 0.46), weight: .semibold)
     }
 
     /// The debug overlay's rows.
@@ -213,7 +232,7 @@ extension Font {
     /// A server's status or version pill.
     static var statusPill: Font {
         #if os(tvOS)
-        .system(size: 20, weight: .semibold)
+        .system(size: 23, weight: .semibold)
         #else
         .footnote.weight(.semibold)
         #endif
@@ -227,6 +246,12 @@ extension Font {
         .subheadline
         #endif
     }
+
+    /// A size that updates in place. The digits keep one width.
+    static let rowCounter = rowValue.monospacedDigit()
+
+    /// A small text button at the end of a row: Clear, Show, Hide.
+    static let rowValueAction = rowValue.weight(.semibold)
 
     /// The chevron closing a settings row.
     static var rowChevron: Font {
@@ -243,8 +268,8 @@ extension Font {
     static let formError = Font.footnote
     /// The symbol heading a failed form step.
     static let statusGlyph = Font.largeTitle
-    /// A licence's full text.
-    static let licenseText = Font.footnote.monospaced()
+    /// A long plain text to read through: a licence, a diagnostics log.
+    static let plainText = Font.footnote.monospaced()
 
     /// The check or play glyph in a tile's corner badge. Fixed: it sits in a fixed disc.
     static var tileBadgeGlyph: Font {
@@ -266,7 +291,128 @@ extension Font {
     }
 }
 
+#if os(tvOS)
+/// The faces of a long text the remote scrolls through (`FocusableScrollText`).
+extension UIFont {
+    /// Prose: the full overview.
+    static var readingProse: UIFont { .preferredFont(forTextStyle: .callout) }
+    /// `Font.plainText`'s twin.
+    static var plainText: UIFont {
+        .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
+    }
+}
+#endif
+
+/// The track menu's type. The panel measures its rows before it opens, so each font has the UIKit
+/// twin the measurement uses. Apple TV has no Dynamic Type and takes the player's own sizes; touch
+/// takes the semantic styles a step under the system menu's.
+enum MenuType {
+    #if os(tvOS)
+    static let title = PlayerMetrics.tv.labelFont
+    static let check = Font.system(size: PlayerMetrics.tv.labelSize, weight: .bold)
+    static let detail = PlayerMetrics.tv.tileDetailFont
+    static let badge = Font.system(size: PlayerMetrics.tv.captionSize, weight: .bold)
+    static var titleUIFont: UIFont { .systemFont(ofSize: PlayerMetrics.tv.labelSize, weight: .semibold) }
+    static var detailUIFont: UIFont { .systemFont(ofSize: PlayerMetrics.tv.captionSize) }
+    static var badgeUIFont: UIFont { .systemFont(ofSize: PlayerMetrics.tv.captionSize, weight: .bold) }
+    #else
+    static let title = Font.footnote.weight(.semibold)
+    static let check = Font.footnote.weight(.bold)
+    static let detail = Font.caption2
+    static let badge = Font.metadataBadge
+    static var titleUIFont: UIFont { preferred(.footnote, weight: .semibold) }
+    static var detailUIFont: UIFont { preferred(.caption2, weight: .regular) }
+    static var badgeUIFont: UIFont { preferred(.caption2, weight: .bold) }
+
+    private static func preferred(_ style: UIFont.TextStyle, weight: UIFont.Weight) -> UIFont {
+        let base = UIFont.preferredFont(forTextStyle: style)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .traits: [UIFontDescriptor.TraitKey.weight: weight],
+        ])
+        return UIFont(descriptor: descriptor, size: base.pointSize)
+    }
+    #endif
+}
+
+/// The player's type, at the sizes `PlayerMetrics` fits to the screen.
+extension PlayerMetrics {
+    /// What a control or a prompt says, and the loading caption.
+    var labelFont: Font { .system(size: labelSize, weight: .semibold) }
+    /// A tile's title on the shelf, and the chapter under the scrubbed time.
+    var tileTitleFont: Font { .system(size: labelSize, weight: .medium) }
+    var tileDetailFont: Font { .system(size: captionSize) }
+    /// Why the shelf has no episodes.
+    var noticeFont: Font { .system(size: labelSize) }
+    /// The second line of the loading caption. The digits keep one width.
+    var captionFont: Font { .system(size: captionSize, weight: .medium).monospacedDigit() }
+    /// Times at the ends of the bar, and how far a double-tap has gone. The digits keep one width.
+    var clockFont: Font { labelFont.monospacedDigit() }
+    var scrubClockFont: Font { .system(size: scrubBubbleSize, weight: .bold).monospacedDigit() }
+    /// A chapter's number where it has no picture.
+    var shelfNumberFont: Font { .system(size: shelfCardWidth * 0.17, weight: .light).monospacedDigit() }
+
+    var chipSymbolFont: Font { .system(size: chipIconSize, weight: .semibold) }
+    /// The small arrow closing a chip that opens a menu.
+    var chipArrowFont: Font { .system(size: labelSize * 0.7, weight: .bold) }
+    var promptSymbolFont: Font { .system(size: promptIconSize, weight: .semibold) }
+    var splitPillSymbolFont: Font { .system(size: splitPillIcon, weight: .semibold) }
+    var pausedSymbolFont: Font { .system(size: pausedGlyph, weight: .semibold) }
+    var seekChevronFont: Font { .system(size: seekChevronSize, weight: .semibold) }
+
+    var errorSymbolFont: Font { .system(size: errorGlyphSize, weight: .semibold) }
+    var errorTitleFont: Font { .system(size: titleSize, weight: .bold) }
+    var errorBodyFont: Font { .system(size: errorBodySize) }
+    var errorDetailFont: Font { .system(size: errorDetailSize, design: .monospaced) }
+}
+
+extension HeroTitle {
+    enum Scale {
+        case home
+        case detail
+
+        // tv sizes anchor the hero to the tvOS type ramp (HIG Title 1 = 76pt) — the 10-foot
+        // canvas needs ~1.5× the iPad point size, same ramp the shelf headers adopted (audit C2).
+        // iPad-sized hero type on tv was the audit's C1/C3 defect class, missed here.
+        fileprivate func pointSize(idiom: AppIdiom) -> CGFloat {
+            switch self {
+            case .home:
+                switch idiom {
+                // The portrait poster behind the compact band already carries the title lettering,
+                // so the text is its caption, not a second wordmark.
+                case .compact: 24
+                case .regular: 52
+                case .tv: 76
+                }
+            case .detail:
+                switch idiom {
+                case .compact: 30
+                case .regular: 48
+                case .tv: 70
+                }
+            }
+        }
+
+        fileprivate func weight(idiom: AppIdiom) -> Font.Weight {
+            self == .home && idiom == .compact ? .bold : .heavy
+        }
+    }
+}
+
 extension View {
+    /// A hero's title set in text.
+    func heroTitleType(_ scale: HeroTitle.Scale, idiom: AppIdiom) -> some View {
+        scaledFont(scale.pointSize(idiom: idiom), relativeTo: .largeTitle, weight: scale.weight(idiom: idiom))
+    }
+
+    /// The check closing the picked row. An Apple TV list row owns its size and its focused color.
+    func rowCheckmarkType() -> some View {
+        #if os(tvOS)
+        fontWeight(.semibold)
+        #else
+        font(.rowBodyEmphasized).foregroundStyle(Color.label)
+        #endif
+    }
+
     /// The uppercase line over a hero title.
     func heroEyebrowType() -> some View {
         font(.caption.weight(.bold)).tracking(1.5)
@@ -285,14 +431,9 @@ extension View {
         font(.system(size: 46, weight: .semibold, design: .monospaced)).textCase(.lowercase)
     }
 
-    /// The app's name under the brand tile. tvOS pins the size; iOS scales it with the text size.
-    @ViewBuilder
-    func brandTitleType(size: CGFloat) -> some View {
-        #if os(tvOS)
-        font(.system(size: size, weight: .bold))
-        #else
-        scaledFont(size, relativeTo: .title, weight: .bold)
-        #endif
+    /// The app's name under the brand tile.
+    func brandTitleType() -> some View {
+        scaledFont(30, relativeTo: .title, weight: .bold)
     }
 
     /// The small uppercase label voice: Settings group headers, browse-wall groups, detail field

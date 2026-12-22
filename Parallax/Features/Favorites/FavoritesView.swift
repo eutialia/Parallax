@@ -162,8 +162,7 @@ private struct FavoritesSectionItemsGrid: View {
                     imageRef: item.gridImageRef,
                     session: session,
                     watched: .init(item),
-                    aspectRatio: MediaImage.poster,
-                    maxImageWidth: 600
+                    aspectRatio: MediaImage.poster
                 )
             }
         }
@@ -234,7 +233,7 @@ private struct SectionFailureRow: View {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.notice)
                 .foregroundStyle(Color.secondaryLabel)
-                .lineLimit(2)
+                .lineLimit(LineLimit.notice)
             Spacer(minLength: Space.s8)
             Button("Try Again", action: onRetry)
                 .font(.noticeAction)
@@ -323,7 +322,7 @@ private struct FavoritesLoadingPlaceholder: View {
             // A stand-in server name: redaction masks the glyphs but keeps the line box, so
             // this only sets the bar's WIDTH — real names land anywhere near it.
             GridSection(heading: SectionHeading(title: "Media Server", count: nil, noun: "item")) {
-                AdaptivePosterGridLoadingSkeleton(tileCount: columns * 3, fixedColumns: columns, shimmer: false)
+                AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns, shimmer: false)
             }
             .redacted(reason: .placeholder)
         }

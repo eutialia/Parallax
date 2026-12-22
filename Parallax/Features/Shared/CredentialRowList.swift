@@ -44,11 +44,11 @@ private struct CredentialRowButton: View {
         ) {
             wantsKeyboard = true
         }
-        // In the window so it can become first responder. One point square, because the row
+        // In the window so it can become first responder. Tiny, because the row
         // over it is translucent and the field's platter and placeholder read through it.
         .background {
             CredentialKeyboardHost(row: row, wantsKeyboard: $wantsKeyboard)
-                .frame(width: 1, height: 1)
+                .frame(width: AppLayout.coveredView, height: AppLayout.coveredView)
                 .clipped()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -172,7 +172,7 @@ private final class CredentialKeyboardController: UIViewController {
 private final class CredentialHiddenTextField: UITextField {
     override init(frame: CGRect) {
         super.init(frame: frame)
-        alpha = 0.02            // not 0 — a fully hidden field can refuse first responder
+        alpha = Dim.unseen
         isAccessibilityElement = false
     }
 

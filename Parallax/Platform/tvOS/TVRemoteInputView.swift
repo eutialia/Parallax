@@ -87,8 +87,6 @@ private final class ClosureTap: UITapGestureRecognizer {
 /// across floor↔scrub↔fullHUD transitions — a recognizer added mid-gesture would
 /// miss the touch that already began.
 struct TVPanCatcher: UIViewRepresentable {
-    /// Points-of-pan → normalised-progress conversion. Tuned on device.
-    let progressPerPoint: Double
     /// Fires on EVERY observed remote interaction — every pan delta and every press —
     /// in every HUD state, including `.fullHUD` where presses ride the focus engine
     /// and never reach the reducer. The inactivity timer's only complete signal: it's
@@ -101,21 +99,18 @@ struct TVPanCatcher: UIViewRepresentable {
         v.isHidden = true   // inert placeholder — the recognizers live on the window
         v.onEvent = onEvent
         v.onActivity = onActivity
-        v.progressPerPoint = progressPerPoint
         return v
     }
 
     func updateUIView(_ v: PanCatcherView, context: Context) {
         v.onEvent = onEvent
         v.onActivity = onActivity
-        v.progressPerPoint = progressPerPoint
     }
 }
 
 final class PanCatcherView: UIView {
     var onEvent: ((RemoteEvent) -> Void)?
     var onActivity: (() -> Void)?
-    var progressPerPoint: Double = 0.0008
 
     private enum PanAxis { case undecided, horizontal, vertical }
     private var panAxis: PanAxis = .undecided
@@ -167,15 +162,13 @@ final class PanCatcherView: UIView {
             if panSuppressed { return }   // trailing motion after a click — ignore
             let t = g.translation(in: g.view)
             if panAxis == .undecided {
-                guard abs(t.x) > 8 || abs(t.y) > 8 else { return }
+                guard abs(t.x) > RemoteDrag.slop || abs(t.y) > RemoteDrag.slop else { return }
                 panAxis = abs(t.x) >= abs(t.y) ? .horizontal : .vertical
                 if panAxis == .vertical { onEvent?(.swipeVertical) }   // reveal once
             }
             if panAxis == .horizontal {
-                // Non-linear: scale the per-frame delta by how fast the touch is moving,
-                // so a slow drag scrubs fine and a fast flick covers ground.
-                let speed = abs(Double(g.velocity(in: g.view).x))   // pt/s
-                let delta = Double(t.x) * progressPerPoint * scrubGain(forSpeed: speed)
+                let speed = abs(Double(g.velocity(in: g.view).x))
+                let delta = Double(t.x) * RemoteDrag.progressPerPoint * RemoteDrag.gain(pointsPerSecond: speed)
                 onEvent?(.swipeHorizontal(deltaProgress: delta))
                 g.setTranslation(.zero, in: g.view)   // report incremental deltas
             }
@@ -184,22 +177,6 @@ final class PanCatcherView: UIView {
         default:
             break
         }
-    }
-
-    /// Pointer-style scrub acceleration. `progressPerPoint` is the gain at
-    /// `referenceSpeed`; this scales it from `minGain` (slow drag → accurate small
-    /// nudges) up to `maxGain` (fast flick → quick big jumps). These four are the
-    /// swipe-feel tuning knobs:
-    /// - lower `referenceSpeed` → acceleration kicks in sooner (more of the range feels fast)
-    /// - raise `minGain` if slow scrubbing feels sluggish; raise `maxGain` for snappier flicks
-    /// - raise `gamma` to widen the gap between slow and fast.
-    private func scrubGain(forSpeed speed: Double) -> Double {
-        let referenceSpeed = 800.0   // pt/s where gain == 1 (the confirmed linear feel)
-        let minGain = 0.2
-        let maxGain = 3.0
-        let gamma = 1.5
-        let gain = pow(speed / referenceSpeed, gamma)
-        return min(maxGain, max(minGain, gain))
     }
 }
 

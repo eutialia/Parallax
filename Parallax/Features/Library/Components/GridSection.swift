@@ -22,7 +22,7 @@ struct GridSection<Content: View>: View {
         // tvOS: leave focus-safe headroom under the title (see `AppLayout.focusSafeHeaderGap`,
         // same idiom as `MetadataRow`'s shelf header, tuned separately for this grid's taller tiles).
         VStack(alignment: .leading, spacing: AppLayout.focusSafeHeaderGap(idiom: idiom)) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s8) {
                 Text(heading.title).font(.mediaSectionTitle)
                 if let count = heading.count {
                     Text("\(count)").font(.sectionCount).foregroundStyle(Color.secondaryLabel)

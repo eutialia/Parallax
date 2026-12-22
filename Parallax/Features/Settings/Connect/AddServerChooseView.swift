@@ -37,7 +37,7 @@ struct ServerTypeChoiceGroup: View {
         SettingsGroup {
             SettingsListRow(
                 image: "JellyfinGlyph",
-                iconSize: 22,
+                iconSize: IconSize.server,
                 title: "Jellyfin Server",
                 subtitle: "Sign in to your media server",
                 accessory: .chevron,
@@ -45,7 +45,7 @@ struct ServerTypeChoiceGroup: View {
             )
             SettingsListRow(
                 systemImage: "externaldrive.badge.wifi",
-                iconSize: 22,
+                iconSize: IconSize.server,
                 title: "Network Share",
                 subtitle: "Connect over SMB to a shared folder",
                 accessory: .chevron,
@@ -53,7 +53,7 @@ struct ServerTypeChoiceGroup: View {
             )
             SettingsListRow(
                 systemImage: FileServerData.webDAVSystemImage,
-                iconSize: 22,
+                iconSize: IconSize.server,
                 title: "WebDAV",
                 subtitle: "Connect to a folder on a web server",
                 accessory: .chevron,

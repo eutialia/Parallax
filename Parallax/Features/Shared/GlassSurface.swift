@@ -12,7 +12,7 @@ extension View {
     func surfacePanel(cornerRadius: CGFloat = Radius.card) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(Color.surface, in: shape)
-            .overlay(shape.strokeBorder(Color.separator, lineWidth: 1))
+            .overlay(shape.hairline())
     }
 
     /// Flat control fill that inverts to the tvOS HIG white platter on focus. The whole
@@ -27,11 +27,11 @@ extension View {
     ) -> some View {
         // The platter fades in over a rest fill that stays put: two fills crossfading show
         // through each other halfway.
-        background(shape.fill(Color.white).opacity(focused ? 1 : 0))
+        background(shape.fill(Color.platter).opacity(focused ? 1 : 0))
             .background(shape.fill(rest))
             .overlay {
                 if let hairline {
-                    shape.strokeBorder(hairline.opacity(focused ? 0 : 1), lineWidth: 1)
+                    shape.hairline(hairline.opacity(focused ? 0 : 1))
                 }
             }
             .animation(.tvFocusChrome(focused), value: focused)
@@ -50,36 +50,17 @@ extension View {
             // blurs — that's the flat, muddy band this replaces.) Pinned dark so the
             // material resolves to its dark frosted variant over photography.
             Rectangle()
-                .fill(.ultraThinMaterial)
-                .mask(shelfTileFooterBlurRampMask)
+                .fill(.tileFooter)
+                .mask(LinearGradient(gradient: .footerFrost, startPoint: .top, endPoint: .bottom))
                 .overlay {
-                    LinearGradient(
-                        colors: [.clear, .black.opacity(HomeShelf.footerScrimOpacity)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    LinearGradient(gradient: .footerScrim, startPoint: .top, endPoint: .bottom)
                 }
         }
         .environment(\.colorScheme, .dark)
     }
 }
 
-/// Frost strength increases top → bottom: the poster stays clear past the midpoint,
-/// then the blur ramps in smoothly under the caption (TV shelf tiles).
-private var shelfTileFooterBlurRampMask: LinearGradient {
-    LinearGradient(
-        stops: [
-            .init(color: .clear, location: 0),
-            .init(color: .black.opacity(0.15), location: 0.35),
-            .init(color: .black.opacity(0.55), location: 0.6),
-            .init(color: .black.opacity(0.9), location: 0.82),
-            .init(color: .black, location: 1),
-        ],
-        startPoint: .top,
-        endPoint: .bottom
-    )
-}
-
+#if DEBUG
 /// Standalone footer-blur preview tile (no `Session`/network), so the progressive
 /// frost is verifiable in `RenderPreview` over a busy stand-in backdrop.
 private struct ShelfFooterPreviewTile: View {
@@ -97,13 +78,13 @@ private struct ShelfFooterPreviewTile: View {
                 )
             VStack(spacing: 0) {
                 Color.clear.frame(height: HomeShelf.footerBlurFeatherBleed)
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: Space.s3) {
                     Text(caption)
                         .font(.tileFooterCaption)
                         .foregroundStyle(.white)
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Rectangle().fill(.white.opacity(0.28))
+                            Rectangle().fill(Color.onArtTrack)
                             Rectangle().fill(.white).frame(width: geo.size.width * progress)
                         }
                     }
@@ -130,3 +111,4 @@ private struct ShelfFooterPreviewTile: View {
     .padding()
     .background(Color.background)
 }
+#endif

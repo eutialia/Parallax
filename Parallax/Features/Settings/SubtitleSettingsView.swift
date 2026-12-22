@@ -20,10 +20,10 @@ struct SubtitleSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         // Drive the floating preview: lit while this menu is on screen, gone when it leaves. Activation
-        // is delayed ~0.3s so the lights fade in AFTER the menu's slide-in settles; leaving cancels the
+        // is delayed so the lights fade in AFTER the menu's slide-in settles; leaving cancels the
         // `.task`, so a quick in-and-out can't strand the lights on. Fade-out stays immediate.
         .task {
-            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            guard (try? await Task.sleep(for: StageLights.onset)) != nil else { return }
             preview.activate()
         }
         .onDisappear { preview.deactivate() }
@@ -106,10 +106,10 @@ struct SubtitleControlsList: View {
             HStack(spacing: Space.s12) {
                 Circle()
                     .fill(Color(swatch))
-                    .frame(width: 20, height: 20)
-                    .overlay(Circle().strokeBorder(Color.separator, lineWidth: 1))
+                    .frame(width: IconSize.swatch, height: IconSize.swatch)
+                    .overlay(Circle().hairline())
                     #if !os(tvOS)
-                    .frame(width: SettingsListRow.glyphColumnWidth, alignment: .center)
+                    .frame(width: SettingsMetrics.glyphColumn, alignment: .center)
                     #endif
                 Text(option.title)
                     #if !os(tvOS)
@@ -120,18 +120,13 @@ struct SubtitleControlsList: View {
                 Spacer(minLength: Space.s12)
                 if option.isSelected {
                     Image(systemName: "checkmark")
-                        #if os(tvOS)
-                        .fontWeight(.semibold)
-                        #else
-                        .font(.rowBody.weight(.semibold))
-                        .foregroundStyle(Color.label)
-                        #endif
+                        .rowCheckmarkType()
                 }
             }
             #if !os(tvOS)
             .padding(.horizontal, SettingsMetrics.rowHInset)
             .padding(.vertical, Space.s12)
-            .frame(minHeight: SettingsListRow.rowMinHeight, alignment: .leading)
+            .frame(minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             #endif

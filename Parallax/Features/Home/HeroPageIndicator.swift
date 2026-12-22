@@ -21,8 +21,8 @@ struct HeroPageIndicator: UIViewRepresentable {
         // Decorative chrome: the carousel's hero items carry the accessible identity (title, metadata,
         // Play), so this non-interactive dot row would only add an empty, value-less VoiceOver stop.
         pc.isAccessibilityElement = false
-        pc.currentPageIndicatorTintColor = .white
-        pc.pageIndicatorTintColor = UIColor.white.withAlphaComponent(0.45)
+        pc.currentPageIndicatorTintColor = UIColor(Color.onArt)
+        pc.pageIndicatorTintColor = UIColor(Color.onArtDot)
         // tvOS resolves `.automatic` to `.prominent`, wrapping the dots in a bright glass
         // capsule that fights the artwork. `.minimal` drops it to bare dots — and it's already
         // the iOS default, so this stays platform-neutral (no `#if`).
@@ -33,10 +33,11 @@ struct HeroPageIndicator: UIViewRepresentable {
         // Dark halo so the white dots / progress pill stay legible over bright (even
         // pure-white) artwork — the layer shadow is cast by the composited indicators.
         pc.layer.masksToBounds = false
-        pc.layer.shadowColor = UIColor.black.cgColor
-        pc.layer.shadowOpacity = 0.5
-        pc.layer.shadowRadius = 3
-        pc.layer.shadowOffset = .zero
+        let halo = DropShadow.typeContour
+        pc.layer.shadowColor = UIColor(halo.color).cgColor
+        pc.layer.shadowOpacity = 1
+        pc.layer.shadowRadius = halo.radius
+        pc.layer.shadowOffset = CGSize(width: 0, height: halo.y)
         context.coordinator.pageControl = pc
         context.coordinator.apply(pages: numberOfPages, page: currentPage,
                                   interval: autoAdvanceInterval, paused: isPaused, reduceMotion: reduceMotion)

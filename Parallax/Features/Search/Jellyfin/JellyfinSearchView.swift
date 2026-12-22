@@ -119,7 +119,7 @@ private struct JellyfinSearchContent: View {
         // chrome — but that row doesn't slide in/out with a transition, so it has nothing
         // for this transaction to coordinate.
         #if !os(tvOS)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: viewModel.hasActiveSearch)
+        .animation(reduceMotion ? nil : .stateCrossfade, value: viewModel.hasActiveSearch)
         #endif
     }
 
@@ -169,7 +169,7 @@ private struct JellyfinSearchContent: View {
             // No scope row here: `hasActiveSearch` is false at idle, so iOS hides its Picker too.
             StatusStateView(title: title, systemImage: "magnifyingglass", message: message)
         case .loading:
-            PosterGridLoadingSkeleton(columns: posterCols, rows: 2)
+            PosterGridLoadingSkeleton(columns: posterCols, rows: StubCount.searchRows)
         case .noResults:
             StatusStateView.searchNoResults
         case .results(let results):

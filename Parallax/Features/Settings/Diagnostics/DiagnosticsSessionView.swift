@@ -19,8 +19,7 @@ struct DiagnosticsSessionView: View {
             if let crash = model.crashSummary {
                 SettingsGroup(title: "Crash") {
                     Text(crash)
-                        .font(.rowSubtitle)
-                        .monospaced()
+                        .font(.crashReport)
                         .foregroundStyle(Color.destructive)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -56,19 +55,19 @@ struct DiagnosticsSessionView: View {
         // tvOS `Text` is never focusable, so a long log would have no focus target and the remote
         // could not scroll it — `FocusableScrollText` is the shared fix (same one the licence pages
         // use), which is also why the scaffold above runs with `scrolls: false`.
-        FocusableScrollText(text: text, textStyle: .caption1, design: .monospaced)
+        FocusableScrollText(text: text, font: .plainText)
             .frame(maxHeight: .infinity)
             .padding(SettingsMetrics.rowHInset)
         #else
         ScrollView {
             Text(text)
-                .font(.system(.caption, design: .monospaced))
+                .font(.plainText)
                 .foregroundStyle(Color.label)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(SettingsMetrics.rowHInset)
         }
-        .frame(maxHeight: 520)
+        .frame(maxHeight: SettingsMetrics.logMaxHeight)
         #endif
     }
 }

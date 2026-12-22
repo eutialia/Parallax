@@ -24,7 +24,7 @@ import ParallaxFeatures
 /// zone read as arbitrary in practice — except drag-interactive chrome and the top edge.
 /// Views like the scrub bar mark their touch target with `pullToDismissExclusion()`, and
 /// a drag that starts inside one never engages the pull, so grabbing the progress bar
-/// always means seeking. The top `topSystemEdgeBand` is likewise reserved for the system,
+/// always means seeking. The top `PlayerDrag.systemEdge` is likewise reserved for the system,
 /// so a top-edge swipe opens Control Center / Notification Center without moving the card
 /// (the second half of Apple's behavior — see that constant). What else keeps it honest:
 /// only a clearly vertical, downward drag ENGAGES the pull (sideways stays free for the
@@ -49,26 +49,6 @@ struct PlayerPullToDismiss: ViewModifier {
     /// opacity 0, but it isn't hit-testable, so the pull may claim its band).
     var exclusionsActive: Bool
     let onDismiss: () -> Void
-
-    /// Finger travel needed to commit — deliberate by design ("more travel than
-    /// a flick"). A fast downward fling commits earlier, like every system sheet.
-    /// Commit stays DOWNWARD-biased even though the card drags freely: you can move it
-    /// around, but only a real downward pull (or downward fling) dismisses — anything
-    /// else springs back, exactly like a sheet.
-    private let commitTravel: CGFloat = 220
-    private let flingTravel: CGFloat = 100
-    private let flingVelocity: CGFloat = 1600
-
-    /// Top band (from the surface's top, which is the screen top) that the pull RESERVES
-    /// for the system: a drag starting here never engages the card, so a top-edge swipe
-    /// goes cleanly to Control Center / Notification Center without budging the player —
-    /// the half of Apple's behavior that the no-`defersSystemGestures` change alone doesn't
-    /// give (the OS owns the edge, but the app's own gesture must also stand down there, or
-    /// the card twitches as the system cancels it). Below the band the surface is the pull
-    /// handle as before. ~44pt covers the system edge-pan zone with margin in both the
-    /// status-bar idiom (origin sits below it, so its swipes read as negative y, also
-    /// excluded) and landscape (no status bar, origin at the screen top).
-    private static let topSystemEdgeBand: CGFloat = 44
 
     @State private var isTracking = false
     /// Monotonic token invalidating superseded spring-back `.removed` completions when a new pull
@@ -132,15 +112,13 @@ struct PlayerPullToDismiss: ViewModifier {
     /// revealing the live UI at the bottom edge — before settling back down. Don't restore the
     /// bounce: it would re-introduce that glitch. The card must return to rest without crossing it.
     private var cancelSpring: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0)
+        reduceMotion ? .playerFadeIn : .playerReturn
     }
 
-    /// The spring back from a released pull, starting at the finger's speed. A critically
-    /// damped spring crosses its rest point when it starts faster than its own frequency
-    /// (2π / duration) toward it, so an upward flick is capped just under that.
+    /// The spring back from a released pull, starting at the finger's speed.
     private func returnSpring(from pulled: CGFloat, velocity: CGFloat) -> Animation {
         guard !reduceMotion, pulled > 1 else { return cancelSpring }
-        return .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: min(-velocity / pulled, 15))
+        return .playerReturn(velocity: min(-velocity / pulled, PlayerDrag.returnSpeed))
     }
 
     private func springBack(with animation: Animation) {
@@ -170,9 +148,7 @@ struct PlayerPullToDismiss: ViewModifier {
     }
 
     private var dismissDrag: some Gesture {
-        // 24pt before recognition: taps and the chrome's buttons stay instant,
-        // and a resting finger never starts a pull.
-        DragGesture(minimumDistance: 24, coordinateSpace: .named(Self.coordinateSpace))
+        DragGesture(minimumDistance: PlayerDrag.slop, coordinateSpace: .named(Self.coordinateSpace))
             .updating($isLivePull) { _, live, _ in live = true }
             .onChanged { value in
                 guard isEnabled, playback.isPresentationSettled else { return }
@@ -184,8 +160,10 @@ struct PlayerPullToDismiss: ViewModifier {
                     // card moves freely (below), but ENGAGEMENT needs a deliberate
                     // downward intent.
                     guard value.translation.height > 0,
-                          value.translation.height > abs(value.translation.width) * 1.2,
-                          value.startLocation.y > Self.topSystemEdgeBand,
+                          value.translation.height > abs(value.translation.width) * PlayerDrag.steepness,
+                          // The system owns this edge, but the card would still twitch as it
+                          // cancels the drag. Below a status bar these swipes read as negative y.
+                          value.startLocation.y > PlayerDrag.systemEdge,
                           !startsInExclusionZone(value.startLocation)
                     else { return }
                     isTracking = true
@@ -197,14 +175,15 @@ struct PlayerPullToDismiss: ViewModifier {
                 }
                 // 2D — the card follows the finger any direction now that it's engaged.
                 presentation.offset = value.translation
-                isArmed = value.translation.height >= commitTravel    // haptic rides .sensoryFeedback
+                isArmed = value.translation.height >= PlayerDrag.closesPlayer    // haptic rides .sensoryFeedback
             }
             .onEnded { value in
                 guard isTracking else { return }
                 isTracking = false
                 let endTravel = value.translation.height
-                let commits = endTravel >= commitTravel
-                    || (endTravel >= flingTravel && value.velocity.height >= flingVelocity)
+                // Only downward, though the card follows the finger anywhere.
+                let commits = endTravel >= PlayerDrag.closesPlayer
+                    || (endTravel >= PlayerDrag.fling && value.velocity.height >= PlayerDrag.flingSpeed)
                 if commits, isEnabled {
                     // isArmed / isDragging stay as-is: resetting them here would fire the
                     // disarm tick right as it dismisses. Leave the card where the finger

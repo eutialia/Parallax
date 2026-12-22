@@ -384,8 +384,9 @@ private struct HeroParallaxArtwork<Content: View>: View {
 /// point: a plain `.clipped()` would close all four and cut off the lag or the mirror's source.
 private struct BottomBoundedRect: Shape {
     func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX - 10_000, y: rect.minY - 10_000,
-                    width: rect.width + 20_000, height: rect.height + 10_000))
+        let open = HeroMetrics.openSide
+        return Path(CGRect(x: rect.minX - open, y: rect.minY - open,
+                           width: rect.width + open * 2, height: rect.height + open))
     }
 }
 
@@ -492,7 +493,7 @@ final class HeroScrollState {
 
     func update(adjustment newValue: CGFloat) {
         adjustment = newValue
-        let scrolled = newValue < -8
+        let scrolled = newValue < -HeroMetrics.scrollSlop
         if scrolled != isScrolledIntoContent { isScrolledIntoContent = scrolled }
     }
 }
@@ -535,162 +536,6 @@ private struct HeroScrollEdgeEffectModifier: ViewModifier {
 }
 #endif
 
-/// Shared hero geometry so the Home `HomeHeroCarousel` and the detail headers can't
-/// drift apart. A plain namespace (not a static on the generic `HeroBand`, which would
-/// force callers to spell out its two type parameters just to read a constant).
-enum HeroMetrics {
-    /// Readable column width for hero foreground content (title, meta, actions). tv widens with
-    /// its type ramp — 720 on the 1920pt canvas was the iPad column verbatim (the audit's C1/C3
-    /// "tv sized like iPad" defect class, which missed the hero).
-    static func contentMaxWidth(idiom: AppIdiom) -> CGFloat {
-        idiom == .tv ? 1080 : 720
-    }
-    /// Overview blurb — tighter on iPad so three lines wrap sooner. tv holds iPad's ~32em measure
-    /// at the tvOS subheadline size (≈29pt vs 15pt): 480 × 29/15 ≈ 880.
-    static func overviewMaxWidth(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact: contentMaxWidth(idiom: .compact)
-        case .regular: 480
-        case .tv: 880
-        }
-    }
-    /// Band aspect ratio (width ÷ height): 2:3 poster on iPhone, 16:9 landscape on iPad.
-    static func bandAspectRatio(regularWidth: Bool) -> CGFloat {
-        regularWidth ? MediaImage.landscape : MediaImage.poster
-    }
-    /// The band's resting height for a given width — the SAME number `heroBandFrame`'s aspect ratio
-    /// produces for the in-scroll spacer. One formula so the fixed backdrop and the spacer that
-    /// reserves room for it can never disagree by a point.
-    static func bandHeight(forWidth width: CGFloat, regularWidth: Bool) -> CGFloat {
-        width / bandAspectRatio(regularWidth: regularWidth)
-    }
-    /// Half-speed parallax lag for a signed scroll adjustment (positive = pull-down
-    /// rubber-band, negative = scrolled into the feed). Only the scrolled-down side
-    /// shifts — pull-down belongs to the stretch zoom. The artwork rides at half the
-    /// content's speed, the Apple-TV-style hero lag.
-    static func parallaxShift(forScrollAdjustment value: CGFloat) -> CGFloat {
-        max(0, -value) * 0.5
-    }
-    /// Stretch-zoom scale for a pull-down rubber-band: the picture grows to fill the gap the
-    /// rubber-band opened. Only the positive side scales — the scrolled-down side belongs to
-    /// `parallaxShift`; the two effects are mutually exclusive by sign.
-    /// `nonisolated`: pure math, also called from tvOS's `@Sendable` render closure.
-    nonisolated static func stretchScale(forScrollAdjustment value: CGFloat, bandHeight: CGFloat) -> CGFloat {
-        guard bandHeight > 0 else { return 1 }
-        return 1 + max(0, value) / bandHeight
-    }
-    /// tvOS hero height as a fraction of the viewport — the FALLBACK for the first layout pass only.
-    /// The band normally fills the true PHYSICAL screen via the measured `\.heroViewportHeight` (see
-    /// `HeroBandFrame` + `heroScreenSafeArea`), because `containerRelativeFrame` on its own is
-    /// safe-area-bounded and lands an overscan strip short — that shortfall peeked the next row and
-    /// read as a hero shifted up off a gap. 1.0 keeps the one-frame fallback as close to the final
-    /// full-screen height as possible (minimal settle), and at full height the 16:9 landscape artwork
-    /// fills a 16:9 TV edge-to-edge with no vertical crop. Deliberately NOT width-derived: a
-    /// width-derived band grows taller when the `.sidebarAdaptable` menu collapses, shoving the
-    /// bottom-anchored controls down and scrolling the band's top off-screen; a constant value holds.
-    static let tvHeroHeightFraction: CGFloat = 1.0
-    /// On tvOS the full-bleed hero fills the whole viewport, so its bottom-anchored controls must
-    /// sit well ABOVE the bottom — not merely past the overscan margin, but far enough that the
-    /// focus engine doesn't auto-scroll the whole hero to lift the focused Play/Favorite into the
-    /// title-safe zone and reveal "look-ahead" context below them (a control near the bottom edge
-    /// makes tvOS scroll the band up, dragging the next shelf in and breaking the full-screen
-    /// look). The 180pt was tuned against that observed focus behavior on device — an ABSOLUTE,
-    /// deliberately not derived from `tvOverscanInset` (a horizontal gutter token whose value
-    /// tracks the system inset and can move; this calibration must not move with it). Parks the
-    /// controls in the lower third where Apple's own TV hero sits. iPhone/iPad have no overscan,
-    /// so they keep the tight inset.
-    static func foregroundBottomInset(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        // tvOS parks the controls well above the overscan.
-        case .compact: Space.s40
-        case .regular: Space.s30
-        case .tv: 180
-        }
-    }
-    /// Extra lift for a foreground that has page dots under it. On compact the dots sit directly
-    /// below the action row; without the lift they are 10pt from it and 24pt from the band's edge.
-    static func pagedForegroundLift(idiom: AppIdiom) -> CGFloat {
-        idiom == .compact ? Space.s8 : 0
-    }
-
-    /// Bottom inset for the carousel's page dots, measured from the band's bottom edge. compact/regular
-    /// tuck them just below the action row (the old iPhone `Space.s3` jammed them against the poster's
-    /// bottom seam, reading as "falling out" of the hero into the shelves). tvOS keeps them near the
-    /// bottom edge — just clear of the title-safe line — NOT lifted with the controls: the dots
-    /// aren't focusable, so they don't trigger the focus-scroll the controls' inset guards against, and a
-    /// page indicator reads better at the bottom than floating in the lower third. Absolute for the
-    /// same reason as `foregroundBottomInset`: a VERTICAL calibration must not ride the horizontal
-    /// `tvOverscanInset` token (it happened to share the old 90 value).
-    static func pageIndicatorBottomInset(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact, .regular: Space.s22
-        case .tv: 90
-        }
-    }
-    /// Height of the page's contact shadow on the artwork (`HeroEdgeShadow`). Short on purpose —
-    /// occlusion shadows hug their edge; anything taller reads as a scrim, which is the legibility
-    /// veils' job. tv scales with the rest of the chrome.
-    static func edgeShadowHeight(idiom: AppIdiom) -> CGFloat {
-        idiom == .tv ? 34 : 22
-    }
-    /// The per-side horizontal overscan (pt) — the smallest seam-free value, owner-tuned on
-    /// device with a live slider against the worst real backdrop (2026-08-10: 2pt only weakened
-    /// the line, 3.5 is the floor). Don't shave it further without re-running that tuning.
-    static let edgeOverscanPoints: CGFloat = 3.5
-    /// Overscan of the picture INSIDE the extension effect, as a UNIFORM scale:
-    /// `edgeOverscanPoints` out-paints the band on each side, the vertical trim follows at the
-    /// aspect's proportion (aspect preserved — an x-only scale distorted). The effect clips the
-    /// overhang, leaving the boundary column interior pixels instead of somebody's antialiased
-    /// edge — see the overscan note in `HeroBackdropPicture`.
-    static func edgeOverscanScale(bandWidth: CGFloat) -> CGFloat {
-        guard bandWidth > 0 else { return 1 }
-        return 1 + edgeOverscanPoints * 2 / bandWidth
-    }
-    /// Clearance between the band's bottom edge and the detail page's first text line (the open
-    /// ledger). Deliberately wider than a plain section gap: the floor bleed carries the artwork's
-    /// color down onto the page here, so text sitting a section-gap away read as pinned to the
-    /// artwork — the extra air lets the spill breathe before type starts. One token for BOTH
-    /// detail screens (movie shipped 18pt, series 22pt — they had already drifted).
-    static func floorTextClearance(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact: 30
-        case .regular: 34
-        case .tv: 48
-        }
-    }
-    /// How far the floor bleed (`HeroFloorBleed`) spills below the band's bottom edge. Absolute pt,
-    /// not band-derived: the spill belongs to the PAGE under the band (roughly one shelf-header's
-    /// worth of ambience), so it shouldn't grow with a taller poster band.
-    static func floorBleedHeight(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact: 170
-        case .regular: 210
-        case .tv: 240
-        }
-    }
-    static func foregroundHorizontalInset(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        // The hero column and the shelves under it share one leading edge.
-        case .compact, .regular: AppLayout.contentHMargin(idiom: idiom)
-        // The hero artwork is full-bleed on tvOS (`heroScreenSafeArea()` drops the horizontal
-        // safe area), so the foreground needs the overscan inset back in ABSOLUTE terms — it
-        // isn't under the `tvContentInset()` wrapper that re-insets the shelves/body. This keeps
-        // the title/Play column aligned with the shelves at `overscan + contentHMargin`.
-        case .tv: AppLayout.tvOverscanInset + AppLayout.contentHMargin(idiom: .tv)
-        }
-    }
-    /// Caps the hero foreground column so the title + actions never climb arbitrarily high up the
-    /// band; the overview blurb flexes its line count to fill whatever height is left under that cap
-    /// (see `AdaptiveHeroOverview`). A constant per idiom, not band-derived — the cap is the point.
-    static func foregroundMaxHeight(idiom: AppIdiom) -> CGFloat {
-        switch idiom {
-        case .compact: 300
-        case .regular: 340
-        case .tv: 460
-        }
-    }
-}
-
 /// Sizes the hero band from container width and the platform aspect ratio.
 struct HeroBandFrame: ViewModifier {
     let regularWidth: Bool
@@ -729,7 +574,7 @@ extension View {
 
 // MARK: - Preview harness
 
-#if !os(tvOS)
+#if DEBUG && !os(tvOS)
 /// Assembles a hero screen the way the real call sites do — backdrop behind, spacer + foreground +
 /// page inside — so every preview below exercises the PAIRING rather than half of it. A preview
 /// that mounted only one half would pass while the shipping screen showed a bare page or a picture
@@ -1085,11 +930,7 @@ private struct PreviewHeroForeground: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            Text("FEATURED")
-                .font(.caption.weight(.bold)).tracking(1.5)
-                .foregroundStyle(.white)
-                .padding(.horizontal, Space.s12).padding(.vertical, Space.s3)
-                .background(.black.opacity(0.5), in: Capsule())
+            HeroEyebrowLabel(text: "FEATURED")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Orbital")
                 .scaledFont(regularWidth ? 52 : 32, relativeTo: .largeTitle, weight: .heavy)

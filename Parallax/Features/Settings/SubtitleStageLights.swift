@@ -31,26 +31,26 @@ struct SubtitleStageLights: View {
         GeometryReader { geo in
             let size = geo.size
             let cue = cueLayout(in: size)
-            let spotY = max(0.12, min(0.94, cue.center.y / size.height)) * size.height
+            let spotY = min(max(cue.center.y / size.height, StageLights.spotRange.lowerBound), StageLights.spotRange.upperBound) * size.height
             let spotOffsetY = spotY - size.height / 2
-            let pool = min(size.width, size.height) * 0.55
+            let pool = min(size.width, size.height) * StageLights.spotRadius
 
             ZStack {
                 // Static center-anchored RadialGradients sized to 2× height and translated by
                 // `.offset(y:)` — mathematically identical to animating `center: UnitPoint(0.5, y)`
-                // across `0.12...0.94`, but animates as a pure GPU layer transform instead of
+                // down the screen, but animates as a pure GPU layer transform instead of
                 // re-resolving `ShapeStyleResolver<RadialGradient>` on every frame (which caused
                 // 241 LONG updates / 153 ms / 45 hitches on Apple TV 4K).
                 RadialGradient(
-                    colors: [.black.opacity(0.10), .black.opacity(0.40), .black.opacity(0.58)],
-                    center: .center, startRadius: 0, endRadius: pool * 1.5
+                    gradient: .stageDim,
+                    center: .center, startRadius: 0, endRadius: pool * StageLights.dimReach
                 )
                 .frame(width: size.width, height: size.height * 2)
                 .offset(y: spotOffsetY)
 
                 // A soft beam of light on the cue.
                 RadialGradient(
-                    colors: [.white.opacity(0.10), .clear],
+                    gradient: .stageBeam,
                     center: .center, startRadius: 0, endRadius: pool
                 )
                 .frame(width: size.width, height: size.height * 2)
@@ -61,26 +61,20 @@ struct SubtitleStageLights: View {
                 // Gaussian RadialGradient stretched via `.scaleEffect` and translated by
                 // `.offset(y:)` — eliminates the per-frame `.blur(radius: 26)` offscreen pass
                 // while keeping a smooth elliptical glow at every cue height.
-                let poolW = size.width * 0.5 + 52
-                let poolH = max(24, cue.size.height * 0.8) + 52
-                let poolY = min(size.height - 8, cue.center.y + cue.size.height * 0.75)
+                let poolW = size.width / 2 + StageLights.poolSpread
+                let poolH = max(StageLights.cueHeight, cue.size.height * StageLights.poolHeight) + StageLights.poolSpread
+                let poolY = min(size.height - Space.s8, cue.center.y + cue.size.height * StageLights.poolDrop)
                 Circle()
                     .fill(
                         RadialGradient(
-                            stops: [
-                                .init(color: .white.opacity(0.095), location: 0.0),
-                                .init(color: .white.opacity(0.075), location: 0.35),
-                                .init(color: .white.opacity(0.038), location: 0.62),
-                                .init(color: .white.opacity(0.010), location: 0.84),
-                                .init(color: .clear, location: 1.0),
-                            ],
+                            gradient: .stageFloor,
                             center: .center,
                             startRadius: 0,
-                            endRadius: 50
+                            endRadius: StageLights.poolDrawn / 2
                         )
                     )
-                    .frame(width: 100, height: 100)
-                    .scaleEffect(x: poolW / 100, y: poolH / 100)
+                    .frame(width: StageLights.poolDrawn, height: StageLights.poolDrawn)
+                    .scaleEffect(x: poolW / StageLights.poolDrawn, y: poolH / StageLights.poolDrawn)
                     .offset(y: poolY - size.height / 2)
                     .blendMode(.plusLighter)
 
@@ -116,8 +110,8 @@ struct SubtitleStageLights: View {
             // Nothing rendered yet — aim the spotlight at the tuned rest
             // position (the same metric the render will land on), so the beam
             // doesn't jump when the first frame arrives.
-            let rest = size.height - PlayerMetrics.forSurface(size).subtitleBottom - 12
-            return (CGPoint(x: size.width / 2, y: rest), CGSize(width: 0, height: 24))
+            let rest = size.height - PlayerMetrics.forSurface(size).subtitleBottom - Space.s12
+            return (CGPoint(x: size.width / 2, y: rest), CGSize(width: 0, height: StageLights.cueHeight))
         }
         let scale = preview.pointScale
         let cueSize = CGSize(

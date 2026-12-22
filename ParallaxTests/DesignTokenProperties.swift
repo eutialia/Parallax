@@ -56,13 +56,12 @@ struct DesignTokenProperties {
     /// retuned; the ordering does not.
     @Test("the radius and spacing scales stay strictly ordered")
     func metricScalesAreOrdered() {
-        #expect(Radius.panel > Radius.card)
-        #expect(Radius.card > Radius.field)
-        #expect(Radius.field > Radius.tile)
-        #expect(Radius.tile > 0)
-        let spacing = [Space.s8, Space.s16, Space.s22, Space.s40]
-        #expect(spacing == spacing.sorted())
-        #expect(Set(spacing).count == spacing.count)
+        let radii = [Radius.flat, Radius.textLine, Radius.titleLine, Radius.badge, Radius.chip,
+                     Radius.tile, Radius.field, Radius.card, Radius.panel]
+        let spacing = [Space.s3, Space.s8, Space.s12, Space.s16, Space.s22, Space.s30, Space.s40]
+        for scale in [radii, spacing] {
+            #expect(zip(scale, scale.dropFirst()).allSatisfy { $0 < $1 }, "\(scale)")
+        }
     }
 
     /// The scope chips signal selection with fill alone (`SearchScopeChips`), so the resting fill

@@ -9,12 +9,11 @@ struct MediaImage: View {
     /// `ArtworkSource`. The neutral `artwork` case serves file-server local thumbnails
     /// over the shared pipeline.
     private enum Content {
-        case jellyfin(ImageRef?, Session)
+        case jellyfin(ImageRef?, Session, maxWidth: Int)
         case artwork(ArtworkSource)
     }
 
     private let content: Content
-    private let maxWidth: Int
     /// The point width the tile actually renders at, when the caller knows it (the fixed-width
     /// shelves). Non-nil opts a boxed Jellyfin tile into display-scale-aware sizing: the server
     /// request shrinks from the @3x `maxWidth` ceiling toward `renderPointWidth × displayScale`,
@@ -26,10 +25,6 @@ struct MediaImage: View {
     private let footerBlur: TileFooterBlur.Preset?
 
     @Environment(\.displayScale) private var displayScale
-
-    /// Width ÷ height — matches Jellyfin season/series/movie primary posters.
-    static let poster: CGFloat = 2.0 / 3.0
-    static let landscape: CGFloat = 16.0 / 9.0
 
     /// How the image sizes and backs its frame. One value picks the whole layout path
     /// (sizing + content mode + background) instead of inferring it from a flag combo.
@@ -52,8 +47,7 @@ struct MediaImage: View {
         renderPointWidth: CGFloat? = nil,
         footerBlur: TileFooterBlur.Preset? = nil
     ) {
-        self.content = .jellyfin(ref, session)
-        self.maxWidth = maxWidth
+        self.content = .jellyfin(ref, session, maxWidth: maxWidth)
         self.renderPointWidth = renderPointWidth
         self.aspectRatio = aspectRatio
         self.style = style
@@ -63,17 +57,11 @@ struct MediaImage: View {
     /// Source-neutral artwork: a local file thumbnail, or none.
     /// Used by non-Jellyfin sources (file servers). `.none` shows the same gray placeholder as
     /// a missing Jellyfin poster.
-    init(
-        artwork: ArtworkSource,
-        maxWidth: Int,
-        aspectRatio: CGFloat = MediaImage.poster,
-        style: Style = .boxed
-    ) {
+    init(artwork: ArtworkSource, aspectRatio: CGFloat) {
         self.content = .artwork(artwork)
-        self.maxWidth = maxWidth
         self.renderPointWidth = nil
         self.aspectRatio = aspectRatio
-        self.style = style
+        self.style = .boxed
         self.footerBlur = nil
     }
 
@@ -112,7 +100,7 @@ struct MediaImage: View {
     /// and `.boxed`; `.logo` deliberately draws no placeholder (transparent PNGs sit over artwork).
     @ViewBuilder
     private var placeholder: some View {
-        if case .jellyfin(let ref, _) = content, let hash = ref?.blurHash {
+        if case .jellyfin(let ref, _, _) = content, let hash = ref?.blurHash {
             // `aspectRatio` picks the decode raster's shape only — BlurHashPlaceholder is
             // layout-neutral by construction (see its doc), so this cannot feed back into sizing.
             BlurHashPlaceholder(hash: hash, aspectRatio: aspectRatio)
@@ -126,7 +114,7 @@ struct MediaImage: View {
     /// identical URL (no drift = no double-download). A boxed tile trims toward native pixels when a
     /// render width is known and otherwise keeps the @3x `maxWidth` ceiling; fill/logo keep the raw
     /// ceiling and no height bound (the layout, not the scaler, sizes them).
-    private var requestBox: (width: Int, height: Int?) {
+    private func requestBox(maxWidth: Int) -> (width: Int, height: Int?) {
         guard style == .boxed else { return (maxWidth, nil) }
         let size = ArtworkRequest.boxedSize(
             ceiling: maxWidth,
@@ -140,20 +128,20 @@ struct MediaImage: View {
     @ViewBuilder
     private var imageOverlay: some View {
         switch content {
-        case .jellyfin(let ref, let session):
-            jellyfinOverlay(ref: ref, session: session)
+        case .jellyfin(let ref, let session, let maxWidth):
+            jellyfinOverlay(ref: ref, session: session, box: requestBox(maxWidth: maxWidth))
         case .artwork(let source):
             artworkOverlay(source)
         }
     }
 
     @ViewBuilder
-    private func jellyfinOverlay(ref: ImageRef?, session: Session) -> some View {
+    private func jellyfinOverlay(ref: ImageRef?, session: Session, box: (width: Int, height: Int?)) -> some View {
         if let ref, let url = ImageURLBuilder.url(
             serverURL: session.serverURL,
             ref: ref,
-            maxWidth: requestBox.width,
-            maxHeight: requestBox.height
+            maxWidth: box.width,
+            maxHeight: box.height
         ) {
             let processors: [any ImageProcessing] = if style == .logo {
                 [LogoAlphaTrim()]
@@ -191,28 +179,24 @@ struct MediaImage: View {
     }
 
     /// Renders a non-Jellyfin image over the shared (default) Nuke pipeline — no
-    /// per-session auth. Mirrors `LazyImageRenderer`'s presentation (resizable +
-    /// aspect-fill/fit + the same frame treatment per style).
+    /// per-session auth. Mirrors `LazyImageRenderer`'s presentation (resizable + aspect-fill).
     ///
     /// `allowsHitTesting(false)`: the artwork is purely decorative — the enclosing control (the file-server
     /// grid `Button`) owns the tap. A `.fill` thumbnail with a wider aspect than its box (a 16:9
     /// video frame in a 2:3 poster cell) overflows horizontally; left interactive, that overflow
     /// steals taps from the `Button` and from neighbouring cells (only the last-drawn tile in a row
     /// stayed tappable). The placeholder behind it still provides the cell's hit region.
-    @ViewBuilder
     private func artworkImage(_ request: ImageRequest) -> some View {
-        let image = LazyImage(request: request) { state in
+        LazyImage(request: request) { state in
             if let image = state.image {
                 image.resizable()
-                    .aspectRatio(contentMode: style == .logo ? .fit : .fill)
+                    .aspectRatio(contentMode: .fill)
                     .accessibilityIgnoresInvertColors()
                     .artworkFadeIn(isMemoryHit: state.isArtworkMemoryHit)
             }
         }
-        switch style {
-        case .logo: image.allowsHitTesting(false)
-        case .fill, .boxed: image.frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
     }
 }
 
@@ -220,11 +204,6 @@ struct MediaImage: View {
 /// `ArtworkPrefetcher` so both resolve the SAME server URL — a prefetch warms the exact cache
 /// entry the tile then reads, instead of a different size that double-downloads.
 enum ArtworkRequest {
-    /// Headroom for the tvOS focus lift: a focused poster scales ~1.1 (a render-only transform that
-    /// doesn't grow the layout box), so a layout-derived width must reserve a little extra to stay
-    /// crisp while lifted. Harmless on iOS (no lift) — it's capped by the ceiling either way.
-    private static let focusLiftHeadroom: CGFloat = 1.15
-
     /// Pixel width to request for artwork drawn at `pointWidth`: `pointWidth × displayScale` (the
     /// framebuffer can't show more) plus the lift headroom, CAPPED at `ceiling` (the legacy @3x
     /// token). It can only REDUCE over-fetch — @3x iPhone stays at the ceiling (byte-identical),
@@ -232,7 +211,7 @@ enum ArtworkRequest {
     /// what's drawn, so there is no visual change on any platform.
     static func width(pointWidth: CGFloat, displayScale: CGFloat, ceiling: Int) -> Int {
         guard pointWidth > 0, displayScale > 0 else { return ceiling }
-        return min(ceiling, Int((pointWidth * displayScale * focusLiftHeadroom).rounded(.up)))
+        return min(ceiling, Int((pointWidth * displayScale * ImageWidth.focusLiftHeadroom).rounded(.up)))
     }
 
     /// The (maxWidth, maxHeight) a `.boxed` Jellyfin tile requests — width via `width(...)`, height

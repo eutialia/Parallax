@@ -2,10 +2,6 @@ import SwiftUI
 import ParallaxFeatures
 
 extension PlayerProgressBar {
-    /// The discrete-step glide for a click step and a double-tap burst: the head springs to its
-    /// new ±step target while the bubble's digits roll with it.
-    static let stepSpring: Animation = .snappy(duration: 0.25, extraBounce: 0)
-
     /// Configures the bar from the view model alone — the ONE place the "flight → head +
     /// time labels + bubble" derivation lives, so every scrub reads identically. The caller
     /// brings only PACKAGING (mode, playhead, bubble, scrub handlers); the driver (finger drag

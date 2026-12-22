@@ -81,6 +81,23 @@ struct LaunchPalette {
     )
 }
 
+/// What `LaunchStageView` decides about drawing a frame. The mark's own measures are the timeline's,
+/// in `LaunchStageMetrics`.
+enum LaunchDrawing {
+    /// How far the field's light reaches, against the screen's longer side.
+    static let fieldReach = 0.66
+    /// Fainter than this is not drawn.
+    static let faintest = 0.001
+    /// Blurred less than this is drawn sharp, without a layer of its own.
+    static let leastBlur = 0.01
+    /// From this far into the color story the pair blends with the field.
+    static let blendOnset = 0.5
+    /// Room around the rings for their sketched wobble, in reference units.
+    static let wobbleRoom = 24.0
+    /// How far a blur spreads, against its radius.
+    static let blurSpread = 3.0
+}
+
 /// `0xRRGGBB` → `Color` (sRGB). Local to the launch stage: the Canvas needs
 /// raw hex lerping, which the `Color(light:dark:)` token initializer can't do.
 func launchColor(_ hex: UInt32, _ alpha: Double = 1) -> Color {

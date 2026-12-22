@@ -40,7 +40,7 @@ final class SubtitleLivePreview {
     /// The sample cue rides the whole conversion pipeline.
     private static let sampleSRT = """
     1
-    00:00:01,000 --> 00:00:03,000
+    00:00:00,000 --> 00:00:02,000
     Slowly, then all at once.
 
     """
@@ -79,7 +79,7 @@ final class SubtitleLivePreview {
         let placement = SubtitlePlacement(
             format: .srt, surface: landscape, video: nil, liftRatio: style.verticalOffsetRatio
         )
-        let glide: Animation? = reduceMotion ? nil : .smooth(duration: 0.28)
+        let glide: Animation? = reduceMotion ? nil : .subtitleGlide
         withAnimation(glide) {
             lift = placement.lift
         }
@@ -103,7 +103,7 @@ final class SubtitleLivePreview {
                 )
                 await renderer.setStyleOverride(request.override)
                 // nil = nothing changed since the last render — keep what's shown.
-                if let fresh = await renderer.frame(at: 2.0) {
+                if let fresh = await renderer.frame(at: 1) {
                     withAnimation(glide) { frame = fresh }
                 }
             }

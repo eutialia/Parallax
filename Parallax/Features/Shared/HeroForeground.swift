@@ -50,7 +50,7 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
             } else {
                 copyBlock
             }
-            HStack(spacing: idiom == .tv ? Space.s18 : Space.s16) {
+            HStack(spacing: Space.s16) {
                 actions()
             }
             // The row's controls are a fixed height, so their labels stop growing where they
@@ -120,13 +120,13 @@ struct HeroEyebrowLabel: View {
     var body: some View {
         Text(text)
             .heroEyebrowType()
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onArt)
             // `.caption` auto-ramps 12→25pt on tvOS; the capsule padding ramps with it or the
             // stroke crowds the text.
-            .padding(.horizontal, idiom == .tv ? Space.s18 : Space.s12)
+            .padding(.horizontal, idiom == .tv ? Space.s16 : Space.s12)
             .padding(.vertical, idiom == .tv ? Space.s8 : Space.s3)
-            .background(.black.opacity(0.5), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+            .background(Color.onArtFill, in: Capsule())
+            .overlay(Capsule().hairline(.onArtBorder))
     }
 }
 

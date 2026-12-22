@@ -50,14 +50,10 @@ spacing:
   s3: "3pt"
   s8: "8pt"
   s12: "12pt"
-  s14: "14pt"
   s16: "16pt"
-  s18: "18pt"
   s22: "22pt"
-  s26: "26pt"
   s30: "30pt"
   s40: "40pt"
-  s60: "60pt"
 components:
   button-play-pill:
     backgroundColor: "{colors.screen-white}"
@@ -150,16 +146,20 @@ Depth in Parallax is **material and scrim layering, not shadow stacking**. Surfa
 
 ### Shadow Vocabulary
 Shadows exist only where something floats over *media*:
-- **Player handle/bubble** (`black @0.5–0.6, radius 2–20 × u`): scrub affordances over video.
-- **Hero type contour** (`black @0.65, radius 1.5, y 1` text; `@0.45, radius 7, y 2` logo): type over the veil-less wide hero band — the same legibility-over-media job as the subtitle ring, in shadow form; wide screens only.
+- **Player mark** (`black @0.55, radius 6 × u, y 2 × u`): a small mark on the video — the bar's handle, a seek's chevrons and label.
+- **Player float** (the same black, `radius 14 × u, y 4 × u`): something big on the video — the paused glyph, the scrubbed time and its picture.
+- **Hero type contour** (`black @0.65, radius 1.5, y 1` text; `@0.45, radius 7, y 2` logo): type over the veil-less wide hero band — the same legibility-over-media job as the subtitle ring, in shadow form; wide screens only. The page dots under the hero wear the text one.
 - **Library card** (`black @0.2, radius 8, y 4`): the single chrome shadow, under 16:9 banners.
+- **Focus lift** (`black @0.4, radius 18, y 12`): under the control that has focus on tvOS.
+
+Each is a `DropShadow` in `DesignTokens.swift`, cast with `.dropShadow(_:)`.
 
 ### Named Rules
 **The Legibility-Only Shadow Rule.** A shadow must justify itself as legibility over media. Decorative shadows on chrome are prohibited — separation is glass's job.
 
 **Subtitles are the exception:** plain-text cues carry no shadow at all. Legibility is ONE opaque black outline ring at 4% of the em (`ASSScriptBuilder.outlineEmRatio`), unblurred and unoffset, on every renderer — a soft shadow turned a serif's hairlines to mush and put more dark than ink around small text. The serif design is weight 600 everywhere: a real Noto Serif SemiBold for Latin, and the renderer's synthetic bold for every script that ships Regular only. One style-level Bold does it: libass emboldens only when the request beats the face's own weight, so SemiBold Latin is left as drawn (`SubtitleStyleOverride.bold`, `freetype-bold`).
 
-**The Scrim-Under-Text Rule.** Text over artwork sits on a scrim or glass layer (compact hero band scrim, shelf footer progressive blur, player dim at `rgba(4,4,8,0.46)` × state factor) — or, on the veil-less wide hero band only, carries its own legibility contour (amended 2026-08-10; see Elevation). If you can imagine a bright frame breaking the text, it's already broken.
+**The Scrim-Under-Text Rule.** Text over artwork sits on a scrim or glass layer (compact hero band scrim, shelf footer progressive blur, player dim at `playerScrim` / `playerScrimOverPicture`) — or, on the veil-less wide hero band only, carries its own legibility contour (amended 2026-08-10; see Elevation). If you can imagine a bright frame breaking the text, it's already broken.
 
 ## 5. Components
 
@@ -168,13 +168,13 @@ Controls are **flat**, with one amended exception (2026-08-10): the hero action 
 ### Buttons
 - **Shape:** Capsule pills and circles, continuous corners everywhere. Pill height = circle diameter, matched via `ActionRow.controlHeight` (iPhone 50 / iPad 52 / tvOS 62).
 - **Primary (Play pill, `PrimaryPlayButton`):** theme-FIXED white + player-ink label in BOTH schemes (it rides artwork and must not flip with the app theme). iPhone/iPad: white-tinted interactive glass pinned dark (2026-08-10 — the borderless flat pill vanished into white artwork); tvOS: the flat white pill, focus-carried. Reserves its widest title invisibly so Play/Resume swaps never resize.
-- **Icon buttons (`CircleGlassButton`):** white glyph on a fixed dark face. iPhone/iPad: `heroGlass`-tinted interactive glass pinned dark; tvOS: the flat `heroGlass` fill + hairline (still the 4K/HDR/CC badge recipe — the badges stay flat on every platform). Active state is a glyph swap (heart→heart.fill). 1.05 optical overshoot on iOS.
+- **Icon buttons (`CircleGlassButton`):** white glyph on a fixed dark face. iPhone/iPad: `onArtFill`-tinted interactive glass pinned dark; tvOS: the flat `onArtFill` fill + hairline (still the 4K/HDR/CC badge recipe — the badges stay flat on every platform). Active state is a glyph swap (heart→heart.fill). 1.05 optical overshoot on iOS.
 - **Form CTAs (`formActionButton`):** `.solid` = solid `buttonFill`; `.glass` (secondary) = `fill` + hairline. Disabled dims the pill but keeps the label legible (no blank-pill bug).
 - **Focus (tvOS):** one bespoke recipe for every flat control — white platter + ink + lift (`flatControlFill` inverts the fill, `tvChipButton`/`tvFocusEffect` lifts). Posters keep the native `.borderless` lockup (image content); the player keeps clear-glass-over-video with a platter on its active/focused state.
 
 ### Chips
 - **Player chips (`PlayerGlassChip`):** material ramp — rest = clear interactive glass + 30% dim; active = frosted tinted glass; focused (tvOS) = solid-white platter with ink, faded over an always-mounted glass base (a structural swap snaps the glass morph — prohibited).
-- **Metadata badges:** frosted hero-glass capsules (4K/HDR/CC), caption-bold, monochrome.
+- **Badges (`badgeLabel`):** one boxed-word shape, caption-bold, monochrome — `onArtFill` + `onArtBorder` on a hero (4K/HDR/CC), `playerFill` in a track menu (Forced/SDH).
 
 ### Cards / Containers
 - **Corner Style:** panel 24pt / card 18pt / tile 12pt — the concentric `Radius` system is the brand's shape lever; nav items inset 12pt from panels (24 − 12).
@@ -192,29 +192,33 @@ Controls are **flat**, with one amended exception (2026-08-10): the hero action 
 - **tvOS:** focus contract centralized in `TVFocusReader` + `TVFocusModifiers` — poster tiles are native `.borderless` with the system `.highlight` effect re-masked to tile corners; chips use a custom lift style. 40pt inter-tile gaps are the focus-safe floor.
 
 ### The Player (signature)
-The sanctioned custom island. Monochrome white-on-ink, pinned dark, every dimension a `PlayerMetrics × u` formula. Shared scrim vocabulary (`PlayerScrimStyle`: ink dim × state factor — cold start 0.74, live frame 0.50, error 0.62), one loading primitive (`PlayerScrimRing`, a unit-tested indeterminate white arc), calm loading vs loud error scrims with frozen geometry so the ring never jumps (both it and the centre transport step clear of an active iPhone Duo fold, `FoldClearingCenter`), double-tap seek flash, and a three-mode progress bar (track 0.20 → buffered 0.36 → played white) that reserves its tallest handle so the centerline never shifts. Custom because native platters fight video — and still bound by platform contracts: focus inversion, Reduce Motion, remote semantics.
+The sanctioned custom island. Monochrome white-on-ink, pinned dark, every dimension a `PlayerMetrics × u` formula. Shared scrim vocabulary (`PlayerScrimStyle.dim`: `playerScrim` with nothing to watch — a cold start, an error; `playerScrimOverPicture` over a live or paused frame), one loading primitive (`PlayerScrimRing`, a unit-tested indeterminate white arc), calm loading vs loud error scrims with frozen geometry so the ring never jumps (both it and the centre transport step clear of an active iPhone Duo fold, `FoldClearingCenter`), double-tap seek flash, and a three-mode progress bar (track 0.20 → buffered 0.36 → played white) that reserves its tallest handle so the centerline never shifts. Custom because native platters fight video — and still bound by platform contracts: focus inversion, Reduce Motion, remote semantics.
 
 ## 6. Motion
 
-One shared vocabulary — `extension Animation` in `DesignTokens.swift` plus the focus timing in `TVFocusModifiers.swift`; call sites keep their own Reduce-Motion gating. The house feel is the **organic spring settle**: user-initiated motion lands with life, not a snap — and conversely, motion is never re-sprung app-wide unscoped.
+One shared vocabulary — `extension Animation` in `DesignTokens.swift`; call sites keep their own Reduce-Motion gating. The house feel is the **organic spring settle**: user-initiated motion lands with life, not a snap — and conversely, motion is never re-sprung app-wide unscoped.
 
 - **organicSettle** (spring, response 0.4, damping 0.86): user-initiated reveals and snaps — hero carousel page settle, detail overview expand.
 - **pressDim** (easeOut 0.12): the one press-dim cue, shared by the tvOS chip/quiet styles and the iOS flat form CTA.
 - **tilePressResponse** (easeOut 0.15): iOS touch-down scale + opacity on full-bleed artwork tiles, released on the same curve before the `.zoom` push.
 - **chromeToggle** (easeOut 0.15): player HUD chrome opacity toggle — fast and retargetable, so a rapid re-tap reverses mid-flight instead of replaying.
 - **tvFocusChrome** (easeOut 0.18): focus platter/ink crossfade on the SAME curve as the focus scale lift, so chrome never snaps mid-scale.
-- **playerStateCrossfade** (easeInOut 0.2): the player's interlocking scrim/transport swaps — one token across the two files implementing that state machine.
+- **stateCrossfade** (easeInOut 0.2): one state of the same place fading into another — the player's interlocking scrim/transport swaps, a menu row's spinner into its check, Search's scopes into its results.
 - **artworkReveal** (easeOut 0.25): artwork fade-in over its BlurHash/gray placeholder after a real load; memory-cache hits skip it entirely.
 - **contentSwap** (easeOut 0.25): screen-level loading→loaded crossfade, iOS/iPadOS only (tvOS keeps a hard cut — re-identifying focusable content mid-animation strands the focus engine).
 - **playerCoverFade** (easeInOut 0.3): full-bleed player covers — the reload spinner and the track-switch failure overlay.
+- **playerCover / playerReturn** (springs 0.45 and 0.4, no bounce): the player sliding over the app and back, and a pull that was let go too early going home.
+- **menuOpen / menuClose**, **shelfClose**, **chipsClear**: the player's menus and shelf leave faster than they arrive.
 
-**The One-Token Rule.** Any feel that repeats ships as ONE named token — three button styles share `pressDim`, both player HUD files share `playerStateCrossfade` — so timing can't drift between surfaces. A raw duration literal in chrome is a defect, same as a raw radius.
+The rest, used once each, are named beside these in the same extension.
+
+**The One-Token Rule.** Any feel that repeats ships as ONE named token — three button styles share `pressDim`, both player HUD files share `stateCrossfade` — so timing can't drift between surfaces. A raw duration literal in chrome is a defect, same as a raw radius or size; a view types no number at all, and `scripts/check-design-tokens.sh` rejects one that does.
 
 ## 7. Do's and Don'ts
 
 ### Do:
 - **Do** keep chrome monochrome: tint is the label color, ink (#1C1C24) by day, white by night. The artwork is the accent.
-- **Do** use the `Radius` enum (panel 24 / card 18 / field 14 / tile 12 / chip 10 / badge 7) and `Space` scale — raw radius or spacing literals in chrome are a defect.
+- **Do** use the `Radius` enum (panel 24 / card 18 / field 14 / tile 12 / chip 10 / badge 7) and `Space` scale — raw radius, spacing, opacity, line-width or shadow literals in chrome are a defect.
 - **Do** put text over artwork on a scrim or glass layer, always.
 - **Do** let the system own focus, rest, and label states wherever a native style exists; pin colors only where the system demonstrably fails, and document why at the site.
 - **Do** carry warmth in copy and empty states — "your library", human error messages — while the palette stays monochrome.

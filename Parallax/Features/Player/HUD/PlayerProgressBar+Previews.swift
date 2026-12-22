@@ -1,3 +1,4 @@
+#if DEBUG
 import SwiftUI
 import ParallaxFeatures
 
@@ -415,3 +416,4 @@ private func previewSampleCGImage() -> CGImage? {
     .frame(width: 852, height: 393)
     .environment(\.colorScheme, .dark)
 }
+#endif

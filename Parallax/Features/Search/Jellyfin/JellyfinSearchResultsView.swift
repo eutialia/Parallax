@@ -65,14 +65,14 @@ struct JellyfinSearchResultsView: View, Equatable {
         case .shows, .movies:
             MediaTile(
                 text: tile.text, imageRef: tile.artwork, session: session, watched: .init(tile.result.item),
-                aspectRatio: MediaImage.poster, maxImageWidth: 400
+                aspectRatio: MediaImage.poster, maxImageWidth: ImageWidth.searchPoster
             )
         case .episodes:
             // `.lockup()` so the tvOS focus lift nudges the row under the still aside instead of
             // landing on it.
             MediaTile(
                 text: tile.text, imageRef: tile.artwork, session: session, watched: .init(tile.result.item),
-                aspectRatio: MediaImage.landscape, maxImageWidth: 500
+                aspectRatio: MediaImage.landscape, maxImageWidth: ImageWidth.searchStill
             )
             .lockup()
         }

@@ -110,7 +110,7 @@ struct StatusStateView: View {
                         // anchor above could exclude it.
                         Text(message)
                             .font(.notice)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryLabel)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: StatusState.messageMaxWidth)
                             .padding(.horizontal)

@@ -2,9 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// Symmetric fade for the lights window — same duration in and out.
-private let subtitleLightsFadeDuration: TimeInterval = 0.45
-
 /// Floats `content` in a passthrough `UIWindow` ABOVE everything — including an iPad form-sheet, which
 /// an app-root `.overlay` can't clear (the sheet presents over RootView, so the overlay lands behind
 /// it). Touches pass straight through (the window is purely decorative), and the content fades in/out.
@@ -63,10 +60,10 @@ struct WindowOverlay<OverlayContent: View>: UIViewRepresentable {
                 // reversing an in-flight fade-out — a running exit has already driven the model `alpha`
                 // to 0, so `< 1` catches that case and animates back from the on-screen value.
                 if host.view.alpha < 1 {
-                    UIView.animate(withDuration: subtitleLightsFadeDuration) { host.view.alpha = 1 }
+                    UIView.animate(withDuration: StageLights.fadeSeconds) { host.view.alpha = 1 }
                 }
             } else if let w = window, let host, !w.isHidden {
-                UIView.animate(withDuration: subtitleLightsFadeDuration, animations: { host.view.alpha = 0 }) { [weak self] _ in
+                UIView.animate(withDuration: StageLights.fadeSeconds, animations: { host.view.alpha = 0 }) { [weak self] _ in
                     // Only hide if we're STILL meant to be gone; a re-present mid-fade cancelled the exit.
                     guard let self, !self.presented else { return }
                     w.isHidden = true

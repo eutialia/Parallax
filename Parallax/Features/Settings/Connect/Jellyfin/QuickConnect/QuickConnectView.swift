@@ -78,7 +78,7 @@ struct QuickConnectView: View {
                     Text(code)
                         .pairingCodeType()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(MinimumScale.code)
                         .padding(.horizontal, Space.s22)
                         .padding(.vertical, Space.s16)
                         .background(Color.surface, in: .rect(cornerRadius: Radius.card))
@@ -97,7 +97,7 @@ struct QuickConnectView: View {
                 VStack(spacing: Space.s12) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.statusGlyph)
-                        .foregroundStyle(Color.red)
+                        .foregroundStyle(Color.destructive)
                     Text(vm.statusText)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.label)
