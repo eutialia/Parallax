@@ -63,6 +63,12 @@ public nonisolated struct FilePlaybackItem: Sendable {
     public let emptyStretches: @Sendable () -> AsyncStream<[EmptyStretch]>
     /// Upright display aspect ratio (`width / height`) of the video, known before any scrub runs.
     public let previewAspectRatio: Double?
+    /// Native refresh rate and non-Dolby-Vision dynamic range for tvOS Match Content.
+    public let displayHint: PlayableAsset.DisplayCriteriaHint?
+    /// Live transport quality observed for this file server (used for dynamic startup buffering).
+    public let linkQuality: LinkQuality?
+    /// Peak stream bitrate in bits per second when known at open (e.g. bridged files).
+    public let estimatedBitrateBitsPerSecond: Double?
     /// Cache bucket key for the scrub preview at a given player time.
     public let previewBucket: (@Sendable (Duration) -> Int64)?
     /// Decodes a single scrub preview frame near a given player time.
@@ -86,6 +92,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
         bridgeActivity: @escaping @Sendable () async -> BridgeActivity? = { nil },
         emptyStretches: @escaping @Sendable () -> AsyncStream<[EmptyStretch]> = { AsyncStream { $0.finish() } },
         previewAspectRatio: Double? = nil,
+        displayHint: PlayableAsset.DisplayCriteriaHint? = nil,
+        linkQuality: LinkQuality? = nil,
+        estimatedBitrateBitsPerSecond: Double? = nil,
         previewBucket: (@Sendable (Duration) -> Int64)? = nil,
         previewFrame: (@Sendable (Duration) async -> CGImage?)? = nil,
         keepResumeFrame: @escaping @Sendable (Double) async -> Void = { _ in },
@@ -103,6 +112,9 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.bridgeActivity = bridgeActivity
         self.emptyStretches = emptyStretches
         self.previewAspectRatio = previewAspectRatio
+        self.displayHint = displayHint
+        self.linkQuality = linkQuality
+        self.estimatedBitrateBitsPerSecond = estimatedBitrateBitsPerSecond
         self.previewBucket = previewBucket
         self.previewFrame = previewFrame
         self.keepResumeFrame = keepResumeFrame

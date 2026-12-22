@@ -105,12 +105,26 @@ SubtitleBlendResult subtitle_blend_images(const ASS_Image *head) {
                 }
 
                 uint8_t *dst = dst_line + (size_t)x * 4;
-                const uint32_t inv = 255u - alpha;
-                /* Source over destination, both premultiplied, BGRA in memory. */
-                dst[0] = clamp_byte(div255(src_b * alpha) + div255(dst[0] * inv));
-                dst[1] = clamp_byte(div255(src_g * alpha) + div255(dst[1] * inv));
-                dst[2] = clamp_byte(div255(src_r * alpha) + div255(dst[2] * inv));
-                dst[3] = clamp_byte(alpha + div255(dst[3] * inv));
+                if (alpha == 255u) {
+                    /* Fully opaque source replaces destination directly (inv == 0, div255(c*255) == c). */
+                    dst[0] = (uint8_t)src_b;
+                    dst[1] = (uint8_t)src_g;
+                    dst[2] = (uint8_t)src_r;
+                    dst[3] = 255u;
+                } else if (dst[3] == 0) {
+                    /* Empty destination pixel: skip destination attenuation multiplies. */
+                    dst[0] = (uint8_t)div255(src_b * alpha);
+                    dst[1] = (uint8_t)div255(src_g * alpha);
+                    dst[2] = (uint8_t)div255(src_r * alpha);
+                    dst[3] = (uint8_t)alpha;
+                } else {
+                    const uint32_t inv = 255u - alpha;
+                    /* Source over destination, both premultiplied, BGRA in memory. */
+                    dst[0] = clamp_byte(div255(src_b * alpha) + div255(dst[0] * inv));
+                    dst[1] = clamp_byte(div255(src_g * alpha) + div255(dst[1] * inv));
+                    dst[2] = clamp_byte(div255(src_r * alpha) + div255(dst[2] * inv));
+                    dst[3] = clamp_byte(alpha + div255(dst[3] * inv));
+                }
             }
         }
     }

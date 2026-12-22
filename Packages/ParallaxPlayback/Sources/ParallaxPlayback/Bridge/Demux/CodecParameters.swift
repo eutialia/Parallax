@@ -92,6 +92,12 @@ final class CodecParameters: @unchecked Sendable {
     /// The HLS name of the video's transfer function: "PQ" for HDR10 and Dolby Vision over PQ, "HLG",
     /// and "SDR" for everything else. AVPlayer reads the function from the video itself and
     /// fails an item whose playlist says otherwise.
+    /// True when the container/bitstream explicitly specifies a transfer characteristic rather
+    /// than leaving it unspecified (so tvOS Match Content doesn't force SDR on untagged HDR).
+    var hasSpecifiedColorTransfer: Bool {
+        pointer.pointee.color_trc != AVCOL_TRC_UNSPECIFIED
+    }
+
     var videoRange: String {
         switch pointer.pointee.color_trc {
         case AVCOL_TRC_SMPTE2084: "PQ"

@@ -133,7 +133,7 @@ final class AVKitStage: PlaybackEngineStage {
 
     init() {
         let display = display
-        avKit = AVKitEngine(clock: TestClock(), prepareDisplay: { _ in await display.switched() })
+        avKit = AVKitEngine(clock: TestClock(), prepareDisplay: { _, _ in await display.switched() })
     }
 
     func subtitledStream() async throws -> PlayableAsset {
@@ -586,7 +586,7 @@ struct AVKitDisplayPreparationTests {
     }
 
     private static func engine(_ preparations: Preparations) -> AVKitEngine {
-        let engine = AVKitEngine(clock: TestClock(), prepareDisplay: { [preparations] asset in
+        let engine = AVKitEngine(clock: TestClock(), prepareDisplay: { [preparations] asset, _ in
             preparations.playerHadItem.append(preparations.engine?.avPlayer.currentItem != nil)
             if let url = (asset as? AVURLAsset)?.url { preparations.preparedURLs.append(url) }
             if preparations.tearsDown { await preparations.engine?.teardown() }

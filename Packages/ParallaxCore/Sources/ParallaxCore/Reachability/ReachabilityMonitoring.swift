@@ -9,10 +9,14 @@ public struct ReachabilityState: Sendable, Equatable {
     /// links the user hasn't asked to throttle, whereas `isConstrained` only flips when Low
     /// Data Mode is actually on.
     public let isConstrained: Bool
+    /// Monotonic counter incremented when the active interface signature changes (e.g. Wi-Fi ↔
+    /// Cellular or VPN switch) even while `isSatisfied` and `isConstrained` stay unchanged.
+    public let interfaceGeneration: Int
 
-    public init(isSatisfied: Bool, isConstrained: Bool) {
+    public init(isSatisfied: Bool, isConstrained: Bool, interfaceGeneration: Int = 0) {
         self.isSatisfied = isSatisfied
         self.isConstrained = isConstrained
+        self.interfaceGeneration = interfaceGeneration
     }
 }
 

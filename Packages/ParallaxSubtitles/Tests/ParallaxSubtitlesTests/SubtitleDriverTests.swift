@@ -121,4 +121,78 @@ struct SubtitleDriverTests {
         running.cancel()
         await running.value
     }
+
+    @Test("advancing the playhead transitions between cues without any canvas or renderer change")
+    func playheadAdvanceChangesTheDrawnCue() async throws {
+        await show(Self.lines)
+        let running = try await run()
+        let first = try #require(driver.shownFrame?.image)
+
+        // Advance into the empty gap between cue 1 (1–3s) and cue 2 (5–7s).
+        inputs.seconds = 4
+        try await nextTick()
+        #expect(driver.shownFrame?.image == nil)
+
+        // Advance onto cue 2 (5–7s): a fresh bitmap must appear.
+        inputs.seconds = 6
+        try await nextTick()
+        let second = try #require(driver.shownFrame?.image)
+        #expect(second !== first)
+
+        running.cancel()
+        await running.value
+    }
+
+    @Test("changing subtitle appearance or appending streamed lines while paused redraws at the same timestamp")
+    func styleChangeAndStreamedLinesWhilePausedRedraw() async throws {
+        await show(Self.lines)
+        let running = try await run()
+        let initialRect = try #require(driver.shownFrame?.imageRect)
+
+        // Applying a style override (larger font scale) while paused redraws on a subsequent tick.
+        display.applyAppearance(converted: SubtitleStyleOverride(fontScale: 2.0))
+        for _ in 0..<20 {
+            try await nextTick()
+            if let updated = driver.shownFrame?.imageRect, updated.height > initialRect.height {
+                break
+            }
+            await Task.yield()
+        }
+        let scaledRect = try #require(driver.shownFrame?.imageRect)
+        #expect(scaledRect.height > initialRect.height)
+
+        // Reloading the SAME renderer in place (the streamed-lines path, which keeps rendererGeneration
+        // unchanged) while paused at the exact same timestamp also redraws.
+        let renderer = try #require(display.renderer)
+        let replacementSRT = Data("1\n00:00:01,000 --> 00:00:04,000\nLine one\nLine two\nLine three\n".utf8)
+        try await renderer.load(replacementSRT, format: .srt)
+        try await nextTick()
+        let threeLineRect = try #require(driver.shownFrame?.imageRect)
+        #expect(threeLineRect.height > scaledRect.height)
+
+        running.cancel()
+        await running.value
+    }
+
+    @Test("cancelling the drive loop and calling clear() mid-render never leaves a stale subtitle on screen")
+    func cancelAndClearMidRenderNeverLeavesStaleCue() async throws {
+        for iteration in 0..<25 {
+            inputs.seconds = 2
+            await show(Self.lines)
+            let running = try await run()
+            #expect(driver.shownFrame?.image != nil)
+
+            // Trigger a fresh frame render (cue 2 at t=6s) and immediately mirror SubtitleOverlayView
+            // turning subtitles off: clear display, cancel old loop, call driver.clear() concurrently
+            // while `source.frame(at:)` is in flight.
+            inputs.seconds = 6
+            clock.advance(by: tick)
+            await Task.yield()
+            display.clear()
+            running.cancel()
+            driver.clear()
+            await running.value
+            #expect(driver.shownFrame == nil, "Stale cue survived clear on iteration \(iteration)")
+        }
+    }
 }

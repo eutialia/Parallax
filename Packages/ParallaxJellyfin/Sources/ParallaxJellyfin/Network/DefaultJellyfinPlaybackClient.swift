@@ -19,25 +19,33 @@ public final class DefaultJellyfinPlaybackClient: JellyfinPlaybackClient, Sendab
         session: Session,
         identity: DeviceIdentity,
         onTokenRejected: @escaping @Sendable (Session) -> Void,
-        sessionConfiguration: URLSessionConfiguration = .default
+        sessionConfiguration: URLSessionConfiguration = .default,
+        linkQuality: ServerLinkQuality? = nil
     ) {
         self.session = session
         self.identity = identity
+        let serverID = session.id.rawValue
+        let onLinkSample: (@Sendable (LinkSample) -> Void)? = linkQuality.map { quality in
+            { @Sendable sample in quality.record(sample, for: serverID) }
+        }
         // Playback shares the browse chokepoint on purpose: a token revoked mid-session kills
         // the stream too, and reporting it here turns "the server returned an error" into the
         // accurate "your session expired" — plus the same sign-in-again route out.
-        client = ShieldedJellyfinClient(JellyfinClient(
-            configuration: JellyfinClient.Configuration(
-                url: session.serverURL,
-                accessToken: session.accessToken,
-                client: identity.client,
-                deviceName: identity.deviceName,
-                deviceID: identity.deviceID,
-                version: identity.version
+        client = ShieldedJellyfinClient(
+            JellyfinClient(
+                configuration: JellyfinClient.Configuration(
+                    url: session.serverURL,
+                    accessToken: session.accessToken,
+                    client: identity.client,
+                    deviceName: identity.deviceName,
+                    deviceID: identity.deviceID,
+                    version: identity.version
+                ),
+                delegate: JellyfinResponseValidator(session: session, onTokenRejected: onTokenRejected),
+                sessionConfiguration: sessionConfiguration
             ),
-            delegate: JellyfinResponseValidator(session: session, onTokenRejected: onTokenRejected),
-            sessionConfiguration: sessionConfiguration
-        ))
+            onLinkSample: onLinkSample
+        )
     }
 
     private var userID: String { session.user.id }

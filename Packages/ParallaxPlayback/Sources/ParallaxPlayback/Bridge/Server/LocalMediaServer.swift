@@ -35,7 +35,7 @@ actor LocalMediaServer {
     /// layer is degraded they can sit there for seconds. A Swift concurrency cooperative thread
     /// must never host a call like that — the pool is only as wide as the core count, so a couple
     /// of stuck lanes stall every unrelated task in the process.
-    private let queue = DispatchQueue(label: "com.lhdev.parallax.local-media-server")
+    private let queue: DispatchQueue
 
     private enum Lifecycle {
         case idle
@@ -71,8 +71,146 @@ actor LocalMediaServer {
     /// Request-head cap: reject a head that doesn't terminate within 16 KiB (malformed / abusive).
     fileprivate static let maxHeadBytes = 16 * 1024
 
-    init(responder: any MediaResponder, clock: any Clock<Duration>) {
+    /// A pre-bound `NWListener` plus its resolved host and port. Created concurrently with the
+    /// remote container probe in `MediaDelivery.start` so socket bind + `getifaddrs` finish
+    /// before the responder is ready.
+    final class BoundListener: Sendable {
+        let queue: DispatchQueue
+        let listener: NWListener
+        let host: String
+        let port: UInt16
+        private let state: State
+
+        /// Mutable listener state accessed exclusively on `queue`.
+        private final class State: @unchecked Sendable {
+            var handler: (@Sendable (NWConnection) -> Void)?
+            var cancelled = false
+            var cancelWait: (() -> Void)?
+        }
+
+        private init(queue: DispatchQueue, listener: NWListener, host: String, port: UInt16, state: State) {
+            self.queue = queue
+            self.listener = listener
+            self.host = host
+            self.port = port
+            self.state = state
+        }
+
+        /// Binds an ephemeral TCP listener and resolves the local LAN IPv4 address off the
+        /// cooperative thread pool. Cancellation aborts the listener cleanly even if it fires
+        /// before `listener.start(queue:)` runs.
+        static func bind() async throws -> BoundListener {
+            let queue = DispatchQueue(label: "com.lhdev.parallax.local-media-server")
+            let listener = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<NWListener, Error>) in
+                queue.async { continuation.resume(with: Result { try NWListener(using: .tcp, on: .any) }) }
+            }
+
+            let state = State()
+            listener.newConnectionHandler = { connection in
+                if state.cancelled {
+                    connection.cancel()
+                } else if let handler = state.handler {
+                    handler(connection)
+                } else {
+                    connection.cancel()
+                }
+            }
+
+            let readyGuard = ReadyGuard()
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    // Install handler and check cancellation atomically on `queue` so an early
+                    // `onCancel` cannot drop `.cancelled` before `stateUpdateHandler` is set.
+                    queue.async {
+                        if state.cancelled {
+                            listener.cancel()
+                            readyGuard.once { continuation.resume(throwing: ServerError.stopped) }
+                            return
+                        }
+                        state.cancelWait = {
+                            readyGuard.once { continuation.resume(throwing: ServerError.stopped) }
+                        }
+                        listener.stateUpdateHandler = { listenerState in
+                            switch listenerState {
+                            case .ready:
+                                state.cancelWait = nil
+                                readyGuard.once { continuation.resume() }
+                            case .failed(let error):
+                                state.cancelWait = nil
+                                readyGuard.once { continuation.resume(throwing: error) }
+                            case .cancelled:
+                                state.cancelWait = nil
+                                readyGuard.once { continuation.resume(throwing: ServerError.stopped) }
+                            default:
+                                break
+                            }
+                        }
+                        listener.start(queue: queue)
+                    }
+                }
+            } onCancel: {
+                queue.async {
+                    state.cancelled = true
+                    listener.cancel()
+                    let cancelWait = state.cancelWait
+                    state.cancelWait = nil
+                    cancelWait?()
+                }
+            }
+
+            guard let port = listener.port else {
+                await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                    queue.async {
+                        state.cancelled = true
+                        listener.cancel()
+                        c.resume()
+                    }
+                }
+                throw ServerError.noPort
+            }
+
+            let host = await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
+                queue.async { c.resume(returning: LocalNetworkAddress.primaryIPv4() ?? "127.0.0.1") }
+            }
+
+            let bound = BoundListener(queue: queue, listener: listener, host: host, port: port.rawValue, state: state)
+            if Task.isCancelled {
+                await bound.cancel()
+                throw CancellationError()
+            }
+            return bound
+        }
+
+        func attach(_ handler: @escaping @Sendable (NWConnection) -> Void) async {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                queue.async {
+                    if !self.state.cancelled {
+                        self.state.handler = handler
+                    }
+                    c.resume()
+                }
+            }
+        }
+
+        func cancel() async {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                queue.async {
+                    self.state.cancelled = true
+                    self.state.handler = nil
+                    self.listener.cancel()
+                    c.resume()
+                }
+            }
+        }
+    }
+
+    init(
+        responder: any MediaResponder,
+        queue: DispatchQueue,
+        clock: any Clock<Duration>
+    ) {
         self.responder = responder
+        self.queue = queue
         stopwatch = Self.stopwatch(on: clock)
         // 128-bit random token = two UInt64 draws from the system CSPRNG, lower-hex.
         var rng = SystemRandomNumberGenerator()
@@ -82,53 +220,16 @@ actor LocalMediaServer {
 
     // MARK: - Lifecycle
 
-    /// Binds an `NWListener` on an ephemeral TCP port and returns the URL the client should open.
-    ///
-    /// The host is the primary LAN IPv4, falling back to `127.0.0.1`, and the listener binds
-    /// every interface. **The LAN address is deliberate:** when AVPlayer hands off to AirPlay
-    /// external playback, the receiver (Apple TV) fetches this URL *itself*, and a loopback URL
-    /// black-screens the receiver. On-device playback works over the LAN address too, so one
-    /// URL serves both.
-    ///
-    /// Called once, by the delivery that made the server, which calls `stop()` only after this
-    /// returns or throws. A throw leaves the listener for `stop()` to cancel.
-    func start() async throws -> URL {
-        let queue = self.queue
-        let listener = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<NWListener, Error>) in
-            queue.async { continuation.resume(with: Result { try NWListener(using: .tcp, on: .any) }) }
-        }
-        lifecycle = .listening(listener)
-
-        listener.newConnectionHandler = { [weak self] connection in
-            // Already on `queue` — Network.framework delivers this callback there.
+    /// Attaches an already-bound `BoundListener` (prepared concurrently with probing) and
+    /// immediately returns the serving URL. The host is the primary LAN IPv4 (falling back to
+    /// `127.0.0.1`) so AirPlay external playback can fetch it too.
+    func start(using bound: BoundListener) async throws -> URL {
+        lifecycle = .listening(bound.listener)
+        await bound.attach { [weak self] connection in
             guard let self else { connection.cancel(); return }
             Task { await self.accept(connection) }
         }
-
-        // Wait for `.ready` (assigns the port) or surface the bind failure. `ReadyGuard` makes
-        // the continuation single-shot: state callbacks are serialised on `queue`, so a later
-        // `.failed`/`.cancelled` after `.ready` can't double-resume.
-        let readyGuard = ReadyGuard()
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    readyGuard.once { continuation.resume() }
-                case .failed(let error):
-                    readyGuard.once { continuation.resume(throwing: error) }
-                case .cancelled:
-                    readyGuard.once { continuation.resume(throwing: ServerError.stopped) }
-                default:
-                    break
-                }
-            }
-            queue.async { listener.start(queue: queue) }
-        }
-
-        guard let port = listener.port else { throw ServerError.noPort }
-        // `getifaddrs` is another syscall that stays off the cooperative pool.
-        let host = await offPool { LocalNetworkAddress.primaryIPv4() } ?? "127.0.0.1"
-        guard let url = URL(string: "http://\(host):\(port.rawValue)\(root)\(responder.entryPath)") else {
+        guard let url = URL(string: "http://\(bound.host):\(bound.port)\(root)\(responder.entryPath)") else {
             throw ServerError.noPort
         }
         return url

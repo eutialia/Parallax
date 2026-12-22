@@ -2,6 +2,7 @@ import CSubtitleBlend
 import CoreGraphics
 import Foundation
 import Libass
+import os
 
 /// Client-side subtitle rendering on top of libass.
 ///
@@ -22,6 +23,16 @@ public actor SubtitleRenderer {
     /// libass reports "nothing changed" from the second render onwards, so the
     /// first frame after any reconfiguration has to be emitted unconditionally.
     private var hasEmittedFrame = false
+    /// Monotonic counter bumped whenever the loaded track, canvas, or style override changes.
+    /// Read synchronously by `SubtitleDriver` without an actor hop so paused ticks at an unchanged
+    /// millisecond skip `frame(at:)` and `LibassLibrary`'s lock completely.
+    private let stateVersionLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    nonisolated var renderStateVersion: UInt64 {
+        stateVersionLock.withLock { $0 }
+    }
+    private func bumpRenderStateVersion() {
+        stateVersionLock.withLock { $0 &+= 1 }
+    }
 
     /// The family converted scripts are built against when the caller doesn't
     /// choose one. This is the LATIN face: every other script is reached by
@@ -74,6 +85,7 @@ public actor SubtitleRenderer {
         registerFonts(for: bytes, format: format)
         try engine.loadTrack(bytes: &bytes)
         hasEmittedFrame = false
+        bumpRenderStateVersion()
     }
 
     /// The ASS script libass is handed for `data`.
@@ -214,6 +226,7 @@ public actor SubtitleRenderer {
     public func setStyleOverride(_ override: SubtitleStyleOverride?) {
         styleOverride = override
         hasEmittedFrame = false
+        bumpRenderStateVersion()
         // Only pushed through if the engine already exists; otherwise `activeEngine`
         // replays the stored settings when it builds one.
         if let engine { applyStyleOverride(to: engine) }

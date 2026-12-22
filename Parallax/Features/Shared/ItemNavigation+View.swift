@@ -162,10 +162,10 @@ struct ItemNavigator<Label: View>: View {
     @ViewBuilder
     private var arm: some View {
         switch MediaTileTap.resolve(item, on: session, moviePlays: movieTap == .plays) {
-        case .play(let id):
-            // The player resolves the stream URL and resume position from the id under its loading
-            // veil, so a half-watched movie resumes, not restarts.
-            Button { playback.play(id, in: session) } label: { label() }
+        case .play:
+            // The player resolves the stream URL and resume position from the item under its loading
+            // veil, overlapping detail and PlaybackInfo using the tile's known resume state.
+            Button { playback.play(item, in: session) } label: { label() }
                 .pressableTileButton()
         case .openDetail(let navigation):
             detailLink(navigation)

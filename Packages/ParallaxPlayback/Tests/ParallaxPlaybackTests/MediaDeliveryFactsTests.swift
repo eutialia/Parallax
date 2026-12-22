@@ -77,6 +77,45 @@ struct MediaDeliveryFactsTests {
         await delivered.delivery.stop()
     }
 
+    @Test("opening a file over a timed share reports live metadata RTT and wire throughput on MediaDelivery")
+    func timedOpenProducesLinkSample() async throws {
+        struct TimedReader: RandomAccessReading {
+            let data: Data
+            let clock: TestClock
+
+            var fileSize: UInt64 {
+                get async throws {
+                    clock.advance(by: .milliseconds(5))
+                    return UInt64(data.count)
+                }
+            }
+
+            func read(offset: UInt64, length: Int) async throws -> Data {
+                clock.advance(by: .milliseconds(10))
+                let start = Int(offset)
+                guard start < data.count else { return Data() }
+                return data.subdata(in: start..<min(start + length, data.count))
+            }
+        }
+
+        let clock = TestClock()
+        let fixture = try BridgeFixture.data("mp4-h264.mp4")
+        let delivery = try await MediaDelivery.start(
+            reading: TimedReader(data: fixture, clock: clock),
+            fileName: "mp4-h264.mp4",
+            support: BridgeFixture.everyDecoder,
+            clock: clock
+        )
+        defer { Task { await delivery.stop() } }
+
+        let sample = try #require(delivery.linkSample)
+        // `fileSize` takes 5 ms (pure metadata RTT), distinct from the 10 ms read delay.
+        #expect(sample.rttSeconds == 0.005)
+        if fixture.count >= LinkSample.minimumThroughputBytes {
+            #expect((sample.throughputBitsPerSecond ?? 0) > 0)
+        }
+    }
+
     @Test("a bridged file counts each request AVPlayer makes of it and the bytes it sent and read")
     func bridgeActivityCountsRequests() async throws {
         let delivered = try await DeliveredFile.start("h264-ffmpeg")

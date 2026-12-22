@@ -15,13 +15,23 @@ final class ProbedReader: RandomAccessReading {
         var stretches: [(offset: UInt64, data: Data)] = []
         var bytes = 0
         var fileSize: UInt64?
+        var statRTT: Duration?
+        var minReadDuration: Duration?
+        var wireBytes: Int64 = 0
+        /// Union of active wire-read intervals, so overlapping SMB/WebDAV reads don't
+        /// multiply wall time and under-report link throughput.
+        var wireDuration: Duration = .zero
+        var inFlightReads = 0
+        var activeReadStopwatch: (@Sendable () -> Duration)?
     }
 
     private let reader: any RandomAccessReading
+    private let clock: (any Clock<Duration>)?
     private let kept = Mutex(Kept())
 
-    init(_ reader: any RandomAccessReading) {
+    init(_ reader: any RandomAccessReading, clock: (any Clock<Duration>)? = nil) {
         self.reader = reader
+        self.clock = clock
     }
 
     /// What is read from now on is not kept: the probe is over.
@@ -29,10 +39,33 @@ final class ProbedReader: RandomAccessReading {
         kept.withLock { $0.isKeeping = false }
     }
 
+    /// Live transport sample observed across actual remote reads on this reader (excluding
+    /// in-memory cache hits). `fileSize` gives pure metadata RTT; cumulative wire reads use
+    /// `LinkSample.throughput(bytes:durationSeconds:)` over the union of active read intervals.
+    var linkSample: LinkSample? {
+        kept.withLock { kept in
+            let rttDuration = kept.statRTT ?? kept.minReadDuration
+            let rttSeconds = rttDuration.map { $0 / .seconds(1) }
+            let throughputBps = LinkSample.throughput(
+                bytes: kept.wireBytes,
+                durationSeconds: kept.wireDuration / .seconds(1)
+            )
+            let sample = LinkSample(rttSeconds: rttSeconds, throughputBitsPerSecond: throughputBps)
+            return sample.isEmpty ? nil : sample
+        }
+    }
+
     var fileSize: UInt64 {
         get async throws {
+            let elapsed = clock?.stopwatch()
             let size = try await reader.fileSize
-            kept.withLock { $0.fileSize = size }
+            let dt = elapsed?()
+            kept.withLock { kept in
+                kept.fileSize = size
+                if let dt, dt > .zero, kept.statRTT == nil {
+                    kept.statRTT = dt
+                }
+            }
             return size
         }
     }
@@ -55,9 +88,52 @@ final class ProbedReader: RandomAccessReading {
         if held.count == length || atEnd { return held }
         let after = offset + UInt64(held.count)
         if !held.isEmpty { return held + (try await read(offset: after, length: length - held.count, keeping: keeping)) }
-        let data = try await reader.read(offset: offset, length: length)
-        guard keeping else { return data }
+        let singleReadElapsed = clock?.stopwatch()
+        if let clock {
+            kept.withLock { kept in
+                if kept.inFlightReads == 0 {
+                    kept.activeReadStopwatch = clock.stopwatch()
+                }
+                kept.inFlightReads += 1
+            }
+        }
+        let data: Data
+        do {
+            data = try await reader.read(offset: offset, length: length)
+        } catch {
+            if clock != nil {
+                kept.withLock { kept in
+                    kept.inFlightReads -= 1
+                    if kept.inFlightReads == 0 {
+                        if let active = kept.activeReadStopwatch {
+                            kept.wireDuration += active()
+                        }
+                        kept.activeReadStopwatch = nil
+                    }
+                }
+            }
+            throw error
+        }
+        let dt = singleReadElapsed?()
         kept.withLock { kept in
+            if clock != nil {
+                kept.inFlightReads -= 1
+                if kept.inFlightReads == 0 {
+                    if let active = kept.activeReadStopwatch {
+                        kept.wireDuration += active()
+                    }
+                    kept.activeReadStopwatch = nil
+                }
+            }
+            if let dt, dt > .zero, !data.isEmpty {
+                kept.wireBytes += Int64(data.count)
+                if let currentMin = kept.minReadDuration {
+                    if dt < currentMin { kept.minReadDuration = dt }
+                } else {
+                    kept.minReadDuration = dt
+                }
+            }
+            guard keeping else { return }
             let fitting = data.prefix(Self.mostKept - kept.bytes)
             guard kept.isKeeping, !fitting.isEmpty else { return }
             kept.stretches.append((offset, Data(fitting)))

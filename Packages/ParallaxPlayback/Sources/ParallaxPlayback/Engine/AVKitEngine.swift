@@ -18,12 +18,18 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     public nonisolated var avPlayer: AVPlayer { player }
 
     /// Injected buffering profile — see `StartupTuning`. `.systemDefault` (every field
-    /// `nil`) applies nothing in `load()`, so the shipping default is byte-identical to
-    /// today's behavior.
+    /// `nil`) applies nothing unless the loaded asset specifies `preferredStartupBufferSeconds`.
     private let tuning: StartupTuning
 
-    private let prepareDisplay: (@MainActor (AVAsset) async -> Void)?
+    private let prepareDisplay: (@MainActor (AVAsset, PlayableAsset.DisplayCriteriaHint?) async -> Void)?
     private var displayPrepared = false
+    /// Whether the current item received a startup forward-buffer cap (from the asset or
+    /// `tuning`) that `releaseStartupTuning` should hand back to AVFoundation once playing.
+    private var appliedStartupBufferCap = false
+    /// Whether `play()` has been called for the current item. When an item reaches `.readyToPlay`
+    /// before `play()` (e.g. while an iOS presentation slide-up is settling), the engine primes
+    /// the decoder via `preroll(atRate:)` while keeping the playhead frozen at rate 0.
+    private var hasRequestedPlay = false
 
     /// Live playback clock for the client-side subtitle overlay.
     public nonisolated var currentTime: CMTime { player.currentTime() }
@@ -122,7 +128,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     public init(
         tuning: StartupTuning = .systemDefault,
         clock: any Clock<Duration>,
-        prepareDisplay: (@MainActor (AVAsset) async -> Void)? = nil
+        prepareDisplay: (@MainActor (AVAsset, PlayableAsset.DisplayCriteriaHint?) async -> Void)? = nil
     ) {
         self.tuning = tuning
         self.prepareDisplay = prepareDisplay
@@ -238,7 +244,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         let assetOptions: [String: Any]? = asset.httpUserAgent.map { [AVURLAssetHTTPUserAgentKey: $0] }
         let urlAsset = AVURLAsset(url: asset.url, options: assetOptions)
         if let prepareDisplay, !displayPrepared {
-            await prepareDisplay(urlAsset)
+            await prepareDisplay(urlAsset, asset.displayHint)
             guard isLive(session) else { throw CancellationError() }
             displayPrepared = true
         }
@@ -248,9 +254,9 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         // and before the pre-ready resume-seek block below is queued — and deliberately
         // not moved past either: the resume seek is a device-diagnosed livelock fix
         // (see the comment on the resume seek below) and must not be reordered or
-        // interleaved with these knob applications. `.systemDefault` (every field nil)
-        // applies nothing, leaving the item untouched.
-        Self.applyTuning(tuning, to: item)
+        // interleaved with these knob applications. An asset-specific startup buffer
+        // (e.g. 1s for local LAN / SMB) takes precedence over `tuning`.
+        appliedStartupBufferCap = Self.applyTuning(tuning, assetBuffer: asset.preferredStartupBufferSeconds, to: item)
         currentItem = item
 
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -316,13 +322,20 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             let resume = seeks.openingResume()
             item.seek(to: start) { [weak self] finished in
                 // Delivered on an arbitrary queue; the windows are main-actor state.
-                Task { @MainActor in _ = self?.seeks.closing(resume, finished: finished) }
+                Task { @MainActor in
+                    guard let self else { return }
+                    _ = self.seeks.closing(resume, finished: finished)
+                    if finished {
+                        self.prerollIfIdle(for: item, from: session)
+                    }
+                }
             }
         }
         return session
     }
 
     public func play() async {
+        hasRequestedPlay = true
         let session = self.session
         player.playImmediately(atRate: desiredRate)
         // Deadline the load: a URL that never reaches `.readyToPlay` (dead mount, stuck segment)
@@ -548,6 +561,9 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         // watchdog, a seek completion — carries the session it was installed for. Opening the
         // next session here is what makes all of it stale at once.
         phase = phase.opening()
+        hasRequestedPlay = false
+        appliedStartupBufferCap = false
+        player.cancelPendingPrerolls()
         // The discarded item owns every outstanding seek, and their completions may never
         // arrive, or arrive long after the next stream is playing. Left open, those windows
         // would label every beat of the NEXT stream `.stale`.
@@ -728,6 +744,13 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             // Played before it was ready, the player may already be waiting for more of the
             // stream: that edge came before ready and armed nothing, and no later one will.
             if player.timeControlStatus == .waitingToPlayAtSpecifiedRate { armStallWatchdog(for: session) }
+            // Loaded while the iOS presentation slide-up is still settling (`play()` hasn't been
+            // called yet): prime the hardware video/audio decoders now at rate 0 so the first
+            // frame is already decoded the instant the slide-up finishes, without advancing
+            // playback underneath the cover. Guarded on `seeks.provenance == .observed` so a
+            // pre-ready resume seek finishes before preroll (avoiding a position-0 prime on a
+            // resumed Jellyfin transcode).
+            prerollIfIdle(for: item, from: session)
             // (The resume seek already happened at load time, pre-ready — see
             // load(). Seeking here re-targeted an already-position-0 player.)
             // Media-selection groups load asynchronously: the synchronous
@@ -833,21 +856,39 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
                              buffered: buffered, provenance: clockProvenance), from: session)
         case .playing:
             stallWatchdog.disarm()
+            releaseStartupTuning(of: item)
             yield(.playing(position: time, duration: item.duration,
                            buffered: buffered, provenance: clockProvenance), from: session)
         @unknown default:
             stallWatchdog.disarm()
+            releaseStartupTuning(of: item)
             yield(.playing(position: time, duration: item.duration,
                            buffered: buffered, provenance: clockProvenance), from: session)
         }
     }
 
-    /// Applies `tuning`'s non-nil fields to a freshly built item. A `nil` field leaves the
-    /// property untouched rather than resetting it to a default value.
-    private static func applyTuning(_ tuning: StartupTuning, to item: AVPlayerItem) {
-        if let seconds = tuning.preferredForwardBufferSeconds {
-            item.preferredForwardBufferDuration = seconds
-        }
+    /// Primes decoders at `desiredRate` while `rate == 0` and no pre-ready resume seek is open.
+    private func prerollIfIdle(for item: AVPlayerItem, from session: PlaybackSessionID) {
+        guard isLive(session),
+              !hasRequestedPlay,
+              seeks.provenance == .observed,
+              item.status == .readyToPlay,
+              player.status == .readyToPlay,
+              player.rate == 0
+        else { return }
+        player.preroll(atRate: desiredRate) { _ in }
+    }
+
+    /// Applies the effective startup buffer cap (asset override or `tuning`) to a freshly built
+    /// item. A `nil` value leaves the property untouched rather than resetting it.
+    private static func applyTuning(
+        _ tuning: StartupTuning,
+        assetBuffer: Double?,
+        to item: AVPlayerItem
+    ) -> Bool {
+        guard let seconds = assetBuffer ?? tuning.preferredForwardBufferSeconds else { return false }
+        item.preferredForwardBufferDuration = seconds
+        return true
     }
 
     /// Hands the forward buffer back to AVFoundation once the item plays. Held past startup,
@@ -855,9 +896,9 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// bar's buffered layer sits on the playhead. 0 is AVFoundation's own default: it picks
     /// the duration.
     private func releaseStartupTuning(of item: AVPlayerItem) {
-        if tuning.preferredForwardBufferSeconds != nil {
-            item.preferredForwardBufferDuration = 0
-        }
+        guard appliedStartupBufferCap else { return }
+        appliedStartupBufferCap = false
+        item.preferredForwardBufferDuration = 0
     }
 
     /// Trailing path of an HLS resource URI with the query dropped (the query
@@ -950,11 +991,13 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     private func loadTrackInventory(of item: AVPlayerItem) async -> TrackInventory {
         guard let asset = item.asset as? AVURLAsset else { return .empty }
 
-        // The two groups are independent — load them concurrently so the track
-        // menus surface one round-trip sooner instead of audible-then-legible.
+        // The groups, audio formats, and active channel count are independent — load them
+        // concurrently so the track menus and readiness surface one round-trip sooner instead of
+        // waiting on `playingAudioChannels` sequentially at the end.
         async let audibleTask = asset.loadMediaSelectionGroup(for: .audible)
         async let legibleTask = asset.loadMediaSelectionGroup(for: .legible)
         async let formats = Self.audioTrackFormats(of: asset)
+        async let channels = Self.playingAudioChannels(of: item)
         let audibleGroup = try? await audibleTask
         let legibleGroup = try? await legibleTask
 
@@ -974,7 +1017,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             subtitles: subtitles,
             selectedAudioID: Self.selectedID(in: audibleGroup, selection: selection),
             selectedSubtitleID: Self.selectedID(in: legibleGroup, selection: selection),
-            playingAudioChannels: await Self.playingAudioChannels(of: item)
+            playingAudioChannels: await channels
         )
     }
 

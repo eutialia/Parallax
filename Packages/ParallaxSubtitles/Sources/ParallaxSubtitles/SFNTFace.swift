@@ -57,21 +57,8 @@ enum SFNTFace {
     /// Every face of `url`, in file order. Empty when the file is not sfnt-based
     /// or its tables don't parse.
     static func faces(of url: URL) -> [Face] {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
-        let bytes = Bytes(data)
-        guard let tag = bytes.u32(0) else { return [] }
-
-        let faceOffsets: [Int]
-        if tag == 0x7474_6366 {  // 'ttcf'
-            guard let count = bytes.u32(8), count > 0, count < 256 else { return [] }
-            faceOffsets = (0..<Int(count)).compactMap { bytes.u32(12 + 4 * $0).map(Int.init) }
-        } else if tag == 0x0001_0000 || tag == 0x4F54_544F || tag == 0x7472_7565 {
-            faceOffsets = [0]
-        } else {
-            return []
-        }
-
-        return faceOffsets.compactMap { offset in
+        guard let (bytes, offsets) = openFaces(of: url) else { return [] }
+        return offsets.compactMap { offset in
             guard let tables = tableDirectory(bytes, at: offset),
                   let familyName = familyName(bytes, tables),
                   let metrics = metrics(bytes, tables)
@@ -82,6 +69,49 @@ enum SFNTFace {
                 coverage: coverage(bytes, tables)
             )
         }
+    }
+
+    /// Reads ONLY `name`, `head`, and `OS/2` tables for every face in `url` — skipping the
+    /// potentially huge `cmap` tables so em-box metric lookups stay sub-millisecond and avoid
+    /// paging in multi-megabyte glyph tables.
+    static func headers(of url: URL) -> [(familyName: String, metrics: Metrics)] {
+        guard let (bytes, offsets) = openFaces(of: url) else { return [] }
+        return offsets.compactMap { offset in
+            guard let tables = tableDirectory(bytes, at: offset),
+                  let familyName = familyName(bytes, tables),
+                  let metrics = metrics(bytes, tables)
+            else { return nil }
+            return (familyName, metrics)
+        }
+    }
+
+    /// Reads `name` and `cmap` coverage for every face in `url`, loaded lazily on first symbol
+    /// coverage check for a family in that file.
+    static func coverages(of url: URL) -> [(familyName: String, coverage: Coverage)] {
+        guard let (bytes, offsets) = openFaces(of: url) else { return [] }
+        return offsets.compactMap { offset in
+            guard let tables = tableDirectory(bytes, at: offset),
+                  let familyName = familyName(bytes, tables)
+            else { return nil }
+            return (familyName, coverage(bytes, tables))
+        }
+    }
+
+    private static func openFaces(of url: URL) -> (bytes: Bytes, offsets: [Int])? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        let bytes = Bytes(data)
+        guard let tag = bytes.u32(0) else { return nil }
+
+        let faceOffsets: [Int]
+        if tag == 0x7474_6366 {  // 'ttcf'
+            guard let count = bytes.u32(8), count > 0, count < 256 else { return nil }
+            faceOffsets = (0..<Int(count)).compactMap { bytes.u32(12 + 4 * $0).map(Int.init) }
+        } else if tag == 0x0001_0000 || tag == 0x4F54_544F || tag == 0x7472_7565 {
+            faceOffsets = [0]
+        } else {
+            return nil
+        }
+        return (bytes, faceOffsets)
     }
 
     // MARK: - Tables

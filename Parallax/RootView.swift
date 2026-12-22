@@ -44,6 +44,7 @@ struct RootView: View {
                         // teardown, when the player still covers the screen but `request` is already nil.
                         RootTabView()
                             .disabled(playback.isPlayerPresent)
+                            .modifier(HideWhenPlayerCoversScreen())
                         #endif
                     }
                     .background(BackgroundField.style.ignoresSafeArea())
@@ -107,3 +108,18 @@ struct RootView: View {
         #endif
     }
 }
+
+#if !os(tvOS)
+/// Hides the underlying tab host while the opaque player overlay covers the entire screen,
+/// preventing `statusBarHidden` toggles from forcing Core Animation to re-composite both the
+/// tab/navigation glass stack and the player chrome in the same frame (which produced 74–75
+/// offscreen render passes on iPad). Restores opacity synchronously when a pull-to-dismiss drag
+/// or dismissal begins (`isPlayerCoveringScreen` drops immediately).
+private struct HideWhenPlayerCoversScreen: ViewModifier {
+    @Environment(PlaybackPresenter.self) private var playback
+
+    func body(content: Content) -> some View {
+        content.opacity(playback.isPlayerCoveringScreen ? 0 : 1)
+    }
+}
+#endif

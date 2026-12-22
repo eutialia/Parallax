@@ -55,12 +55,16 @@ enum ASSScriptBuilder {
     static func timecode(_ seconds: Double) -> String {
         let clamped = min(max(0, seconds), 359_999.99)
         let total = Int((clamped * 100).rounded())
-        let centiseconds = total % 100
+        let cs = total % 100
         let totalSeconds = total / 100
         let s = totalSeconds % 60
         let m = (totalSeconds / 60) % 60
         let h = totalSeconds / 3600
-        return String(format: "%d:%02d:%02d.%02d", h, m, s, centiseconds)
+        return "\(h):\(twoDigits(m)):\(twoDigits(s)).\(twoDigits(cs))"
+    }
+
+    private static func twoDigits(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
     }
 
     /// The style line carries the canonical ring outright: BorderStyle 1 with an

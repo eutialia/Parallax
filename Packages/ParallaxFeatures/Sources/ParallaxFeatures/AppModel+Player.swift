@@ -22,7 +22,7 @@ extension AppModel {
         let vm = switch request.target {
         case .file(_, let ref, let folder):
             makeFilePlayer(ref: ref, folder: folder)
-        case .detail(_, let session), .itemID(_, let session, _):
+        case .detail(_, let session), .itemID(_, let session, _, _):
             await makeJellyfinPlayer(session: session)
         }
         guard !Task.isCancelled, playback.request?.id == request.id else { return }
@@ -37,8 +37,8 @@ extension AppModel {
             await vm.start(file: item)
         case .detail(let detail, _):
             await vm.start(item: detail)
-        case .itemID(let itemID, _, let fromBeginning):
-            await vm.start(itemID: itemID, fromBeginning: fromBeginning)
+        case .itemID(let itemID, _, let fromBeginning, let resumeHint):
+            await vm.start(itemID: itemID, fromBeginning: fromBeginning, resumeHint: resumeHint)
         }
         // A movie or a series finale that played to its end closes the player, the same way
         // the Close chevron does; episodes auto-advance instead and never complete. The
@@ -97,14 +97,20 @@ extension AppModel {
     private func makeJellyfinPlayer(
         session: Session
     ) async -> PlayerViewModel {
-        let info = await services.playbackInfoFactory(session)
-        let repo = await services.jellyfinLibraryRepoFactory(session)
+        async let info = services.playbackInfoFactory(session)
+        async let repo = services.jellyfinLibraryRepoFactory(session)
         let urlSession = services.urlSession
         let warmer = services.hlsResumeWarmer
         return PlayerViewModel(
             deviceProfileBuilder: services.deviceProfileBuilder,
             clock: clock,
-            server: JellyfinPlayback(info: info, library: repo, images: services.imagePipelineFactory, session: session),
+            server: JellyfinPlayback(
+                info: await info,
+                library: await repo,
+                images: services.imagePipelineFactory,
+                linkQuality: services.linkQuality,
+                session: session
+            ),
             engineFactory: services.playbackEngineFactory,
             audioSession: services.audioSession,
             nowPlaying: services.makeNowPlaying(),
@@ -156,7 +162,7 @@ extension PlaybackPresenter.Request.Target {
     /// file server.
     func isLive(sessions: [Session], servers: [PersistedServer]) -> Bool {
         switch self {
-        case .detail(_, let session), .itemID(_, let session, _):
+        case .detail(_, let session), .itemID(_, let session, _, _):
             sessions.contains { $0.id == session.id && $0.accessToken == session.accessToken }
         case .file(_, let ref, _):
             servers.contains { $0.id == ref.id }

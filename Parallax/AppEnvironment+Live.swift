@@ -13,12 +13,34 @@ extension AppEnvironment {
     /// started: the app starts it, once, at launch.
     public static func live() -> AppEnvironment {
         let clock = ContinuousClock()
+        let urlSessionConfig = URLSessionConfiguration.default
+        // Every subsystem owns its own explicit cache (SnapshotStore for JSON, Nuke DataCache for
+        // images, FileThumbnailCache for SMB/WebDAV frames). Disabling URLCache avoids SQLite
+        // lookup/write overhead and double disk caching on every API and image request.
+        urlSessionConfig.urlCache = nil
+        urlSessionConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // Raise per-host concurrency above iOS/tvOS's default of 4 so HTTP/1.1 LAN Jellyfin
+        // servers don't serialize poster walls and concurrent Home/Library requests.
+        urlSessionConfig.httpMaximumConnectionsPerHost = 12
+        #if os(tvOS)
+        // tvOS's Library/Application Support is read-only (EPERM on mkdir), and Library/Caches/Snapshots
+        // collides with the OS's protected app-switcher snapshots folder (EPERM on renameat/open).
+        // Nesting under Caches/Parallax puts SnapshotStore at Caches/Parallax/Snapshots/v1/...
+        // while keeping iOS's Application Support/Snapshots untouched across upgrades.
+        let storageDirectory: URL = .cachesDirectory.appending(path: "Parallax", directoryHint: .isDirectory)
+        // Apple TV 4K has tighter Jetsam headroom alongside 4K HDR video decode buffers than iOS.
+        let imageMemoryCacheCostLimit = 128 * 1024 * 1024
+        #else
+        let storageDirectory: URL = .applicationSupportDirectory
+        let imageMemoryCacheCostLimit = 256 * 1024 * 1024
+        #endif
         return AppEnvironment(
             keychain: Keychain(service: "com.lhdev.parallax"),
             defaults: .standard,
-            storageDirectory: .applicationSupportDirectory,
+            storageDirectory: storageDirectory,
             cachesDirectory: .cachesDirectory,
-            urlSessionConfiguration: .default,
+            imageMemoryCacheCostLimit: imageMemoryCacheCostLimit,
+            urlSessionConfiguration: urlSessionConfig,
             clock: clock,
             now: { Date() },
             reachability: NWPathReachabilityMonitor(),
@@ -46,7 +68,10 @@ extension AppEnvironment {
             makePlaybackEngine: {
                 #if os(tvOS)
                 AVKitEngine(
-                    tuning: .fastStart, clock: clock, prepareDisplay: DisplayCriteriaMatcher.prepare(for:))
+                    tuning: .fastStart,
+                    clock: clock,
+                    prepareDisplay: DisplayCriteriaMatcher.prepare(for:hint:)
+                )
                 #else
                 AVKitEngine(tuning: .fastStart, clock: clock)
                 #endif

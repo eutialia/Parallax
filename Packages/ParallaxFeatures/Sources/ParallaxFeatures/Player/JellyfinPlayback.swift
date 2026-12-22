@@ -7,5 +7,6 @@ struct JellyfinPlayback: Sendable {
     let info: PlaybackInfoService
     let library: LibraryRepository
     let images: ImagePipelineFactory
+    let linkQuality: ServerLinkQuality
     let session: Session
 }

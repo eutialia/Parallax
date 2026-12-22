@@ -9,6 +9,10 @@ public actor ImagePipelineFactory {
     private let sessionConfiguration: URLSessionConfiguration
     /// Where each server's disk cache lives, one directory per server under it.
     private let cacheDirectory: URL
+    /// Shared decoded-bitmap cache sized to the platform's Jetsam budget (e.g. 128 MB on tvOS,
+    /// 256 MB on iOS) instead of Nuke's 512 MB default.
+    private let imageCache: ImageCache
+    private let linkQuality: ServerLinkQuality?
     // Resolved once and reused — the provider returns the SAME persisted
     // deviceID the auth layer uses, so image traffic and API traffic present
     // one consistent device identity instead of a per-launch random UUID.
@@ -23,11 +27,15 @@ public actor ImagePipelineFactory {
     public init(
         identityProvider: DeviceIdentityProvider,
         sessionConfiguration: URLSessionConfiguration = .default,
-        cacheDirectory: URL
+        cacheDirectory: URL,
+        memoryCacheCostLimit: Int = ImageCache.defaultCostLimit(),
+        linkQuality: ServerLinkQuality? = nil
     ) {
         self.identityProvider = identityProvider
         self.sessionConfiguration = sessionConfiguration
         self.cacheDirectory = cacheDirectory
+        self.imageCache = ImageCache(costLimit: memoryCacheCostLimit)
+        self.linkQuality = linkQuality
     }
 
     /// Synchronous fast-path lookup for a pipeline already built for `session`'s current token.
@@ -52,7 +60,12 @@ public actor ImagePipelineFactory {
         pipelinesByServer.withLock { $0[session.id] = nil }
         let identity = await resolveIdentity()
         let pipeline = Self.makePipeline(
-            session: session, identity: identity, base: sessionConfiguration, cacheDirectory: cacheDirectory
+            session: session,
+            identity: identity,
+            base: sessionConfiguration,
+            cacheDirectory: cacheDirectory,
+            imageCache: imageCache,
+            linkQuality: linkQuality
         )
         pipelinesByServer.withLock { $0[session.id] = (session.accessToken, pipeline) }
         return pipeline
@@ -121,23 +134,62 @@ public actor ImagePipelineFactory {
     }
 
     nonisolated private static func makePipeline(
-        session: Session, identity: DeviceIdentity, base: URLSessionConfiguration, cacheDirectory: URL
+        session: Session,
+        identity: DeviceIdentity,
+        base: URLSessionConfiguration,
+        cacheDirectory: URL,
+        imageCache: ImageCache,
+        linkQuality: ServerLinkQuality?
     ) -> ImagePipeline {
         // A copy: the configuration is a shared reference, and the token header is this pipeline's.
         let urlSessionConfig = base.copy() as! URLSessionConfiguration
         urlSessionConfig.httpAdditionalHeaders = [
             "Authorization": authorizationHeader(identity: identity, token: session.accessToken),
         ]
-        urlSessionConfig.requestCachePolicy = .useProtocolCachePolicy
+        // Nuke's `DataCache` is the sole disk cache; leaving `URLCache` enabled double-caches
+        // every poster/backdrop into SQLite and adds lookup overhead on every request.
+        urlSessionConfig.urlCache = nil
+        urlSessionConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
         urlSessionConfig.timeoutIntervalForRequest = 30
 
         let dataLoader = DataLoader(configuration: urlSessionConfig)
+        if let linkQuality {
+            dataLoader.delegate = LinkMetricsDelegate(serverID: session.id.rawValue, linkQuality: linkQuality)
+        }
 
         var pipelineConfig = ImagePipeline.Configuration()
         pipelineConfig.dataLoader = dataLoader
+        pipelineConfig.imageCache = imageCache
         pipelineConfig.dataCache = try? DataCache(path: cacheDirectory.appending(
             path: "com.lhdev.parallax.images.\(session.id.rawValue)", directoryHint: .isDirectory
         ))
+        // Store processed variants (e.g. trimmed logos) on disk so processing doesn't re-run
+        // across launches, and use hardware-accelerated `preparingForDisplay()` for poster and
+        // backdrop decompression instead of CPU CGContext redraw.
+        pipelineConfig.dataCachePolicy = .automatic
+        pipelineConfig.isUsingPrepareForDisplay = true
         return ImagePipeline(configuration: pipelineConfig)
+    }
+}
+
+/// Forwards Nuke `URLSessionTaskMetrics` into `ServerLinkQuality` so poster and backdrop fetches
+/// seed real wire throughput and RTT before the user taps Play.
+private final class LinkMetricsDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    let serverID: String
+    let linkQuality: ServerLinkQuality
+
+    init(serverID: String, linkQuality: ServerLinkQuality) {
+        self.serverID = serverID
+        self.linkQuality = linkQuality
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didFinishCollecting metrics: URLSessionTaskMetrics
+    ) {
+        if let sample = LinkSample.from(metrics: metrics) {
+            linkQuality.record(sample, for: serverID)
+        }
     }
 }

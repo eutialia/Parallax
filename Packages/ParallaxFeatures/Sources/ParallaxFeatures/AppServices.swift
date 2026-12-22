@@ -58,6 +58,9 @@ public struct AppServices {
     /// Generates + caches frame-grab posters for source-neutral items that carry no server
     /// artwork (file servers). App-scoped so generated thumbnail URLs survive grid teardown/re-entry.
     public let mediaArtworkProvider: MediaArtworkProvider
+    /// Live per-server transport quality (RTT & throughput) observed from real API, image, and
+    /// file-probe traffic; reset on network path transitions by `ConnectivityMonitor`.
+    public let linkQuality: ServerLinkQuality
     public let diagnosticsLog: DiagnosticsLog
     let makeDiagnosticsHandoff: @Sendable (DiagnosticsExportFile) -> any DiagnosticsHandoffServing
 
@@ -92,13 +95,17 @@ public struct AppServices {
         sessionManager = SessionManager(serverStore: store, factory: clientFactory)
         lanDiscovery = LANServerDiscovery(clock: environment.clock, broadcaster: environment.lanBroadcaster)
 
+        let linkQuality = ServerLinkQuality()
+        self.linkQuality = linkQuality
+
         // One repo per server, reused across every screen (see LibraryRepositoryStore). Both
         // factories delegate to the same store so there is never more than one LibraryRepository
         // per server alive at once.
         let repoStore = LibraryRepositoryStore(clientFactory: DefaultJellyfinLibraryClientFactory(
             identityProvider: identity,
             onTokenRejected: onTokenRejected,
-            sessionConfiguration: environment.urlSessionConfiguration
+            sessionConfiguration: environment.urlSessionConfiguration,
+            linkQuality: linkQuality
         ))
         jellyfinLibraryRepoFactory = { session in await repoStore.repository(for: session) }
 
@@ -108,7 +115,8 @@ public struct AppServices {
             clientFactory: DefaultJellyfinPlaybackClientFactory(
                 identityProvider: identity,
                 onTokenRejected: onTokenRejected,
-                sessionConfiguration: environment.urlSessionConfiguration
+                sessionConfiguration: environment.urlSessionConfiguration,
+                linkQuality: linkQuality
             ),
             clock: environment.clock
         )
@@ -142,7 +150,9 @@ public struct AppServices {
         imagePipelineFactory = ImagePipelineFactory(
             identityProvider: identity,
             sessionConfiguration: environment.urlSessionConfiguration,
-            cacheDirectory: environment.cachesDirectory
+            cacheDirectory: environment.cachesDirectory,
+            memoryCacheCostLimit: environment.imageMemoryCacheCostLimit,
+            linkQuality: linkQuality
         )
         let profileBuilder = DeviceProfileBuilder(probe: environment.capabilityProbe)
         deviceProfileBuilder = profileBuilder
@@ -171,7 +181,7 @@ public struct AppServices {
         mediaArtworkProvider = artworkProvider
         filePlaybackResolver = FilePlaybackResolver(
             serverStore: store, connections: shares, resumeStore: resumeStore, artworkProvider: artworkProvider,
-            clock: environment.clock, deviceProfileBuilder: profileBuilder
+            clock: environment.clock, deviceProfileBuilder: profileBuilder, linkQuality: linkQuality
         )
     }
 }

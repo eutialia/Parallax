@@ -143,10 +143,22 @@ extension AppModel {
             home = nil
             return
         }
+        let sessions = await services.serverStore.sessions
+        let services = self.services
+        // Pre-warm per-session image pipelines concurrently with repo construction so Frame 0
+        // tiles hit `cachedPipeline(for:)` synchronously instead of stampeding the factory actor
+        // on initial Home mount.
+        async let warmPipelines: Void = withTaskGroup(of: Void.self) { group in
+            for session in sessions {
+                group.addTask { _ = await services.imagePipelineFactory.pipeline(for: session) }
+                group.addTask { _ = await services.playbackInfoFactory(session) }
+            }
+        }
         let feeds = await HomeViewModel.Feed.all(
-            for: await services.serverStore.sessions,
+            for: sessions,
             repoFactory: services.jellyfinLibraryRepoFactory
         )
+        await warmPipelines
         guard isCurrent(token) else { return }
         // The router cached an active server the store can no longer produce a session for — a
         // desync (session cleared elsewhere, or a failed credential/keychain rebuild). Sessions are

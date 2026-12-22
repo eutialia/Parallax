@@ -264,7 +264,7 @@ public final class DiagnosticsLog: Sendable {
         level: DiagnosticsLevel = .notice,
         _ message: () -> String
     ) {
-        let now = ISO8601DateFormatter.diagnostics.string(from: now())
+        let now = Self.iso8601UTC(now())
         record(category: category, level: level) { "\(message()) at=\(now)" }
     }
 
@@ -311,12 +311,12 @@ public final class DiagnosticsLog: Sendable {
         let exportedAt = now()
         try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
         let destination = exportDirectory
-            .appendingPathComponent("Parallax-Diagnostics-\(Self.fileStampFormatter.string(from: exportedAt)).txt")
+            .appendingPathComponent("Parallax-Diagnostics-\(Self.fileStampUTC(exportedAt)).txt")
 
         // Enumerated ONCE: `sessions()` scans the directory and reads every file looking for a crash
         // marker, so calling it per line of the header would re-read the whole store.
         let sessions = sessions()
-        var report = "Parallax diagnostics export \(ISO8601DateFormatter.diagnostics.string(from: exportedAt))\n"
+        var report = "Parallax diagnostics export \(Self.iso8601UTC(exportedAt))\n"
         report += "sessions: \(sessions.count)\n"
         for session in sessions {
             report += "\n\n========================================\n"
@@ -348,7 +348,7 @@ public final class DiagnosticsLog: Sendable {
     /// Leads with a sortable timestamp so plain lexical ordering is chronological, and carries the
     /// pid so two launches in the same second can't collide on one file.
     private func newSessionFileName() -> String {
-        "session-\(Self.fileStampFormatter.string(from: now()))-\(getpid()).log"
+        "session-\(Self.fileStampUTC(now()))-\(getpid()).log"
     }
 
     private func pruneOldSessions(keeping current: URL) {
@@ -389,7 +389,7 @@ public final class DiagnosticsLog: Sendable {
 
         return """
         ================ Parallax diagnostics session ================
-        started: \(ISO8601DateFormatter.diagnostics.string(from: now()))
+        started: \(Self.iso8601UTC(now()))
         app: \(version) (\(build))  bundle: \(bundleID)
         os: \(os)  model: \(Self.hardwareModel())
         pid: \(getpid())
@@ -428,23 +428,36 @@ public final class DiagnosticsLog: Sendable {
         Thread.isMainThread ? "main" : "t\(pthread_mach_thread_np(pthread_self()))"
     }
 
-    /// Shared rather than built per record: building one would cost more than everything else this
-    /// type does.
-    private static let fileStampFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter
-    }()
+    private static func utcComponents(_ date: Date) -> tm {
+        var t = time_t(floor(date.timeIntervalSince1970))
+        var utc = tm()
+        gmtime_r(&t, &utc)
+        return utc
+    }
+
+    /// Pure-POSIX UTC `yyyyMMdd-HHmmss` stamp — avoids cold-loading ICU `DateFormatter` on the
+    /// main thread during `ParallaxApp.init()`.
+    private static func fileStampUTC(_ date: Date) -> String {
+        let utc = utcComponents(date)
+        return String(
+            format: "%04d%02d%02d-%02d%02d%02d",
+            utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+            utc.tm_hour, utc.tm_min, utc.tm_sec
+        )
+    }
+
+    /// Pure-POSIX UTC `yyyy-MM-dd'T'HH:mm:ss'Z'` stamp — avoids cold-loading ICU
+    /// `ISO8601DateFormatter` on the main thread during `ParallaxApp.init()`.
+    private static func iso8601UTC(_ date: Date) -> String {
+        let utc = utcComponents(date)
+        return String(
+            format: "%04d-%02d-%02dT%02d:%02d:%02dZ",
+            utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+            utc.tm_hour, utc.tm_min, utc.tm_sec
+        )
+    }
 }
 
 /// The log `becomeProcessLog()` named, which channels made without a log record into. A crash
 /// handler is process-wide, so its log is too; nothing else in the process is.
 let processLog = OSAllocatedUnfairLock<DiagnosticsLog?>(initialState: nil)
-
-extension ISO8601DateFormatter {
-    /// `nonisolated(unsafe)` because `ISO8601DateFormatter` isn't `Sendable` but IS documented as
-    /// thread-safe for formatting once configured — and it is never mutated after creation.
-    nonisolated(unsafe) static let diagnostics = ISO8601DateFormatter()
-}

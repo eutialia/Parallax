@@ -37,17 +37,30 @@ public final class ConnectivityMonitor {
     /// emission carrying the real constraint, so the builder always catches up. The builder
     /// self-dedupes, and only the NEXT `PlaybackInfoService.resolve(...)` picks up the new
     /// profile — in-flight playback is intentionally not interrupted.
-    public func observe(reportingConstraintTo builder: DeviceProfileBuilder? = nil) async {
+    public func observe(
+        reportingConstraintTo builder: DeviceProfileBuilder? = nil,
+        linkQuality: ServerLinkQuality? = nil
+    ) async {
+        var hasSeenInitialPath = false
         for await state in monitor.pathUpdates {
+            // Reset per-server link telemetry on every genuine path transition (offline↔online,
+            // Low Data Mode flip, or Wi-Fi↔Cellular switch), skipping the initial launch emission
+            // so early launch samples aren't wiped.
+            if hasSeenInitialPath {
+                linkQuality?.resetSamples()
+            } else {
+                hasSeenInitialPath = true
+            }
             // Guarded: Observation's setter fires withMutation even on value-equal writes, and
-            // the stream dedupes on the (satisfied, constrained) pair — an unguarded assignment
-            // would invalidate every reader on constrained-only flips.
+            // the stream dedupes on transitions — an unguarded assignment would invalidate every
+            // reader on constrained-only or interface-only flips.
             if isOnline != state.isSatisfied {
                 if state.isSatisfied { reconnects += 1 }
                 isOnline = state.isSatisfied
             }
             Log.network.info("Reachability: satisfied=\(state.isSatisfied) constrained=\(state.isConstrained)")
             if state.isSatisfied {
+                linkQuality?.setConstrained(state.isConstrained)
                 await builder?.setNetworkConstrained(state.isConstrained)
             }
         }

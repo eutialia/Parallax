@@ -310,7 +310,7 @@ public final class SeriesDetailViewModel {
 
     /// Starts one episode from a season shelf.
     public func play(_ episode: Episode) {
-        playback.play(episode.id, in: session)
+        playback.play(episode, in: session)
     }
 
     public func toggleFavorite() async {

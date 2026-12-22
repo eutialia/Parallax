@@ -415,10 +415,17 @@ final class AppWorld {
         return try #require(player, sourceLocation: sourceLocation)
     }
 
-    /// The host's slide-in for the presented player lands.
+    /// The host's slide-in for the presented player logically settles (video may start).
     func playerSlidesIn() {
         guard let request = app.playback.request else { return }
         app.playback.presentationSettled(for: request.id)
+    }
+
+    /// The host's slide-in spring finishes its tail (`criteria: .removed`), physically covering
+    /// 100% of the screen beneath the player.
+    func playerCoversScreen() {
+        guard let request = app.playback.request else { return }
+        app.playback.presentationCoveredScreen(for: request.id)
     }
 
     private func mountPlayer(sourceLocation: SourceLocation) throws {
@@ -528,6 +535,11 @@ final class AppWorld {
     func lowDataMode(_ on: Bool) async throws {
         reachability.set(isSatisfied: true, isConstrained: on)
         try await until { await self.app.services.deviceProfileBuilder.build().maxBitrate == Self.bitrateCeiling(lowData: on) }
+    }
+
+    /// Simulates switching network interfaces (e.g. home Wi-Fi → cellular) while staying online.
+    func switchNetworkInterface() {
+        reachability.switchInterface()
     }
 
     /// The most the app asks a server to stream, on Low Data Mode or not.
@@ -679,7 +691,7 @@ final class AppWorld {
                 fromBeginning: false,
                 resumeMinutes: Int(movie.movie.userData.playbackPositionTicks / 600_000_000)
             )
-        case .itemID(let itemID, let session, let fromBeginning):
+        case .itemID(let itemID, let session, let fromBeginning, _):
             return PlayRequest(item: itemID.rawValue, server: session.serverName, fromBeginning: fromBeginning)
         case .file, nil:
             return nil
@@ -815,7 +827,23 @@ private final class ScriptedReachability: ReachabilityMonitoring, Sendable {
     /// constraint it is given, as the system's does.
     func set(isSatisfied: Bool, isConstrained: Bool = false) {
         state.withLock {
-            $0.path = ReachabilityState(isSatisfied: isSatisfied, isConstrained: isConstrained)
+            $0.path = ReachabilityState(
+                isSatisfied: isSatisfied,
+                isConstrained: isConstrained,
+                interfaceGeneration: $0.path.interfaceGeneration
+            )
+            _ = $0.latest?.yield($0.path)
+        }
+    }
+
+    /// Bumps `interfaceGeneration` while keeping `isSatisfied` and `isConstrained` unchanged.
+    func switchInterface() {
+        state.withLock {
+            $0.path = ReachabilityState(
+                isSatisfied: $0.path.isSatisfied,
+                isConstrained: $0.path.isConstrained,
+                interfaceGeneration: $0.path.interfaceGeneration + 1
+            )
             _ = $0.latest?.yield($0.path)
         }
     }

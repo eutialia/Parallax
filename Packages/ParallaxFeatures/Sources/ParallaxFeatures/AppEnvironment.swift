@@ -11,10 +11,13 @@ public struct AppEnvironment {
     public let keychain: any KeychainStoring
     /// Backs `SettingsStore`. The launch-story probe reads the same domain synchronously at init.
     public let defaults: UserDefaults
-    /// Application Support on device. Snapshots are cached under it.
+    /// Application Support on iOS/iPadOS; Caches on tvOS (where Application Support is read-only).
+    /// Snapshots are cached under it.
     public let storageDirectory: URL
     /// Caches on device. Generated file-server thumbnails live under it: the OS may purge them.
     public let cachesDirectory: URL
+    /// Decoded-image memory cache ceiling in bytes (shared across all Jellyfin server pipelines).
+    public let imageMemoryCacheCostLimit: Int
     /// The transport every Jellyfin client runs on.
     public let urlSessionConfiguration: URLSessionConfiguration
     public let clock: any Clock<Duration>
@@ -56,6 +59,7 @@ public struct AppEnvironment {
         defaults: UserDefaults,
         storageDirectory: URL,
         cachesDirectory: URL,
+        imageMemoryCacheCostLimit: Int = 256 * 1024 * 1024,
         urlSessionConfiguration: URLSessionConfiguration,
         clock: any Clock<Duration>,
         now: @escaping @Sendable () -> Date,
@@ -81,6 +85,7 @@ public struct AppEnvironment {
         self.defaults = defaults
         self.storageDirectory = storageDirectory
         self.cachesDirectory = cachesDirectory
+        self.imageMemoryCacheCostLimit = imageMemoryCacheCostLimit
         self.urlSessionConfiguration = urlSessionConfiguration
         self.clock = clock
         self.now = now
