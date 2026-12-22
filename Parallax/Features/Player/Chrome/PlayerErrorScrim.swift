@@ -71,20 +71,20 @@ struct PlayerErrorScrim<Buttons: View>: View {
                 .padding(.top, metrics.errorTitleTop)
             Text(message)
                 .font(.player(metrics.errorBodySize))
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(Color.playerSecondary)
                 .lineSpacing(metrics.errorBodySize * 0.3)
                 .padding(.top, metrics.errorBodyTop)
             if let details {
                 Text(details)
                     .font(.player(metrics.errorDetailSize, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.playerSecondary)
                     .lineSpacing(metrics.errorDetailSize * 0.5)
                     .multilineTextAlignment(.leading)
                     .lineLimit(4)
                     .padding(.horizontal, metrics.errorDetailPadX)
                     .padding(.vertical, metrics.errorDetailPadY)
-                    .background(.white.opacity(0.05), in: detailShape)
-                    .overlay { detailShape.strokeBorder(.white.opacity(0.1), lineWidth: 1) }
+                    .background(Color.playerFill, in: detailShape)
+                    .overlay { detailShape.strokeBorder(Color.playerHairline, lineWidth: 1) }
                     .frame(maxWidth: metrics.errorDetailMaxWidth)
                     .padding(.top, metrics.errorDetailTop)
             }

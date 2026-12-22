@@ -39,7 +39,7 @@ struct PlayerScrimRing: View {
             let sweep = reduceMotion ? 0.25 : Self.arcSweep(t)
             let rotation = reduceMotion ? -90 : Self.arcRotation(t)
             ZStack {
-                ring.stroke(.white.opacity(0.16), lineWidth: stroke)
+                ring.stroke(Color.playerTrack, lineWidth: stroke)
                 ring.trim(from: 0, to: sweep)
                     .stroke(.white, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
                     .rotationEffect(.degrees(rotation))

@@ -344,7 +344,7 @@ struct PlayerControlsView: View {
             // An open shelf takes the same dim: its cards and the lifted bar sit over mid-frame,
             // where the gradient is clear.
             if dragScrubbing || shownShelf != nil {
-                Color.black.opacity(0.5)
+                Color.playerVideoDim
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             } else {
@@ -582,7 +582,7 @@ struct PlayerControlsView: View {
                 .id(openMenu)
                 .frame(width: frame.width, height: frame.height)
                 // Inside the glass, so the rim morphs with it.
-                .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+                .overlay { shape.strokeBorder(Color.playerHairline, lineWidth: 1) }
                 .glassEffect(.regular, in: shape)
                 .glassEffectID(kind, in: menuGlass)
                 .glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
@@ -983,7 +983,7 @@ struct PlayerControlsView: View {
                     }
                 }
                 .font(.playerTitleContext(bigScreenSize: isPhone ? nil : m.titleContextSize))
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(Color.playerSecondary)
                 .lineLimit(1)
                 .accessibilityElement(children: .combine)
             }
@@ -1178,7 +1178,7 @@ struct PlayerControlsView: View {
             .frame(maxHeight: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .glassEffect(.regular, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+            .overlay { shape.strokeBorder(Color.playerHairline, lineWidth: 1) }
     }
     #endif
 

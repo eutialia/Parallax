@@ -1,12 +1,57 @@
+Parallax/Features/Home/Jellyfin/HomeHeroCarousel.swift	.foregroundStyle(.white.opacity(0.92))
 Parallax/Features/Home/Jellyfin/HomeHeroCarousel.swift	.scaledFont(32, relativeTo: .largeTitle, weight: .heavy)
+Parallax/Features/Home/Jellyfin/HomeHeroCarousel.swift	Color(red: 0.46, green: 0.20, blue: 0.30)],
+Parallax/Features/Home/Jellyfin/HomeHeroCarousel.swift	colors: [Color(red: 0.16, green: 0.10, blue: 0.28),
+Parallax/Features/ItemDetail/DetailMetadataSection.swift	.init(color: .black.opacity(0.35), location: 1),
+Parallax/Features/ItemDetail/DetailMetadataSection.swift	Color.black.opacity(0.55).ignoresSafeArea()
+Parallax/Features/ItemDetail/ItemDetailComponents.swift	Color(red: 0.82, green: 0.86, blue: 0.92)],
+Parallax/Features/ItemDetail/ItemDetailComponents.swift	colors: [Color(red: 0.96, green: 0.93, blue: 0.86),
+Parallax/Features/Launch/LaunchPalette.swift	return Color(red: channel(16), green: channel(8), blue: channel(0))
+Parallax/Features/Library/Components/MediaThumbnail.swift	.background(.black.opacity(0.45), in: .circle)
+Parallax/Features/Library/Components/MediaThumbnail.swift	.fill(.white.opacity(0.28))
+Parallax/Features/Library/Components/MediaThumbnail.swift	.overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
 Parallax/Features/Library/Jellyfin/LibraryCard.swift	.scaledFont(22, relativeTo: .title3, weight: .bold)
+Parallax/Features/Library/Jellyfin/LibraryCard.swift	.shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+Parallax/Features/Player/Chrome/PlayerGlassChip.swift	LinearGradient(colors: [.black.opacity(0.2), .black], startPoint: .top, endPoint: .bottom)
+Parallax/Features/Player/Chrome/PlayerLoadingScrim.swift	.init(color: .black.opacity(0.55), location: 0.5),
+Parallax/Features/Player/Chrome/PlayerScrimStyle.swift	static let dimColor = Color(red: 4 / 255, green: 4 / 255, blue: 8 / 255)
+Parallax/Features/Player/Chrome/PlayerScrimStyle.swift	static let domeColor = Color(red: 6 / 255, green: 6 / 255, blue: 12 / 255)
+Parallax/Features/Player/Chrome/PlayerScrimStyle.swift	static let previewBackdrop = Color(red: 0.05, green: 0.05, blue: 0.06)
+Parallax/Features/Player/Chrome/PlayerSeekFlash.swift	let bed = LinearGradient(colors: [Color(white: 0.45), Color(white: 0.25)],
+Parallax/Features/Player/HUD/PlayerControlsView.swift	.init(color: .black.opacity(0.26), location: 0.24),
+Parallax/Features/Player/HUD/PlayerControlsView.swift	.init(color: .black.opacity(0.26), location: 0.5),
+Parallax/Features/Player/HUD/PlayerControlsView.swift	.init(color: .black.opacity(0.52), location: 0.72),
+Parallax/Features/Player/HUD/PlayerControlsView.swift	.init(color: .black.opacity(0.62), location: 0),
+Parallax/Features/Player/HUD/PlayerControlsView.swift	.init(color: .black.opacity(0.8), location: 1)
 Parallax/Features/Player/HUD/PlayerControlsView.swift	Text(vm.title).scaledFont(17, relativeTo: .headline, weight: .bold)
 Parallax/Features/Player/HUD/PlayerProgressBar+Previews.swift	.font(.system(size: 28, weight: .semibold))
+Parallax/Features/Player/HUD/PlayerProgressBar+Previews.swift	static let cool = Color(hue: 0.55, saturation: 0.64, brightness: 0.86)
+Parallax/Features/Player/HUD/PlayerProgressBar+Previews.swift	static let ember = Color(hue: 0.06, saturation: 0.70, brightness: 0.92)
+Parallax/Features/Player/HUD/PlayerProgressBar+Previews.swift	travelBloomColumn(backdrop: Color(white: 0.94), caption: "bright frame")
+Parallax/Features/Player/HUD/ScrubDeltaPulse.swift	let ink = Color.playerInk.opacity(0.44 * intensity)
 Parallax/Features/Player/HUD/TrackMenu.swift	.font(.caption2.monospacedDigit())
 Parallax/Features/Player/HUD/TrackMenu.swift	.tracking(MenuMetrics.badgeTracking)
+Parallax/Features/Player/SubtitleOverlayView.swift	Color(white: 0.14)
+Parallax/Features/Player/SubtitleOverlayView.swift	Color(white: 0.14)
 Parallax/Features/Search/SearchScopeBandPreview.swift	.background(Color.fill, in: RoundedRectangle(cornerRadius: 12))
 Parallax/Features/Settings/SettingsAtoms.swift	.scaledFont(24, relativeTo: .title2, weight: .bold)
+Parallax/Features/Settings/SubtitleStageLights.swift	.init(color: .white.opacity(0.010), location: 0.84),
+Parallax/Features/Settings/SubtitleStageLights.swift	.init(color: .white.opacity(0.038), location: 0.62),
+Parallax/Features/Settings/SubtitleStageLights.swift	.init(color: .white.opacity(0.075), location: 0.35),
+Parallax/Features/Settings/SubtitleStageLights.swift	.init(color: .white.opacity(0.095), location: 0.0),
+Parallax/Features/Settings/SubtitleStageLights.swift	colors: [.black.opacity(0.10), .black.opacity(0.40), .black.opacity(0.58)],
+Parallax/Features/Settings/SubtitleStageLights.swift	colors: [.white.opacity(0.10), .clear],
 Parallax/Features/Shared/BrandMark.swift	.scaledFont(size * 30 / 64, relativeTo: .title, weight: .semibold)
+Parallax/Features/Shared/CircleGlassButton.swift	Color(red: 0.30, green: 0.42, blue: 0.58)],
+Parallax/Features/Shared/CircleGlassButton.swift	Color(red: 0.78, green: 0.82, blue: 0.90)],
+Parallax/Features/Shared/CircleGlassButton.swift	colors: [Color(red: 0.93, green: 0.86, blue: 0.72),
+Parallax/Features/Shared/CircleGlassButton.swift	colors: [Color(red: 0.95, green: 0.92, blue: 0.85),
+Parallax/Features/Shared/GlassSurface.swift	.foregroundStyle(.white.opacity(0.35))
+Parallax/Features/Shared/GlassSurface.swift	.init(color: .black.opacity(0.15), location: 0.35),
+Parallax/Features/Shared/GlassSurface.swift	.init(color: .black.opacity(0.55), location: 0.6),
+Parallax/Features/Shared/GlassSurface.swift	.init(color: .black.opacity(0.9), location: 0.82),
+Parallax/Features/Shared/GlassSurface.swift	Rectangle().fill(.white.opacity(0.28))
+Parallax/Features/Shared/HeroBand.swift	.background(.black.opacity(0.5), in: Capsule())
 Parallax/Features/Shared/HeroBand.swift	.font(.caption)
 Parallax/Features/Shared/HeroBand.swift	.font(.caption.weight(.bold)).tracking(1.5)
 Parallax/Features/Shared/HeroBand.swift	.font(.headline)
@@ -14,7 +59,27 @@ Parallax/Features/Shared/HeroBand.swift	.font(.headline)
 Parallax/Features/Shared/HeroBand.swift	.font(.headline).foregroundStyle(Color.playerInk)
 Parallax/Features/Shared/HeroBand.swift	.font(.subheadline)
 Parallax/Features/Shared/HeroBand.swift	.scaledFont(regularWidth ? 52 : 32, relativeTo: .largeTitle, weight: .heavy)
+Parallax/Features/Shared/HeroBand.swift	Color(red: 0.0, green: 0.40, blue: 0.74)],
+Parallax/Features/Shared/HeroBand.swift	Color(red: 0.02, green: 0.36, blue: 0.44)],
+Parallax/Features/Shared/HeroBand.swift	Color(red: 0.02, green: 0.36, blue: 0.44)],
+Parallax/Features/Shared/HeroBand.swift	Color(red: 1, green: 0, blue: 0.6).ignoresSafeArea()
+Parallax/Features/Shared/HeroBand.swift	Color(red: 1, green: 0, blue: 0.6).ignoresSafeArea()
+Parallax/Features/Shared/HeroBand.swift	Color(red: 1, green: 0, blue: 0.6).ignoresSafeArea()
 Parallax/Features/Shared/HeroBand.swift	Label("Settings", systemImage: "gearshape").font(.footnote)
+Parallax/Features/Shared/HeroBand.swift	colors: [Color(red: 0.10, green: 0.16, blue: 0.36),
+Parallax/Features/Shared/HeroBand.swift	colors: [Color(red: 0.10, green: 0.16, blue: 0.36),
+Parallax/Features/Shared/HeroBand.swift	colors: [Color(red: 0.42, green: 0.20, blue: 0.55),
+Parallax/Features/Shared/HeroBand.swift	colors: [Color(white: 0.92), Color(white: 0.99), Color(white: 0.96)],
+Parallax/Features/Shared/HeroBand.swift	with: .color(i.isMultiple(of: 2) ? .white : Color(white: 0.78))
+Parallax/Features/Shared/HeroForeground.swift	.background(.black.opacity(0.5), in: Capsule())
+Parallax/Features/Shared/HeroForeground.swift	.overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+Parallax/Features/Shared/HeroLegibility.swift	.init(color: .black.opacity(0.04), location: 0.45),
+Parallax/Features/Shared/HeroLegibility.swift	.init(color: .black.opacity(0.10), location: 0.8),
+Parallax/Features/Shared/HeroLegibility.swift	.init(color: .black.opacity(0.19), location: 1),
+Parallax/Features/Shared/HeroLegibility.swift	self.shadow(color: .black.opacity(0.45), radius: 7, x: 0, y: 2)
+Parallax/Features/Shared/HeroLegibility.swift	self.shadow(color: .black.opacity(0.65), radius: 1.5, x: 0, y: 1)
+Parallax/Features/Shared/HeroTitle.swift	.background(.black.opacity(0.5), in: Capsule())
+Parallax/Features/Shared/HeroTitle.swift	.background(Color(white: 0.08))
 Parallax/Features/Shared/HeroTitle.swift	.clipShape(RoundedRectangle(cornerRadius: 16))
 Parallax/Features/Shared/HeroTitle.swift	.font(.headline)
 Parallax/Features/Shared/HeroTitle.swift	.font(.system(size: 24, weight: .medium))
@@ -25,8 +90,14 @@ Parallax/Features/Shared/HeroTitle.swift	.font(.system(size: tv ? 38 : 17, weigh
 Parallax/Features/Shared/HeroTitle.swift	.font(.title3.weight(.semibold))
 Parallax/Features/Shared/HeroTitle.swift	.kerning(14)
 Parallax/Features/Shared/HeroTitle.swift	.kerning(6)
+Parallax/Features/Shared/HeroTitle.swift	.overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
 Parallax/Features/Shared/HeroTitle.swift	.scaledFont(scale.pointSize(idiom: idiom), relativeTo: .largeTitle, weight: scale.weight(idiom: idiom))
 Parallax/Features/Shared/HeroTitle.swift	.tracking(1.5)
+Parallax/Features/Shared/HeroTitle.swift	Color(red: 0.02, green: 0.36, blue: 0.44)],
 Parallax/Features/Shared/HeroTitle.swift	RoundedRectangle(cornerRadius: 10)
+Parallax/Features/Shared/HeroTitle.swift	colors: [Color(red: 0.10, green: 0.16, blue: 0.36),
 Parallax/Features/Shared/LoadingSkeleton.swift	.scaledFont(
+Parallax/Features/Shared/LoadingSkeleton.swift	colors: [.clear, Color.white.opacity(0.28), .clear],
+Parallax/Features/Shared/PreviewRuler.swift	.fill(Color(red: 1, green: 0, blue: 0))
+Parallax/Platform/tvOS/TVFocusModifiers.swift	.shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: 18, y: 12)
 Parallax/Platform/tvOS/TVSearchLayoutPreview.swift	.font(.title3)

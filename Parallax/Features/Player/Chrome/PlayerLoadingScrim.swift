@@ -93,7 +93,7 @@ struct PlayerLoadingScrim: View {
             Text(sublabel ?? " ")
                 .font(.player(metrics.scrimSubSize, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.62))
+                .foregroundStyle(Color.playerSecondary)
                 .opacity(sublabel == nil ? 0 : 1)
         }
         .multilineTextAlignment(.center)

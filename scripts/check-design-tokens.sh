@@ -1,9 +1,9 @@
 #!/bin/bash
-# Rejects a system text style or point size, letter spacing, text case or numeric corner radius
-# written at a call site.
+# Rejects a system text style or point size, letter spacing, text case, numeric corner radius, or a
+# color or shade written at a call site.
 # Each of those is a role, and a role is named once: fonts and casing in TypeScale.swift,
-# shapes, radii and spacing in DesignTokens.swift. Written inline, the same heading ended up
-# at three sizes on three screens.
+# colors, shapes, radii and spacing in DesignTokens.swift. Written inline, the same heading ended
+# up at three sizes on three screens, and the player's quiet text at five strengths of white.
 #
 # scripts/design-tokens-baseline.txt lists the inline ones that predate this check. A line
 # missing from it fails, and so does a listed line that is gone: move it to a token and
@@ -20,6 +20,7 @@ cd "$ROOT"
 BASELINE=scripts/design-tokens-baseline.txt
 STYLES='largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2'
 PATTERN="\.font\(\.($STYLES)\b|\.system\(size:|\.scaledFont\(|\.tracking\(|\.kerning\(|\.textCase\(|cornerRadius: [0-9]"
+PATTERN="$PATTERN|\.(white|black|playerInk)\.opacity\([^)]*[0-9]\.[0-9]|\bColor\((red|white|hue):"
 
 current() {
     grep -rnE "$PATTERN" --include='*.swift' Parallax \
@@ -38,7 +39,7 @@ ADDED=$(LC_ALL=C comm -23 <(current) "$BASELINE")
 GONE=$(LC_ALL=C comm -13 <(current) "$BASELINE")
 
 if [ -n "$ADDED" ]; then
-    echo "Inline type or shape values. Use a token from TypeScale.swift or DesignTokens.swift," >&2
+    echo "Inline type, color or shape values. Use a token from TypeScale.swift or DesignTokens.swift," >&2
     echo "or add the role there:" >&2
     echo "$ADDED" >&2
 fi
