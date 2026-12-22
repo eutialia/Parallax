@@ -57,12 +57,31 @@ struct SubtitleStageLights: View {
                 .offset(y: spotOffsetY)
                 .blendMode(.plusLighter)
 
-                // Floor pool just under the cue, to seat it.
-                Ellipse()
-                    .fill(.white.opacity(0.10))
-                    .frame(width: size.width * 0.5, height: max(24, cue.size.height * 0.8))
-                    .position(x: size.width / 2, y: min(size.height - 8, cue.center.y + cue.size.height * 0.75))
-                    .blur(radius: 26)
+                // Floor pool just under the cue, to seat it. Drawn as a static unit-circle
+                // Gaussian RadialGradient stretched via `.scaleEffect` and translated by
+                // `.offset(y:)` — eliminates the per-frame `.blur(radius: 26)` offscreen pass
+                // while keeping a smooth elliptical glow at every cue height.
+                let poolW = size.width * 0.5 + 52
+                let poolH = max(24, cue.size.height * 0.8) + 52
+                let poolY = min(size.height - 8, cue.center.y + cue.size.height * 0.75)
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            stops: [
+                                .init(color: .white.opacity(0.095), location: 0.0),
+                                .init(color: .white.opacity(0.075), location: 0.35),
+                                .init(color: .white.opacity(0.038), location: 0.62),
+                                .init(color: .white.opacity(0.010), location: 0.84),
+                                .init(color: .clear, location: 1.0),
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 50
+                        )
+                    )
+                    .frame(width: 100, height: 100)
+                    .scaleEffect(x: poolW / 100, y: poolH / 100)
+                    .offset(y: poolY - size.height / 2)
                     .blendMode(.plusLighter)
 
                 // The real cue — the renderer's own bitmap, placed at its true

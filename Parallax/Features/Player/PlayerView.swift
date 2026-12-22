@@ -121,8 +121,11 @@ struct PlayerView: View {
         #endif
         #if os(tvOS)
         // The system cover reports no end to its present, so the player counts as arrived
-        // when it appears.
-        .onAppear { playback.presentationSettled(for: request.id) }
+        // and covering the screen when it appears.
+        .onAppear {
+            playback.presentationSettled(for: request.id)
+            playback.presentationCoveredScreen(for: request.id)
+        }
         .onDisappear { DisplayCriteriaMatcher.clear() }
         // Every exit — Close, Back off the HUD, a finished film — clears the request; hand
         // display-mode selection back to the system as the player leaves.
@@ -282,15 +285,21 @@ struct PlayerView: View {
     /// `AVKitVideoLayerHost` on unrelated HUD transitions.
     private struct PlayerVideoLayer: View {
         let vm: PlayerViewModel
+        @Environment(PlaybackPresenter.self) private var playback
 
         var body: some View {
             if vm.showsVideo, let engine = vm.engine {
-                AVKitVideoLayerHost(engine: engine, onPiPReady: { start in
-                    vm.startPiPAction = start
-                }, onFreezeReady: { freeze, unfreeze in
-                    vm.freezeSurfaceAction = freeze
-                    vm.unfreezeSurfaceAction = unfreeze
-                })
+                AVKitVideoLayerHost(
+                    engine: engine,
+                    canAttachPiP: playback.isPresentationFullyCovered,
+                    onPiPReady: { start in
+                        vm.startPiPAction = start
+                    },
+                    onFreezeReady: { freeze, unfreeze in
+                        vm.freezeSurfaceAction = freeze
+                        vm.unfreezeSurfaceAction = unfreeze
+                    }
+                )
                 .ignoresSafeArea()
                 .opacity(vm.showsPicture ? 1 : 0)
                 .animation(.playerCoverFade, value: vm.showsPicture)

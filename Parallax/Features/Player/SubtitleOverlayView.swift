@@ -56,12 +56,23 @@ struct SubtitleOverlayView: View {
             // the safe area and every cue would land above the home indicator band.
             .ignoresSafeArea()
             .allowsHitTesting(false)
-        // Keyed on the display scale: the drive loop runs off a captured copy of
-        // self, so an environment change (external display, Stage Manager move)
-        // must restart it to be observed — @Environment doesn't update inside a
-        // long-running task.
-        .task(id: displayScale) { await drive() }
+        // Keyed on both display scale and renderer presence: when no client subtitle renderer is
+        // active (subtitles off or AVKit-embedded), the task clears any stale frame and returns
+        // immediately instead of spinning a 15 Hz MainActor polling loop for the entire film.
+        // An environment scale change (external display, Stage Manager move) still restarts it.
+        .task(id: DriveKey(displayScale: displayScale, hasRenderer: vm.subtitleRenderer != nil)) {
+            if vm.subtitleRenderer != nil {
+                await drive()
+            } else {
+                driver.clear()
+            }
+        }
         .onChange(of: subtitlePrefs.style) { pushAppearance() }
+    }
+
+    private struct DriveKey: Equatable {
+        let displayScale: CGFloat
+        let hasRenderer: Bool
     }
 
     private var placement: SubtitlePlacement {

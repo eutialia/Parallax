@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The only fonts subtitles are ever rendered with.
 ///
@@ -188,7 +189,7 @@ public enum SubtitleFontBundle {
     public static func warmUp() {
         Task.detached(priority: .userInitiated) {
             _ = LibassLibrary.shared.perform { _ in }
-            _ = facesByFamily
+            _ = metrics(forFamily: sansFamily)
         }
     }
 
@@ -266,21 +267,49 @@ public enum SubtitleFontBundle {
     /// synthesized style names, so the fallback and the default agree.
     static var defaultFontPath: String? { fileURL(named: "NotoSans-Regular.ttf")?.path }
 
-    // MARK: - Metrics
+    // MARK: - Metrics & Coverage (lazy per-file)
 
-    /// Every bundled face keyed by the family libass matches it under. Parsed
-    /// once: the files are memory-mapped and only their tables are touched, but
-    /// a track load asks for this several times.
-    static let facesByFamily: [String: SFNTFace.Face] = {
-        var faces: [String: SFNTFace.Face] = [:]
-        for url in fileURLs {
-            for face in SFNTFace.faces(of: url) { faces[face.familyName] = face }
+    /// Direct family → owning font filename map derived from `table` + `serifCueFileName`.
+    /// Lets `metrics(forFamily:)` and `covers(_:family:)` open ONLY the single file that carries
+    /// the requested family instead of memory-mapping and scanning all 37 files (~52 MB, including
+    /// the 19 MB + 26 MB CJK TTCs) on first lookup.
+    static let fileNameByFamily: [String: String] = {
+        var map: [String: String] = [serifCueFamily: serifCueFileName]
+        for entry in table.values {
+            if let sansFile = entry.fileNames.first {
+                map[entry.sans] = sansFile
+            }
+            if let serifFile = entry.fileNames.last {
+                map[entry.serif] = serifFile
+            }
         }
-        return faces
+        return map
     }()
 
+    private static let metricsCache = OSAllocatedUnfairLock<[String: SFNTFace.Metrics?]>(initialState: [:])
+    private static let coverageCache = OSAllocatedUnfairLock<[String: SFNTFace.Coverage?]>(initialState: [:])
+
     static func metrics(forFamily family: String) -> SFNTFace.Metrics? {
-        facesByFamily[family]?.metrics
+        if let hit = metricsCache.withLock({ $0[family] }) {
+            return hit
+        }
+        guard let fileName = fileNameByFamily[family], let url = fileURL(named: fileName) else {
+            metricsCache.withLock { $0[family] = .some(nil) }
+            return nil
+        }
+        let parsed = SFNTFace.headers(of: url)
+        return metricsCache.withLock { cache in
+            // Only cache families routed by `fileNameByFamily` so unlisted sibling faces inside
+            // pan-CJK TTC collections (e.g. Mono/HK) deterministically resolve to nil regardless of
+            // lookup order.
+            for item in parsed where fileNameByFamily[item.familyName] != nil {
+                cache[item.familyName] = item.metrics
+            }
+            if cache[family] == nil {
+                cache[family] = .some(nil)
+            }
+            return cache[family] ?? nil
+        }
     }
 
     // MARK: - Coverage
@@ -289,7 +318,24 @@ public enum SubtitleFontBundle {
     /// for a family the bundle does not carry: nothing is known about it, and
     /// claiming coverage would route a run into tofu.
     static func covers(_ scalar: UInt32, family: String) -> Bool {
-        facesByFamily[family]?.coverage.contains(scalar) ?? false
+        if let hit = coverageCache.withLock({ $0[family] }) {
+            return hit?.contains(scalar) ?? false
+        }
+        guard let fileName = fileNameByFamily[family], let url = fileURL(named: fileName) else {
+            coverageCache.withLock { $0[family] = .some(nil) }
+            return false
+        }
+        let parsed = SFNTFace.coverages(of: url)
+        let coverage = coverageCache.withLock { cache -> SFNTFace.Coverage? in
+            for item in parsed where fileNameByFamily[item.familyName] != nil {
+                cache[item.familyName] = item.coverage
+            }
+            if cache[family] == nil {
+                cache[family] = .some(nil)
+            }
+            return cache[family] ?? nil
+        }
+        return coverage?.contains(scalar) ?? false
     }
 
     /// The families of `design`, ordered as a symbol fallback should try them:

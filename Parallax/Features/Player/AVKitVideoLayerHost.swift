@@ -9,6 +9,14 @@ import ParallaxPlayback
 /// App target (UIKit/AVKit allowed here).
 struct AVKitVideoLayerHost: UIViewRepresentable {
     let engine: any PlaybackEngine
+    /// True once the player's presentation animation has been removed (0 pt remaining). On
+    /// iOS/iPadOS, creating `AVPictureInPictureController` triggers a background
+    /// `VisualIntelligenceCore` `dlopen` that holds the Objective-C runtime lock for ~90–115 ms,
+    /// hitching the slide-in if run during `makeUIView` or while the spring tail is still moving.
+    /// Deferring attachment until `.removed` moves that stall completely off the slide-in
+    /// animation (while `onPiPReady` still attaches lazily if the user taps PiP first). Ignored
+    /// on tvOS, where PiP is not offered.
+    var canAttachPiP: Bool
     var onPiPReady: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
     /// Pushes freeze/unfreeze actions back to the VM (like `onPiPReady`):
     /// freeze snapshots the current video frame OVER the layer, unfreeze crossfades it
@@ -25,11 +33,18 @@ struct AVKitVideoLayerHost: UIViewRepresentable {
             view.playerLayer.player = hosting.avPlayer
         }
         view.playerLayer.videoGravity = .resizeAspect
-        context.coordinator.attach(to: view)
+        #if !os(tvOS)
+        if canAttachPiP {
+            context.coordinator.attachIfNeeded(to: view)
+        }
         if let onPiPReady {
             let coordinator = context.coordinator
-            onPiPReady { coordinator.startPiP() }
+            onPiPReady { [weak view] in
+                if let view { coordinator.attachIfNeeded(to: view) }
+                coordinator.startPiP()
+            }
         }
+        #endif
         if let onFreezeReady {
             onFreezeReady({ [weak view] in view?.freezeFrame() }, { [weak view] in view?.unfreezeFrame() })
         }
@@ -41,6 +56,11 @@ struct AVKitVideoLayerHost: UIViewRepresentable {
            uiView.playerLayer.player !== hosting.avPlayer {
             uiView.playerLayer.player = hosting.avPlayer
         }
+        #if !os(tvOS)
+        if canAttachPiP {
+            context.coordinator.attachIfNeeded(to: uiView)
+        }
+        #endif
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -54,17 +74,22 @@ struct AVKitVideoLayerHost: UIViewRepresentable {
 
     @MainActor
     final class Coordinator {
+        #if !os(tvOS)
         private var pip: AVPictureInPictureController?
+        private var unsupported = false
 
-        func attach(to view: PlayerLayerView) {
-            guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        func attachIfNeeded(to view: PlayerLayerView) {
+            guard pip == nil, !unsupported else { return }
+            guard AVPictureInPictureController.isPictureInPictureSupported() else {
+                unsupported = true
+                return
+            }
             guard let controller = AVPictureInPictureController(playerLayer: view.playerLayer) else { return }
-            #if !os(tvOS)
             controller.canStartPictureInPictureAutomaticallyFromInline = true
-            #endif
             pip = controller
         }
 
         func startPiP() { pip?.startPictureInPicture() }
+        #endif
     }
 }

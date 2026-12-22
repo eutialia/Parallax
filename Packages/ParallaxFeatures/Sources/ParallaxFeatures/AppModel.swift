@@ -123,7 +123,12 @@ public final class AppModel {
             group.addTask { await self.refreshSMBLevelsOnForeground() }
             // Republishes reachability, and forwards the Low Data Mode signal into the device
             // profile builder so the next resolve clamps `maxBitrate`.
-            group.addTask { await self.connectivity.observe(reportingConstraintTo: self.services.deviceProfileBuilder) }
+            group.addTask {
+                await self.connectivity.observe(
+                    reportingConstraintTo: self.services.deviceProfileBuilder,
+                    linkQuality: self.services.linkQuality
+                )
+            }
             group.addTask { await self.rebuildDeviceProfileOnHDRChange() }
         }
     }

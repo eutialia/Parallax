@@ -16,23 +16,31 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
         session: Session,
         identity: DeviceIdentity,
         onTokenRejected: @escaping @Sendable (Session) -> Void,
-        sessionConfiguration: URLSessionConfiguration = .default
+        sessionConfiguration: URLSessionConfiguration = .default,
+        linkQuality: ServerLinkQuality? = nil
     ) {
         self.session = session
+        let serverID = session.id.rawValue
+        let onLinkSample: (@Sendable (LinkSample) -> Void)? = linkQuality.map { quality in
+            { @Sendable sample in quality.record(sample, for: serverID) }
+        }
         // The validator sees every response this client receives, so a dead token is caught
         // whichever screen happens to ask first.
-        client = ShieldedJellyfinClient(JellyfinClient(
-            configuration: JellyfinClient.Configuration(
-                url: session.serverURL,
-                accessToken: session.accessToken,
-                client: identity.client,
-                deviceName: identity.deviceName,
-                deviceID: identity.deviceID,
-                version: identity.version
+        client = ShieldedJellyfinClient(
+            JellyfinClient(
+                configuration: JellyfinClient.Configuration(
+                    url: session.serverURL,
+                    accessToken: session.accessToken,
+                    client: identity.client,
+                    deviceName: identity.deviceName,
+                    deviceID: identity.deviceID,
+                    version: identity.version
+                ),
+                delegate: JellyfinResponseValidator(session: session, onTokenRejected: onTokenRejected),
+                sessionConfiguration: sessionConfiguration
             ),
-            delegate: JellyfinResponseValidator(session: session, onTokenRejected: onTokenRejected),
-            sessionConfiguration: sessionConfiguration
-        ))
+            onLinkSample: onLinkSample
+        )
     }
 
     private var userID: String { session.user.id }

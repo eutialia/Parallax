@@ -222,7 +222,7 @@ private struct HomeShelves: View {
                 MetadataRow(title: section.title, items: section.items, tileWidth: AppLayout.shelfTileWidth(idiom: idiom)) { sourced in
                     homeShelfTile(sourced, on: section.shelf)
                 }
-                .prefetchArtwork(groups: shelfArtworkGroups(section.items))
+                .prefetchArtwork(groups: shelfArtworkGroups(section.items, on: section.shelf))
             }
             if let empty = vm.emptyState {
                 StatusStateView(title: empty.title, systemImage: "play.slash", message: empty.message)
@@ -241,7 +241,7 @@ private struct HomeShelves: View {
     /// (`homeShelfImageRef`), ceiling, render width, scale, and aspect as the tile, via the shared
     /// `ArtworkPrefetch` so the warm-up hits the SAME cache key the tiles read (any drift = a wasted
     /// double-download). Bucketed because a mixed-server shelf has no single host or pipeline.
-    private func shelfArtworkGroups(_ items: [SourcedItem]) -> [ArtworkPrefetchGroup] {
+    private func shelfArtworkGroups(_ items: [SourcedItem], on shelf: HomeShelfTile.Shelf) -> [ArtworkPrefetchGroup] {
         ArtworkPrefetch.groups(
             for: items,
             session: \.jellyfinSession,
@@ -249,7 +249,8 @@ private struct HomeShelves: View {
             ceiling: HomeShelf.imageMaxWidth,
             renderPointWidth: AppLayout.shelfTileWidth(idiom: idiom),
             displayScale: displayScale,
-            aspectRatio: MediaImage.poster
+            aspectRatio: MediaImage.poster,
+            footerBlur: { HomeShelfTile(item: $0.item, on: shelf).text.footer?.bakedBlurPreset }
         )
     }
 

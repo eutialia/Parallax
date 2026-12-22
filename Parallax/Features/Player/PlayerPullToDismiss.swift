@@ -71,6 +71,9 @@ struct PlayerPullToDismiss: ViewModifier {
     private static let topSystemEdgeBand: CGFloat = 44
 
     @State private var isTracking = false
+    /// Monotonic token invalidating superseded spring-back `.removed` completions when a new pull
+    /// engages while the previous return spring is still in its long tail.
+    @State private var returnGeneration = 0
     /// Past the commit threshold — haptic fires on the way in, release dismisses.
     @State private var isArmed = false
     /// Cancellation sentinel: `.updating` keeps it true while the drag is live,
@@ -112,12 +115,7 @@ struct PlayerPullToDismiss: ViewModifier {
                 guard !live, isTracking else { return }
                 isTracking = false
                 isArmed = false
-                withAnimation(cancelSpring) { presentation.offset = .zero } completion: {
-                    // Stale-completion guard: a new drag may have engaged before this
-                    // spring-back landed (it re-sets isTracking/isDragging true) — don't
-                    // clear isDragging out from under the live drag.
-                    if !isTracking { presentation.isDragging = false }
-                }
+                springBack(with: cancelSpring)
             }
             .onPreferenceChange(PullExclusionZonesKey.self) { exclusionStore.zones = $0 }
             // Outermost on purpose: ancestor of the gesture's node AND of the
@@ -145,6 +143,28 @@ struct PlayerPullToDismiss: ViewModifier {
         return .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: min(-velocity / pulled, 15))
     }
 
+    private func springBack(with animation: Animation) {
+        returnGeneration += 1
+        let generation = returnGeneration
+        var transaction = Transaction(animation: animation)
+        transaction.addAnimationCompletion(criteria: .logicallyComplete) {
+            // Stale-completion guard: a new drag may have engaged before this
+            // spring-back landed (it re-sets isTracking/isDragging true) — don't
+            // clear isDragging out from under the live drag.
+            if !isTracking { presentation.isDragging = false }
+        }
+        transaction.addAnimationCompletion(criteria: .removed) {
+            // Wait until the return spring reaches 0 pt before hiding the underlying
+            // tab host again, and ignore completions superseded by a newer pull.
+            if !isTracking, returnGeneration == generation {
+                playback.setPullDragging(false)
+            }
+        }
+        withTransaction(transaction) {
+            presentation.offset = .zero
+        }
+    }
+
     private func startsInExclusionZone(_ start: CGPoint) -> Bool {
         exclusionsActive && exclusionStore.zones.contains { $0.contains(start) }
     }
@@ -169,7 +189,11 @@ struct PlayerPullToDismiss: ViewModifier {
                           !startsInExclusionZone(value.startLocation)
                     else { return }
                     isTracking = true
+                    returnGeneration += 1
                     presentation.isDragging = true
+                    // Flip synchronously in the same update as `presentation.offset` so the
+                    // underlying tab host reappears before the first moved frame paints.
+                    playback.setPullDragging(true)
                 }
                 // 2D — the card follows the finger any direction now that it's engaged.
                 presentation.offset = value.translation
@@ -190,12 +214,7 @@ struct PlayerPullToDismiss: ViewModifier {
                     onDismiss()
                 } else {
                     isArmed = false
-                    withAnimation(returnSpring(from: presentation.offset.height, velocity: value.velocity.height)) {
-                        presentation.offset = .zero
-                    } completion: {
-                        // Stale-completion guard: see the cancellation path above.
-                        if !isTracking { presentation.isDragging = false }
-                    }
+                    springBack(with: returnSpring(from: presentation.offset.height, velocity: value.velocity.height))
                 }
             }
     }

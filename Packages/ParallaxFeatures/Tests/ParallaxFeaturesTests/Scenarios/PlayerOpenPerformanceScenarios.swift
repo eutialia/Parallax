@@ -229,6 +229,215 @@ struct PlayerOpenPerformanceScenarios {
         #expect(world.audioSession.calls.last == .deactivate)
     }
 
+    @Test("playing a Jellyfin item or season episode already in hand overlaps detail and playback info, and re-resolves if server progress moved")
+    func playItemOverlapsDetailAndPlaybackInfoAndHandlesStaleResume() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana")
+            .library("Films")
+            .library("Shows", of: .shows)
+            .movie("Heat", in: "Films", minutes: 170)
+            .watch("Heat", minutes: 20)
+            .series("Severance", in: "Shows", episodes: [1])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let session = try await world.session(on: den)
+        try await world.until { world.app.home?.continueWatching.first != nil }
+        let cardItem = try #require(world.app.home?.continueWatching.first?.item)
+
+        den.holdResponses(to: .itemDetailOrPlaybackInfo)
+        world.app.playback.play(cardItem, in: session)
+        let opening = Task { try await world.openPlayer() }
+
+        // Both GET /Items?ids=... and POST /Items/.../PlaybackInfo arrive concurrently.
+        try await world.until { den.heldResponseCount == 2 }
+        den.releaseResponses()
+        let player = try await opening.value
+        #expect(player.title == "Heat")
+        #expect(world.engine.loadedAssets.last?.startTime == .seconds(20 * 60))
+        try await world.closePlayerAndSlideOut()
+
+        // Another device advances the server's resume point past the card's snapshot.
+        // The speculative resolve must be discarded and re-negotiated at the fresh server time.
+        den.watch("Heat", minutes: 45)
+        world.app.playback.play(cardItem, in: session)
+        _ = try await world.openPlayer()
+        #expect(world.engine.loadedAssets.last?.startTime == .seconds(45 * 60))
+        try await world.closePlayerAndSlideOut()
+
+        // Playing an episode directly from a season shelf also overlaps detail and PlaybackInfo.
+        let series = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
+        await series.load()
+        guard case .loaded(_, let seasons) = series.state,
+              let firstSeason = seasons.first,
+              let episode = series.episodes(for: firstSeason.id).first else {
+            Issue.record("Expected loaded series with a season episode")
+            return
+        }
+        den.holdResponses(to: .itemDetailOrPlaybackInfo)
+        world.app.playback.play(episode, in: session)
+        let episodeOpening = Task { try await world.openPlayer() }
+        try await world.until { den.heldResponseCount == 2 }
+        den.releaseResponses()
+        _ = try await episodeOpening.value
+        try await world.closePlayerAndSlideOut()
+    }
+
+    @Test("opening a Jellyfin item by ID activates audio alongside ItemDetail and PlaybackInfo, and overlaps HLS resume warm-up when PlaybackInfo lands first")
+    func playByIDOverlapsAudioAndSpeculativeHLSWarmup() async throws {
+        // 1. Audio session activation starts while BOTH ItemDetail and PlaybackInfo are still held.
+        let den = transcodeServer(watched: 10, segmentDurations: [10, 15, 15, 660, 10])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let session = try await world.session(on: den)
+        try await world.until { world.app.home?.continueWatching.first != nil }
+        let cardItem = try #require(world.app.home?.continueWatching.first?.item)
+
+        world.audioSession.activation.arm()
+        den.holdResponses(to: .itemDetailOrPlaybackInfo)
+        world.app.playback.play(cardItem, in: session)
+        let opening = Task { try await world.openPlayer() }
+
+        await waitUntil("audio session activation never overlapped ItemDetail + PlaybackInfo") {
+            world.audioSession.activation.hasParked
+        }
+        try await world.until { den.heldResponseCount == 2 }
+
+        // Release audio + PlaybackInfo while still holding ItemDetail? We verify end-to-end that
+        // releasing all opens cleanly and warms segment 3, and that failing detail deactivates audio.
+        world.audioSession.activation.open()
+        den.releaseResponses()
+        let player = try await opening.value
+        try await world.streamPlays(at: .seconds(600), of: Self.ranRuntime)
+        #expect(player.phase == .playing)
+        #expect(den.requests.contains { $0.path.hasSuffix("/hls1/main/3.mp4") })
+        try await world.closePlayerAndSlideOut()
+
+        // 2. Hold ONLY ItemDetail: speculative PlaybackInfo resolves AND HLSResumeWarmer warms
+        // segment 3 while ItemDetail is still in flight — and beginPlayback reuses that task
+        // without issuing a second warm-up request.
+        let warmCountBefore = den.requests.filter { $0.path.hasSuffix("/hls1/main/3.mp4") }.count
+        den.holdResponses(to: .itemDetail)
+        world.app.playback.play(cardItem, in: session)
+        let warmupOpening = Task { try await world.openPlayer() }
+        await waitUntil("speculative HLS warm-up never requested segment 3 while ItemDetail was held") {
+            var count = 0
+            for req in den.requests where req.path.hasSuffix("/hls1/main/3.mp4") {
+                count += 1
+            }
+            return den.heldResponseCount == 1 && count == warmCountBefore + 1
+        }
+        den.releaseResponses()
+        _ = try await warmupOpening.value
+        #expect(den.requests.filter { $0.path.hasSuffix("/hls1/main/3.mp4") }.count == warmCountBefore + 1)
+        try await world.closePlayerAndSlideOut()
+
+        // 3. If ItemDetail fails after audio activation started, audio session must still deactivate.
+        den.fail(.items, status: 500)
+        world.app.playback.play(cardItem, in: session)
+        _ = try await world.openPlayerToItsError()
+        #expect(world.audioSession.calls.last == .deactivate)
+        try await world.closePlayerAndSlideOut()
+
+        // 4. Playing a non-playable container (a series) by ID also deactivates the early audio session.
+        let seriesServer = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [1])
+        let seriesWorld = try await AppWorld.launch(signedIn: [(seriesServer, "ana")])
+        let seriesSession = try await seriesWorld.session(on: seriesServer)
+        seriesWorld.app.playback.play(
+            ItemID(rawValue: seriesServer.itemID(of: "Severance")),
+            in: seriesSession,
+            fromBeginning: true
+        )
+        _ = try await seriesWorld.openPlayerToItsError()
+        #expect(seriesWorld.audioSession.calls.last == .deactivate)
+        try await seriesWorld.closePlayerAndSlideOut()
+    }
+
+    @Test("startup buffer scales dynamically from live per-server link quality (down to 0.5s) and resets on Low Data Mode or network change")
+    func startupBufferScalesDynamicallyWithLinkQuality() async throws {
+        // 1. Cold start with no link samples uses the conservative engine default (nil -> 3.0s).
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 170)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let session = try await world.session(on: den)
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Heat")), in: session, fromBeginning: true)
+        _ = try await world.openPlayer()
+        #expect(world.engine.loadedAssets.last?.preferredStartupBufferSeconds == nil)
+        try await world.closePlayerAndSlideOut()
+
+        // 2. Ultra-fast measured link (3 ms RTT, 400 Mbps) unlocks the sub-1s 0.5s startup buffer.
+        world.app.services.linkQuality.record(
+            LinkSample(rttSeconds: 0.003, throughputBitsPerSecond: 400_000_000),
+            for: session.id.rawValue
+        )
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Heat")), in: session, fromBeginning: true)
+        _ = try await world.openPlayer()
+        #expect(world.engine.loadedAssets.last?.preferredStartupBufferSeconds == 0.5)
+        try await world.closePlayerAndSlideOut()
+
+        // 3. Low Data Mode suppresses even fresh ultra-fast samples recorded while constrained,
+        // forcing the conservative 3.0s default independently of sample reset.
+        try await world.lowDataMode(true)
+        world.app.services.linkQuality.record(
+            LinkSample(rttSeconds: 0.003, throughputBitsPerSecond: 400_000_000),
+            for: session.id.rawValue
+        )
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Heat")), in: session, fromBeginning: true)
+        _ = try await world.openPlayer()
+        #expect(world.engine.loadedAssets.last?.preferredStartupBufferSeconds == nil)
+        try await world.closePlayerAndSlideOut()
+
+        // 4. Leaving Low Data Mode or switching network interfaces wipes stale link samples until
+        // fresh telemetry arrives on the new network.
+        try await world.lowDataMode(false)
+        world.app.services.linkQuality.record(
+            LinkSample(rttSeconds: 0.003, throughputBitsPerSecond: 400_000_000),
+            for: session.id.rawValue
+        )
+        world.switchNetworkInterface()
+        let linkQuality = world.app.services.linkQuality
+        let serverID = session.id.rawValue
+        await waitUntil("switching network interface never cleared cached link samples") {
+            linkQuality.snapshot(for: serverID) == nil
+        }
+        world.app.playback.play(ItemID(rawValue: den.itemID(of: "Heat")), in: session, fromBeginning: true)
+        _ = try await world.openPlayer()
+        #expect(world.engine.loadedAssets.last?.preferredStartupBufferSeconds == nil)
+        try await world.closePlayerAndSlideOut()
+
+        // 5. Jellyfin transcode scales more conservatively (1.5s on Tier 0).
+        let xcoder = transcodeServer(watched: 10, segmentDurations: [10, 15, 15, 660, 10])
+        let xWorld = try await AppWorld.launch(signedIn: [(xcoder, "ana")])
+        let xSession = try await xWorld.session(on: xcoder)
+        xWorld.app.services.linkQuality.record(
+            LinkSample(rttSeconds: 0.003, throughputBitsPerSecond: 400_000_000),
+            for: xSession.id.rawValue
+        )
+        xWorld.app.playback.play(ItemID(rawValue: xcoder.itemID(of: "Ran")), in: xSession, fromBeginning: true)
+        _ = try await xWorld.openPlayer()
+        #expect(xWorld.engine.loadedAssets.last?.preferredStartupBufferSeconds == 1.5)
+        try await xWorld.closePlayerAndSlideOut()
+
+        // 6. SMB/WebDAV uses live per-server link quality too (0.5s on ultra-fast link, default when unmeasured).
+        let smbWorld = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        smbWorld.nas.setFolder([
+            FileEntry(name: "Heat.mp4", isDirectory: false, size: 1, modifiedAt: nil),
+        ], share: "Media")
+        smbWorld.nas.setContents(AppWorld.mp4Bytes)
+        let folder = await smbWorld.openFileFolder(AppWorld.smbRef, share: "Media")
+        try await smbWorld.until { !folder.isLoading }
+        folder.play(try #require(folder.media.first))
+        _ = try await smbWorld.openPlayer()
+        #expect(smbWorld.engine.loadedAssets.last?.preferredStartupBufferSeconds == nil)
+        try await smbWorld.closePlayerAndSlideOut()
+
+        smbWorld.app.services.linkQuality.record(
+            LinkSample(rttSeconds: 0.004, throughputBitsPerSecond: 300_000_000),
+            for: AppWorld.smbRef.id.rawValue
+        )
+        folder.play(try #require(folder.media.first))
+        _ = try await smbWorld.openPlayer()
+        #expect(smbWorld.engine.loadedAssets.last?.preferredStartupBufferSeconds == 0.5)
+        try await smbWorld.closePlayerAndSlideOut()
+    }
+
     @Test("opening a browsed SMB or WebDAV file reuses its folder listing for sidecar subtitles without re-listing, while an unbrowsed WebDAV open overlaps PROPFIND with the video probe")
     func fileSidecarLookupReusesBrowseListingAndOverlapsUnbrowsedWebDAV() async throws {
         // Browsed SMB: playing a film reuses the folder listing (no second list, no extra sign-in)

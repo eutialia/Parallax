@@ -106,23 +106,28 @@ struct PlayerPresentationHost: View {
                         // view's first values are its identity).
                         .opacity(fade)
                         .onAppear {
-                            withAnimation(reduceMotion ? Self.reducedPresent : Self.spring) {
-                                presentation.offset = .zero
-                                fade = 1
-                            } completion: {
+                            var transaction = Transaction(animation: reduceMotion ? Self.reducedPresent : Self.spring)
+                            transaction.addAnimationCompletion(criteria: .logicallyComplete) {
                                 // Arms the pull and lets the video start. The presenter
                                 // ignores the landing of a present a dismiss retargeted, so
                                 // neither reaches a surface that's already leaving.
                                 playback.presentationSettled(for: request.id)
+                            }
+                            transaction.addAnimationCompletion(criteria: .removed) {
+                                // Fires only once the spring tail reaches 0 pt (not ~13–19 pt
+                                // early at `.logicallyComplete`), so hiding the underlying tab
+                                // host and attaching PiP never flash Home or hitch the slide-in.
+                                playback.presentationCoveredScreen(for: request.id)
+                            }
+                            withTransaction(transaction) {
+                                presentation.offset = .zero
+                                fade = 1
                             }
                         }
                 }
             }
             .onChange(of: playback.request?.id) { _, _ in
                 sync(height: height, dismissTravel: dismissTravel)
-            }
-            .onChange(of: presentation.isDragging) { _, dragging in
-                playback.setPullDragging(dragging)
             }
         }
         // The player never keyboard-avoids: nothing in it takes text input, and the

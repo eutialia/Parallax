@@ -196,12 +196,20 @@ struct MediaThumbnail: View {
             .allowsHitTesting(false)
     }
 
+    /// When a Jellyfin poster tile carries a shelf footer, bake the progressive bottom frost into
+    /// the decoded poster bitmap via `TileFooterBlur` (cached once off-main-thread) instead of
+    /// mounting a live `.ultraThinMaterial` + `.mask` per tile.
+    private var bakedFooterBlur: TileFooterBlur.Preset? {
+        guard let footer, case .jellyfin(let ref, _) = artworkSource, ref != nil else { return nil }
+        return footer.bakedBlurPreset
+    }
+
     @ViewBuilder
     private func shelfArtworkFooter(_ footer: TileText.Footer) -> some View {
         // A bar-only band (no caption — the series season rows moved their caption to the metadata
         // row below) feathers a shorter ramp; the caption path keeps the full 56pt bleed byte-for-byte.
         let featherBleed = footer.caption == nil ? HomeShelf.footerBarOnlyFeatherBleed : HomeShelf.footerBlurFeatherBleed
-        VStack(spacing: 0) {
+        let footerContent = VStack(spacing: 0) {
             Color.clear.frame(height: featherBleed)
             VStack(alignment: .leading, spacing: 5) {
                 if let caption = footer.caption {
@@ -227,7 +235,20 @@ struct MediaThumbnail: View {
             .padding(.bottom, HomeShelf.footerCaptionInsetBottom)
         }
         .frame(maxWidth: .infinity)
-        .shelfTileFooterGlass()
+
+        Group {
+            if bakedFooterBlur != nil {
+                footerContent.background {
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(HomeShelf.footerScrimOpacity)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            } else {
+                footerContent.shelfTileFooterGlass()
+            }
+        }
         .allowsHitTesting(false)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
@@ -236,7 +257,14 @@ struct MediaThumbnail: View {
     private var mediaImage: some View {
         switch artworkSource {
         case .jellyfin(let ref, let session):
-            MediaImage(jellyfin: ref, session: session, maxWidth: maxImageWidth, aspectRatio: aspectRatio, renderPointWidth: maxImageRenderWidth)
+            MediaImage(
+                jellyfin: ref,
+                session: session,
+                maxWidth: maxImageWidth,
+                aspectRatio: aspectRatio,
+                renderPointWidth: maxImageRenderWidth,
+                footerBlur: bakedFooterBlur
+            )
         case .artwork(let source):
             MediaImage(artwork: source, maxWidth: maxImageWidth, aspectRatio: aspectRatio)
         }

@@ -177,8 +177,9 @@ struct HeroBackdrop<Artwork: View>: View {
                 ),
                 // The bare picture, no treatments: the effect must sample ONLY artwork (any
                 // treatment gradient in the sampled raster doubles into the mirror). The
-                // treatments ride ABOVE the effect in `HeroBackdropPicture`.
-                content: HeroArtworkLayer(scroll: scroll, artwork: artwork)
+                // treatments ride ABOVE the effect in `HeroBackdropPicture`. Flatten so the
+                // extension effect mirrors a solid picture even mid-crossfade.
+                content: HeroArtworkLayer(scroll: scroll, artwork: artwork).compositingGroup()
             )
         }
         // The picture is decoration; every hit belongs to the scroll content in front of it.
@@ -302,23 +303,17 @@ private struct HeroComposite<Artwork: View>: View {
     }
 }
 
-/// The bare picture — artwork plus its parallax wrapper, and nothing else. What the iPhone/iPad
-/// extension effect samples (Landmarks-pure: a mirrored image can only ever show the image's own
-/// gradients, never a treatment's), flattened so the effect mirrors a solid picture even
-/// mid-crossfade (the carousel stacks two images by opacity).
+/// The bare picture — artwork plus its parallax wrapper, and nothing else.
 private struct HeroArtworkLayer<Artwork: View>: View {
     let scroll: HeroScrollState?
     @ViewBuilder var artwork: () -> Artwork
 
     var body: some View {
-        Group {
-            if let scroll {
-                HeroParallaxArtwork(scroll: scroll, content: artwork())
-            } else {
-                artwork()
-            }
+        if let scroll {
+            HeroParallaxArtwork(scroll: scroll, content: artwork())
+        } else {
+            artwork()
         }
-        .compositingGroup()
     }
 }
 

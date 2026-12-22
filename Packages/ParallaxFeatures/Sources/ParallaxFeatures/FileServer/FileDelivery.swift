@@ -16,6 +16,9 @@ nonisolated struct FileDelivery: Sendable {
     var facts: DeliveryFacts { delivery.facts }
     var chapters: [Chapter] { delivery.chapters }
     var previewAspectRatio: Double? { delivery.previewAspectRatio }
+    var displayHint: PlayableAsset.DisplayCriteriaHint? { delivery.displayHint }
+    var linkSample: LinkSample? { delivery.linkSample }
+    var estimatedBitrateBitsPerSecond: Double? { delivery.estimatedBitrateBitsPerSecond }
 
     func previewBucket(for time: Duration) -> Int64 { delivery.previewBucket(for: time) }
     func previewFrame(at time: Duration) async -> CGImage? { await delivery.previewFrame(at: time) }

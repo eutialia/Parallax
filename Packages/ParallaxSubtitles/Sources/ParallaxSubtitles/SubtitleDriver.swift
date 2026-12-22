@@ -48,23 +48,38 @@ public final class SubtitleDriver {
     /// renderer's change-tracking doesn't know the overlay blanked, so discarding would lose the
     /// cue until the next cue transition once the clock returns.
     private(set) var clockValid = true
+    /// Bumped on every `run` start and `clear()` so a cancelled loop resuming from an in-flight
+    /// `await source.frame(at:)` can never overwrite a subsequent `clear()` with a stale bitmap.
+    private var runToken: UInt64 = 0
 
     public init() {}
 
     public var shownFrame: SubtitleFrame? { clockValid ? frame : nil }
 
+    /// Blanks the current frame without starting a polling loop — used when no client subtitle
+    /// renderer is installed so `SubtitleOverlayView` stays completely idle.
+    public func clear() {
+        runToken &+= 1
+        if frame != nil { frame = nil }
+    }
+
     /// Runs until cancelled. The canvas is pushed when the source's generation, the rect or the
-    /// scale changes, and `onCanvasPushed` runs after each push. `frame(at:)` returns nil when
-    /// nothing changed, so idle ticks are cheap.
+    /// scale changes, and `onCanvasPushed` runs after each push. `frame(at:)` is skipped when the
+    /// engine timestamp (rounded to milliseconds) and the renderer's configuration version haven't
+    /// moved since the last render, avoiding actor hops and libass locks while paused.
     public func run(_ feed: SubtitleFeed, scale: CGFloat, canvas: () -> Canvas,
                     onCanvasPushed: () -> Void) async {
+        runToken &+= 1
+        let token = runToken
         var pushed: CanvasKey?
-        while !Task.isCancelled {
+        var lastSample: RenderSample?
+        while !Task.isCancelled, token == runToken {
             guard let (source, generation) = feed.source() else {
                 // Unguarded, this write would notify the overlay on every tick of a session
                 // with subtitles off: `SubtitleFrame` is not Equatable.
                 if frame != nil { frame = nil }
                 pushed = nil
+                lastSample = nil
                 try? await feed.clock.sleep(for: Self.tick)
                 continue
             }
@@ -72,7 +87,9 @@ public final class SubtitleDriver {
             let key = CanvasKey(generation: generation, rect: wanted.rect, scale: scale)
             if key != pushed, wanted.rect.size != .zero {
                 await source.setCanvas(size: wanted.rect.size, scale: scale, storageSize: wanted.storage)
+                guard !Task.isCancelled, token == runToken else { return }
                 pushed = key
+                lastSample = nil
                 onCanvasPushed()
             }
             // AVKit always reports a valid time (0 at the start), so a genuine 0:00 cue shows.
@@ -80,12 +97,23 @@ public final class SubtitleDriver {
             // out-of-buffer transcode seek restarts ffmpeg frame-accurately under the item's
             // timeline mapping (see PlayerViewModel.seek(to:)).
             if let now = feed.engineSeconds() {
-                clockValid = true
-                if pushed != nil, let fresh = await source.frame(at: now) {
-                    frame = fresh
+                if !clockValid { clockValid = true }
+                if pushed != nil, let ms = Int64(exactly: (now * 1000).rounded()) {
+                    let sample = RenderSample(
+                        stateVersion: source.renderStateVersion,
+                        millisecond: ms
+                    )
+                    if sample != lastSample {
+                        let fresh = await source.frame(at: now)
+                        guard !Task.isCancelled, token == runToken else { return }
+                        if let fresh {
+                            frame = fresh
+                        }
+                        lastSample = sample
+                    }
                 }
             } else {
-                clockValid = false
+                if clockValid { clockValid = false }
             }
             try? await feed.clock.sleep(for: Self.tick)
         }
@@ -95,5 +123,10 @@ public final class SubtitleDriver {
         let generation: Int
         let rect: CGRect
         let scale: CGFloat
+    }
+
+    private struct RenderSample: Equatable {
+        let stateVersion: UInt64
+        let millisecond: Int64
     }
 }

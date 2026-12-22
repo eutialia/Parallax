@@ -17,8 +17,11 @@ public final class NWPathReachabilityMonitor: ReachabilityMonitoring, @unchecked
     private let monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "com.lhdev.parallax.reachability")
     private let continuation: AsyncStream<ReachabilityState>.Continuation
-    /// Last forwarded state, mutated only on `monitorQueue` (serial) — drives dedup.
+    /// Last forwarded state and primary active interface signature, mutated only on `monitorQueue`.
     private var lastState: ReachabilityState?
+    private var lastPrimaryInterface: NWInterface.InterfaceType?
+    private var lastExpensive: Bool?
+    private var interfaceGeneration = 0
 
     public init() {
         let (stream, continuation) = AsyncStream<ReachabilityState>.makeStream()
@@ -26,13 +29,28 @@ public final class NWPathReachabilityMonitor: ReachabilityMonitoring, @unchecked
         self.continuation = continuation
 
         monitor.pathUpdateHandler = { [weak self, continuation] path in
+            guard let self else {
+                continuation.yield(ReachabilityState(
+                    isSatisfied: path.status == .satisfied,
+                    isConstrained: path.isConstrained
+                ))
+                return
+            }
+            let primaryInterface = path.availableInterfaces.first?.type
+            let expensive = path.isExpensive
+            let interfaceChanged = self.lastExpensive != nil
+                && (self.lastPrimaryInterface != primaryInterface || self.lastExpensive != expensive)
+            if interfaceChanged {
+                self.interfaceGeneration &+= 1
+            }
+            self.lastPrimaryInterface = primaryInterface
+            self.lastExpensive = expensive
+
             let state = ReachabilityState(
                 isSatisfied: path.status == .satisfied,
-                isConstrained: path.isConstrained
+                isConstrained: path.isConstrained,
+                interfaceGeneration: self.interfaceGeneration
             )
-            // Without `self` the monitor's been torn down (continuation already finished),
-            // so the yield is a harmless no-op; with it, forward only genuine transitions.
-            guard let self else { continuation.yield(state); return }
             if self.lastState != state {
                 self.lastState = state
                 continuation.yield(state)

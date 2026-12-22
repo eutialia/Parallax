@@ -39,6 +39,7 @@ enum ArtworkPrefetch {
 struct ArtworkPrefetchGroup: Equatable {
     let session: Session
     let urls: [URL]
+    var footerBlur: TileFooterBlur.Preset? = nil
 }
 
 extension ArtworkPrefetch {
@@ -46,6 +47,11 @@ extension ArtworkPrefetch {
     /// pipeline are both per-server (host + bearer token), so a mixed shelf can't be warmed with one
     /// server URL — the items are bucketed by their own session first, in first-appearance order so
     /// the result is stable across renders.
+    private struct BucketKey: Hashable {
+        let serverID: ServerID
+        let footerBlur: TileFooterBlur.Preset?
+    }
+
     static func groups<Element>(
         for items: [Element],
         session: (Element) -> Session?,
@@ -53,20 +59,22 @@ extension ArtworkPrefetch {
         ceiling: Int,
         renderPointWidth: CGFloat,
         displayScale: CGFloat,
-        aspectRatio: CGFloat
+        aspectRatio: CGFloat,
+        footerBlur: (Element) -> TileFooterBlur.Preset? = { _ in nil }
     ) -> [ArtworkPrefetchGroup] {
-        var order: [ServerID] = []
-        var buckets: [ServerID: (session: Session, items: [Element])] = [:]
+        var order: [BucketKey] = []
+        var buckets: [BucketKey: (session: Session, items: [Element])] = [:]
         for item in items {
             guard let session = session(item) else { continue }
-            if buckets[session.id] == nil {
-                order.append(session.id)
-                buckets[session.id] = (session, [])
+            let key = BucketKey(serverID: session.id, footerBlur: footerBlur(item))
+            if buckets[key] == nil {
+                order.append(key)
+                buckets[key] = (session, [])
             }
-            buckets[session.id]?.items.append(item)
+            buckets[key]?.items.append(item)
         }
-        return order.compactMap { id in
-            guard let bucket = buckets[id] else { return nil }
+        return order.compactMap { key in
+            guard let bucket = buckets[key] else { return nil }
             let urls = urls(
                 for: bucket.items,
                 imageRef: imageRef,
@@ -76,7 +84,7 @@ extension ArtworkPrefetch {
                 displayScale: displayScale,
                 aspectRatio: aspectRatio
             )
-            return urls.isEmpty ? nil : ArtworkPrefetchGroup(session: bucket.session, urls: urls)
+            return urls.isEmpty ? nil : ArtworkPrefetchGroup(session: bucket.session, urls: urls, footerBlur: key.footerBlur)
         }
     }
 }
@@ -174,19 +182,21 @@ private struct SourcedArtworkPrefetchModifier: ViewModifier {
                     prefetchers = []
                     return
                 }
-                var resolved: [(pipeline: ImagePipeline, urls: [URL])] = []
+                var resolved: [(pipeline: ImagePipeline, requests: [ImageRequest])] = []
                 for group in groups {
                     let pipeline = await app.services.imagePipelineFactory.pipeline(for: group.session)
                     // Each await is a suspension point: if the view left or the set changed while a
                     // pipeline resolved, bail before starting anything — past the start call the
                     // superseding task can no longer stop these.
                     guard !Task.isCancelled else { return }
-                    resolved.append((pipeline, group.urls))
+                    let processors: [any ImageProcessing] = group.footerBlur.map { [TileFooterBlur(preset: $0)] } ?? []
+                    let requests = group.urls.map { ImageRequest(url: $0, processors: processors) }
+                    resolved.append((pipeline, requests))
                 }
                 stop()
                 prefetchers = resolved.map { entry in
                     let prefetcher = ImagePrefetcher(pipeline: entry.pipeline)
-                    prefetcher.startPrefetching(with: entry.urls)
+                    prefetcher.startPrefetching(with: entry.requests)
                     return prefetcher
                 }
             }

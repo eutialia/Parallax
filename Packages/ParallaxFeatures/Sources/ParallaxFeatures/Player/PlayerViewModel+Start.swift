@@ -78,23 +78,88 @@ extension PlayerViewModel {
     /// Search / a library / a season list) — no detail screen in between.
     /// `fromBeginning` — see `start(item:fromBeginning:)`; threaded through once the
     /// detail fetch lands.
-    func start(itemID: ItemID, fromBeginning: Bool = false) async {
+    /// Holds a speculative `PlaybackInfo` resolve started in parallel with `ItemDetail`, plus
+    /// any speculative `HLSResumeWarmer` task launched as soon as a resumed transcode resolves.
+    /// Cancelling the handle tears down both tasks cleanly on mismatch, error, or exit.
+    @MainActor
+    final class PrefetchedResolve {
+        private var task: Task<(ResolvedPlayback, DeviceCapabilities), any Error>!
+        private(set) var warmTask: Task<Void, Never>?
+        private var cancelled = false
+
+        init(
+            warmTranscode: @escaping @Sendable (URL, Double) async -> Void,
+            resolve: @escaping @MainActor () async throws -> (ResolvedPlayback, DeviceCapabilities)
+        ) {
+            self.task = Task { @MainActor [weak self] in
+                let result = try await resolve()
+                if let self, !self.cancelled {
+                    let resolved = result.0
+                    if resolved.method == .transcode,
+                       let startTime = resolved.startTime {
+                        let seconds = CMTimeGetSeconds(startTime)
+                        if seconds.isFinite, seconds > 0 {
+                            self.warmTask = Task { await warmTranscode(resolved.url, seconds) }
+                        }
+                    }
+                }
+                return result
+            }
+        }
+
+        var value: (ResolvedPlayback, DeviceCapabilities) {
+            get async throws {
+                try await withTaskCancellationHandler {
+                    try await task.value
+                } onCancel: {
+                    Task { @MainActor [weak self] in self?.cancel() }
+                }
+            }
+        }
+
+        func cancel() {
+            cancelled = true
+            task.cancel()
+            warmTask?.cancel()
+            warmTask = nil
+        }
+    }
+
+    func start(
+        itemID: ItemID,
+        fromBeginning: Bool = false,
+        resumeHint: PlaybackPresenter.Request.ResumeHint = .unknown
+    ) async {
         guard !isClosed else { return }
         let generation = sessionGeneration
         claimStart(generation, cold: false)
         diagnostics.armOpen()
         coverLoading()
         currentStart = .itemID(itemID, fromBeginning: fromBeginning)
+        var audioActivation: Task<Void, any Error>?
         do {
             guard let server else { throw AppError.playback(.unsupportedFormat(reason: nil)) }
-            var prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>?
-            if fromBeginning {
+            let expectedStartTime: CMTime?? = if fromBeginning {
+                .some(nil)
+            } else if case .known(let ticks, let runtime) = resumeHint {
+                .some(ResumePolicy.resumeStartTime(positionTicks: ticks, runtime: runtime))
+            } else {
+                nil
+            }
+            var prefetchedResolve: PrefetchedResolve?
+            if let expectedStart = expectedStartTime {
+                // Overlap audio session activation with ItemDetail, PlaybackInfo, and speculative
+                // warm-up when the caller already holds a known item or explicit restart intent.
+                // Bare unknown item IDs wait for ItemDetail so a missing title never activates audio.
+                audioActivation = Task { @MainActor in
+                    try await self.activateAudioSession()
+                }
                 let builder = deviceProfileBuilder
                 let diagnostics = diagnostics
-                prefetchedResolve = Task { @MainActor in
+                prefetchedResolve = PrefetchedResolve(warmTranscode: warmTranscode) {
                     let caps = await builder.build()
                     let resolved = try await diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server] in
-                        try await Self.resolve(itemID, on: server, caps, nil, nil)
+                        try await Self.resolve(itemID, on: server, caps, expectedStart, nil)
                     }
                     return (resolved, caps)
                 }
@@ -105,16 +170,59 @@ extension PlayerViewModel {
                 try checkStillActive(generation: generation)
             } catch {
                 prefetchedResolve?.cancel()
+                audioActivation?.cancel()
+                if let audioActivation {
+                    _ = try? await audioActivation.value
+                }
                 throw error
             }
-            await start(item: detail, fromBeginning: fromBeginning, prefetchedResolve: prefetchedResolve, generation: generation)
-        } catch is CancellationError {
-            // Exit raced the detail fetch — the view is gone; nothing to surface.
-        } catch let error as AppError {
-            failStart(error, generation: generation)
+            // Verify the fresh server detail agrees with the card's resume hint. If another
+            // device moved the resume point since the card loaded, discard the speculative
+            // resolve (and any speculative HLS warm-up it started) so `start(item:)` negotiates
+            // with the authoritative startTime.
+            if let expectedStart = expectedStartTime {
+                let actualStart: CMTime? = if fromBeginning {
+                    nil
+                } else {
+                    switch detail {
+                    case .movie(let d):
+                        ResumePolicy.resumeStartTime(positionTicks: d.movie.userData.playbackPositionTicks, runtime: d.movie.runtime)
+                    case .episode(let d):
+                        ResumePolicy.resumeStartTime(positionTicks: d.episode.userData.playbackPositionTicks, runtime: d.episode.runtime)
+                    case .series, .season:
+                        nil
+                    }
+                }
+                if actualStart != expectedStart {
+                    prefetchedResolve?.cancel()
+                    prefetchedResolve = nil
+                }
+            }
+            await start(
+                item: detail,
+                fromBeginning: fromBeginning,
+                audioActivation: audioActivation,
+                prefetchedResolve: prefetchedResolve,
+                generation: generation
+            )
         } catch {
-            Log.playback.error("item detail fetch failed: \(error.networkDiagnostic)")
-            failStart(.unexpected("couldn’t load item", underlying: AnySendableError(error)), generation: generation)
+            guard isNewestStart(generation) else {
+                if isClosed, audioActivation != nil { await audioSession.deactivate() }
+                return
+            }
+            switch error {
+            case is CancellationError:
+                // Exit raced the detail fetch — the view is gone; nothing to surface.
+                break
+            case let error as AppError:
+                failStart(error, generation: generation)
+            default:
+                Log.playback.error("item detail fetch failed: \(error.networkDiagnostic)")
+                failStart(.unexpected("couldn’t load item", underlying: AnySendableError(error)), generation: generation)
+            }
+            if audioActivation != nil {
+                await audioSession.deactivate()
+            }
         }
     }
 
@@ -124,17 +232,29 @@ extension PlayerViewModel {
     /// which every method resumes by SEEKING client-side on `.ready` (see
     /// `PlayerAssetFactory.asset(for:)`), so a restart is simply a nil start time.
     func start(item: ItemDetail, fromBeginning: Bool = false) async {
-        await start(item: item, fromBeginning: fromBeginning, prefetchedResolve: nil, generation: sessionGeneration)
+        await start(
+            item: item,
+            fromBeginning: fromBeginning,
+            audioActivation: nil,
+            prefetchedResolve: nil,
+            generation: sessionGeneration
+        )
     }
 
     func start(
         item: ItemDetail,
         fromBeginning: Bool,
-        prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>?,
+        audioActivation: Task<Void, any Error>?,
+        prefetchedResolve: PrefetchedResolve?,
         generation: Int
     ) async {
         guard !isClosed else {
             prefetchedResolve?.cancel()
+            audioActivation?.cancel()
+            if let audioActivation {
+                _ = try? await audioActivation.value
+                await audioSession.deactivate()
+            }
             return
         }
         diagnostics.armOpen()
@@ -165,7 +285,14 @@ extension PlayerViewModel {
             seasonNumber = d.episode.parentIndexNumber
         case .series, .season:
             prefetchedResolve?.cancel()
+            audioActivation?.cancel()
             failStart(.playback(.unsupportedFormat(reason: nil)), generation: generation)
+            if let audioActivation {
+                _ = try? await audioActivation.value
+                if isNewestStart(generation) || isClosed {
+                    await audioSession.deactivate()
+                }
+            }
             return
         }
 
@@ -186,14 +313,19 @@ extension PlayerViewModel {
                 startTime: resumeTime,
                 audioStreamIndex: nil,
                 subtitleStreamIndex: nil,
-                activateAudio: true,
+                activateAudio: audioActivation == nil,
+                audioActivation: audioActivation,
                 prefetchedResolve: prefetchedResolve,
                 generation: generation
             )
         } catch {
             // A start a replay superseded unwinds nothing: the audio session and the phase
             // belong to the start that replaced it, which has activated the one and set the other.
-            guard isNewestStart(generation) else { return }
+            // If the player is already closing, still deactivate so `close()` can never hang.
+            guard isNewestStart(generation) else {
+                if isClosed { await audioSession.deactivate() }
+                return
+            }
             switch error {
             case is CancellationError:
                 // Exit raced the start path. stop() owns the real teardown; just make
@@ -233,16 +365,31 @@ extension PlayerViewModel {
         transcodeWarmTask = nil
     }
 
-    func warmResumedTranscode(for resolved: ResolvedPlayback, generation: Int) async throws {
+    func warmResumedTranscode(
+        for resolved: ResolvedPlayback,
+        existing: Task<Void, Never>? = nil,
+        generation: Int
+    ) async throws {
         cancelTranscodeWarmup()
+        do {
+            try checkStillActive(generation: generation)
+        } catch {
+            existing?.cancel()
+            throw error
+        }
         guard resolved.method == .transcode,
               let startTime = resolved.startTime
         else { return }
         let seconds = CMTimeGetSeconds(startTime)
         guard seconds.isFinite, seconds > 0 else { return }
-        let warm = warmTranscode
-        let url = resolved.url
-        let task = Task { await warm(url, seconds) }
+        let task: Task<Void, Never>
+        if let existing {
+            task = existing
+        } else {
+            let warm = warmTranscode
+            let url = resolved.url
+            task = Task { await warm(url, seconds) }
+        }
         transcodeWarmTask = task
         await withTaskCancellationHandler {
             await task.value
@@ -420,7 +567,8 @@ extension PlayerViewModel {
         subtitleStreamIndex: Int?,
         reusingEngine: Bool = false,
         activateAudio: Bool = false,
-        prefetchedResolve: Task<(ResolvedPlayback, DeviceCapabilities), any Error>? = nil,
+        audioActivation: Task<Void, any Error>? = nil,
+        prefetchedResolve: PrefetchedResolve? = nil,
         superseding: PlaybackSessionID? = nil,
         generation: Int
     ) async throws {
@@ -428,6 +576,8 @@ extension PlayerViewModel {
             try checkStillActive(generation: generation)
         } catch {
             prefetchedResolve?.cancel()
+            audioActivation?.cancel()
+            if let audioActivation { _ = try? await audioActivation.value }
             throw error
         }
         let resolved: ResolvedPlayback
@@ -459,11 +609,7 @@ extension PlayerViewModel {
         } else {
             let resolveStream: () async throws -> (ResolvedPlayback, DeviceCapabilities) = {
                 if let prefetchedResolve {
-                    return try await withTaskCancellationHandler {
-                        try await prefetchedResolve.value
-                    } onCancel: {
-                        prefetchedResolve.cancel()
-                    }
+                    return try await prefetchedResolve.value
                 }
                 let builtCaps = await self.deviceProfileBuilder.build()
                 let selection = self.streamSelection(
@@ -476,22 +622,43 @@ extension PlayerViewModel {
                 }
                 return (negotiated, builtCaps)
             }
-            if activateAudio {
-                async let audioActivation: Void = activateAudioSession()
+            if let audioActivation {
                 do {
                     (resolved, caps) = try await resolveStream()
                 } catch {
-                    try await audioActivation
+                    prefetchedResolve?.cancel()
+                    audioActivation.cancel()
+                    try await audioActivation.value
                     throw error
                 }
-                try await audioActivation
+                do {
+                    try await audioActivation.value
+                } catch {
+                    prefetchedResolve?.cancel()
+                    throw error
+                }
+            } else if activateAudio {
+                async let localAudioActivation: Void = activateAudioSession()
+                do {
+                    (resolved, caps) = try await resolveStream()
+                } catch {
+                    prefetchedResolve?.cancel()
+                    try await localAudioActivation
+                    throw error
+                }
+                try await localAudioActivation
             } else {
                 (resolved, caps) = try await resolveStream()
             }
         }
         // The critical fence: resolve is the long network call, so this is where an
         // exit-during-loading usually lands. Bail BEFORE building an engine.
-        try checkStillActive(generation: generation)
+        do {
+            try checkStillActive(generation: generation)
+        } catch {
+            prefetchedResolve?.cancel()
+            throw error
+        }
         self.resolved = resolved
         if let server {
             let itemID = item.id
@@ -531,9 +698,18 @@ extension PlayerViewModel {
 
         // Resumed and reloaded HLS transcodes pre-warm the target segment before AVPlayer asks for
         // `-1.mp4`, avoiding Jellyfin's double-ffmpeg kill-and-restart (jellyfin/jellyfin#18758).
-        try await warmResumedTranscode(for: resolved, generation: generation)
+        try await warmResumedTranscode(
+            for: resolved,
+            existing: prefetchedResolve?.warmTask,
+            generation: generation
+        )
 
-        let asset = PlayerAssetFactory.asset(for: resolved, httpUserAgent: httpUserAgent)
+        let linkSnapshot = server.map { $0.linkQuality.snapshot(for: $0.session.id.rawValue) } ?? nil
+        let asset = PlayerAssetFactory.asset(
+            for: resolved,
+            httpUserAgent: httpUserAgent,
+            linkQuality: linkSnapshot
+        )
         try await loadAndPlay(asset, reusingEngine: reusingEngine,
                               superseding: superseding, generation: generation)
     }
@@ -660,6 +836,7 @@ extension PlayerViewModel {
             // about the load rather than about whatever beat happens to arrive later. A
             // seek that never reloads never prints one — which is the whole point of
             // putting the line here instead of at a beat that may or may not come.
+            let bufferLabel = asset.preferredStartupBufferSeconds.map { String(format: "%.2fs", $0) } ?? "default"
             Log.playback.info(
                 """
                 playback session \(superseding?.description ?? self.activeSession?.id.description ?? "none", privacy: .public) → \
@@ -667,6 +844,7 @@ extension PlayerViewModel {
                 origin=\(isFreshSession ? "fresh" : "reload", privacy: .public) \
                 engine=\(rebuilt ? "rebuilt" : "reused", privacy: .public) \
                 at=\(CMTimeGetSeconds(asset.startTime ?? .zero), format: .fixed(precision: 1), privacy: .public)s \
+                buf=\(bufferLabel, privacy: .public) \
                 load=\(SessionDiagnostics.millis(self.elapsed() - loadStart), privacy: .public)ms \
                 playSession=\(self.resolved?.playSessionID ?? "—", privacy: .public)
                 """

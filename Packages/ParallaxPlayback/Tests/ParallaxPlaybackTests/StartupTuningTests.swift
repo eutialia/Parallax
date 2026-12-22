@@ -24,6 +24,53 @@ struct StartupTuningLoadTests {
         #expect(engine.avPlayer.currentItem?.preferredForwardBufferDuration == seconds)
         await engine.teardown()
     }
+
+    @Test("a per-asset startup buffer overrides the engine tuning and prepareDisplay receives the asset's display hint")
+    func perAssetBufferAndDisplayHintAreApplied() async throws {
+        let hint = PlayableAsset.DisplayCriteriaHint(refreshRate: 23.976, dynamicRange: .hdr10)
+        var capturedHint: PlayableAsset.DisplayCriteriaHint?
+        let engine = AVKitEngine(
+            tuning: .fastStart,
+            clock: TestClock(),
+            prepareDisplay: { _, passedHint in capturedHint = passedHint }
+        )
+        let asset = PlayableAsset(
+            url: try AVKitFixtures.tiny,
+            startTime: nil,
+            preferredStartupBufferSeconds: 1.0,
+            displayHint: hint
+        )
+        try await engine.load(asset)
+        #expect(engine.avPlayer.currentItem?.preferredForwardBufferDuration == 1.0)
+        #expect(capturedHint == hint)
+        await engine.teardown()
+    }
+
+    @Test("loading without calling play() reaches .ready and primes at rate 0 without advancing playback until play() is called")
+    func loadBeforePlayKeepsPlayheadFrozenUntilPlay() async throws {
+        let engine = AVKitEngine(tuning: .fastStart, clock: TestClock())
+        let asset = PlayableAsset(
+            url: try AVKitFixtures.tiny,
+            startTime: nil,
+            preferredStartupBufferSeconds: 1.0
+        )
+        try await engine.load(asset)
+        let ready = await engine.firstBeat(within: .seconds(5)) { beat in
+            if case .ready = beat.state { return true }
+            return false
+        }
+        #expect(ready != nil)
+        #expect(engine.avPlayer.rate == 0)
+        // Playing afterwards starts cleanly and releases the per-asset startup buffer cap to 0.
+        await engine.play()
+        let playing = await engine.firstBeat(within: .seconds(5)) { beat in
+            if case .playing = beat.state { return true }
+            return false
+        }
+        #expect(playing != nil)
+        #expect(engine.avPlayer.currentItem?.preferredForwardBufferDuration == 0)
+        await engine.teardown()
+    }
 }
 
 /// The forward-buffer target is a startup knob: it buys the first frame sooner. Left on for the

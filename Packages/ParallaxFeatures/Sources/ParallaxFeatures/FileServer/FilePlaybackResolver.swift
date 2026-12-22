@@ -24,6 +24,8 @@ public struct FilePlaybackResolver {
     let clock: any Clock<Duration>
     /// Its `avPlayer` support decides which probed files AVPlayer can read as they are.
     let deviceProfileBuilder: DeviceProfileBuilder
+    /// Records live file-probe RTT & throughput per server for dynamic startup buffering.
+    let linkQuality: ServerLinkQuality
 
     /// Throws `AppError.source(.notFound)` if the `ItemID` wasn't minted by
     /// `FileSource.itemID(share:path:)`, the `Unplayable` reason's `AppError` when AVPlayer
@@ -70,6 +72,9 @@ public struct FilePlaybackResolver {
             }
         }
         let resolvedStartTime = await startTime
+        if let sample = delivery.linkSample {
+            linkQuality.record(sample, for: ref.id.rawValue)
+        }
 
         return FilePlaybackItem(
             resumeKey: resumeKey,
@@ -84,6 +89,9 @@ public struct FilePlaybackResolver {
             bridgeActivity: { await delivery.bridgeActivity() },
             emptyStretches: { delivery.emptyStretches },
             previewAspectRatio: delivery.previewAspectRatio,
+            displayHint: delivery.displayHint,
+            linkQuality: linkQuality.snapshot(for: ref.id.rawValue),
+            estimatedBitrateBitsPerSecond: delivery.estimatedBitrateBitsPerSecond,
             previewBucket: { delivery.previewBucket(for: $0) },
             previewFrame: { await delivery.previewFrame(at: $0) },
             keepResumeFrame: { [artworkProvider] seconds in

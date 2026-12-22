@@ -63,11 +63,17 @@ struct PlayerPresenterScenarios {
         #expect(player.showsLoadingScrim)
         #expect(!player.showsPicture)
         #expect(!world.app.playback.isPresentationSettled)
+        #expect(!world.app.playback.isPresentationFullyCovered)
         #expect(!world.app.playback.isPlayerCoveringScreen)
         world.playerSlidesIn()
         try await world.until { world.engine.calls.contains("play") }
         #expect(!player.showsPicture)
         #expect(world.app.playback.isPresentationSettled)
+        // Still in the spring tail (~13–19 pt left): underlying UI must stay visible until `.removed`.
+        #expect(!world.app.playback.isPresentationFullyCovered)
+        #expect(!world.app.playback.isPlayerCoveringScreen)
+        world.playerCoversScreen()
+        #expect(world.app.playback.isPresentationFullyCovered)
         #expect(world.app.playback.isPlayerCoveringScreen)
         world.app.playback.setPullDragging(true)
         #expect(!world.app.playback.isPlayerCoveringScreen)
@@ -75,6 +81,7 @@ struct PlayerPresenterScenarios {
         #expect(world.app.playback.isPlayerCoveringScreen)
         try await world.closesPlayer()
         #expect(!world.app.playback.isPresentationSettled)
+        #expect(!world.app.playback.isPresentationFullyCovered)
         #expect(!world.app.playback.isPlayerCoveringScreen)
     }
 
@@ -176,9 +183,12 @@ struct PlayerPresenterScenarios {
         try await world.play("Ran", on: den)
         try await world.openPlayerMidSlide()
         world.app.playback.presentationSettled(for: request.id)
+        world.app.playback.presentationCoveredScreen(for: request.id)
         try await world.streamIsReady(duration: .seconds(162 * 60))
         #expect(!world.engine.calls.contains("play"))
         #expect(!world.app.playback.isPresentationSettled)
+        #expect(!world.app.playback.isPresentationFullyCovered)
+        #expect(!world.app.playback.isPlayerCoveringScreen)
         world.playerSlidesIn()
         try await world.until { world.engine.calls.contains("play") }
         #expect(den.playbackRequests.map(\.item) == ["Heat", "Ran"])

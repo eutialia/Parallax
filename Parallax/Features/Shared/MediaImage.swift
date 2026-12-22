@@ -23,6 +23,7 @@ struct MediaImage: View {
     private let renderPointWidth: CGFloat?
     private let aspectRatio: CGFloat
     private let style: Style
+    private let footerBlur: TileFooterBlur.Preset?
 
     @Environment(\.displayScale) private var displayScale
 
@@ -48,13 +49,15 @@ struct MediaImage: View {
         maxWidth: Int,
         aspectRatio: CGFloat = MediaImage.poster,
         style: Style = .boxed,
-        renderPointWidth: CGFloat? = nil
+        renderPointWidth: CGFloat? = nil,
+        footerBlur: TileFooterBlur.Preset? = nil
     ) {
         self.content = .jellyfin(ref, session)
         self.maxWidth = maxWidth
         self.renderPointWidth = renderPointWidth
         self.aspectRatio = aspectRatio
         self.style = style
+        self.footerBlur = footerBlur
     }
 
     /// Source-neutral artwork: a local file thumbnail, or none.
@@ -71,6 +74,7 @@ struct MediaImage: View {
         self.renderPointWidth = nil
         self.aspectRatio = aspectRatio
         self.style = style
+        self.footerBlur = nil
     }
 
     var body: some View {
@@ -151,13 +155,20 @@ struct MediaImage: View {
             maxWidth: requestBox.width,
             maxHeight: requestBox.height
         ) {
+            let processors: [any ImageProcessing] = if style == .logo {
+                [LogoAlphaTrim()]
+            } else if let footerBlur {
+                [TileFooterBlur(preset: footerBlur)]
+            } else {
+                []
+            }
             let renderer = LazyImageRenderer(
                 url: url,
                 session: session,
                 contentMode: style == .logo ? .fit : .fill,
-                // Logos: crop the transparent canvas margins so the layout box fits the MARK —
-                // the margins were why equal boxes rendered wildly different visual sizes.
-                processors: style == .logo ? [LogoAlphaTrim()] : []
+                // Logos: crop transparent margins; footer tiles: bake the bottom progressive blur
+                // once off-main-thread instead of running a live CABackdropLayer + mask per tile.
+                processors: processors
             )
             // Logo titles must stay leading-aligned; an infinite frame makes `.fit` letterbox
             // inside the full column width and reads as centered. Fill/boxed need it to cover cells.

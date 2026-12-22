@@ -8,7 +8,7 @@
 	     The `audio` background mode on iOS is earned by Picture in Picture: the AVKit
 	     host sets `canStartPictureInPictureAutomaticallyFromInline`, so leaving the app
 	     mid-playback keeps audible content running in a PiP window. tvOS has neither
-	     half of that — `AVKitVideoLayerHost` skips the auto-start flag under
+	     half of that — `AVKitVideoLayerHost` skips `AVPictureInPictureController` under
 	     `#if !os(tvOS)`, and the PiP control is compiled out of `PlayerControlsView`'s
 	     top bar — so nothing on tvOS ever plays audio while backgrounded, and the key
 	     claimed a capability the build has no code path for. If tvOS ever grows real

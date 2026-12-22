@@ -238,7 +238,7 @@ struct HomeHeroCarousel: View {
                     fillWidth: false,
                     layoutReserveTitle: viewModel.heroPlayReserveTitle
                 ) {
-                    playback.play(entry.playTarget.id, in: session)
+                    playback.play(entry.playTarget, in: session)
                 }
                 FavoriteActionButton(toggle: FavoriteToggle(isFavorite: item.userData.isFavorite)) {
                     Task { await viewModel.toggleFavorite(for: item.id, source: sourced.source.sourceID) }

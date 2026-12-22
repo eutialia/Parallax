@@ -14,6 +14,14 @@ import ParallaxCore
 @MainActor
 public final class PlaybackPresenter {
     public struct Request: Identifiable {
+        /// Optional resume-time expectation carried when the caller already holds the `Item`
+        /// (Home, Hero, Season shelves, Search) so `PlayerViewModel.start(itemID:)` can overlap
+        /// `PlaybackInfo` with the `ItemDetail` fetch instead of paying two sequential RTTs.
+        public enum ResumeHint: Equatable, Sendable {
+            case unknown
+            case known(positionTicks: Int64, runtime: Duration?)
+        }
+
         public enum Target {
             /// Detail already in hand (a detail page's Play button) — no refetch.
             /// Carries its Jellyfin `Session`; a file server has none (`.file` below).
@@ -21,7 +29,7 @@ public final class PlaybackPresenter {
             /// Play by id — the player resolves it under its loading veil. Carries
             /// the Jellyfin `Session` it resolves against and the restart intent: true for the
             /// tile menu's "Play from Beginning", which skips any saved resume position.
-            case itemID(ItemID, Session, fromBeginning: Bool)
+            case itemID(ItemID, Session, fromBeginning: Bool, resumeHint: ResumeHint = .unknown)
             /// Play a browsed file-server file — the player resolves the `FilePlaybackItem`
             /// (Keychain + sidecar subs) under its loading veil, no `Session` involved.
             /// `folder`, the browsed folder it was picked in, gives the player the videos around it
@@ -36,7 +44,7 @@ public final class PlaybackPresenter {
         /// The Jellyfin session this plays from; nil for a share film.
         public var session: Session? {
             switch target {
-            case .detail(_, let session), .itemID(_, let session, _): session
+            case .detail(_, let session), .itemID(_, let session, _, _): session
             case .file: nil
             }
         }
@@ -67,38 +75,56 @@ public final class PlaybackPresenter {
         exitHandler = handler
     }
 
-    /// The presented request, once its player has finished arriving on screen.
+    /// The presented request, once its player has logically settled (ready to play & pull).
     private var settledRequest: Request.ID?
+
+    /// The presented request, once its present animation has been removed (0 pt offset remaining)
+    /// so the opaque player physically covers 100% of the screen beneath it.
+    private var coveredRequest: Request.ID?
 
     /// What the newest session does once its player has arrived (`AppModel.runPlayer` registers
     /// it). Weak-captured there, so one left behind by a closed player is inert.
     @ObservationIgnored private var settleHandler: (@MainActor () -> Void)?
 
-    /// True once the presented player has finished arriving on screen: its video may start, and
-    /// the surface can be pulled.
+    /// True once the presented player has logically settled: its video may start, and the surface
+    /// can be pulled.
     public var isPresentationSettled: Bool { settledRequest != nil }
 
-    /// True while an interactive iOS pull-to-dismiss drag is uncovering the browse UI underneath.
+    /// True once the presented player's entrance animation has been removed (no remaining spring
+    /// tail uncovering the screen beneath it). Used for work that must wait until the slide-in is
+    /// physically finished (attaching PiP, hiding the underlying tab host).
+    public var isPresentationFullyCovered: Bool { coveredRequest != nil }
+
+    /// True while an interactive iOS pull-to-dismiss drag (or its spring-back tail) is uncovering
+    /// the browse UI underneath.
     private var isPullDragging = false
 
-    /// True ONLY while the opaque player completely covers the browse UI underneath (settled on
-    /// screen, not being pulled down, and not sliding out). Ambient animations beneath the player
-    /// (such as the hero floor bleed) pause on this so they neither burn GPU behind an opaque
-    /// surface nor freeze while uncovered during present/pull/dismiss.
-    public var isPlayerCoveringScreen: Bool { isPresentationSettled && !isPullDragging }
+    /// True ONLY while the opaque player completely covers the browse UI underneath (entrance
+    /// animation removed, not being pulled down or springing back, and not sliding out). Ambient
+    /// animations and the underlying tab host pause/hide on this so they neither burn GPU behind
+    /// an opaque surface nor flash/freeze while uncovered during present, pull, or dismiss.
+    public var isPlayerCoveringScreen: Bool { isPresentationFullyCovered && !isPullDragging }
 
-    /// Reports whether the iOS overlay host is interactively dragged (revealing the UI beneath).
+    /// Reports whether the iOS overlay host is interactively dragged or springing back (revealing
+    /// the UI beneath).
     public func setPullDragging(_ dragging: Bool) {
         isPullDragging = dragging
     }
 
-    /// The host's present motion for `requestID` has landed. Counted once, and only for the
-    /// request presented: a present that a dismissal retargeted still reports its landing, by
+    /// The host's present motion for `requestID` has logically settled. Counted once, and only for
+    /// the request presented: a present that a dismissal retargeted still reports its landing, by
     /// then to no player or to the next one's.
     public func presentationSettled(for requestID: Request.ID) {
         guard request?.id == requestID, settledRequest != requestID else { return }
         settledRequest = requestID
         settleHandler?()
+    }
+
+    /// The host's present motion for `requestID` has been removed (0 pt remaining). Counted once,
+    /// and only for the request presented.
+    public func presentationCoveredScreen(for requestID: Request.ID) {
+        guard request?.id == requestID, coveredRequest != requestID else { return }
+        coveredRequest = requestID
     }
 
     /// Runs `handler` once the player for `requestID` has finished arriving, now when it
@@ -147,8 +173,35 @@ public final class PlaybackPresenter {
 
     /// `fromBeginning` defaults false so every existing tap-to-resume call site is
     /// unaffected — only the context menu's "Play from Beginning" (Task 4) passes true.
-    public func play(_ itemID: ItemID, in session: Session, fromBeginning: Bool = false) {
-        present(.init(target: .itemID(itemID, session, fromBeginning: fromBeginning)))
+    public func play(
+        _ itemID: ItemID,
+        in session: Session,
+        fromBeginning: Bool = false,
+        resumeHint: Request.ResumeHint = .unknown
+    ) {
+        present(.init(target: .itemID(itemID, session, fromBeginning: fromBeginning, resumeHint: resumeHint)))
+    }
+
+    /// Play a Jellyfin `Item` already in hand from a browse/Home/Hero/Search tile, carrying its
+    /// known resume state so detail fetch and `PlaybackInfo` run in parallel.
+    public func play(_ item: Item, in session: Session, fromBeginning: Bool = false) {
+        let hint: Request.ResumeHint = switch item {
+        case .movie(let m): .known(positionTicks: m.userData.playbackPositionTicks, runtime: m.runtime)
+        case .episode(let e): .known(positionTicks: e.userData.playbackPositionTicks, runtime: e.runtime)
+        case .series: .unknown
+        }
+        play(item.id, in: session, fromBeginning: fromBeginning, resumeHint: hint)
+    }
+
+    /// Play a Jellyfin `Episode` already in hand from a season shelf, overlapping detail fetch and
+    /// `PlaybackInfo`.
+    public func play(_ episode: Episode, in session: Session, fromBeginning: Bool = false) {
+        play(
+            episode.id,
+            in: session,
+            fromBeginning: fromBeginning,
+            resumeHint: .known(positionTicks: episode.userData.playbackPositionTicks, runtime: episode.runtime)
+        )
     }
 
     /// Play an already-loaded detail (e.g. the movie detail's Play button), from its saved
@@ -192,6 +245,8 @@ public final class PlaybackPresenter {
         exitHandler?()
         exitHandler = nil
         settledRequest = nil
+        coveredRequest = nil
+        isPullDragging = false
         request = nil
         isTearingDown = true
         Task { [weak self, clock] in

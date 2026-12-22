@@ -12,12 +12,43 @@ public struct MediaDelivery: Sendable {
     public let chapters: [Chapter]
     /// Upright display aspect ratio (`width / height`) of the video stream, known at open.
     public let previewAspectRatio: Double?
+    /// Live transport RTT and throughput observed while probing/opening this file.
+    public let linkSample: LinkSample?
+    /// Peak stream bitrate in bits per second when known at open (e.g. bridged files).
+    public var estimatedBitrateBitsPerSecond: Double? {
+        guard let peak = bridge?.plan.peakBitrate, peak > 0 else { return nil }
+        return Double(peak)
+    }
     private let server: LocalMediaServer
     private let bridge: BridgeSession?
     private let directPreview: DirectPreviewGenerator?
     private let clock: any Clock<Duration>
 
     private static let probeDeadline: Duration = .seconds(4)
+
+    /// Native refresh rate and non-Dolby-Vision dynamic range for bridged files, so tvOS
+    /// Match Content can start the HDMI switch immediately without probing the local HLS URL.
+    public var displayHint: PlayableAsset.DisplayCriteriaHint? {
+        guard let bridge else { return nil }
+        let video = bridge.plan.video.rendition
+        // Leave Dolby Vision to AVFoundation's full format-description probe.
+        if video.supplementalCodec != nil || video.parameters.dolbyVisionCodec != nil {
+            return nil
+        }
+        let codec = video.codec.lowercased()
+        if codec.hasPrefix("dvh") || codec.hasPrefix("dva") {
+            return nil
+        }
+        guard video.parameters.hasSpecifiedColorTransfer else { return nil }
+        guard let rate = video.frameRate, rate.denominator > 0 else { return nil }
+        let fps = Double(rate.numerator) / Double(rate.denominator)
+        let range: PlayableAsset.DisplayCriteriaHint.DynamicRange = switch video.parameters.videoRange {
+        case "PQ": .hdr10
+        case "HLG": .hlg
+        default: .sdr
+        }
+        return PlayableAsset.DisplayCriteriaHint(refreshRate: fps, dynamicRange: range)
+    }
 
     /// The text subtitle streams stored in the file, in file order. Empty for a file AVPlayer
     /// opens itself, whose subtitles it lists as its own.
@@ -96,31 +127,51 @@ public struct MediaDelivery: Sendable {
         showsHDR: Bool = true,
         clock: any Clock<Duration>
     ) async throws -> MediaDelivery {
+        // Bind the ephemeral local HTTP socket concurrently with the remote container probe +
+        // bridge open so the listener is already ready the moment probing finishes.
+        let bindTask = Task { try await LocalMediaServer.BoundListener.bind() }
+        let cancelBound: () async -> Void = {
+            bindTask.cancel()
+            if let bound = try? await bindTask.value {
+                await bound.cancel()
+            }
+        }
         let progress = ListingProgress()
         let routed = await race(against: probeDeadline, on: clock, restartedBy: progress) {
             try await responder(
                 reading: reader, fileName: fileName, support: support, showsHDR: showsHDR,
                 progress: progress, clock: clock)
         }
-        guard let routed else { throw ProbeFailure.timedOut }
+        guard let routed else {
+            await cancelBound()
+            throw ProbeFailure.timedOut
+        }
         let responder: any MediaResponder
         let facts: DeliveryFacts
         let chapters: [Chapter]
         let aspectRatio: Double?
+        let linkSample: LinkSample?
         do {
-            (responder, facts, chapters, aspectRatio) = try routed.get()
+            (responder, facts, chapters, aspectRatio, linkSample) = try routed.get()
         } catch let reason as Unplayable {
+            await cancelBound()
             throw reason
         } catch {
+            await cancelBound()
             throw ProbeFailure.unreadable(error)
         }
-        let server = LocalMediaServer(responder: responder, clock: clock)
+        let bound = try await withTaskCancellationHandler {
+            try await bindTask.value
+        } onCancel: {
+            bindTask.cancel()
+        }
+        let server = LocalMediaServer(responder: responder, queue: bound.queue, clock: clock)
         do {
-            let url = try await server.start()
+            let url = try await server.start(using: bound)
             let bridge = responder as? BridgeSession
             return MediaDelivery(
                 url: url, facts: facts, chapters: chapters, previewAspectRatio: aspectRatio,
-                server: server, bridge: bridge,
+                linkSample: linkSample, server: server, bridge: bridge,
                 directPreview: bridge == nil ? DirectPreviewGenerator(url: url) : nil,
                 clock: clock)
         } catch {
@@ -132,7 +183,7 @@ public struct MediaDelivery: Sendable {
     /// How long after an open starts a large file with no index is still sampled for more
     /// keyframes than it needs. Past it, sampling goes on only where a segment would be too
     /// large to hold.
-    static let samplingTime: Duration = .milliseconds(2500)
+    static let samplingTime: Duration = .milliseconds(1000)
 
     /// The containers AVPlayer cannot open that the bridge opens. It reads Matroska, transport
     /// streams, FLV, AVI, ASF, program streams and RealMedia in spans.
@@ -161,8 +212,8 @@ public struct MediaDelivery: Sendable {
     private static func responder(
         reading file: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
         progress: ListingProgress, clock: some Clock<Duration>
-    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter], Double?) {
-        let reader = ProbedReader(file)
+    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter], Double?, LinkSample?) {
+        let reader = ProbedReader(file, clock: clock)
         let probe = try await MediaProbe.probe(reader)
         reader.stopKeeping()
         let unmended = probe.avPlayerHazards.subtracting(mendedHazards)
@@ -183,7 +234,7 @@ public struct MediaDelivery: Sendable {
                     "bridge: opened in \(milliseconds) ms, \(session.keyframes.count) keyframes, "
                         + "\(session.report(of: []).bytesFetched >> 10) KB read")
                 return (session, DeliveryFacts(bridging: session.plan, because: reason), session.chapters,
-                        session.previewAspectRatio)
+                        session.previewAspectRatio, reader.linkSample)
             } catch let refusal as BridgeRefusal {
                 throw Unplayable.refused(refusal)
             }
@@ -194,7 +245,8 @@ public struct MediaDelivery: Sendable {
                 FileRangeResponder(
                     reader: reader, fileName: fileName,
                     contentType: container == .mov ? "video/quicktime" : "video/mp4"),
-                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0), probe.videoAspectRatio)
+                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0), probe.videoAspectRatio,
+                reader.linkSample)
         }
     }
 
