@@ -42,8 +42,8 @@ struct PlayerPausedOverlay: View {
             }
             Image(systemName: glyph)
                 .font(.player(metrics.pausedGlyph, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.65))
-                .shadow(color: .black.opacity(0.35), radius: 10 * metrics.u, y: 2 * metrics.u)
+                .foregroundStyle(Color.playerSecondary)
+                .shadow(color: .playerShadow, radius: 10 * metrics.u, y: 2 * metrics.u)
                 // pause.fill ⇄ play.fill morph the bars into the triangle in place.
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.snappy(duration: 0.32), value: glyph)

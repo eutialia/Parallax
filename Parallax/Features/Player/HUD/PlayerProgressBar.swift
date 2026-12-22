@@ -125,9 +125,9 @@ struct PlayerProgressBar: View {
                 let w = geo.size.width
                 let p = played.unitClamped
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.20)).frame(height: trackH)
+                    Capsule().fill(Color.playerTrack).frame(height: trackH)
                     if let buffered {
-                        Capsule().fill(.white.opacity(0.36))
+                        Capsule().fill(Color.playerTrackBuffered)
                             .frame(width: w * buffered.unitClamped, height: trackH)
                     }
                     // No played fill / handle without a known runtime — there's no fraction to
@@ -164,7 +164,7 @@ struct PlayerProgressBar: View {
                             // never played.
                             ForEach(emptyStretches, id: \.lowerBound) { stretch in
                                 Rectangle()
-                                    .fill(Color.playerInk.opacity(0.6))
+                                    .fill(Color.playerInkSecondary)
                                     .frame(width: max(w * (stretch.upperBound - stretch.lowerBound), metrics.chapterTickWidth),
                                            height: trackH)
                                     .offset(x: w * stretch.lowerBound)
@@ -172,7 +172,7 @@ struct PlayerProgressBar: View {
 
                             ForEach(chapters, id: \.self) { c in
                                 Rectangle()
-                                    .fill(c <= cf ? Color.playerInk.opacity(0.5) : .white.opacity(0.5))
+                                    .fill(c <= cf ? Color.playerInkSecondary : .playerSecondary)
                                     .frame(width: metrics.chapterTickWidth, height: trackH)
                                     .offset(x: w * c.unitClamped - metrics.chapterTickWidth / 2)
                             }
@@ -259,7 +259,7 @@ struct PlayerProgressBar: View {
                 Text(remaining)
                     .font(.player(labelSize, weight: .semibold).monospacedDigit())
                     .contentTransition(.numericText(value: remainingSeconds))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(Color.playerSecondary)
             }
             .frame(height: metrics.timeRowHeight)
             .opacity(mode == .scrub || showsFloatingBubble ? 0 : 1)
@@ -304,11 +304,11 @@ struct PlayerProgressBar: View {
             }
             .modifier(ScrubGhostGlow(color: accent, radius: ghost ? 7 * metrics.u : 0))
             .overlay {
-                Circle().strokeBorder(.white.opacity(0.55), lineWidth: 3 * metrics.u)
+                Circle().strokeBorder(Color.playerHairlineActive, lineWidth: 3 * metrics.u)
                     .padding(-3 * metrics.u)
                     .opacity(!ghost && mode == .focused ? 1 : 0)
             }
-            .shadow(color: .black.opacity(ghost ? 0.35 : 0.5),
+            .shadow(color: .playerShadow,
                     radius: (mode == .scrub ? 5 : 2) * metrics.u, y: 1)
     }
 
@@ -345,12 +345,12 @@ struct PlayerProgressBar: View {
                     // exists to show, and it sits over live video behind nothing but a shadow. See
                     // `accent` above for why the artwork band is no contrast floor.
                     .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 20 * metrics.u, y: 2)
+                    .shadow(color: .playerShadow, radius: 20 * metrics.u, y: 2)
                     .fixedSize()
                 if let chapter = bubble.chapter {
                     Text(chapter)
                         .font(.player(metrics.scrubChapterSize, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.74))
+                        .foregroundStyle(Color.playerSecondary)
                         .lineLimit(1)
                 }
             }
@@ -373,7 +373,7 @@ struct PlayerProgressBar: View {
         let size = metrics.scrubPreviewSize(aspectRatio: preview.aspectRatio)
         let shape = RoundedRectangle(cornerRadius: metrics.scrubPreviewCornerRadius, style: .continuous)
         return ZStack {
-            shape.fill(.black.opacity(0.65))
+            shape.fill(Color.artworkPlaceholder)
             if let image = preview.image {
                 Image(decorative: image, scale: 1)
                     .resizable()
@@ -383,9 +383,9 @@ struct PlayerProgressBar: View {
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(.white.opacity(0.18), lineWidth: 1)
+            shape.strokeBorder(Color.playerHairline, lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.55), radius: 14 * metrics.u, y: 4 * metrics.u)
+        .shadow(color: .playerShadow, radius: 14 * metrics.u, y: 4 * metrics.u)
         .accessibilityHidden(true)
     }
 }

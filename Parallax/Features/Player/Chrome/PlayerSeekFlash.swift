@@ -89,7 +89,7 @@ struct PlayerSeekFlash: View {
                 // (u ≈ 0.667), so the bloom covers the same fraction of any surface.
                 let ripple = min(sinceLast / Self.duration, 1)
                 Circle()
-                    .fill(.white.opacity(0.5))
+                    .fill(.white)
                     .frame(width: 27 * metrics.u, height: 27 * metrics.u)
                     .scaleEffect(max(rippleScale(ripple), 0.001))
                     .opacity(rippleOpacity(ripple))
@@ -138,14 +138,14 @@ struct PlayerSeekFlash: View {
                         .foregroundStyle(.white)
                         .opacity(0.2 + 0.8 * pulse)
                         .scaleEffect(0.86 + 0.14 * pulse)
-                        .shadow(color: .black.opacity(0.6), radius: 4.5 * metrics.u, y: 1 * metrics.u)
+                        .shadow(color: .playerShadow, radius: 4.5 * metrics.u, y: 1 * metrics.u)
                 }
             }
             Text(label)
                 .font(.player(metrics.seekLabelSize, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 6 * metrics.u, y: 2 * metrics.u)
+                .shadow(color: .playerShadow, radius: 6 * metrics.u, y: 2 * metrics.u)
         }
     }
 
@@ -183,7 +183,7 @@ struct PlayerSeekFlash: View {
     }
 
     private func rippleOpacity(_ p: Double) -> Double {
-        0.45 * max(0, 1 - p / 0.6)
+        0.22 * max(0, 1 - p / 0.6)
     }
 }
 

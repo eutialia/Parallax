@@ -150,7 +150,7 @@ private struct SegmentPromptButton: View {
                 MarqueeText(
                     text: sub,
                     font: .player(fontSize, weight: .semibold),
-                    color: Color.playerInk.opacity(0.6),
+                    color: .playerInkSecondary,
                     loopsWithoutFocus: true,
                     startDelay: 0.75,
                     pointsPerSecond: 45
@@ -170,7 +170,7 @@ private struct SegmentPromptButton: View {
         // clip rounds it to the capsule.
         .background(alignment: .leading) {
             Rectangle()
-                .fill(Color.playerInk.opacity(0.12))
+                .fill(Color.playerInkFill)
                 .scaleEffect(x: max(0, min(1, drain)), anchor: .leading)
         }
         // The hero Play/Resume vocabulary (PrimaryPlayButton): a white face + ink
@@ -181,7 +181,7 @@ private struct SegmentPromptButton: View {
         // Unlike the hero pill, nothing else carries visibility here — no focus
         // platter, no `tvChipButton()` lift/shadow — so a soft ink hairline keeps
         // the capsule's silhouette when the video behind it is near-white.
-        .flatControlFill(focused: false, rest: .white, hairline: .black.opacity(0.15), in: shape)
+        .flatControlFill(focused: false, rest: .white, hairline: .playerInkFill, in: shape)
         #else
         .glassEffect(.regular.tint(.white).interactive(), in: shape)
         .environment(\.colorScheme, .dark)

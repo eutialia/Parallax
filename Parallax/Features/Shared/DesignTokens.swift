@@ -81,12 +81,33 @@ extension Color {
     /// value of `buttonLabel`; kept as its own named token so the
     /// player never depends on an adaptive token resolving dark.
     static let playerInk          = Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255)
-    /// Player track-menu SELECTED-row fill — theme-FIXED (white 0.15), pinned like `playerInk` so a
-    /// paper ancestor can never tint the selection over video. Equals `selectionFill`'s dark face.
-    static let playerTrackSelectionFill = Color.white.opacity(0.15)
-    /// Player track-menu attribute-BADGE fill — theme-FIXED graphite (equals `fill`'s dark face), so
-    /// the badge chip reads the same over video regardless of the app's light/dark theme.
-    static let playerTrackBadgeFill = Color(red: 120 / 255, green: 120 / 255, blue: 135 / 255).opacity(0.24)
+
+    // The player's shades. It is pinned dark over video, so they are fixed like `playerInk`: a paper
+    // ancestor can never tint them.
+    /// Quieter than white: a line under a title, a time left, a chapter's mark on the bar.
+    static let playerSecondary = Color.white.opacity(0.7)
+    /// Quieter than ink, on a white control: a chip's second word, a mark on the played bar.
+    static let playerInkSecondary = playerInk.opacity(0.6)
+    /// A wash or a rim of ink on a white control.
+    static let playerInkFill = playerInk.opacity(0.15)
+    /// The rim of a chip, a disc, a menu or a card.
+    static let playerHairline = Color.white.opacity(0.2)
+    /// The rim of the one that is open, picked or focused.
+    static let playerHairlineActive = Color.white.opacity(0.5)
+    /// The one that is picked: a menu's row, a chip on Apple TV.
+    static let playerSelectionFill = Color.white.opacity(0.22)
+    /// The box behind small text: a menu's badge, an error's details. Equals `fill`'s dark face.
+    static let playerFill = Color(red: 120 / 255, green: 120 / 255, blue: 135 / 255).opacity(0.24)
+    /// The part of the bar, or of the loading ring, that is not filled.
+    static let playerTrack = Color.white.opacity(0.2)
+    /// The part of the bar that has loaded.
+    static let playerTrackBuffered = Color.white.opacity(0.36)
+    /// Behind a control's clear glass, so its glyph reads over a bright picture.
+    static let playerGlassDim = Color.black.opacity(0.3)
+    /// Over the whole picture, while the bar or the shelf is what there is to look at.
+    static let playerVideoDim = Color.black.opacity(0.5)
+    /// Under whatever is drawn straight onto the picture.
+    static let playerShadow = Color.black.opacity(0.55)
 
     // Bright pill in dark mode (white fill / ink label), dark pill in light mode
     // (deep-graphite fill / off-white label) — used everywhere including over hero photography.

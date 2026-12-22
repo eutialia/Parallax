@@ -134,7 +134,7 @@ struct PlayerGlassChip: View {
                 if let sub {
                     Text(sub)
                         .font(.player(metrics.chipFontSize, weight: .semibold))
-                        .foregroundStyle(fg.opacity(0.6))
+                        .foregroundStyle(platter ? Color.playerInkSecondary : .playerSecondary)
                         .lineLimit(1)
                 }
             }
@@ -146,7 +146,7 @@ struct PlayerGlassChip: View {
         .foregroundStyle(fg)
         .frame(minWidth: label == nil ? metrics.chipHeight : nil, minHeight: metrics.chipHeight, maxHeight: metrics.chipHeight)
         .padding(.horizontal, label == nil ? 0 : metrics.chipPadX)
-        .background(Capsule().fill(.white.opacity(0.93)).opacity(platter ? 1 : 0))
+        .background(Capsule().fill(.white).opacity(platter ? 1 : 0))
     }
 
     /// On tvOS the platter is focus and always fades; on touch it is `isActive`.
@@ -169,19 +169,20 @@ struct PlayerGlassChip: View {
                 content
             } else if activeTint {
                 content.glassEffect(
-                    platter ? .identity : .regular.tint(.white.opacity(0.22)).interactive(isEnabled),
+                    platter ? .identity : .regular.tint(.playerSelectionFill).interactive(isEnabled),
                     in: Capsule()
                 )
             } else {
                 // The shared over-video recipe, minus its hairline (the chip's rim is
                 // stateful, below). The material ramp is rest = clear glass · active =
                 // frosted tinted glass · focused = platter.
-                content.playerGlassSurface(in: Capsule(), off: platter, hairline: nil)
+                content.playerGlassSurface(in: Capsule(), off: platter, hairline: false)
             }
         }
         .overlay {
             Capsule().strokeBorder(
-                .white.opacity(isVacated ? 0 : platter ? 0.5 : activeTint ? 0.45 : 0.20), lineWidth: 1)
+                isVacated ? .clear : platter || activeTint ? Color.playerHairlineActive : .playerHairline,
+                lineWidth: 1)
         }
         .opacity(isVacated ? 0 : 1)
         // The vacated chip is invisible but its Button isn't gone: without these the

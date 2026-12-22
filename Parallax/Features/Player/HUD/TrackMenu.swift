@@ -236,7 +236,7 @@ private struct MenuMiniBadge: View {
             .foregroundStyle(Color.label)
             .padding(.horizontal, MenuMetrics.badgePadX)
             .padding(.vertical, MenuMetrics.badgePadY)
-            .background(Color.playerTrackBadgeFill, in: RoundedRectangle(cornerRadius: MenuMetrics.badgeRadius,
+            .background(Color.playerFill, in: RoundedRectangle(cornerRadius: MenuMetrics.badgeRadius,
                                                                          style: .continuous))
     }
 }
@@ -296,7 +296,7 @@ private struct MenuRow<Trailing: View>: View {
                     )
                     .background(
                         RoundedRectangle(cornerRadius: MenuMetrics.platterRadius, style: .continuous)
-                            .fill(isSelected ? Color.playerTrackSelectionFill : .clear)
+                            .fill(isSelected ? Color.playerSelectionFill : .clear)
                     )
                     .environment(\.colorScheme, focused ? .light : .dark)
                     .contentShape(.rect)
@@ -487,7 +487,7 @@ struct TrackMenuSurface: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Color.clear
             .glassEffect(.regular, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+            .overlay { shape.strokeBorder(Color.playerHairline, lineWidth: 1) }
             .environment(\.colorScheme, .dark)
     }
 }

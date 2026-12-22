@@ -419,7 +419,7 @@ struct PlayerView: View {
                 // Dim the video while scrubbing so the lone progress bar reads clearly (the
                 // design's brightness drop; saturation isn't feasible on a hardware layer).
                 // Animated by the parent ZStack's `.animation(.playerStateCrossfade, value: controls.dimsVideo)`.
-                Color.black.opacity(controls.dimsVideo ? 0.5 : 0)
+                Color.playerVideoDim.opacity(controls.dimsVideo ? 1 : 0)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 

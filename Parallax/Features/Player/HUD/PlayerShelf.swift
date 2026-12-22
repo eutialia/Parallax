@@ -124,7 +124,7 @@ struct PlayerShelf: View {
             HStack(spacing: metrics.chipRowGap) {
                 Text(message)
                     .font(.player(metrics.chipFontSize))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(Color.playerSecondary)
                     .lineLimit(3)
                 PlayerGlassChip(systemImage: "arrow.clockwise", label: "Retry", metrics: metrics,
                                 accessibilityLabel: "Retry") {
@@ -322,7 +322,7 @@ struct PlayerChapterPicture: View {
         case nil:
             Text(card.number)
                 .font(.player(metrics.shelfCardWidth * 0.17, weight: .light).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(Color.playerSecondary)
         }
     }
 }
