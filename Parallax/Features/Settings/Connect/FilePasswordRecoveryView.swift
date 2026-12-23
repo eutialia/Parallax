@@ -25,7 +25,7 @@ struct FilePasswordRecoveryView: View {
 
     var body: some View {
         @Bindable var model = model
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: "Server") {
                 SettingsRow(systemImage: model.data.systemImage, title: "Address", value: model.addressText)
                 SettingsRow(systemImage: "person", title: "Account", value: model.accountText)

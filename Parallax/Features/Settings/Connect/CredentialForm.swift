@@ -265,7 +265,7 @@ private final class CredentialHiddenTextField: UITextField {
     @Previewable @State var address = ""
     @Previewable @State var username = "alice"
     @Previewable @State var password = "hunter2"
-    SettingsScaffold(showsBrand: false) {
+    SettingsScaffold {
         CredentialForm(
             server: CredentialSection(title: "Server", footer: "Your server’s address.", fields: [
                 CredentialField(title: "Address", placeholder: "https://jellyfin.example.com", text: $address, keyboard: .URL),

@@ -22,7 +22,7 @@ struct DiagnosticsHandoffView: View {
     }
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: "Send to Another Device", footer: model.footer) {
                 // EVERY state of this screen is static text — an address to read, a spinner label,
                 // an error. That makes it a zero-focusable tvOS screen, where focus never enters and

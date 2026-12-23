@@ -4,8 +4,8 @@ import ParallaxCore
 import ParallaxJellyfin
 import ParallaxFeatures
 
-/// The logged-out entry point, folded onto the same surface as Settings: a `SettingsScaffold` (brand
-/// rail) hosting a CONNECT group with the two source choices. Tapping a choice PUSHES its add flow
+/// The logged-out entry point, folded onto the same surface as Settings: a `SettingsScaffold`
+/// hosting a CONNECT group with the two source choices. Tapping a choice PUSHES its add flow
 /// (Jellyfin sign-in / SMB connect) on this screen's own `NavigationStack` — the same push model
 /// Settings uses for "Add Server", so logged-out and signed-in read identically. There's no in-place
 /// slide any more, so the old chromeless/cover/persisted-VM machinery is gone.
@@ -24,7 +24,7 @@ struct ConnectSourceView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SettingsScaffold(brandSubtitle: settings.connectSubtitle) {
+            SettingsScaffold {
                 // Above the "add something" choices, because this isn't adding anything: it's the
                 // server you already had, one tap from working again. Landing here after a token
                 // was revoked and being offered only a blank "Jellyfin Server" form would mean
@@ -41,6 +41,8 @@ struct ConnectSourceView: View {
                     }
                 }
                 ServerTypeChoiceGroup()
+            } header: {
+                FormIntroHeader(title: "Parallax", subtitle: settings.connectSubtitle)
             }
             // Signing in or saving a first server routes home, which unmounts this view.
             .addServerDestinations(app: app, onSignedIn: nil, onAdded: {})
@@ -72,7 +74,7 @@ private struct ConnectPreview: View {
     var signedOut: [SignedOutServerRow] = []
 
     var body: some View {
-        SettingsScaffold(brandSubtitle: signedOut.isEmpty ? "Choose how to connect" : "Sign back in, or add another source") {
+        SettingsScaffold {
             if !signedOut.isEmpty {
                 SettingsGroup(
                     title: "Signed Out",
@@ -84,6 +86,11 @@ private struct ConnectPreview: View {
                 }
             }
             ServerTypeChoiceGroup()
+        } header: {
+            FormIntroHeader(
+                title: "Parallax",
+                subtitle: signedOut.isEmpty ? "Choose how to connect" : "Sign back in, or add another source"
+            )
         }
         .screenFloor()
     }

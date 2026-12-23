@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// The app's brand icon tile: the installed app-icon artwork (or an SF Symbol) on a rounded plate.
-/// Extracted from `BrandMark` so the persistent tvOS settings rail can pin a large icon-ONLY mark
-/// (no wordmark) while `BrandMark` keeps the icon-over-"Parallax" lockup the iOS surfaces use.
+/// The picture over a sign-in page's title: the installed app's icon, or a symbol, on a rounded plate.
 struct BrandTile: View, Equatable {
     /// The tile's contents: the real app icon (sign-in / settings) or a symbol glyph.
     enum Glyph: Equatable {
@@ -85,37 +83,16 @@ struct BrandTile: View, Equatable {
     }
 }
 
-/// The app's brand mark: the rounded `BrandTile` over the large "Parallax" title. Shared identity for
-/// the iOS settings/connect surfaces (brand-on-top). tvOS no longer uses this — signed-in identity is
-/// the native collapsed-sidebar pill, and logged-out Connect draws its lockup via `SettingsScaffold`.
-struct BrandMark: View {
-    let glyph: BrandTile.Glyph
-    let title: String
-
-    /// Read here (not inside the equatable `BrandTile`) and forwarded down, so an appearance flip
-    /// re-renders this mark and hands the tile a fresh `colorScheme` value.
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        VStack(spacing: Space.s12) {
-            BrandTile(glyph: glyph, colorScheme: colorScheme)
-                .equatable()
-            Text(title)
-                .brandTitleType()
-                .foregroundStyle(Color.label)
-        }
-    }
-}
-
 #if DEBUG
-/// Verifies the brand tile reads as a contained icon on a dark floor (the tvOS / dark-mode case):
-/// the Graphite icon's own fill matches `Color.background`, so without the hairline border the tile
-/// edge vanishes and only the logo rings show. Render in dark mode and confirm a defined tile edge.
-#Preview("Brand mark · dark floor", traits: .sizeThatFitsLayout) {
-    BrandMark(glyph: .brandIcon, title: "Parallax")
-        .padding(60)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.background)
-        .preferredColorScheme(.dark)
+/// The icon's own ground matches the dark floor, so in dark its edge is only the hairline.
+#Preview("Brand tiles", traits: .sizeThatFitsLayout, arguments: [ColorScheme.dark, .light]) { scheme in
+    HStack(spacing: Space.s30) {
+        BrandTile(glyph: .brandIcon, colorScheme: scheme)
+        BrandTile(glyph: .symbol("lock.fill"), colorScheme: scheme)
+        BrandTile(glyph: .templateImage("JellyfinGlyph"), colorScheme: scheme)
+    }
+    .padding(Space.s40)
+    .background(Color.background)
+    .preferredColorScheme(scheme)
 }
 #endif

@@ -16,7 +16,7 @@ struct LibraryPickerView: View {
     let onSave: () -> Void
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: noun) {
                 ForEach(rows) { row in
                     LibraryToggle(row: row) { onToggle(row.name) }

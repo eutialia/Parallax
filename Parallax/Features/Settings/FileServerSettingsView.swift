@@ -59,7 +59,7 @@ struct FileServerSettingsView: View {
     // MARK: - Body
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: "Connection") {
                 SettingsRow(
                     systemImage: ref.data.systemImage,

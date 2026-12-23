@@ -17,7 +17,7 @@ struct LoginView: View {
     }
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             switch vm.mode {
             case .password: passwordBody
             case .quickConnect: QuickConnectView(login: vm)
