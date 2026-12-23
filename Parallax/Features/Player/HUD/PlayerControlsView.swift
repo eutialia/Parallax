@@ -1,55 +1,37 @@
 import SwiftUI
-import AVKit
-import CoreMedia
 import ParallaxJellyfin
 import ParallaxPlayback
 import ParallaxFeatures
 
-/// Engine-agnostic player chrome, overlaid on the video host as independent
-/// edge-anchored overlays (top bar · centre transport · progress · control row) — no
-/// wrapping glass panel; legibility comes from the scrim. Reads `PlayerViewModel` state
-/// and drives transport, scrubbing, track selection, and speed.
+/// The player's controls, laid over the video: where each part sits, when it shows, and the menus
+/// that open out of the chips. The parts are their own views: `PlayerTopBar`, `PlayerTransport`,
+/// `LiveTouchPlayerScrubber` and `LiveTVPlayerScrubber`, `PlayerShelfTabs`, `PlayerShelf`,
+/// `PlayerTapSurface`.
 ///
-/// The chrome is always white-on-dark (an immersive "screening room" over video). It
-/// uses explicit `.white` and bare Liquid Glass rather than the light/dark tokens, and
-/// `PlayerView` pins the whole surface to `.dark` so the glass resolves consistently.
+/// Always white over a scrim, in light mode too: `PlayerView` pins the surface to `.dark`.
 ///
-/// Big screens (tvOS + iPad) scale every size from `PlayerMetrics(width:)`; iPhone uses
-/// the fixed `.phone` set with the `phone*` round-button statics. tvOS has no centre
-/// transport: the remote plays and pauses, and previous and next sit at the leading end of
-/// the chip row. It has no AirPlay/PiP pill either. Touch chrome follows the TV app's player: Close top-left (the
-/// Music-style collapse corner), the AirPlay/PiP pill top-right, chips + scrubber
-/// alone at the bottom. (The HIG's "AirPlay lower-right" line lost to Apple's own TV
-/// app, which clusters these accessories at the top — and the bottom row needed the
-/// room once the controls grew to TV-app scale.) The chips sit above the bar at its
-/// trailing end and open their menus in place; the times sit under it. tvOS has no
-/// Close: the remote's Back closes.
+/// iPad and Apple TV scale every size from `PlayerMetrics(width:)`; iPhone uses `.phone`. The
+/// arrangement is the TV app's: Close top-left, AirPlay and Picture in Picture top-right, though the
+/// HIG puts AirPlay lower-right. Apple TV has neither, and no buttons over the picture: the remote
+/// closes, plays and pauses, and previous and next start the chip row.
 ///
-/// Controls auto-hide after 3s of inactivity on iOS (suspended while a menu is open
-/// or playback is paused); tap anywhere to toggle — instantly, every tap. Double-tap the
-/// outer thirds to skip ±10s: the `PlayerSeekFlash` dome is the affordance and the bar
-/// rides its bottom alone, and the pair's second tap HIDES the chrome so the HUD never
-/// conflicts with them — see `PlayerTouchChrome.tap`. tvOS visibility is
-/// `PlayerRemoteControls`': this view is mounted while the HUD is up or the floor's lone bar
-/// shows, and only the bar shows for the latter.
+/// When the controls show is decided in the package: `PlayerTouchChrome` on touch,
+/// `PlayerRemoteControls` on Apple TV, which also mounts this view for the bar alone.
 ///
-/// One bar serves every scrub: a finger, a double-tap, a swipe or a click step. While one
-/// runs, the bar is the only thing that shows or takes input; everything else fades as one
-/// group and stays mounted, so the tvOS focus engine keeps its map.
+/// One bar serves every scrub: a finger, a double tap, a swipe or a click step. While one runs, only
+/// the bar shows or takes input. The rest fades as one group and stays mounted, so the tvOS focus
+/// engine keeps its map.
 ///
-/// On iOS the chrome is mounted from `.loading` onward — the player is operable while
-/// the stream resolves/buffers (Close, tap-to-toggle, track chips as their lists
-/// populate). Engine-backed transport waits for the player to accept commands.
+/// On touch the controls are up from `.loading` on: Close works while a stream is still resolving.
 struct PlayerControlsView: View {
-    @Bindable var vm: PlayerViewModel
+    let vm: PlayerViewModel
     /// The Jellyfin session the Episodes shelf's pictures load from; nil for a share film.
     let session: Session?
     #if os(tvOS)
     /// The HUD, its panels and its idle timer, owned by `PlayerView`. The focused scrubber's
     /// steps, Select, focus and every focus move under the chrome report to it: in `.fullHUD`
     /// the raw press adapter is unmounted and focus-engine navigation never reaches `send`, so
-    /// without that the chrome auto-hid mid-navigation (user-reported). The debug chip renders
-    /// in DEBUG builds only; a corner overlay button was unreachable by the tvOS focus engine.
+    /// without that the chrome auto-hid mid-navigation (user-reported).
     let controls: PlayerRemoteControls
     /// Position animation for the scrubber's head and labels; the surface owner decides,
     /// so the HUD and floor bars ride one rule.
@@ -76,8 +58,6 @@ struct PlayerControlsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if !os(tvOS)
     @Environment(\.displayScale) private var displayScale
-    /// The rotate button's screen (see `rotateButton`): it exists off regular × regular, and
-    /// there a `.compact` vertical size class means landscape, `.regular` means portrait.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
@@ -103,9 +83,6 @@ struct PlayerControlsView: View {
     private var barScrubbing: Bool { controls.dragScrubbing || (!controls.visible && controls.shownBurst != nil) }
     #endif
     private var interaction: PlayerHUDInteraction { controls.interaction }
-    private var debugSheet: Binding<Bool> {
-        Binding { controls.interaction.debugOpen } set: { controls.debugSheetChanged(open: $0) }
-    }
     #if os(tvOS)
     /// Whether the scrub bar holds focus — drives the focused-handle ring and gates
     /// remote left/right into ±10s seek steps.
@@ -128,7 +105,6 @@ struct PlayerControlsView: View {
     /// Ties a chip's glass to its menu's, so the chip's container morphs one into the other.
     @Namespace private var menuGlass
     #endif
-    private var debugHUD: Bool { interaction.debugOpen }
     /// Non-observable cache of measured control frames in `"hud"` space. Keeping frames out of
     /// `@State` stops HUD slide/shelf animations from invalidating `PlayerControlsView.body` on
     /// every animation frame; only an actively open menu tracks live anchor updates via
@@ -167,7 +143,7 @@ struct PlayerControlsView: View {
     /// `prefersDefaultFocus` never applied here (it only matters when nothing has
     /// focus, and opening a panel relocates focus from the just-disabled chip).
     @FocusState private var menuRowFocus: PlayerMenuRow.ID?
-    /// Discrete playhead-nearest focus targets, updated by `LivePlayerScrubber` only when the
+    /// Discrete playhead-nearest focus targets, updated by `LiveTVPlayerScrubber` only when the
     /// nearest control ID actually changes — keeping `PlayerControlsView.body` off the per-tick
     /// `vm.virtualFraction` path.
     @State private var playheadChipTarget: ChipRowFocus?
@@ -254,47 +230,7 @@ struct PlayerControlsView: View {
                     .ignoresSafeArea()
             }
             #else
-            // Tap surface: ONE single-tap recognizer, zero recognition delay — every
-            // tap-up toggles the chrome the instant it lands, so a lone edge tap flicks
-            // the HUD on·off with no delay. Double-tap seek is paired MANUALLY in
-            // `PlayerTouchChrome.tap` (timestamp + zone): a count:2 recognizer — even composed
-            // `simultaneously` — gated the second tap's delivery by ~0.5s on device while
-            // it disambiguated, and `.exclusively` before it delayed the first.
-            ZStack {
-                Color.clear
-                    .contentShape(.rect)
-                    .gesture(
-                        SpatialTapGesture(coordinateSpace: .local)
-                            .onEnded { value in
-                                let size = frameBox.tapSurfaceSize.width > 0 ? frameBox.tapSurfaceSize : hudPhysicalSize
-                                controls.tap(at: value.location, in: size)
-                            }
-                    )
-                // Hidden the moment playback drops out (track switch → loading
-                // scrim) instead of lingering its 0.9s tail over the new scrim. The bar
-                // that rides this dome is the HUD's own, at its own spot in the safe area;
-                // this full-bleed layer is the dome only, gated on the same `shownBurst`
-                // so the two always show and hide together.
-                if let flash = controls.shownBurst {
-                    let burstSize = frameBox.tapSurfaceSize.width > 0 ? frameBox.tapSurfaceSize : hudPhysicalSize
-                    PlayerSeekFlash(
-                        direction: flash.direction, label: flash.label,
-                        accessibilityLabel: flash.accessibilityLabel,
-                        tapPoint: flash.tapPoint, trigger: flash.trigger,
-                        metrics: isPad
-                            ? PlayerMetrics(width: max(burstSize.width, burstSize.height))
-                            : .phone
-                    )
-                    // A reversal is a new burst: without the identity key the
-                    // reused view keeps the old direction's burst clock, so the
-                    // opposite dome would snap in mid-march instead of rising.
-                    .id(flash.direction)
-                }
-            }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: {
-                frameBox.tapSurfaceSize = $0
-            }
-            .ignoresSafeArea()
+            PlayerTapSurface(controls: controls, isPad: isPad)
             #endif
 
             // Always mounted, opacity-driven per section: a tap mid-fade RETARGETS the
@@ -351,7 +287,7 @@ struct PlayerControlsView: View {
             }
             Group {
                 #if os(tvOS)
-                bigControls(.tv)
+                layout(.tv)
                 #else
                 // Both branches latch the status-bar inset while the bar is expected
                 // visible — the top bars pin full-bleed and pad by the latched value, so
@@ -360,7 +296,7 @@ struct PlayerControlsView: View {
                 #if DEBUG
                 if let previewBigWidth {
                     // Preview seam: render the big layout on the iPhone sim (no latch/probe).
-                    bigControls(PlayerMetrics(width: previewBigWidth))
+                    layout(PlayerMetrics(width: previewBigWidth))
                 } else {
                     sizeAdaptiveControls
                 }
@@ -453,16 +389,8 @@ struct PlayerControlsView: View {
     private var sizeAdaptiveControls: some View {
         GeometryReader { geo in
             Group {
-                if isPad {
-                    bigControls(PlayerMetrics(width: hudPhysicalMax > 0
-                                    ? hudPhysicalMax
-                                    : max(geo.size.width, geo.size.height)),
-                                topInset: hudInsets.top,
-                                dragging: pullDragging)
-                } else {
-                    phoneControls(topInset: hudInsets.top,
-                                  dragging: pullDragging)
-                }
+                layout(isPad ? PlayerMetrics(width: hudPhysicalMax > 0 ? hudPhysicalMax : max(geo.size.width, geo.size.height)) : .phone,
+                       topInset: hudInsets.top, dragging: pullDragging)
             }
             .modifier(HUDInsetLatch(insets: geo.safeAreaInsets,
                                     statusBarVisible: statusBarExpectedVisible,
@@ -473,12 +401,6 @@ struct PlayerControlsView: View {
     }
     #endif
 
-    /// The TV-app corner-aligned track panel (every platform): the panel's
-    /// bottom-left corner sits exactly on the (vacated) chip's bottom-left corner —
-    /// replace, not popover, so there's no arrow. When a narrow screen can't fit the
-    /// panel rightward, alignment mirrors to the chip's bottom-RIGHT corner so the
-    /// corners still meet. It grows out of the chip's own frame (`TrackMenuGrowth`);
-    /// content-sized up to a cap.
     /// Horizontal margin the inline track panel clamps against — matches the HUD's own `padX`
     /// so panels align to the chrome edge and never cross the tvOS 80pt overscan inset.
     private var panelEdgeInset: CGFloat {
@@ -493,6 +415,8 @@ struct PlayerControlsView: View {
         #endif
     }
 
+    /// A menu takes its chip's place, as in the TV app: their bottom-left corners meet, or their
+    /// bottom-right ones where the menu would run off the screen.
     private func menuFrame(_ kind: PlayerTrackMenuKind, chip: CGRect) -> CGRect {
         let inset = panelEdgeInset
         let width = TrackMenuPanelWidth.width(
@@ -634,7 +558,6 @@ struct PlayerControlsView: View {
         #endif
     }
 
-
     /// The row the panel actually seats its scroll on. tvOS seats the row it will FOCUS:
     /// audio's unsupported rows are `.disabled` and unfocusable, so the selected row can
     /// differ from the focus target there, and pinning a row focus can't reach leaves the
@@ -663,27 +586,16 @@ struct PlayerControlsView: View {
             .allowsHitTesting(false)
     }
 
-    // MARK: - HUD layout (one metric-parameterized set for phone + big)
-    //
-    // The transport cluster, top bar, and chip row are ONE builder each, parameterized
-    // by `PlayerMetrics` — the phone (`.phone`) and big (`PlayerMetrics(width:)`/`​.tv`)
-    // layouts differ only in the metric values those `m.*` accessors resolve (iPhone
-    // reads its fixed `phone*` statics; big screens the `u`-scaled formulas) and in
-    // `#if os(tvOS)` slices (Close placement, `.focusSection()`, chip default-focus).
-    // The one genuine phone/iPad divergence — how the centre transport is mounted — is
-    // kept at the two thin assembly callers (`bigControls`/`phoneControls`) below.
+    // MARK: - Layout
 
     @ViewBuilder
-    private func bigControls(_ m: PlayerMetrics, topInset: CGFloat = 0, dragging: Bool = false) -> some View {
-        // Everything but the bar fades while it is scrubbed, leaving the lone bar over the dim.
+    private func layout(_ m: PlayerMetrics, topInset: CGFloat = 0, dragging: Bool = false) -> some View {
         topBar(m, topInset: topInset, dragging: dragging)
             .disabled(menuOpen)
             .modifier(RestOfTheControls(visible: topBarVisible))
-
         #if !os(tvOS)
         centerTransport(m)
         #endif
-
         bottomStack(m)
     }
 
@@ -691,27 +603,12 @@ struct PlayerControlsView: View {
     /// Faded rather than removed, so a stall that comes and goes retargets one set of buttons
     /// and never crossfades two.
     private func centerTransport(_ m: PlayerMetrics) -> some View {
-        FoldClearingCenter(footprint: m.transportFootprint) { transportCluster(m) }
+        FoldClearingCenter(footprint: m.transportFootprint) { PlayerTransport(vm: vm, controls: controls, metrics: m) }
             .opacity(showsCenterTransport ? 1 : 0)
             .disabled(!showsCenterTransport || menuOpen)
             .allowsHitTesting(showsCenterTransport)
             .animation(.stateCrossfade, value: showsCenterTransport)
             .modifier(RestOfTheControls(visible: restVisible))
-    }
-    #endif
-
-    #if !os(tvOS)
-    @ViewBuilder
-    private func phoneControls(topInset: CGFloat, dragging: Bool) -> some View {
-        let m = PlayerMetrics.phone
-        // Same collapse as the big layout: only the bar survives a scrub.
-        topBar(m, topInset: topInset, dragging: dragging)
-            .disabled(menuOpen)
-            .modifier(RestOfTheControls(visible: topBarVisible))
-
-        centerTransport(m)
-
-        bottomStack(m)
     }
     #endif
 
@@ -819,7 +716,7 @@ struct PlayerControlsView: View {
         #endif
     }
 
-    /// The one bar, isolated into `LivePlayerScrubber` so high-frequency playback clock ticks
+    /// The one bar, a view of its own so high-frequency playback clock ticks
     /// (`vm.currentPosition`, `vm.bufferedTo`, `vm.timeReadout`, `vm.virtualFraction`) never
     /// invalidate `PlayerControlsView.body` or its chips/buttons/top bar.
     @ViewBuilder
@@ -862,31 +759,15 @@ struct PlayerControlsView: View {
         #endif
     }
 
-    // MARK: - Shared HUD builders
+    // MARK: - Top bar and chips
 
-    /// Top bar — Close · title · AirPlay/PiP pill (tvOS: title only; Back closes and the pill
-    /// doesn't exist there).
-    @ViewBuilder
     private func topBar(_ m: PlayerMetrics, topInset: CGFloat, dragging: Bool) -> some View {
-        // An upright phone's bar is too narrow to share with a title, and has empty black under
-        // it: there the title takes its own full-width row below the buttons.
-        VStack(alignment: .leading, spacing: m.topBarGap) {
-            HStack(spacing: m.topBarGap) {
-                #if !os(tvOS)
-                PlayerRoundButton(systemImage: "chevron.down", size: m.closeSize,
-                                  accessibilityLabel: "Close") { onDismiss() }
-                #endif
-                if !narrowCanvas { titleText(m) }
-                Spacer(minLength: m.topBarSpacerMin)
-                #if !os(tvOS)
-                if vm.isVideoAirPlayAvailable || vm.isPiPAvailable {
-                    PlayerSplitPill(metrics: m, airPlayAvailable: vm.isVideoAirPlayAvailable,
-                                    pipAvailable: vm.isPiPAvailable) { controls.startPiP() }
-                }
-                rotateButton(m)
-                #endif
-            }
-            if narrowCanvas { titleText(m) }
+        Group {
+            #if os(tvOS)
+            PlayerTopBar(vm: vm, metrics: m, isNarrow: narrowCanvas)
+            #else
+            PlayerTopBar(vm: vm, metrics: m, isNarrow: narrowCanvas, controls: controls, onDismiss: onDismiss)
+            #endif
         }
         .padding(.horizontal, m.padX)
         // The top bar must ride the pull-to-dismiss card RIGIDLY yet not twitch when the
@@ -906,110 +787,6 @@ struct PlayerControlsView: View {
         #endif
     }
 
-    #if !os(tvOS)
-    /// Orientation toggle, docked in the top bar beside the AirPlay/PiP pill. The player
-    /// follows the device (see `OrientationController`), so this exists to force the other
-    /// side when the system rotation lock is on, or the user just wants it — in portrait it
-    /// offers landscape, in landscape it offers portrait. Only the phone is orientation-managed;
-    /// within it the button keys on the screen: a regular × regular canvas (the iPhone Duo's open
-    /// inner display) plays fine any way up.
-    /// Icon-only circular glass, sized to row with the split pill.
-    @ViewBuilder
-    private func rotateButton(_ m: PlayerMetrics) -> some View {
-        let regularCanvas = horizontalSizeClass == .regular && verticalSizeClass == .regular
-        if !isPad, !regularCanvas {
-            // Off a regular canvas, a `.regular` vertical size class is portrait: offer landscape.
-            let toLandscape = verticalSizeClass == .regular
-            PlayerRoundButton(
-                systemImage: toLandscape ? "rectangle.landscape.rotate" : "rectangle.portrait.rotate",
-                size: m.splitPillHeight, hasWideSymbol: true,
-                accessibilityLabel: toLandscape ? "Rotate to Landscape" : "Rotate to Portrait"
-            ) {
-                controls.reveal()
-                // `.landscapeLeft` = Dynamic Island on the RIGHT (the plist docs name these by
-                // the home-button side, camera opposite) — the user's stated grip. A single
-                // side, not `.landscape`: under an active rotation lock UIKit has no reliable
-                // physical side to prefer, and letting it pick landed the island on the left.
-                OrientationController.shared.rotatePlayer(to: toLandscape ? .landscapeLeft : .portrait)
-            }
-        }
-    }
-    #endif
-
-    /// On its own row on an upright phone, the title may take a second line.
-    private func titleText(_ m: PlayerMetrics) -> some View {
-        let isPhone = m.deviceClass == .phone
-        return VStack(alignment: .leading, spacing: Space.s3) {
-            Text(vm.title)
-                .font(.playerTitle(bigScreenSize: isPhone ? nil : m.titleSize))
-                .foregroundStyle(Color.onArt)
-                .lineLimit(narrowCanvas ? LineLimit.title : 1)
-            if let context = vm.titleContext {
-                HStack(spacing: 0) {
-                    Text(context.series)
-                    if let season = context.seasonSuffix {
-                        Text(season).fixedSize()
-                    }
-                }
-                .font(.playerTitleContext(bigScreenSize: isPhone ? nil : m.labelSize))
-                .foregroundStyle(Color.playerSecondary)
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func previousButton(size: CGFloat) -> some View {
-        if let previous = vm.previousButton {
-            PlayerRoundButton(systemImage: "backward.end.fill", size: size, hasWideSymbol: true,
-                              accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
-                .disabled(!previous.isEnabled)
-                .tvFocused($chipRowFocus, equals: .previous)
-                #if os(tvOS)
-                .modifier(FrameAnchor(key: ChipRowFocus.previous) {
-                    frameBox.listStepFrames[$0] = $1
-                    syncPlayheadTargets(virtualFraction: vm.virtualFraction)
-                })
-                #endif
-        }
-    }
-
-    @ViewBuilder
-    private func nextButton(size: CGFloat) -> some View {
-        if let next = vm.nextButton {
-            PlayerRoundButton(systemImage: "forward.end.fill", size: size, hasWideSymbol: true,
-                              accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
-                .disabled(!next.isEnabled)
-                .tvFocused($chipRowFocus, equals: .next)
-                #if os(tvOS)
-                .modifier(FrameAnchor(key: ChipRowFocus.next) {
-                    frameBox.listStepFrames[$0] = $1
-                    syncPlayheadTargets(virtualFraction: vm.virtualFraction)
-                })
-                #endif
-        }
-    }
-
-    #if !os(tvOS)
-    /// Centre transport cluster — previous · play/pause · next (the ±10s skip is the
-    /// double-tap thirds). A video with no list around it shows play/pause alone.
-    @ViewBuilder
-    private func transportCluster(_ m: PlayerMetrics) -> some View {
-        GlassEffectContainer(spacing: Space.s8) {
-            HStack(spacing: m.transportGap) {
-                previousButton(size: m.transportSkip)
-                // Intent, not the engine mirror: it flips on the press frame and no beat can
-                // move it, so the glyph stops flickering through a scrub commit's transient
-                // pause/seek/resume beats without any latch pinning it.
-                PlayerRoundButton(systemImage: vm.desiredPlaying ? "pause.fill" : "play.fill", size: m.transportPlay,
-                                  accessibilityLabel: vm.playPauseButton.accessibilityLabel) { controls.togglePlayPause() }
-                nextButton(size: m.transportSkip)
-            }
-        }
-    }
-    #endif
-
     /// Control row — chips above the track's trailing end, each opening its menu in place; on
     /// tvOS previous and next sit at its leading end. NO
     /// `GlassEffectContainer`: the container renders member glass in its own layer and reads
@@ -1021,8 +798,12 @@ struct PlayerControlsView: View {
             #if os(tvOS)
             // Gated by the stable `supportsListNavigation`, so a pressed, focused button is
             // never removed mid-flight under the focus engine; at the list's ends it disables.
-            previousButton(size: m.chipHeight)
-            nextButton(size: m.chipHeight)
+            if let previous = vm.previousButton {
+                stepButton(.previous, previous, m, focus: .previous) { controls.playPrevious() }
+            }
+            if let next = vm.nextButton {
+                stepButton(.next, next, m, focus: .next) { controls.playNext() }
+            }
             #endif
             Spacer(minLength: 0)
             chips(m)
@@ -1049,7 +830,19 @@ struct PlayerControlsView: View {
         .offset(y: revealOffset(m.hudSlide, visible: controlsVisible))
     }
 
-    // MARK: - Chips (shared)
+    #if os(tvOS)
+    private func stepButton(
+        _ direction: PlayerStepButton.Direction, _ button: PlayerTransportButton, _ m: PlayerMetrics,
+        focus: ChipRowFocus, action: @escaping () -> Void
+    ) -> some View {
+        PlayerStepButton(direction: direction, button: button, size: m.chipHeight, action: action)
+            .focused($chipRowFocus, equals: focus)
+            .modifier(FrameAnchor(key: focus) {
+                frameBox.listStepFrames[$0] = $1
+                syncPlayheadTargets(virtualFraction: vm.virtualFraction)
+            })
+    }
+    #endif
 
     /// The chip has handed its spot to the open inline panel (see
     /// `PlayerGlassChip.isVacated`).
@@ -1114,12 +907,8 @@ struct PlayerControlsView: View {
             #endif
         }
         #if DEBUG
-        PlayerGlassChip(systemImage: "ladybug", label: nil,
-                        isActive: debugHUD, metrics: m, accessibilityLabel: "Debug info") {
-            controls.debugSheetChanged(open: true)
-        }
-        .disabled(menuOpen)
-        .trackPresentation(isPresented: debugSheet) { debugMenuList }
+        PlayerDebugChip(vm: vm, metrics: m, isOpen: Binding { interaction.debugOpen } set: { controls.debugSheetChanged(open: $0) })
+            .disabled(menuOpen)
         #endif
     }
 
@@ -1132,45 +921,15 @@ struct PlayerControlsView: View {
         }
     }
 
-    #if DEBUG
-    /// The live debug panel — the one chip still presented as a sheet/popover
-    /// (`trackPresentation`); the track menus moved to `inlineTrackPanel`. Brings
-    /// its own glass: DebugInfoOverlay is a List, so `TrackMenuPanel`'s
-    /// outer ScrollView would nest-scroll.
-    @ViewBuilder
-    private var debugMenuList: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-        DebugInfoOverlay(vm: vm) { controls.debugSheetChanged(open: false) }
-            // A List has no height of its own, and the popover takes the ideal size.
-            .frame(idealWidth: 440, idealHeight: 560)
-            .frame(maxHeight: 560)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .glassEffect(.regular, in: shape)
-            .overlay { shape.hairline(.playerHairline) }
-    }
-    #endif
-
     // MARK: - Track menus
 
-    /// Every track panel is the same wiring around a different list: the seat row, the
-    /// height report and the seat-focus hook all derive from the kind alone. Filled here so
-    /// the four builders below carry only their content — and so a fifth menu can't be added
-    /// with one of the three quietly missing.
-    private func trackMenuPanel(
-        _ kind: PlayerTrackMenuKind,
-        @ViewBuilder content: @escaping () -> some View
-    ) -> some View {
+    private func menuList(_ kind: PlayerTrackMenuKind, menu: PlayerMenu) -> some View {
         TrackMenuPanel(
             kind: kind,
             leadingRowID: panelSeatRowID(kind),
             onContentHeightChange: { panelContentHeights[kind] = $0 },
-            onSeated: panelSeatFocus(kind),
-            content: content
-        )
-    }
-
-    private func menuList(_ kind: PlayerTrackMenuKind, menu: PlayerMenu) -> some View {
-        trackMenuPanel(kind) {
+            onSeated: panelSeatFocus(kind)
+        ) {
             TrackMenuRows(menu: menu) { row in
                 returnFocusToOpeningChip()
                 controls.pick(row)
@@ -1195,47 +954,6 @@ struct PlayerControlsView: View {
         case nil: break
         }
         #endif
-    }
-}
-
-// MARK: - Debug overlay presentation
-
-/// The DEBUG chip's presentation (the four track menus are `inlineTrackPanel`
-/// on every platform): a focus-driven sheet on tvOS — focusable + scrollable by
-/// the remote — a popover on iPad regular, a bottom sheet on iPhone compact,
-/// gated so the two touch paths never race.
-private struct TrackPresentation<MenuContent: View>: ViewModifier {
-    @Binding var isPresented: Bool
-    var detents: Set<PresentationDetent> = [.medium, .large]
-    @ViewBuilder var menu: () -> MenuContent
-
-    @Environment(\.horizontalSizeClass) private var hSize
-
-    func body(content: Content) -> some View {
-        #if os(tvOS)
-        content.sheet(isPresented: $isPresented) {
-            menu().presentationDetents(detents)
-        }
-        #else
-        content
-            .popover(isPresented: gated(whenRegular: true)) {
-                menu().preferredColorScheme(.dark).presentationBackground(.clear)
-            }
-            .sheet(isPresented: gated(whenRegular: false)) {
-                menu()
-                    .preferredColorScheme(.dark)
-                    .presentationDetents(detents)
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(.clear)
-            }
-        #endif
-    }
-
-    private func gated(whenRegular: Bool) -> Binding<Bool> {
-        Binding(
-            get: { isPresented && (hSize == .regular) == whenRegular },
-            set: { isPresented = $0 }
-        )
     }
 }
 
@@ -1267,72 +985,6 @@ private struct RestOfTheControls: ViewModifier {
     }
 }
 
-#if !os(tvOS)
-/// Latches the safe-area insets the HUD lays out by, so hiding the status bar with the chrome
-/// can't reflow it mid-fade. The top inset pads the full-bleed top bars; the sides are dropped
-/// live and re-added latched, so the full-bleed layers (scrim, centre transport) still span the
-/// screen. Three rules:
-/// 1. While the status bar is expected visible, adopt EVERY reported inset —
-///    including a top of 0, which is legitimate in iPhone landscape (the old `inset > 0`
-///    ratchet rejected it and left a stale ~59pt portrait inset pushing the bar
-///    down until the next portrait rotation). Safe-area changes arrive as ONE
-///    discrete old→new event per status-bar toggle, so this can reposition at
-///    most once — never follow the bar's slide animation.
-/// 2. While we hid the bar ourselves (chrome hidden / drag-scrub), keep the last
-///    value: the transient collapse mid-fade is exactly what the latch exists to
-///    ignore. There is deliberately NO re-read when visibility flips back on — at
-///    that instant the insets still read the hidden state, and adopting them
-///    dropped the top bar a status-bar height during every scrub release (the
-///    post-review regression).
-/// 3. A new canvas while the bar is hidden (a rotation, or the iPhone Duo folding onto the
-///    other display) adopts what rule 2 would keep stale. The sides always adopt: the Dynamic
-///    Island moves to a side in landscape, the Duo's displays reserve different columns, and
-///    iPhone landscape shows no status bar whose return would correct them. The top adopts
-///    only on rotation TO landscape on iPhone, whose landscape truth is always 0 (a hidden
-///    rotation reports 0 → 0, which rule 1 can't see). iPad skips the top: its portrait and
-///    landscape insets are equal, so the kept value is already right and adopting a
-///    hidden-state 0 would only add a settle.
-private struct HUDInsetLatch: ViewModifier {
-    let insets: EdgeInsets
-    let statusBarVisible: Bool
-    /// From the FULL-BLEED physical probe, not the safe-bounded reader — the
-    /// safe-bounded size tracks the status bar, and its w>h flips spuriously
-    /// in near-square Stage Manager windows.
-    let canvas: CGSize
-    /// iPhone only (`!isPad`): see rule 3.
-    let adoptsLandscapeTop: Bool
-    @Binding var latched: EdgeInsets
-
-    func body(content: Content) -> some View {
-        content
-            .latchedSides(latched)
-            .onChange(of: insets, initial: true) { _, value in
-                if statusBarVisible, latched != value { latched = value }
-            }
-            .onChange(of: canvas) { old, new in
-                let toLandscape = new.width > new.height && old.width <= old.height
-                let next = EdgeInsets(
-                    top: toLandscape && adoptsLandscapeTop ? insets.top : latched.top,
-                    leading: insets.leading,
-                    bottom: latched.bottom,
-                    trailing: insets.trailing
-                )
-                if latched != next { latched = next }
-            }
-    }
-}
-
-private extension View {
-    /// Drops the live side insets and re-adds the latched ones, so a layer that must line up
-    /// with the HUD (the double-tap seek bar) lays out in the same rect while the bar is hidden.
-    func latchedSides(_ insets: EdgeInsets) -> some View {
-        safeAreaPadding(.leading, insets.leading)
-            .safeAreaPadding(.trailing, insets.trailing)
-            .ignoresSafeArea(.container, edges: .horizontal)
-    }
-}
-#endif
-
 /// Non-observable cache of measured HUD frames in `"hud"` space so geometry changes during slide
 /// and shelf animations never invalidate `PlayerControlsView.body`.
 @MainActor
@@ -1342,150 +994,8 @@ private final class HUDFrameBox {
     var scrubberFrame: CGRect = .zero
     var listStepFrames: [PlayerControlsView.ChipRowFocus: CGRect] = [:]
     var tabFrames: [PlayerShelfTab: CGRect] = [:]
-    #else
-    var tapSurfaceSize: CGSize = .zero
     #endif
 }
-
-#if os(tvOS)
-/// Isolated tvOS scrubber subview so playback ticks (`vm.currentPosition`, `vm.bufferedTo`,
-/// `vm.virtualFraction`, `vm.seekSpan`, `vm.scrubPreview`) only update the progress bar and never
-/// invalidate `PlayerControlsView.body`.
-private struct LiveTVPlayerScrubber: View {
-    let vm: PlayerViewModel
-    let controls: PlayerRemoteControls
-    let metrics: PlayerMetrics
-    let barScrubbing: Bool
-    let positionAnimation: Animation?
-    let scrubberFocused: FocusState<Bool>.Binding
-    let onScrubberFrame: (CGRect) -> Void
-    let onFractionChanged: (Double) -> Void
-
-    var body: some View {
-        let fraction = vm.virtualFraction
-        let positionValue = vm.scrubberAccessibilityValue
-        let showsBubble = controls.showsHUDScrubBubble || controls.showsFloorScrubBubble
-        Button {
-            controls.send(.select)
-        } label: {
-            PlayerProgressBar(vm: vm, metrics: metrics,
-                              mode: barScrubbing ? .scrub : scrubberFocused.wrappedValue ? .focused : .normal,
-                              playhead: .line,
-                              showsBubble: showsBubble,
-                              scrubDigitRoll: .playerStep)
-        }
-        .buttonStyle(TVQuietButtonStyle())
-        .disabled(!controls.state.chromeUp || controls.shelfOwnsScreen)
-        .accessibilityLabel("Playback position")
-        .accessibilityValue(Text(positionValue))
-        .focused(scrubberFocused)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud")) } action: { onScrubberFrame($0) }
-        .onChange(of: fraction, initial: true) { _, newValue in onFractionChanged(newValue) }
-        .animation(.chromeToggle, value: scrubberFocused.wrappedValue)
-        .animation(.stateCrossfade, value: showsBubble)
-        .animation(positionAnimation, value: fraction)
-        .onMoveCommand { direction in
-            switch direction {
-            case .left: controls.step(.left)
-            case .right: controls.step(.right)
-            default: break
-            }
-        }
-        .onChange(of: scrubberFocused.wrappedValue) { _, focused in controls.scrubberFocusChanged(focused) }
-    }
-}
-#else
-/// Isolated touch scrubber subview so playback ticks never invalidate `PlayerControlsView.body`,
-/// and clean-screen playback (HUD hidden past its fade and double-tap window) unsubscribes from
-/// `vm`'s live clock completely until the HUD or a double-tap burst appears — while staying
-/// mounted when VoiceOver or Switch Control is active so the adjustable playback element remains
-/// reachable on a clean screen.
-private struct LiveTouchPlayerScrubber: View {
-    let vm: PlayerViewModel
-    let controls: PlayerTouchControls
-    let metrics: PlayerMetrics
-    let barVisible: Bool
-    let controlsVisible: Bool
-    let dragScrubbing: Bool
-    let barScrubbing: Bool
-    let pullDragging: Bool
-    let reduceMotion: Bool
-    let displayScale: CGFloat
-
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @State private var tracksLiveClock = true
-
-    private var keepMounted: Bool {
-        barVisible || tracksLiveClock || voiceOverEnabled || switchControlEnabled
-    }
-
-    var body: some View {
-        ZStack {
-            // Always reserve the exact bar height so mounting/unmounting `liveBar` never shifts
-            // the HUD layout, and clean-screen playback reads zero `@Observable` properties of `vm`.
-            Color.clear.frame(height: metrics.progressHeight)
-            if keepMounted {
-                liveBar
-                    .transition(.opacity)
-            }
-        }
-        .animation(.statusBarFade, value: keepMounted)
-        .onChange(of: barVisible) { _, visible in
-            if visible { tracksLiveClock = true }
-        }
-        .task(id: barVisible) {
-            guard !barVisible else { return }
-            // Wait past the 300ms `.statusBarFade` HUD hide fade and double-tap window so a
-            // second tap on a just-hidden HUD hits the still-mounted bar and glides smoothly.
-            try? await Task.sleep(for: PlayerWait.hiddenBar)
-            if !Task.isCancelled {
-                tracksLiveClock = false
-            }
-        }
-    }
-
-    private var liveBar: some View {
-        let burst = controlsVisible ? nil : controls.shownBurst
-        let bursting = barScrubbing && !dragScrubbing
-        let positionValue = vm.scrubberAccessibilityValue
-        return TimelineView(.animation(paused: reduceMotion || burst == nil)) { context in
-            PlayerProgressBar(
-                vm: vm, metrics: metrics,
-                mode: barScrubbing ? .scrub : .normal, playhead: .line, showsBubble: barScrubbing,
-                scrubDigitRoll: bursting ? .playerStep : nil,
-                onScrubChanged: { controls.scrubDragged(to: $0) },
-                onScrubEnded: { controls.scrubEnded(at: $0) },
-                reportsPullExclusion: controlsVisible,
-                suspendPullExclusion: pullDragging
-            )
-            .animation(.stateCrossfade, value: barScrubbing)
-            .animation(bursting ? .playerStep : nil, value: vm.virtualFraction)
-            .onAppear { vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * displayScale)) }
-            .onChange(of: displayScale) { _, scale in
-                vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * scale))
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Playback position")
-            .accessibilityValue(Text(positionValue))
-            .accessibilityAddTraits(.updatesFrequently)
-            .accessibilityAdjustableAction { direction in
-                controls.adjustScrubBar(direction == .increment ? .forward : .backward)
-            }
-            .padding(.horizontal, metrics.scrubberInsetX)
-            .opacity(barOpacity(burst: burst, at: context.date))
-        }
-    }
-
-    private func barOpacity(burst: PlayerSeekBurst?, at date: Date) -> Double {
-        if controlsVisible { return 1 }
-        guard let burst else { return 0 }
-        return reduceMotion ? 1 : SeekFlashMotion.envelope(
-            sinceBurstStart: date.timeIntervalSince(burst.burstStart),
-            sinceLastTap: date.timeIntervalSince(burst.lastTap))
-    }
-}
-#endif
 
 /// Records a control's frame in the "hud" space via a callback (skipping the geometry observer
 /// completely when `onChange` is nil).
@@ -1503,88 +1013,3 @@ struct FrameAnchor<Key: Hashable>: ViewModifier {
         }
     }
 }
-
-private extension View {
-    func trackPresentation<MenuContent: View>(
-        isPresented: Binding<Bool>,
-        detents: Set<PresentationDetent> = [.medium, .large],
-        @ViewBuilder menu: @escaping () -> MenuContent
-    ) -> some View {
-        modifier(TrackPresentation(isPresented: isPresented, detents: detents, menu: menu))
-    }
-}
-
-#if DEBUG && !os(tvOS)
-// Full player chrome over a black frame, in a live `.playing` state — the diagnostic
-// asset the HUD-builder dedup is render-verified against (phone statics vs `u`-scaled big
-// metrics). The `bigWidth` seam forces the iPad layout on the iPhone sim so both variants
-// render on one destination. Non-tvOS only (the tvOS chrome has a different init surface
-// and is verified headless).
-private struct PlayerControlsPreviewHost: View {
-    let bigWidth: CGFloat?
-    var shelf: PlayerShelfTab? = nil
-    var menu: PlayerTrackMenuKind? = nil
-    @State private var vm = PlayerViewModel.previewPlaying()
-    @State private var controls: PlayerTouchControls?
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let controls {
-                PlayerControlsView(
-                    vm: vm,
-                    session: nil,
-                    controls: controls,
-                    pullDragging: false,
-                    onDismiss: {},
-                    previewBigWidth: bigWidth
-                )
-            }
-        }
-        .onAppear {
-            let made = PlayerTouchControls.preview(for: vm)
-            if let shelf { made.choose(shelf) }
-            controls = made
-        }
-        .environment(\.colorScheme, .dark)
-        // Opened once the chips are laid out, as a tap would.
-        .task {
-            guard let menu else { return }
-            try? await Task.sleep(for: .seconds(1))
-            controls?.open(menu)
-        }
-    }
-}
-
-#Preview("HUD — phone") { PlayerControlsPreviewHost(bigWidth: nil) }
-#Preview("HUD — big (iPad)") { PlayerControlsPreviewHost(bigWidth: 1180) }
-#Preview("HUD — big (iPad), Chapters open", traits: .fixedLayout(width: 1180, height: 820)) {
-    PlayerControlsPreviewHost(bigWidth: 1180, shelf: .chapters)
-}
-#Preview("HUD — phone landscape, Speed menu open", traits: .fixedLayout(width: 852, height: 393)) {
-    PlayerControlsPreviewHost(bigWidth: nil, menu: .speed)
-        .environment(\.horizontalSizeClass, .compact)
-        .environment(\.verticalSizeClass, .compact)
-}
-#Preview("HUD — phone landscape, Chapters open", traits: .fixedLayout(width: 852, height: 393)) {
-    PlayerControlsPreviewHost(bigWidth: nil, shelf: .chapters)
-        .environment(\.horizontalSizeClass, .compact)
-        .environment(\.verticalSizeClass, .compact)
-}
-
-// iPhone render checks at the phone's true portrait (~393pt) and landscape (~852pt) widths,
-// both with the iPhone-only rotate control in the top bar.
-#Preview("HUD — phone portrait", traits: .fixedLayout(width: 393, height: 852)) {
-    // `.fixedLayout` canvases don't derive a size class from their aspect, so inject the
-    // ones the rotate button reads (iPhone portrait == compact × regular → offers landscape).
-    PlayerControlsPreviewHost(bigWidth: nil)
-        .environment(\.horizontalSizeClass, .compact)
-        .environment(\.verticalSizeClass, .regular)
-}
-#Preview("HUD — phone landscape", traits: .fixedLayout(width: 852, height: 393)) {
-    // iPhone landscape == `.compact` → the rotate button offers portrait.
-    PlayerControlsPreviewHost(bigWidth: nil)
-        .environment(\.horizontalSizeClass, .compact)
-        .environment(\.verticalSizeClass, .compact)
-}
-#endif
