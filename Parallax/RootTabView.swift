@@ -76,7 +76,7 @@ struct RootTabView: View {
     /// type-check this expression in reasonable time". Mirrored in `FocusRootView`.
     private func libraryTab(for entry: LibraryEntry) -> some TabContent<AppTab> {
         Tab(entry.collection.name, systemImage: entry.tabSymbolName, value: AppTab.collection(entry.id)) {
-            NavigationStack {
+            page {
                 // SMB shares drill into the folder browser; Jellyfin collections into the poster
                 // grid (shared with the iPhone list — one dispatch site).
                 libraryEntryDestination(for: entry)
@@ -87,6 +87,12 @@ struct RootTabView: View {
         .defaultVisibility(selection.showsInTabBar(.collection(entry.id)) ? .visible : .hidden, for: .tabBar)
     }
 
+    /// A tab's own stack, on the app's tint: the sidebar's reaches everything inside the `TabView`.
+    private func page(@ViewBuilder content: () -> some View) -> some View {
+        NavigationStack(root: content)
+            .tint(Color.label)
+    }
+
     private var tabs: RootTabs { app.rootTabs(layout: isSidebarLayout ? .sidebar : .compact) }
 
     private var tabView: some View {
@@ -94,7 +100,7 @@ struct RootTabView: View {
             Tab(RootTabs.homeTitle, systemImage: "house", value: AppTab.home) {
                 // Home keeps a transparent nav bar (see HomeView) so a pushed detail's back
                 // button shares a bar to cross-fade with instead of sliding off on dismiss.
-                NavigationStack {
+                page {
                     HomeView()
                 }
                 .environment(\.isHomeTabActive, selection.selected == .home)
@@ -104,7 +110,7 @@ struct RootTabView: View {
             // separate Library tab to duplicate that, and no list to push a drill-down from.
             if tabs.showsLibrary {
                 Tab(RootTabs.libraryTitle, systemImage: "rectangle.stack", value: AppTab.library) {
-                    NavigationStack {
+                    page {
                         LibraryHostView()
                     }
                 }
@@ -120,7 +126,7 @@ struct RootTabView: View {
             // it floats a search affordance across every tab's chrome — owner-rejected.
             if tabs.showsSearch {
                 Tab(value: AppTab.search, role: .search) {
-                    NavigationStack {
+                    page {
                         JellyfinSearchView(app: app)
                     }
                 }
@@ -135,7 +141,7 @@ struct RootTabView: View {
             // slot with the real libraries.
             if tabs.showsFavorites {
                 Tab(RootTabs.favoritesTitle, systemImage: "heart", value: AppTab.favorites) {
-                    NavigationStack {
+                    page {
                         FavoritesView()
                     }
                 }
@@ -173,6 +179,7 @@ struct RootTabView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .tint(isSidebarLayout ? Color.sidebarTint : Color.label)
         // iPhone: the floating tab bar ducks out of the way on scroll-down and re-expands on
         // scroll-up — the content-forward behavior the new design demonstrates on exactly this
         // app class (the session's example is the TV app). No-op in the iPad sidebar layout.
