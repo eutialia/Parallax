@@ -94,6 +94,81 @@ struct DetailScenarios {
         den.releaseResponses()
 
         try await world.until { detail.playAction.title == "Resume S1 E3" && !detail.isRefreshing }
+        #expect(detail.populatedSeasons.flatMap { detail.episodes(for: $0.id) }.map(\.userData.played) == [true, true, false])
+    }
+
+    @Test("a server that stops answering as the player closes leaves a movie or series page as it was")
+    func unreachableServerAfterPlaybackKeepsThePage() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shows", of: .shows)
+            .movie("Arrival", in: "Films", minutes: 116).watch("Arrival", minutes: 30)
+            .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let session = try await world.session(on: den)
+        let movie = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: session)
+        let series = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
+        await movie.load()
+        await series.load()
+        let moviePage = movie.phase
+        let episodes = series.populatedSeasons.flatMap { series.episodes(for: $0.id) }
+        #expect(episodes.count == 3)
+        series.play()
+        try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(600), of: .seconds(3000))
+        try await world.until { den.playbackReports.count == 1 }
+
+        den.holdResponses()
+        let closing = world.dismissPlayer()
+        try await world.until { den.heldResponseCount > 0 }
+        den.answerHeldResponses()
+        await closing.value
+        try await world.until { movie.isRefreshing && series.isRefreshing }
+        den.goOffline()
+        den.releaseResponses()
+        try await world.until { !movie.isRefreshing && !series.isRefreshing }
+
+        #expect(movie.phase == moviePage)
+        #expect(movie.playButtonTitle == "Resume")
+        #expect(series.populatedSeasons.flatMap { series.episodes(for: $0.id) } == episodes)
+        #expect(series.playAction.title == "Resume S1 E2")
+    }
+
+    @Test("a server that answers for one season and fails on the rest as the player closes updates that season and leaves the others and Resume as they were")
+    func partlyAnsweredRefreshKeepsTheRest() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2, 1]).finish("Severance S1E1")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
+        await detail.load()
+        detail.play()
+        try await world.openPlayer()
+
+        den.finish("Severance S1E2")
+        den.fail(.episodes(season: 2), status: 500)
+        den.fail(.nextUp, status: 500)
+        await world.closePlayer()
+
+        let watched = { detail.populatedSeasons.map { detail.episodes(for: $0.id).map(\.userData.played) } }
+        try await world.until { watched().first == [true, true] && !detail.isRefreshing }
+        #expect(watched() == [[true, true], [false]])
+        #expect(detail.playAction.title == "Resume S1 E2")
+    }
+
+    @Test("a server that fails on the episodes as the player closes still moves Resume on to the next one")
+    func resumeMovesOnWithoutTheEpisodes() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
+        await detail.load()
+        detail.play()
+        try await world.openPlayer()
+
+        den.finish("Severance S1E2")
+        den.fail(.episodes(season: 1), status: 500)
+        await world.closePlayer()
+
+        try await world.until { detail.playAction.title == "Resume S1 E3" && !detail.isRefreshing }
+        #expect(detail.populatedSeasons.flatMap { detail.episodes(for: $0.id) }.map(\.userData.played) == [true, false, false])
     }
 
     @Test("a series with its first episode watched offers to resume at the next one")

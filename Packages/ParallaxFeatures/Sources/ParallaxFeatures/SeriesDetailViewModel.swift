@@ -180,7 +180,7 @@ public final class SeriesDetailViewModel {
     /// `episodesLoading`, so the shelves never flash their skeleton; the `staleWhileRevalidate`
     /// dim covers the swap instead. Both fields land in one `@Observable` transaction (no
     /// `await` between the assignments and the `defer`'d flag clear) so the dim lifts on fully
-    /// fresh data. Re-fetch failure is non-fatal: keep the stale shelves, log.
+    /// fresh data. Whatever the server doesn't answer keeps what the page already shows.
     ///
     /// Only the episode-level state moves when an episode finishes, so refresh re-pulls just
     /// the episodes and the next-up Resume target. The series detail (overview, seasons) and
@@ -204,8 +204,13 @@ public final class SeriesDetailViewModel {
             refreshQueued = false
             async let resumeTask = repo.resumeEpisode(forSeries: itemID)
             let refreshedEpisodes = await fetchEpisodes(for: seasons)
-            let refreshedResume = try? await resumeTask
-            episodesBySeasonID = refreshedEpisodes
+            var refreshedResume = resumeEpisode
+            do {
+                refreshedResume = try await resumeTask
+            } catch {
+                Log.ui.error("SeriesDetail resume refresh failed: \(String(describing: type(of: error)))")
+            }
+            episodesBySeasonID.merge(refreshedEpisodes) { _, refreshed in refreshed }
             resumeEpisode = refreshedResume
         } while refreshQueued
     }
@@ -338,12 +343,12 @@ public final class SeriesDetailViewModel {
         episodesLoading = false
     }
 
-    /// Concurrently fetch every season's episodes, swallowing a per-season failure to an
-    /// empty list. Pure fetch — no state side effects — so `load()` (with the
-    /// `episodesLoading` skeleton) and `refresh()` (dimmed, no skeleton) share it.
+    /// Concurrently fetch every season's episodes; a season that fails is absent from the result.
+    /// Pure fetch — no state side effects — so `load()` (with the `episodesLoading` skeleton) and
+    /// `refresh()` (dimmed, no skeleton) share it.
     private func fetchEpisodes(for seasons: [Season]) async -> [ItemID: [Episode]] {
         var bySeason: [ItemID: [Episode]] = [:]
-        await withTaskGroup(of: (ItemID, [Episode]).self) { group in
+        await withTaskGroup(of: (ItemID, [Episode])?.self) { group in
             for season in seasons {
                 let seasonID = season.id
                 group.addTask {
@@ -352,11 +357,11 @@ public final class SeriesDetailViewModel {
                         return (seasonID, episodes)
                     } catch {
                         Log.ui.error("Season episodes load failed: \(String(describing: type(of: error)))")
-                        return (seasonID, [])
+                        return nil
                     }
                 }
             }
-            for await (seasonID, episodes) in group {
+            for await case let (seasonID, episodes)? in group {
                 bySeason[seasonID] = episodes
             }
         }
