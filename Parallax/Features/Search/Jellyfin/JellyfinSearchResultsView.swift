@@ -11,9 +11,9 @@ import ParallaxFeatures
 /// Wrapping the sections in `.equatable()` lets SwiftUI skip them whenever `results` is
 /// unchanged — i.e. on every keystroke that doesn't change the results.
 ///
-/// CONTENT ONLY: the enclosing scroll view, its `contentMargins`, and (on tvOS) the scope-chip row
+/// CONTENT ONLY: the enclosing scroll view, its `contentMargins`, and (on tvOS) the scope picker
 /// above it all belong to the screen (`JellyfinSearchView` / `TVSearchScopeSurface`), not here.
-/// They have to outlive this view — the chip row must keep its focus while the state under it swaps
+/// They have to outlive this view — the picker must keep its focus while the state under it swaps
 /// between a grid, a skeleton, and an empty state — and a scroll owned by the loaded branch could
 /// never do that.
 ///
@@ -131,9 +131,9 @@ private let previewSearchEpisodes = [
 }
 
 /// tv-idiom regression, two things at once:
-/// 1. The scope chips are the FIRST thing in the scroll — in-content, so they scroll away with the
+/// 1. The scope picker is the FIRST thing in the scroll — in-content, so it scrolls away with the
 ///    results, which the system `.searchScopes` bar could never do (it lives in the search
-///    presentation layer). "Movies" is pre-selected so the filled-vs-glass chip contrast shows.
+///    presentation layer). "Movies" is selected.
 /// 2. The grids must carry the canonical 40pt focusable-tile gaps
 ///    (`AppLayout.posterGridColumn/RowSpacing`) plus the 40pt inter-section gap
 ///    (`sectionGap`) — at the old hardcoded 12/18/26pt the system focus lift
@@ -155,8 +155,8 @@ private let previewSearchEpisodes = [
     )
     NavigationStack {
         // The real production composition on tvOS: `TVSearchScopeSurface` owns the scroll, the
-        // margins, and the persistent chip row; these sections are just its content.
-        TVSearchScopeSurface(scope: scope, showsScopes: true, isShowingSkeleton: false, onSelectScope: { scope = $0 }) {
+        // margins, and the persistent picker; these sections are just its content.
+        TVSearchScopeSurface(scope: $scope, showsScopes: true, isShowingSkeleton: false) {
             JellyfinSearchResultsView(results: results)
         }
     }
@@ -164,11 +164,9 @@ private let previewSearchEpisodes = [
     .background(Color.background)
     .environment(\.colorScheme, .dark)
     // The ONLY idiom source now — the view and its `TileSection` children both read `\.appIdiom`
-    // from here. Without it the preview renders the compact gaps and no chip row.
+    // from here. Without it the preview renders the compact gaps and no picker.
     .environment(\.appIdiom, .tv)
-    // Wrapped in `.tint(Color.label)` to mirror RootView's global tint — environment parity with
-    // production, not a chip dependency: every capsule paints its own fill (`chipRestFill` /
-    // `chipSelectedFill`), so none of them rests on the inherited tint.
+    // As in RootView.
     .tint(Color.label)
 }
 #endif

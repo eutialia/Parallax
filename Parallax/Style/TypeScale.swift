@@ -155,8 +155,6 @@ extension Font {
     static let sectionCount = Font.subheadline
     /// The caption over a tile's progress bar.
     static let tileFooterCaption = Font.caption2.weight(.semibold)
-    /// A glass chip that opens a menu or picks a scope: Sort, Genre, search scopes.
-    static let controlChip = Font.subheadline.weight(.medium)
     /// The name under a tile: a movie, an episode, a folder.
     static let tileTitle = Font.subheadline.weight(.medium)
     /// The line under that name.

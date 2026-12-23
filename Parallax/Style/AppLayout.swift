@@ -148,7 +148,7 @@ enum AppLayout {
         }
     }
 
-    /// Headroom above a tvOS in-content CHIP ROW: `SortControls` over a wall and `SearchScopeChips`
+    /// Headroom above a tvOS in-content CHIP ROW: `SortControls` over a wall and `SearchScopePicker`
     /// over the search results. Both are the first thing inside their scroll.
     static let chipRowTopPadding: CGFloat = Space.s8
 
