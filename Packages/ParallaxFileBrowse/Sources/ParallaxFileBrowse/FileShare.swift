@@ -33,8 +33,10 @@ public protocol RemoteFile: RandomAccessReading {
 }
 
 /// One entry of a folder listing.
-public struct FileEntry: Sendable, Hashable {
+public struct FileEntry: Sendable, Hashable, Identifiable {
     public let name: String
+    /// A folder has one entry of a name.
+    public var id: String { name }
     public let isDirectory: Bool
     public let size: Int64
     /// When the contents were last written. nil when the server omits it.

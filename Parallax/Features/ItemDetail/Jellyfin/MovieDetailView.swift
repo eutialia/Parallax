@@ -9,7 +9,6 @@ struct MovieDetailView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: MovieDetailViewModel?
     // The hero band's stretch + parallax channel — same wiring as Home (see `heroScrollChannel`).
     @State private var heroScroll = HeroScrollState()
@@ -102,7 +101,7 @@ struct MovieDetailView: View {
                         // Dim + crossfade the page while `refresh()` re-pulls progress after
                         // playback, so the Resume label / watched check swap under the dim
                         // instead of snapping — same recipe as Home's shelves.
-                        .staleWhileRevalidate(isRefreshing: vm.isRefreshing, reduceMotion: reduceMotion)
+                        .staleWhileRevalidate(isRefreshing: vm.isRefreshing)
                     }
                     .scrollClipDisabled(true)
                     .heroScrollChannel(heroScroll)

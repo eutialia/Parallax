@@ -3,156 +3,105 @@ import ParallaxJellyfin
 import ParallaxCore
 import ParallaxFeatures
 
-/// `LibraryGridView.body`'s branch discriminator — see `crossfadeStateSwap`. The skeleton and the
-/// grid are one `.wall`: they share a scroll view, and swap inside it.
+/// What `crossfadeStateSwap` tells apart. The placeholder and the grid are one `.wall`, and swap
+/// inside it.
 private enum LibraryContentPhase: Hashable {
     case wall
     case failed
     case empty
 }
 
-/// One server collection's poster grid. Always SINGLE-server: the sidebar tab and the Library-list
-/// drill-down both open exactly one library. The cross-server Favorites wall is `FavoritesView`,
-/// which stacks one `LibraryGridViewModel` per server under its own header rather than merging them.
+/// One library's posters, from one server. Favorites, which spans the servers, is `FavoritesView`.
 struct LibraryGridView: View {
     let collection: MediaCollection
-    /// The Jellyfin session backing this grid. The grid is Jellyfin-only — file-server shares route to
-    /// `FileBrowseView` from the sidebar/list, never here — so the session drives both the repo
-    /// (`jellyfinLibraryRepoFactory(session)`) and per-tile detail pushes (via `ItemNavigator`).
     let session: Session
-
-    private var title: String { collection.name }
 
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Jellyfin items carry 2:3 portrait posters; this drives BOTH the tile aspect ratio and the
-    /// column count so the grid, its first-load placeholder, and the load-more strip stay in
-    /// lockstep. (the file-server 16:9 landscape wall lives in `FileBrowseView`, not here.)
-    private var columns: Int { AppLayout.posterGridColumns(idiom: idiom) }
-    @State private var viewModel: LibraryGridViewModel?
+    @State private var grid: LibraryGridViewModel?
 
     var body: some View {
         Group {
-            switch viewModel?.phase {
+            switch grid?.phase {
             case .failed(let title, let message):
                 StatusStateView.failure(title, message: message)
             case .empty(let title, let message):
                 VStack(spacing: 0) {
-                    if idiom == .tv, let vm = viewModel, vm.showsControls {
-                        LibrarySortControls(viewModel: vm)
-                    }
+                    if idiom == .tv, let grid, grid.showsControls { LibrarySortControls(grid: grid) }
                     StatusStateView(title: title, systemImage: "rectangle.stack", message: message)
                 }
             case nil, .placeholder, .grid:
                 wall
             }
         }
-        // iOS-only crossfade of the wall→failed/empty swap; see
-        // `crossfadeStateSwap`. Applied here, INSIDE the chrome modifiers below (navigationTitle,
-        // toolbar, `.task`, …) so those stay on a stable outer node — a phase flip must not
-        // re-fire `loadViewModel()`'s `.task` or tear down navigation/toolbar state. tvOS hard-cuts
-        // as before.
+        // Inside the bar and the task, which have to outlive a change of phase.
         .crossfadeStateSwap(contentPhase)
-        // The grid owns its own title (the library name) so both iOS entry points — iPhone's
-        // Library-list drill-down and iPad's direct sidebar tab — show it.
-        // tvOS deliberately omits it: the collapsed sidebar's top-left already carries the library
-        // name (from the selected tab's label), so an in-content title would just duplicate it.
-        #if !os(tvOS)
-        .mediaWallTitle(title, filter: viewModel?.genreMenu.selected, idiom: idiom)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { LibrarySortControls(viewModel: viewModel) }
-        }
-        #endif
+        .tileWallBar(collection.name, filter: grid?.genreMenu.selected) { LibrarySortControls(grid: grid) }
         .itemDetailNavigation()
         .screenFloor()
-        .task { await loadViewModel() }
+        .task {
+            guard grid == nil else { return }
+            let opened = await app.libraryGrid(for: collection, on: session)
+            grid = opened
+            await opened.load()
+        }
     }
 
     private var contentPhase: LibraryContentPhase {
-        switch viewModel?.phase {
+        switch grid?.phase {
         case nil, .placeholder, .grid: .wall
         case .failed: .failed
         case .empty: .empty
         }
     }
 
-    /// A background page fetch doesn't move this, so the swap can't compound with the grid's own
-    /// `staleWhileRevalidate` dim on a sort or filter refetch.
-    private var showsSkeleton: Bool {
-        if case .grid = viewModel?.phase { false } else { true }
+    private var isLoading: Bool {
+        if case .grid = grid?.phase { false } else { true }
     }
 
-    /// One-shot view-model construction for the `.task`: build the repo-backed model and
-    /// kick the first page. Idempotent — a `.task` re-fire (server switch) with the model
-    /// already present is a no-op.
-    private func loadViewModel() async {
-        guard viewModel == nil else { return }
-        let vm = await app.libraryGrid(for: collection, on: session)
-        viewModel = vm
-        await vm.load()
-    }
-
-    /// One scroll view for the skeleton and the grid. The bar's large title follows the scroll
-    /// view under it, and blinked when the arrival replaced that scroll view.
     private var wall: some View {
-        ScrollView {
-            Group {
-                if let vm = viewModel, case .grid(let awaitingFirstPage) = vm.phase {
-                    VStack(spacing: 0) {
-                        if idiom == .tv, vm.showsControls {
-                            LibrarySortControls(viewModel: vm)
-                            if let message = vm.refreshErrorMessage {
-                                refreshErrorBanner(message: message, vm: vm)
-                            }
-                        }
-                        gridScrollContent(vm: vm, awaitingFirstPage: awaitingFirstPage)
+        TileWall(isLoading: isLoading) {
+            if let grid, case .grid(let awaitingFirstPage) = grid.phase {
+                VStack(spacing: 0) {
+                    if idiom == .tv {
+                        LibrarySortControls(grid: grid)
+                        refreshError(in: grid)
                     }
-                } else {
-                    LibraryGridLoadingPlaceholder(columns: columns)
+                    if awaitingFirstPage {
+                        placeholder.skeletonShimmer()
+                    } else {
+                        PosterGrid(grid: grid, session: session)
+                    }
                 }
             }
-            .crossfadeStateSwap(showsSkeleton)
+        } placeholder: {
+            VStack(spacing: 0) {
+                if idiom == .tv { SortControls(placeholder: LibrarySortMenu.placeholder, genres: .placeholder) }
+                placeholder
+            }
         }
-        .scrollDisabled(showsSkeleton)
-        // tvOS hosts this grid only as a sidebar tab ROOT, so it always takes the root-chrome
-        // bypass — the wall rests at title-safe like every other wall instead of 60pt lower
-        // under the collapsed-pill band. See `mediaWallContentMargins`.
-        .mediaWallContentMargins(tvRootChromeBypass: true)
-        // iPhone/iPad: pin the refresh-error banner as a top BAR — `safeAreaBar` gives it the
-        // system's bar treatment in the scroll-edge region (the old `safeAreaInset` +
-        // opaque `Color.background` was exactly the "extra background behind the bar" the
-        // new design warns against). tvOS folds the banner into the scroll content above.
+        // The soft edge has faded out by the line under the bar, which would sit on bare posters.
+        .scrollEdgeEffectStyle(grid?.refreshErrorMessage == nil ? nil : .hard, for: .top)
         .safeAreaBar(edge: .top, spacing: 0) {
-            if idiom != .tv, let vm = viewModel, let message = vm.refreshErrorMessage {
-                refreshErrorBanner(message: message, vm: vm)
+            if idiom != .tv, let grid {
+                refreshError(in: grid)
+                    .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
             }
         }
     }
 
-    private func refreshErrorBanner(message: String, vm: LibraryGridViewModel) -> some View {
-        RetryNotice(message: message) { Task { await vm.retryRefresh() } }
-            .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
-            .padding(.vertical, Space.s8)
-            // No backing on iPhone and iPad: the bar's scroll-edge treatment is the backing. On
-            // tvOS the notice sits in the scroll content, with no bar behind it.
-            #if os(tvOS)
-            .background(Color.fill)
-            #endif
+    private var placeholder: some View {
+        TileGridPlaceholder(rows: StubCount.gridRows, columns: AppLayout.posterGridColumns(idiom: idiom))
     }
 
+    /// The tiles stay up, so what failed is a line above them.
     @ViewBuilder
-    private func gridScrollContent(vm: LibraryGridViewModel, awaitingFirstPage: Bool) -> some View {
-        if awaitingFirstPage {
-            AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns)
-        } else {
-            LibraryItemsGrid(vm: vm, session: session, columns: columns)
-                // Isolated modifier so toggling `vm.isRefreshing` doesn't invalidate `LibraryGridView`
-                // or rebuild every `ItemNavigator` closure in the grid.
-                .modifier(LibraryRefreshDimModifier(vm: vm, reduceMotion: reduceMotion))
-            // Isolated footer so pagination (`vm.isLoadingMore`) doesn't re-evaluate `LibraryGridView`
-            // and all mounted poster tiles on every page boundary.
-            LibraryLoadMoreFooter(vm: vm, columns: columns)
+    private func refreshError(in grid: LibraryGridViewModel) -> some View {
+        if let message = grid.refreshErrorMessage {
+            RetryNotice(message: message) { Task { await grid.retryRefresh() } }
+                .padding(.top, Space.s8)
+                // A focused poster grows into whatever is above it.
+                .padding(.bottom, idiom == .tv ? AppLayout.chipRowBottomClearance : Space.s8)
         }
     }
 }
@@ -160,84 +109,15 @@ struct LibraryGridView: View {
 /// The grid's sort and genre, read in a view of its own so a change doesn't redraw the wall. There
 /// before the grid is: a toolbar item added during a push shows up only once the push has settled.
 private struct LibrarySortControls: View {
-    let viewModel: LibraryGridViewModel?
+    let grid: LibraryGridViewModel?
 
     var body: some View {
         SortControls(
-            menu: viewModel?.sortMenu ?? .placeholder,
-            genres: viewModel?.genreMenu ?? .placeholder,
-            onSelectField: { viewModel?.sortField = $0 },
-            onSelectDirection: { viewModel?.sortDirection = $0 },
-            onSelectGenre: { viewModel?.selectedGenre = $0 }
+            menu: grid?.sortMenu ?? .placeholder,
+            genres: grid?.genreMenu ?? .placeholder,
+            onSelectField: { grid?.sortField = $0 },
+            onSelectDirection: { grid?.sortDirection = $0 },
+            onSelectGenre: { grid?.selectedGenre = $0 }
         )
-    }
-}
-
-/// Isolated grid body so `LibraryGridView` toolbar/loading-footer updates don't re-evaluate the grid.
-private struct LibraryItemsGrid: View {
-    let vm: LibraryGridViewModel
-    let session: Session
-    let columns: Int
-
-    var body: some View {
-        MediaGrid(
-            items: vm.items,
-            fixedColumns: columns,
-            onTileAppear: { item in Task { await vm.tileAppeared(item) } }
-        ) { item in
-            ItemNavigator(item: item, session: session) {
-                MediaTile(
-                    text: item.gridText,
-                    imageRef: item.gridImageRef,
-                    session: session,
-                    watched: .init(item),
-                    aspectRatio: MediaImage.poster
-                )
-            }
-        }
-    }
-}
-
-private struct LibraryRefreshDimModifier: ViewModifier {
-    let vm: LibraryGridViewModel
-    let reduceMotion: Bool
-
-    func body(content: Content) -> some View {
-        content.staleWhileRevalidate(isRefreshing: vm.isRefreshing, reduceMotion: reduceMotion)
-    }
-}
-
-private struct LibraryLoadMoreFooter: View {
-    let vm: LibraryGridViewModel
-    let columns: Int
-
-    var body: some View {
-        if vm.isLoadingMore {
-            AdaptivePosterGridLoadingSkeleton(tileCount: columns, fixedColumns: columns)
-                .padding(.vertical, Space.s12)
-        }
-    }
-}
-
-/// First-load placeholder, drawn inside the wall's scroll view: genre-pill row above a
-/// poster-grid skeleton, laid out to match the loaded grid so content doesn't shift in when it
-/// arrives.
-private struct LibraryGridLoadingPlaceholder: View {
-    /// Column count comes from `LibraryGridView` so the placeholder lays out the exact poster grid
-    /// the loaded content will — no shift when the real grid swaps in.
-    let columns: Int
-
-    @Environment(\.appIdiom) private var idiom
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if idiom == .tv {
-                SortControls(placeholder: LibrarySortMenu.placeholder, genres: .placeholder)
-            }
-            AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns, shimmer: false)
-        }
-        // ONE shimmer clock for the whole placeholder, so the tvOS chip row sweeps with the
-        // tiles instead of standing still beside them (hence the un-shimmered grid).
-        .skeletonShimmer()
     }
 }

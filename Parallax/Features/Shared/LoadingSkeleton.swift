@@ -72,9 +72,6 @@ struct SkeletonText: View {
 /// the CoreAnimation Render Server with zero per-frame SwiftUI updates instead of ticking a 120 fps
 /// `TimelineView`. Static under Reduce Motion. Apply ONCE at the top of a skeleton screen.
 struct SkeletonShimmerModifier: ViewModifier {
-    /// Off for a placeholder nested inside a bigger one — the outer screen owns the sweep.
-    var enabled = true
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The masked subtree's width, captured via `onGeometryChange` instead of a
     /// `GeometryReader` so the overlay sizes to `content` (not the other way round) and
@@ -83,7 +80,7 @@ struct SkeletonShimmerModifier: ViewModifier {
     @State private var sweeping = false
 
     func body(content: Content) -> some View {
-        if reduceMotion || !enabled {
+        if reduceMotion {
             content
         } else {
             let band = width * StubCount.sweepBand
@@ -112,14 +109,14 @@ struct SkeletonShimmerModifier: ViewModifier {
 
 extension View {
     /// Apply once at the top of a skeleton screen (not per block) — see `SkeletonShimmerModifier`.
-    func skeletonShimmer(enabled: Bool = true) -> some View {
-        modifier(SkeletonShimmerModifier(enabled: enabled))
+    func skeletonShimmer() -> some View {
+        modifier(SkeletonShimmerModifier())
     }
 }
 
 // MARK: - Tiles & rows
 
-/// Placeholder identity. Skeletons feed the REAL layout containers (`MetadataRow`, `MediaGrid`)
+/// Placeholder identity. Skeletons feed the REAL layout containers (`MetadataRow`, `TileGrid`)
 /// rather than re-implementing them, and those are generic over `Identifiable & Hashable` items —
 /// this is the nothing-item that lets a placeholder row through them.
 struct SkeletonItem: Identifiable, Hashable {
@@ -299,145 +296,20 @@ struct HomeShelvesSkeleton: View {
     }
 }
 
-/// The search screen's first-load grid skeleton. Draws the SECTION ONLY — its enclosing ScrollView
-/// (`JellyfinSearchView.content` on iOS/iPadOS, `TVSearchScopeSurface` on tvOS) owns the insets via
-/// `contentMargins`, exactly as the loaded `JellyfinSearchResultsView` does, so the two surfaces
-/// can't inset differently and the swap stays shift-free. (It used to apply its own `.padding`,
-/// which had to be kept in sync by hand with the loaded grid's.)
-///
-/// The section HEADER is the load-bearing part: results always arrive inside a `GridSection`
-/// (Shows / Movies / Episodes), and a bare grid here dropped the first tile row 37pt higher than
-/// the results that replaced it — the single biggest jump the parity audit found. One section is enough:
-/// the header is the offset, the section count isn't.
+/// Search results before they arrive: one titled section, because results always come under a title.
+/// The scroll view around it, which is the results' own, sets the margins.
 struct PosterGridLoadingSkeleton: View {
     let columns: Int
     let rows: Int
 
-    @Environment(\.appIdiom) private var idiom
-
     var body: some View {
-        // The real section container, redacted — same header type, same `focusSafeHeaderGap`, no
-        // second copy of either to drift. `count: nil` because a placeholder has no number to
-        // report (the count rides a smaller type tier and doesn't set the header's height).
-        GridSection(heading: SectionHeading(title: "Results", count: nil, noun: "item")) {
-            // Same idiom-aware gaps as the loaded search grid (JellyfinSearchResultsView) —
-            // hardcoded 12/18 here would visibly re-space the whole grid on the skeleton→results
-            // swap now that the loaded side uses the 40pt tvOS focus-clearance tokens.
-            LazyVGrid(
-                columns: posterGridColumns(
-                    fixedColumns: columns,
-                    columnSpacing: AppLayout.posterGridColumnSpacing(idiom: idiom)
-                ),
-                spacing: AppLayout.posterGridRowSpacing(idiom: idiom)
-            ) {
-                ForEach(0..<(columns * rows), id: \.self) { _ in
-                    MediaTileSkeleton()
-                }
-            }
+        TileSection(heading: SectionHeading(title: "Results")) {
+            TileGridPlaceholder(rows: rows, columns: columns)
         }
         .redacted(reason: .placeholder)
         .skeletonShimmer()
-        // The redacted header still carries `GridSection`'s header trait, so fold the whole
-        // placeholder into one element rather than letting VoiceOver announce a stand-in title.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading results")
-    }
-}
-
-/// The poster grid placeholder. It brings its own shimmer clock by default — use it that way
-/// where the grid IS the whole placeholder (a bare first-load wall, a load-more strip under
-/// loaded content).
-///
-/// `shimmer: false` inside a BIGGER placeholder (a redacted section header, the tvOS chip row):
-/// those hosts apply `.skeletonShimmer()` once at their own top so the whole screen sweeps under
-/// a single clock, and a nested clock would leave the header as the one static bar on the screen.
-struct AdaptivePosterGridLoadingSkeleton: View {
-    let tileCount: Int
-    /// Fixed column count. Mirrors `MediaGrid`.
-    var fixedColumns: Int
-    /// Tile shape — `.poster` for Jellyfin grids, `.landscape` for file-server frame-grab grids, so the
-    /// skeleton matches the loaded tiles and the swap stays shift-free.
-    var aspectRatio: CGFloat = MediaImage.poster
-    /// Under-thumbnail caption lines to reserve (file-server grids) so the swap to loaded tiles is
-    /// shift-free — see `MediaTileSkeleton.metadataLines`.
-    var metadataLines: Int = 0
-    /// See the type doc: false only inside a bigger placeholder that owns the screen's clock.
-    var shimmer: Bool = true
-
-    @Environment(\.appIdiom) private var idiom
-
-    var body: some View {
-        let columns = posterGridColumns(
-            fixedColumns: fixedColumns,
-            columnSpacing: AppLayout.posterGridColumnSpacing(idiom: idiom)
-        )
-        LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
-            ForEach(0..<tileCount, id: \.self) { _ in
-                MediaTileSkeleton(aspectRatio: aspectRatio, metadataLines: metadataLines)
-            }
-        }
-        // `if shimmer` around two copies of the grid would give the two branches different view
-        // identity; the modifier is a no-op pass-through when it's off.
-        .skeletonShimmer(enabled: shimmer)
-    }
-}
-
-/// First-list placeholder for one file-server browse level, built on the wall's OWN containers: the real
-/// `SortControls` holding its place on Apple TV, then two real `FileBrowseSection`s at the shared `fileBrowseGridColumns` density, redacted so each
-/// header renders as a bar at its own line box. Nothing here re-implements a header, a gap or a
-/// column count: change `FileBrowseGrid` and this moves with it.
-///
-/// The CONTRACT, now that it renders the same containers: the chip row's footprint, each section
-/// header's line box and header→grid gap, the section→section gap, the column count and spacing, the
-/// tile aspect and its reserved caption lines are all the loaded wall's by construction — so nothing
-/// re-spaces when the listing lands. What it cannot know is the listing's SHAPE: how many folders
-/// and videos there are (it shows one folder row and two video rows), and whether a level has a
-/// Folders section at all. A level with no folders will therefore lift its Videos section on
-/// arrival; every other metric holds.
-///
-/// Built from the sections directly (not `AdaptivePosterGridLoadingSkeleton`) so ONE
-/// `skeletonShimmer()` clock drives the whole screen.
-struct FileBrowseLoadingSkeleton: View {
-    @Environment(\.appIdiom) private var idiom
-
-    var body: some View {
-        // Chip in a spacing-0 wrapper mirroring the loaded tree (`VStack(spacing: 0) { SortControls;
-        // FileBrowseGrid }`): its own bottom clearance is the ONLY gap under it — parking it inside
-        // the section-spaced stack double-gapped the first section 52pt low.
-        VStack(alignment: .leading, spacing: 0) {
-            if idiom == .tv { SortControls(placeholder: BrowseSortMenu.placeholder) }
-            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-                // Folders carry a single name line under the card; videos the filename + duration
-                // pair — mirror both so neither section's rows land short/tall before the swap.
-                section("Folders", rows: 1, metadataLines: 1)
-                section("Videos", rows: StubCount.videoRows, metadataLines: StubCount.tileLines)
-            }
-            // Redaction masks the two headers' glyphs while keeping their line boxes, so each bar
-            // is exactly the height (and, for these known titles, the width) the loaded header
-            // draws. The tiles below are shapes and stand-ins, which redaction leaves alone.
-            .redacted(reason: .placeholder)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .skeletonShimmer()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading contents")
-        // A content-less tvOS screen needs a focus target or a Menu press suspends the app —
-        // carried IN the skeleton (like `DetailLoadingSkeleton`) so no future host can forget it.
-        .tvFocusableSurface()
-    }
-
-    /// One titled group — the real `FileBrowseSection` with a placeholder grid inside it.
-    private func section(_ title: String, rows: Int, metadataLines: Int) -> some View {
-        FileBrowseSection(title) {
-            LazyVGrid(
-                columns: fileBrowseGridColumns(idiom: idiom),
-                spacing: AppLayout.posterGridRowSpacing(idiom: idiom)
-            ) {
-                ForEach(0..<(AppLayout.landscapeGridColumns(idiom: idiom) * rows), id: \.self) { _ in
-                    MediaTileSkeleton(aspectRatio: MediaImage.landscape, metadataLines: metadataLines)
-                }
-            }
-        }
     }
 }
 
@@ -950,114 +822,6 @@ private struct LoadedEpisodeShelves: View {
         ScrollShell { EpisodeListLoadingSkeleton() }
     } loaded: {
         ScrollShell { LoadedEpisodeShelves() }
-    }
-}
-
-// MARK: - File-server browse wall parity
-
-/// The scroll shell `FileBrowseView` puts the wall and its skeleton in, so the parity check measures
-/// the screen the app draws rather than a bare grid. `tvRootChromeBypass: true` is the SHARE-ROOT
-/// call site's setting (the level that sits under the tab chrome); a pushed folder level bypasses
-/// nothing, so what this preview certifies is the share root's inset, not both call sites at once.
-private struct FileWallShell<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        ScrollView { content() }
-            .scrollDisabled(true)
-            .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: true)
-    }
-}
-
-/// The loaded browse wall's shape: the shipping `SortControls` (Apple TV only)
-/// over the two `FileBrowseSection`s the skeleton stands in for, at the idiom's landscape column
-/// count, with the REAL cells — a `FolderBrowseCard` (one caption line) and the `MediaTile` an
-/// `FileThumbnailTile` resolves to before its frame-grab lands (two caption lines). The real tile is
-/// used rather than `FileThumbnailTile` itself so the preview needs no `MediaArtworkProvider`
-/// (thumbnailers + a `ServerStore`) to answer a layout question; the tile it composes is identical.
-///
-/// The chip row is not optional dressing: leaving it out landed the tv render's loaded tiles ~104pt
-/// ABOVE the skeleton's and made the preview report a drift the app doesn't have.
-private struct LoadedSMBWall: View {
-    @Environment(\.appIdiom) private var idiom
-
-    var body: some View {
-        let count = AppLayout.landscapeGridColumns(idiom: idiom)
-        // `FileBrowseView.content`'s own shape: a spacing-0 wrapper so the chip row's bottom
-        // clearance is the only gap under it — the same wrapper `FileBrowseLoadingSkeleton` uses.
-        VStack(alignment: .leading, spacing: 0) {
-            if idiom == .tv {
-                SortControls(menu: BrowseSortMenu(browse: .default), onSelectField: { _ in }, onSelectDirection: { _ in })
-            }
-            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-                FileBrowseSection("Folders") {
-                    fileParityGrid(idiom: idiom, count: count) { _ in
-                        // Wrapped + styled exactly as the wall wraps it (`NavigationLink` there, same
-                        // `pressableTileButton()` style): on tvOS that style is `.borderless`, which
-                        // OWNS the tile↔caption gap, so an unwrapped cell would measure a lockup the
-                        // app never draws.
-                        Button {} label: { FolderBrowseCard(name: "Season 1") }
-                            .pressableTileButton()
-                    }
-                }
-                FileBrowseSection("Videos") {
-                    fileParityGrid(idiom: idiom, count: count * 2) { _ in
-                        Button {} label: {
-                            MediaTile(
-                                text: .underArt("Big Buck Bunny.mkv", leading: "1.4 GB", trailing: "9 min"),
-                                artwork: .none,
-                                aspectRatio: MediaImage.landscape
-                            )
-                            .lockup()
-                        }
-                        .pressableTileButton()
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private func fileParityGrid<Cell: View>(
-    idiom: AppIdiom,
-    count: Int,
-    @ViewBuilder cell: @escaping (Int) -> Cell
-) -> some View {
-    LazyVGrid(columns: fileBrowseGridColumns(idiom: idiom), spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
-        ForEach(0..<count, id: \.self) { cell($0) }
-    }
-}
-
-/// PASS = the "FOLDERS" header bar and the first folder card start on the same row in both halves,
-/// and the "VIDEOS" header does too (which is what makes the folder section's own height a
-/// contract, not just its top edge). Measure with
-/// `python3 scripts/render-ruler.py --pt-width 1400 --scan-col 0.08,0.58`.
-///
-/// **iOS destination only.** The lockup that owns the tvOS thumbnail↔caption gap is chosen by the
-/// PLATFORM, not by the injected idiom, so rendering this on a tvOS destination gives the loaded
-/// half a gap the `.regular` skeleton branch correctly doesn't reserve (measured there: the Videos
-/// rows sit ~17pt apart). That's the harness disagreeing with itself, not a bug in the skeleton.
-#Preview("SMB browse skeleton ↔ wall (regular)", traits: .fixedLayout(width: 1400, height: 900)) {
-    SkeletonParity(idiom: .regular, columnWidth: 700) {
-        FileWallShell { FileBrowseLoadingSkeleton() }
-    } loaded: {
-        FileWallShell { LoadedSMBWall() }
-    }
-}
-
-/// The tv half of the same check — and two of its metrics are out of reach from an iOS render, so
-/// judge them on a tvOS destination or not at all:
-///
-/// - The sort chip row. `SortControls` is a menu button on iOS and its row of chips on tvOS.
-/// - The thumbnail↔caption gap. On tvOS both halves are `.borderless` button lockups whose gap the
-///   system owns (`MediaTileSkeleton` builds the same lockup); on iOS both resolve to the contained
-///   stack, so an iOS render exercises neither the lockup nor its gap.
-#Preview("SMB browse skeleton ↔ wall (tv)", traits: .fixedLayout(width: 1920, height: 1200)) {
-    SkeletonParity(idiom: .tv, columnWidth: 960) {
-        FileWallShell { FileBrowseLoadingSkeleton() }
-    } loaded: {
-        FileWallShell { LoadedSMBWall() }
     }
 }
 

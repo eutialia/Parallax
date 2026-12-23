@@ -17,7 +17,7 @@ import ParallaxFeatures
 /// between a grid, a skeleton, and an empty state — and a scroll owned by the loaded branch could
 /// never do that.
 ///
-/// The idiom comes from `@Environment(\.appIdiom)`, NOT a stored property. `GridSection` — this
+/// The idiom comes from `@Environment(\.appIdiom)`, NOT a stored property. `TileSection` — this
 /// view's own child — already reads it from the environment, so threading a second copy down as a
 /// parameter gave the screen two sources that could disagree, and they DID: the previews rendered
 /// tv-idiom columns at compact gaps until the environment injection was added. One source now.
@@ -41,13 +41,10 @@ struct JellyfinSearchResultsView: View, Equatable {
     private var landscapeCols: Int { AppLayout.searchLandscapeColumns(idiom: idiom) }
 
     var body: some View {
-        // Focus-safe inter-section gap: a section's last row carries the same lift as any other, so
-        // it needs the same clearance before the next section's header (40pt on tvOS, the tight
-        // 26pt on iPhone/iPad, which have no lift).
         VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             ForEach(results.sections) { section in
-                gridSection(section.heading, cols: section.kind == .episodes ? landscapeCols : posterCols) {
-                    ForEach(section.tiles) { tile in
+                TileSection(heading: section.heading) {
+                    TileGrid(items: section.tiles, columns: section.kind == .episodes ? landscapeCols : posterCols) { tile in
                         if let session = tile.result.jellyfinSession {
                             ItemNavigator(item: tile.result.item, session: session) {
                                 resultTile(tile, kind: section.kind, session: session)
@@ -75,29 +72,6 @@ struct JellyfinSearchResultsView: View, Equatable {
                 aspectRatio: MediaImage.landscape, maxImageWidth: ImageWidth.searchStill
             )
             .lockup()
-        }
-    }
-
-    @ViewBuilder
-    private func gridSection<Content: View>(_ heading: SectionHeading, cols: Int, @ViewBuilder content: () -> Content) -> some View {
-        GridSection(heading: heading) {
-            // Shared idiom-aware gaps (40pt on tvOS) so a focused tile's lift
-            // clears its neighbours — the same fix `libraryListSpacing` records.
-            LazyVGrid(
-                columns: posterGridColumns(
-                    fixedColumns: cols,
-                    columnSpacing: AppLayout.posterGridColumnSpacing(idiom: idiom)
-                ),
-                spacing: AppLayout.posterGridRowSpacing(idiom: idiom)
-            ) {
-                content()
-            }
-            // Each result grid is its own tvOS focus section so entering it (Down from the
-            // scope chips, or across a section boundary) diverts to the NEAREST tile. The
-            // stacked sections don't even share a column layout (posters are 4-up, episodes
-            // 3-up on tv), so a raw geometric beam across the boundary can miss every tile
-            // and drop the press. Mirrors `MediaGrid` and `FileBrowseGrid`.
-            .tvFocusSection()
         }
     }
 }
@@ -189,7 +163,7 @@ private let previewSearchEpisodes = [
     .environment(PlaybackPresenter(clock: ContinuousClock()))
     .background(Color.background)
     .environment(\.colorScheme, .dark)
-    // The ONLY idiom source now — the view and its `GridSection` children both read `\.appIdiom`
+    // The ONLY idiom source now — the view and its `TileSection` children both read `\.appIdiom`
     // from here. Without it the preview renders the compact gaps and no chip row.
     .environment(\.appIdiom, .tv)
     // Wrapped in `.tint(Color.label)` to mirror RootView's global tint — environment parity with

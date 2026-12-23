@@ -9,7 +9,6 @@ struct SeriesDetailView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var viewModel: SeriesDetailViewModel?
     // The hero band's stretch + parallax channel — same wiring as Home (see `heroScrollChannel`).
@@ -127,7 +126,7 @@ struct SeriesDetailView: View {
                         // playback, so the episode progress bars / watched checks and the Resume
                         // target swap under the dim instead of snapping — same recipe as Home's
                         // shelves. tvOS swaps instantly (no crossfade); see the modifier.
-                        .staleWhileRevalidate(isRefreshing: vm.isRefreshing, reduceMotion: reduceMotion)
+                        .staleWhileRevalidate(isRefreshing: vm.isRefreshing)
                     }
                     .scrollClipDisabled(true)
                     .heroScrollChannel(heroScroll)
