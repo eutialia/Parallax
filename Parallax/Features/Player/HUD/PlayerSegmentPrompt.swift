@@ -174,9 +174,7 @@ private struct SegmentPromptButton: View {
         // white-tinted interactive glass pinned dark; tvOS keeps the flat white fill
         // (never focused here — the floor remote drives this pill).
         #if os(tvOS)
-        // Unlike the hero pill, nothing else carries visibility here — no focus
-        // platter, no `tvChipButton()` lift/shadow — so a soft ink hairline keeps
-        // the capsule's silhouette when the video behind it is near-white.
+        // It never has focus, so nothing lifts it off a near-white picture but this rim.
         .background(Color.platter, in: shape)
         .overlay(shape.hairline(.playerInkFill))
         #else

@@ -105,18 +105,25 @@ extension Color {
     // ancestor can never tint them.
     /// Quieter than white: a line under a title, a time left, a chapter's mark on the bar.
     static let playerSecondary = Color.white.opacity(0.7)
-    /// Quieter than ink, on a white control: a chip's second word, a mark on the played bar.
+    /// Quieter than ink, on a white control: the next episode's name, a mark on the played bar.
     static let playerInkSecondary = playerInk.opacity(0.6)
     /// A wash or a rim of ink on a white control.
     static let playerInkFill = playerInk.opacity(0.15)
     /// The most a seek's pulse darkens the played bar.
     static let playerInkPulse = playerInk.opacity(0.44)
-    /// The rim of a chip, a disc, a menu or a card.
+    /// The rim of a menu or a card.
     static let playerHairline = Color.white.opacity(0.2)
-    /// The rim of the one that is open, picked or focused.
+    /// The rim around the bar's handle while the bar has focus.
     static let playerHairlineActive = Color.white.opacity(0.5)
-    /// The one that is picked: a menu's row, a chip on Apple TV.
+    /// The one that is picked in a menu.
     static let playerSelectionFill = Color.white.opacity(0.22)
+    /// The glass of a chip that is on. On Apple TV solid white is the button that has focus, so there
+    /// it is only brighter.
+    #if os(tvOS)
+    static let playerActiveGlass = playerSelectionFill
+    #else
+    static let playerActiveGlass = platter
+    #endif
     /// The box behind small text: a menu's badge, an error's details. Equals `fill`'s dark face.
     static let playerFill = Color(red: 120 / 255, green: 120 / 255, blue: 135 / 255).opacity(0.24)
     /// The part of the bar, or of the loading ring, that is not filled.
@@ -292,6 +299,8 @@ enum Dim {
     static let inactive = 0.4
     /// Under a press.
     static let pressed = 0.85
+    /// The word after a chip's label, on a chip whose words change color with focus.
+    static let secondWord = 0.7
     /// A seek's chevron between two pulses.
     static let chevron = 0.2
     /// The stretch a drag has opened on the bar, quieter than the pulse of a seek under way.
@@ -306,7 +315,7 @@ enum Dim {
 enum Scale {
     /// A tile under a finger.
     static let pressed: CGFloat = 0.97
-    /// What has focus on Apple TV.
+    /// Play or a round button beside it while it has focus on Apple TV.
     static let focusLift: CGFloat = 1.06
     /// Where something that grows into place starts: the paused glyph, a seek's chevron.
     static let entering: CGFloat = 0.85
@@ -323,7 +332,7 @@ extension Angle {
 
 // MARK: - Shadows
 
-/// A shadow keeps something readable over a picture or lifts what has focus. Nothing else casts one.
+/// A shadow keeps something readable over a picture. Nothing else casts one.
 struct DropShadow {
     let color: Color
     let radius: CGFloat
@@ -335,7 +344,7 @@ struct DropShadow {
     static let logoContour = DropShadow(color: .black.opacity(0.45), radius: 7, y: 2)
     /// Under a library card.
     static let card = DropShadow(color: .black.opacity(0.2), radius: 8, y: 4)
-    /// Under the control that has focus on Apple TV.
+    /// Under the same button while it is lifted.
     static let focusLift = DropShadow(color: .black.opacity(0.4), radius: 18, y: 12)
 
     /// Under a small mark on the video: the bar's handle, a seek's chevrons and label.
@@ -627,10 +636,7 @@ extension Animation {
     /// surfaces; call sites keep their own Reduce-Motion gating.
     static let organicSettle = Animation.spring(response: 0.4, dampingFraction: 0.86)
 
-    /// Button-style press-dim: fade a label's opacity down while pressed, back up on release.
-    /// Shared by the tvOS chip/quiet button styles and the iOS flat form CTA — three separate
-    /// `ButtonStyle`s doing the identical "dim on `isPressed`" cue, so the feel can't drift
-    /// between them.
+    /// Fades a pressed label down, and back up on release.
     static let pressDim = Animation.easeOut(duration: 0.12)
 
     /// Artwork fade-in over its BlurHash/gray placeholder after a real network or disk load
@@ -668,7 +674,7 @@ extension Animation {
     /// overlay, both full-bleed covers gated on a flag over the live floor.
     static let playerCoverFade = Animation.easeInOut(duration: 0.3)
 
-    /// Focus chrome timing, for the lift and for the platter and ink inside the control. Gaining
+    /// Focus chrome timing, for the platter and ink inside a control that draws its own. Gaining
     /// focus runs faster than losing it, as the system's own focus animations do, so a moving
     /// focus leaves a trail behind it.
     static func tvFocusChrome(_ focused: Bool) -> Animation {
