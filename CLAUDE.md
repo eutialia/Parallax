@@ -58,7 +58,7 @@ Headless `xcodebuild` is the default. Reach for the Xcode MCP only for what head
 - A full `scripts/verify.sh` can run past ten minutes, most of it Playback; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
 - A case that advances the `TestClock` first waits for the sleep it means to fire, with `waitForSleep(dueIn:)`. Advancing before the sleep is parked passes alone and flakes under load.
 - A new case proves it can fail: break the code it covers, by hand or with `scripts/mutate.py`, watch the case fail, and restore the code.
-- Run the tests for what you changed, and before a PR, `scripts/verify.sh`, the iOS and tvOS builds, and `scripts/heavy.sh scripts/view-reads.sh`. CI runs only the drift checks; the builds and tests are local.
+- Run the tests for what you changed, and before a PR, `scripts/verify.sh`, the app's tests, `scripts/heavy.sh scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds and tests each commit on its own. It takes the lock itself, one job at a time. CI runs only the drift checks; the builds and tests are local.
 
 ### Xcode MCP
 
