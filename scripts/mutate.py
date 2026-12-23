@@ -18,17 +18,17 @@ A break that only shows when two guards fail together lists them instead of one 
      "edits": [{"file": "...", "old": "...", "new": "..."},
                {"file": "...", "old": "...", "new": "..."}]}
 
-`file` is relative to Packages/<package>. `old` must occur exactly once in it. `filter` is passed
-to `swift test --filter` and takes Swift type or function names; omit it to run the whole
-package. Each break is applied, its cases run, and the file is restored before the next one, also
-when the run is interrupted. A break that every case survives is a branch no case proves.
+`file` is relative to Packages/<package>. `old` must occur exactly once in it. `filter` is a Swift
+type name, or `Type/function()`; omit it to run the whole target. Each break is applied, its cases
+run, and the file is restored before the next one, also when the run is interrupted. A break that
+every case survives is a branch no case proves.
 
 `ParallaxTests` names the app's test target instead of a package: `file` is relative to the
-repository, and the cases run through xcodebuild on the iOS simulator, with `filter` passed to
-`-only-testing:ParallaxTests/` as a Swift type name.
+repository, and the cases run on the iOS simulator.
 
-Prints one row per break: CAUGHT with the failing cases, SURVIVED, BUILD ERROR, or TIMEOUT.
-Exits 1 when any break survived.
+Prints one row per break: CAUGHT with the failing cases, SURVIVED, BUILD ERROR, TIMEOUT, or NO TESTS
+when the filter matches none, which xcodebuild calls a success. Exits 1 when any break survived or
+ran no tests.
 """
 import json
 import os
@@ -42,20 +42,21 @@ TIMEOUT_SECONDS = 900
 APP_TESTS = "ParallaxTests"
 
 
-def test_command(repo: pathlib.Path, target: str, test_filter: str | None) -> list[str]:
-    if target != APP_TESTS:
-        return ["swift", "test"] + (["--filter", test_filter] if test_filter else [])
-    return (["xcodebuild", "-scheme", "Parallax",
-             "-destination", "platform=iOS Simulator,name=iPhone 18 Pro",
-             "-derivedDataPath", f"/tmp/dd-{repo.name}", "test"]
-            + ([f"-only-testing:{APP_TESTS}/{test_filter}"] if test_filter else []))
+def test_command(target: str, test_filter: str | None) -> list[str]:
+    scheme, destination, bundle = (
+        ("Parallax", "platform=iOS Simulator,name=iPhone 18 Pro", APP_TESTS) if target == APP_TESTS
+        else (target, "platform=macOS,arch=arm64", f"{target}Tests"))
+    return (["xcodebuild", "test", "-scheme", scheme, "-destination", destination,
+             "-xcconfig", "Config/CompilationCache.xcconfig", "-derivedDataPath", ".build/dd"]
+            + ([f"-only-testing:{bundle}/{test_filter}"] if test_filter else []))
 
 
-def run(package_dir: pathlib.Path, command: list[str]) -> tuple[str, str]:
-    # Its own process group: swift test leaves its test helper running when it is killed
-    # alone, and a hung helper holds the host's encoder sessions for every later run.
-    process = subprocess.Popen(command, cwd=package_dir, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, start_new_session=True)
+def run(repo: pathlib.Path, command: list[str]) -> tuple[str, str]:
+    # Its own process group: a test process left running holds the host's encoder sessions for
+    # every later run.
+    process = subprocess.Popen(command, cwd=repo, env=os.environ | {"PWD": str(repo)},
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               start_new_session=True)
     try:
         stdout, _ = process.communicate(timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
@@ -71,6 +72,8 @@ def run(package_dir: pathlib.Path, command: list[str]) -> tuple[str, str]:
         return "BUILD ERROR", errors[0] if errors else ""
     if process.returncode != 0:
         return "CAUGHT", "the run failed"
+    if "Test run with" not in output:
+        return "NO TESTS", "the filter matches nothing"
     return "SURVIVED", ""
 
 
@@ -114,15 +117,15 @@ def main() -> int:
             path = package_dir / edit["file"]
             path.write_text(path.read_text().replace(edit["old"], edit["new"]))
         try:
-            verdict, detail = run(package_dir, test_command(repo, sys.argv[1], item.get("filter")))
+            verdict, detail = run(repo, test_command(sys.argv[1], item.get("filter")))
         finally:
             restore()
-        survived |= verdict == "SURVIVED"
+        survived |= verdict in ("SURVIVED", "NO TESTS")
         rows.append((verdict, item["name"], detail))
         print(f"{verdict:<12} {item['name']}" + (f"  [{detail}]" if detail else ""), flush=True)
 
     print()
-    for verdict in ("CAUGHT", "SURVIVED", "BUILD ERROR", "TIMEOUT"):
+    for verdict in ("CAUGHT", "SURVIVED", "BUILD ERROR", "TIMEOUT", "NO TESTS"):
         print(f"{verdict}: {sum(1 for row in rows if row[0] == verdict)}")
     return 1 if survived else 0
 

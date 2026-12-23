@@ -4,7 +4,7 @@ import Synchronization
 /// The Samba server every SMB case signs in to, in a container started once per test process.
 ///
 /// Its shares are folders of one temporary directory on this machine, so a case makes the files it
-/// needs with `FileManager`. The image and its accounts are in `Tests/SambaServer`.
+/// needs with `FileManager`. The image and its accounts are in `Fixtures/SambaServer`.
 final class SambaServer: Sendable {
     struct Account: Sendable {
         let username: String
@@ -54,9 +54,7 @@ final class SambaServer: Sendable {
 
     private static func launch() async throws -> SambaServer {
         let image = "parallax-smb-test"
-        let context = URL(filePath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "SambaServer")
+        let context = Bundle.module.resourceURL!.appending(path: "Fixtures/SambaServer")
         do {
             try await run("docker", "build", "-q", "-t", image, context.path(percentEncoded: false))
         } catch {

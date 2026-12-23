@@ -38,7 +38,7 @@ Before writing or reviewing code in an area, read its skill. In review, scope ea
 
 ## Hazards
 
-1. **Headless builds against Xcode's DerivedData.** Without `-derivedDataPath`, `xcodebuild` poisons Xcode's module cache; the symptom is a fake compile error on unchanged lines. Always pass `-derivedDataPath /tmp/dd-<scheme>`.
+1. **Headless builds against Xcode's DerivedData.** Without `-derivedDataPath`, `xcodebuild` poisons Xcode's module cache; the symptom is a fake compile error on unchanged lines. Always pass `-derivedDataPath .build/dd`, never a path in `/tmp`: that is a symlink, and the compilation cache misses everything built through it.
 2. **Parallel heavy jobs.** Run every shell build, test and simulator job through `scripts/heavy.sh`. Xcode MCP previews and device sessions are tool calls it cannot wrap: before one, hold the lock with a background `scripts/heavy.sh sleep <seconds>` and kill it when the session ends. Keep at most one simulator booted and shut down the ones you boot. Run suites sequentially under a shell `timeout`. If any MCP call stalls, stop waiting and go headless.
 3. **Her working tree and simulators are live.** She edits alongside you. Never `reset --hard`, `checkout --`, `worktree remove --force`, or `simctl erase` on her checkout or her simulators; if you need a clean state, make a worktree. Never `stash` across diverged branches. Destructive git needs Eutialia to run it or name it.
 4. **Git that leaves the machine.** Push feature branches, `main`, and tags; never `--all` or `--mirror`. `main` is PR-only and rebase-merge only, with no admin bypass, so every commit on a PR lands on `main` and has to build and pass on its own. Third-party forks get no force-push at all.
@@ -48,17 +48,22 @@ Before writing or reviewing code in an area, read its skill. In review, scope ea
 
 Headless `xcodebuild` is the default. Reach for the Xcode MCP only for what headless cannot do.
 
-- iOS: `xcodebuild -scheme Parallax -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath /tmp/dd-Parallax build`, or `test`.
-- tvOS: `xcodebuild -scheme Parallax -destination 'generic/platform=tvOS Simulator' -derivedDataPath /tmp/dd-Parallax build`.
-- Packages: `scripts/verify.sh [filter]` on the host.
-- `ONLY=<package> scripts/verify.sh` runs one package. `SANITIZE=address` or `SANITIZE=thread` runs under that sanitizer; run both after touching `SMBConnection`, where a green plain run does not show memory freed under a request.
+Run from the repository root, and add `-xcconfig Config/CompilationCache.xcconfig -derivedDataPath .build/dd` to each command below. The first shares compiled output between checkouts, so a new worktree's first build only compiles what differs.
+
+- iOS: `xcodebuild -scheme Parallax -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build`, or `test`.
+- tvOS: `xcodebuild -scheme Parallax -destination 'generic/platform=tvOS Simulator' build`.
+- Packages: `xcodebuild -scheme Packages -destination 'platform=macOS,arch=arm64' test` runs every package's tests, and `-scheme ParallaxCore` one package's. In Xcode, the same schemes on My Mac.
+- While you work, use the package's own scheme and `-only-testing:ParallaxCoreTests/SnapshotStoreTests`. `-only-testing` picks what runs, not what builds: under `Packages`, an edit in Core rebuilds every package and takes six times as long.
+- `-only-testing` takes the Swift type name; the `@Suite` display name matches nothing. A filter that matches nothing still ends in `TEST SUCCEEDED`, so a run counts only when it prints `Test run with N tests`.
+- A new package needs a scheme of its own and its tests in `Packages.xctestplan`; `scripts/check-tests-at-the-ends.sh` fails until the plan has them.
+- Run both sanitizers after touching `SMBConnection`, where a green plain run does not show memory freed under a request: `-scheme ParallaxFileBrowse` with `-enableThreadSanitizer YES`, then with `-enableAddressSanitizer YES OTHER_LDFLAGS="\$(inherited) -Xlinker $(xcrun clang -print-file-name=libclang_rt.asan_osx_dynamic.dylib)"`. Xcode leaves that runtime out of libsmb2's link. Give each its own folder under `.build` as `-derivedDataPath`.
+- Coverage: `-enableCodeCoverage YES -resultBundlePath <path>.xcresult`, without the `-xcconfig`, then `xcrun xccov view --report --only-targets <path>.xcresult`.
 - The SMB cases sign in to Samba in a container and need OrbStack running.
-- `-only-testing:` and the `verify.sh` filter take the Swift type name. The `@Suite` display name matches nothing and fakes a pass.
 - Real-keychain suites self-skip on unentitled simulator hosts. A skip is expected, a failure is real.
-- A full `scripts/verify.sh` can run past ten minutes, most of it Playback; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
+- Playback takes about five minutes and the other packages under one; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
 - A case that advances the `TestClock` first waits for the sleep it means to fire, with `waitForSleep(dueIn:)`. Advancing before the sleep is parked passes alone and flakes under load.
 - A new case proves it can fail: break the code it covers, by hand or with `scripts/mutate.py`, watch the case fail, and restore the code.
-- Run the tests for what you changed, and before a PR, `scripts/verify.sh`, the app's tests, `scripts/heavy.sh scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds and tests each commit on its own. It takes the lock itself, one job at a time. CI runs only the drift checks; the builds and tests are local.
+- Run the tests for what you changed, and before a PR, the `Packages` scheme's tests, the app's tests, `scripts/heavy.sh scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds and tests each commit on its own. It takes the lock itself, one job at a time. CI runs only the drift checks; the builds and tests are local.
 
 ### Xcode MCP
 

@@ -1,0 +1,14 @@
+// Compiled output shared by every checkout and worktree on this machine. For command-line builds
+// only, run from the repository root:
+//   xcodebuild -xcconfig Config/CompilationCache.xcconfig -derivedDataPath .build/dd ...
+// A path in a cache key is relative to that root, so DerivedData has to be inside it. The same
+// mapping puts /^wt/... in debug info, coverage and the index, so Xcode, scripts/view-reads.sh and a
+// coverage run build without this file.
+COMPILATION_CACHE_ENABLE_CACHING = YES
+COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+SWIFT_ENABLE_PREFIX_MAPPING = YES
+SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = YES
+SWIFT_OTHER_PREFIX_MAPPINGS = $(PWD)=/^wt
+CLANG_ENABLE_PREFIX_MAPPING = YES
+CLANG_ENABLE_PROJECT_PREFIX_MAPPING = YES
+CLANG_OTHER_PREFIX_MAPPINGS = $(PWD)=/^wt
