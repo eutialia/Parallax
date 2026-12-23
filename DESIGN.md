@@ -15,8 +15,6 @@ colors:
   graphite-surface: "#1A1A22"
   screen-white: "#FFFFFF"
   player-ink: "#0A0A0C"
-  glass-paper: "#F6F6FA85"
-  glass-graphite: "#1C1C2285"
 typography:
   display:
     fontFamily: "SF Pro (system)"
@@ -41,7 +39,6 @@ typography:
 rounded:
   panel: "24pt"
   card: "18pt"
-  field: "14pt"
   tile: "12pt"
   nav-item: "12pt"
   chip: "10pt"
@@ -62,10 +59,9 @@ components:
   button-form-solid:
     backgroundColor: "{colors.ink-deep}"
     textColor: "{colors.paper-white}"
-    rounded: "{rounded.field}"
   chip-player-active:
-    backgroundColor: "{colors.glass-graphite}"
-    textColor: "{colors.screen-white}"
+    backgroundColor: "{colors.screen-white}"
+    textColor: "{colors.player-ink}"
   tile-poster:
     rounded: "{rounded.tile}"
 ---
@@ -80,7 +76,7 @@ Parallax is built to be the player you stop looking after — the definitive nat
 
 The palette has two committed faces sharing one hue family (OKLCH H≈285): **Paper** by day — daylight graphite, the night hue lifted into light, cool ink — and **Graphite** by night (near-black blue-leaning dark, screen-white ink). One room, two light switches: switching appearance reads as the same theater with the house lights up or down, not as two apps. Both floors are painted as **ambient light-fields** — screen-pinned, luminance-only elliptical falloffs of the floor's own hue (`BackgroundField` in `DesignTokens.swift`) — lighting, not decoration. (Adopted 2026-07-18, replacing the warm-stone/espresso day face; the Paper app-icon asset still carries the old warm palette and awaits a resample — the launch stage's pencil colors stay icon-derived until then.)
 
-**The material rule (glass is earned, not default).** Liquid Glass is reserved for two places: the **player** (clear, refractive glass over video — `.glassEffect(.clear)`, so footage shows through) and the **system bars** the platform owns (the `.sidebarAdaptable` sidebar / tab bar, the navigation bar — left native). **Everything the app itself draws is flat:** buttons are solid or `fill` fills (the Play pill, circle actions, form CTAs), cards are `surface` panels (the detail description card, settings rows), fields and badges are `fill`. This mirrors Apple's own split — playback is glossy glass, the menus are opaque — and it keeps glass meaningful: when chrome refracts, it's because content (video) is behind it. The player remains the one custom island (monochrome white-on-ink, geometric metrics) because system platters fight video.
+**The material rule (glass is for controls and for what sits over the video).** Buttons, bars, chips, menus and the player's controls are Liquid Glass, drawn by the system: prominent glass for the one thing a screen asks for, plain glass for the rest, clear glass over the video so the footage shows through. **What holds content is flat:** cards are `surface` panels, settings rows are the system's list rows, badges are `onArtFill`. On Apple TV, Play and the round buttons beside it turn solid white in focus.
 
 This system explicitly rejects: **Plex's busy chrome**, the **Netflix-clone carousel-of-carousels home**, **hobby-app stock UI**, and **custom chrome that fights the platform**.
 
@@ -108,7 +104,6 @@ A two-faced monochrome system in one hue family (OKLCH H≈285): daylight graphi
 - **Ink Deep** (#22222A): Solid button fill for form CTAs in light mode.
 - **Paper White** (#F5F5F8): Label color on ink-filled buttons in light mode.
 - **Player Ink** (#0A0A0C): The player's fixed near-black backdrop, both schemes — the player is pinned dark. (The hero Play pill is likewise theme-FIXED: white fill + player ink label in both schemes, owner directive 2026-07-14.)
-- **Glass Paper / Glass Graphite** (#F6F6FA at 52% / #1C1C22 at 52%): The tint layer inside `.glassEffect` where glass is sanctioned (the player, hero chrome); one token, no variants.
 
 ### Opacity ramp (derived, not separate hexes)
 Light: secondary label = ink at 78%, tertiary at 60%, separator 12%, fill 10% / 6% — tuned to clear WCAG AA on the fill backplate (secondary 6.7:1, tertiary 3.97:1). Dark: secondary 62%, tertiary 45%, separator 10%, fill 24% / 16%.
@@ -163,33 +158,31 @@ Each is a `DropShadow` in `DesignTokens.swift`, cast with `.dropShadow(_:)`.
 
 ## 5. Components
 
-Controls are **flat**, with one amended exception (2026-08-10): the hero action row on iPhone/iPad wears interactive Liquid Glass — the flat white pill had no border and vanished into white artwork; the glass rim is the visibility mechanism. Everywhere else each non-player control draws its own solid / `fill` fill via `flatControlFill` (the single rest-fill ↔ focus-platter helper), and Liquid Glass stays reserved for the player + system bars + that hero row. The non-player tvOS focus model is ONE bespoke treatment — white platter + ink content + lift — applied uniformly (tvOS hero buttons stay flat: the focus platter carries their visibility), because the system platter doesn't recolor custom content (it would leave white-on-white).
+Controls are **Apple's**, in the app's tint: buttons, fields, toggles, pickers, menus and lists take the system's shapes, sizes, press and focus. The app draws its own only for what the system can't do, and says why at the site. A view two screens draw lives in `Parallax/Components`.
 
 ### Buttons
-- **Shape:** Capsule pills and circles, continuous corners everywhere. Pill height = circle diameter, matched via `ActionRow.controlHeight` (iPhone 50 / iPad 52 / tvOS 62).
-- **Primary (Play pill, `PrimaryPlayButton`):** theme-FIXED white + player-ink label in BOTH schemes (it rides artwork and must not flip with the app theme). iPhone/iPad: white-tinted interactive glass pinned dark (2026-08-10 — the borderless flat pill vanished into white artwork); tvOS: the flat white pill, focus-carried. Reserves its widest title invisibly so Play/Resume swaps never resize.
-- **Icon buttons (`CircleGlassButton`):** white glyph on a fixed dark face. iPhone/iPad: `onArtFill`-tinted interactive glass pinned dark; tvOS: the flat `onArtFill` fill + hairline (still the 4K/HDR/CC badge recipe — the badges stay flat on every platform). Active state is a glyph swap (heart→heart.fill). 1.05 optical overshoot on iOS.
-- **Form CTAs (`formActionButton`):** `.solid` = solid `buttonFill`; `.glass` (secondary) = `fill` + hairline. Disabled dims the pill but keeps the label legible (no blank-pill bug).
-- **Focus (tvOS):** one bespoke recipe for every flat control — white platter + ink + lift (`flatControlFill` inverts the fill, `tvChipButton`/`tvFocusEffect` lifts). Posters keep the native `.borderless` lockup (image content); the player keeps clear-glass-over-video with a platter on its active/focused state.
+- **The one thing a screen asks for (`.prominentAction`):** the system's prominent glass, with the label's color set by the app: the system writes in white and the tint is white in dark mode. An action among other content is the system's `.glass`. `FormButton` and `RetryButton` pick between the two.
+- **Play and the round buttons beside it (`HeroActions`):** they ride artwork, so they are pinned dark and don't flip with the theme. iPhone/iPad: Play is `.prominentAction` in white, the round ones are glass tinted `onArtFill`, because clear glass disappears into a bright picture. tvOS: one style for all of them, solid white with ink and a lift in focus, because the system's focused buttons turn to glass and take the picture's color. Play reserves its longest title, so Play/Resume swaps never resize. An active round button swaps its glyph (heart→heart.fill).
+- **Over the video (`playerGlassButton`):** clear glass on a dark backing; the active one is tinted glass. Round ones are `PlayerRoundButton`.
+- **Focus (tvOS):** the system's. The app draws its own on the hero row above, on a settings row's platter and title, on a detail page's overview, and on the player's track menu and scrubber.
 
 ### Chips
-- **Player chips (`PlayerGlassChip`):** material ramp — rest = clear interactive glass + 30% dim; active = frosted tinted glass; focused (tvOS) = solid-white platter with ink, faded over an always-mounted glass base (a structural swap snaps the glass morph — prohibited).
+- **Player chips (`PlayerGlassChip`):** `playerGlassButton` in a capsule. The active one is a white chip with ink on iPhone and iPad. On Apple TV the system draws focus.
 - **Badges (`badgeLabel`):** one boxed-word shape, caption-bold, monochrome — `onArtFill` + `onArtBorder` on a hero (4K/HDR/CC), `playerFill` in a track menu (Forced/SDH).
 
 ### Cards / Containers
 - **Corner Style:** panel 24pt / card 18pt / tile 12pt — the concentric `Radius` system is the brand's shape lever; nav items inset 12pt from panels (24 − 12).
-- **Background:** `surfacePanel(cornerRadius:)` (`GlassSurface.swift`) = opaque `surface` fill + 1pt hairline border. Flat per the material rule — no glass on app-drawn cards.
 - **Shadow Strategy:** none (see Elevation); LibraryCard is the lone exception.
 - **Poster tiles (`MediaTile`):** artwork-only, no visible title (the title survives as the VoiceOver label); optional progressive-blur footer (real `.ultraThinMaterial` masked by an alpha ramp) for captions and progress. Artwork loads fade in over a BlurHash (or gray) placeholder via `artworkReveal`; memory-cache hits render instantly, never re-fading.
 
 ### Inputs / Fields
 - **Search:** system `.searchable`, everywhere — no custom search field. (A custom bar was built and deleted: an in-content field under the `.sidebarAdaptable` keyboard hits an off-screen bug no inset fix reaches. The system slot is the contract; don't resurrect the custom one.)
-- **Text fields:** field radius (14pt), `fill` background, no stroke at rest.
+- **Forms (`CredentialForm`):** system fields in the system's grouped list, on every device.
 
 ### Navigation
 - **iPhone:** bottom `TabView`; **iPad/tvOS:** `.sidebarAdaptable` with a dynamic Libraries `TabSection`. Never a fixed-column `NavigationSplitView` root. Drill-downs are `NavigationStack`.
 - **iPhone Duo:** the system moves the tab bar and toolbars to the side (outer display, inner in landscape). Toolbar items are SwiftUI items with a title and a symbol so they move with it; a UIKit custom-view item stays behind at the top.
-- **tvOS:** focus contract centralized in `TVFocusReader` + `TVFocusModifiers` — poster tiles are native `.borderless` with the system `.highlight` effect re-masked to tile corners; chips use a custom lift style. 40pt inter-tile gaps are the focus-safe floor.
+- **tvOS:** focus contract centralized in `TVFocusReader` + `TVFocusModifiers` — poster tiles are native `.borderless` with the system `.highlight` effect re-masked to tile corners. 40pt inter-tile gaps are the focus-safe floor.
 
 ### The Player (signature)
 The sanctioned custom island. Monochrome white-on-ink, pinned dark, every dimension a `PlayerMetrics × u` formula. Shared scrim vocabulary (`PlayerScrimStyle.dim`: `playerScrim` with nothing to watch — a cold start, an error; `playerScrimOverPicture` over a live or paused frame), one loading primitive (`PlayerScrimRing`, a unit-tested indeterminate white arc), calm loading vs loud error scrims with frozen geometry so the ring never jumps (both it and the centre transport step clear of an active iPhone Duo fold, `FoldClearingCenter`), double-tap seek flash, and a three-mode progress bar (track 0.20 → buffered 0.36 → played white) that reserves its tallest handle so the centerline never shifts. Custom because native platters fight video — and still bound by platform contracts: focus inversion, Reduce Motion, remote semantics.
@@ -199,7 +192,7 @@ The sanctioned custom island. Monochrome white-on-ink, pinned dark, every dimens
 One shared vocabulary — `extension Animation` in `DesignTokens.swift`; call sites keep their own Reduce-Motion gating. The house feel is the **organic spring settle**: user-initiated motion lands with life, not a snap — and conversely, motion is never re-sprung app-wide unscoped.
 
 - **organicSettle** (spring, response 0.4, damping 0.86): user-initiated reveals and snaps — hero carousel page settle, detail overview expand.
-- **pressDim** (easeOut 0.12): the one press-dim cue, shared by the tvOS chip/quiet styles and the iOS flat form CTA.
+- **pressDim** (easeOut 0.12): the press-dim cue of the tvOS controls that draw their own focus (`TVQuietButtonStyle`).
 - **tilePressResponse** (easeOut 0.15): iOS touch-down scale + opacity on full-bleed artwork tiles, released on the same curve before the `.zoom` push.
 - **chromeToggle** (easeOut 0.15): player HUD chrome opacity toggle — fast and retargetable, so a rapid re-tap reverses mid-flight instead of replaying.
 - **tvFocusChrome** (easeOut 0.18): focus platter/ink crossfade on the SAME curve as the focus scale lift, so chrome never snaps mid-scale.
@@ -212,13 +205,13 @@ One shared vocabulary — `extension Animation` in `DesignTokens.swift`; call si
 
 The rest, used once each, are named beside these in the same extension.
 
-**The One-Token Rule.** Any feel that repeats ships as ONE named token — three button styles share `pressDim`, both player HUD files share `stateCrossfade` — so timing can't drift between surfaces. A raw duration literal in chrome is a defect, same as a raw radius or size; a view types no number at all, and `scripts/check-design-tokens.sh` rejects one that does.
+**The One-Token Rule.** Any feel that repeats ships as ONE named token — the hero buttons and the artwork tiles share `tilePressResponse`, both player HUD files share `stateCrossfade` — so timing can't drift between surfaces. A raw duration literal in chrome is a defect, same as a raw radius or size; a view types no number at all, and `scripts/check-design-tokens.sh` rejects one that does.
 
 ## 7. Do's and Don'ts
 
 ### Do:
 - **Do** keep chrome monochrome: tint is the label color, ink (#1C1C24) by day, white by night. The artwork is the accent.
-- **Do** use the `Radius` enum (panel 24 / card 18 / field 14 / tile 12 / chip 10 / badge 7) and `Space` scale — raw radius, spacing, opacity, line-width or shadow literals in chrome are a defect.
+- **Do** use the `Radius` enum (panel 24 / card 18 / tile 12 / chip 10 / badge 7) and `Space` scale — raw radius, spacing, opacity, line-width or shadow literals in chrome are a defect.
 - **Do** put text over artwork on a scrim or glass layer, always.
 - **Do** let the system own focus, rest, and label states wherever a native style exists; pin colors only where the system demonstrably fails, and document why at the site.
 - **Do** carry warmth in copy and empty states — "your library", human error messages — while the palette stays monochrome.
