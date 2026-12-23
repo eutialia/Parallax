@@ -68,6 +68,7 @@ struct LibraryGridScenarios {
 
     @Test("Apple TV holds the genre chip open while the genres load, shows it once they come back, and drops it for a library with none")
     func genreSlot() async throws {
+        #expect(GenreMenu.placeholder.slot == .loading)
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shorts")
             .movie("Heat", in: "Films", genres: ["Crime"]).movie("Clip", in: "Shorts")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])

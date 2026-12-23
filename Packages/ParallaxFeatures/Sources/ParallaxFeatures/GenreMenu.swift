@@ -21,6 +21,9 @@ public nonisolated struct GenreMenu: Equatable, Sendable {
         self.isLoading = isLoading
     }
 
+    /// Before there is a wall to filter.
+    public static let placeholder = GenreMenu(genres: [], selected: nil, isLoading: true)
+
     public var title: String { selected ?? "Genre" }
     public var accessibilityValue: String { selected ?? Self.clearTitle }
     /// Whether the iPhone and iPad sort menu nests the genre picker: only once there are genres.

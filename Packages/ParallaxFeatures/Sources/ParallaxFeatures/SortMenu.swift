@@ -78,7 +78,7 @@ public extension SortMenu where Field == ItemSort.Field, Direction == ItemSort.D
 
 public extension SortMenu where Field == BrowseSort.Field, Direction == BrowseSort.Direction {
     /// A file server records only a name and two timestamps, so its fields are its own.
-    init(browse sort: BrowseSort) {
+    init(browse sort: BrowseSort, isEnabled: Bool = true) {
         fields = BrowseSort.Field.allCases.map { FieldOption(value: $0, title: Self.title(of: $0)) }
         directions = switch sort.field {
         case .name:
@@ -90,8 +90,11 @@ public extension SortMenu where Field == BrowseSort.Field, Direction == BrowseSo
         }
         field = sort.field
         direction = sort.direction
-        isEnabled = true
+        self.isEnabled = isEnabled
     }
+
+    /// What a folder's sort menu shows before it is listed.
+    static var placeholder: BrowseSortMenu { BrowseSortMenu(browse: .default, isEnabled: false) }
 
     private static func title(of field: BrowseSort.Field) -> String {
         switch field {

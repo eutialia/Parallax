@@ -36,6 +36,8 @@ struct SMBBrowseScenarios {
         #expect(root.folders.map(\.name) == ["Movies", "Shows"])
         #expect(root.media.map(\.displayTitle) == ["Alien", "Brazil", "Heat"])
 
+        #expect(!BrowseSortMenu.placeholder.isEnabled)
+        #expect(root.sortMenu.isEnabled)
         #expect(root.sortMenu.fields.map(\.title) == ["Name", "Date Modified", "Date Created"])
         #expect(root.sortMenu.directions.map(\.title) == ["Newest", "Oldest"])
         #expect(root.sortMenu.fieldTitle == "Date Created")
@@ -43,6 +45,7 @@ struct SMBBrowseScenarios {
         root.sortField = .dateModified
         try await world.until { root.media.map(\.displayTitle) == ["Heat", "Brazil", "Alien"] }
         #expect(root.sortMenu.directions.map(\.title) == ["Newest", "Oldest"])
+        #expect(root.sortMenu.directions.map(\.systemImage) == ["clock", "clock.arrow.circlepath"])
         #expect(root.sortMenu.direction == .descending)
         #expect(root.sortMenu.fieldTitle == "Date Modified")
         root.sortField = .name

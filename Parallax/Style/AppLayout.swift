@@ -45,19 +45,8 @@ enum AppLayout {
     /// metric, so RE-MEASURE against `TVSearchLayoutPreview` after tvOS updates.
     static let tvSearchTopClearance: CGFloat = 72
 
-    /// Resting height for the tvOS **library-header chip** (the genre/sort pills + their matching
-    /// loading skeleton in `LibraryGridView`) — the only consumer. The 10-foot `.headline` type
-    /// (~38pt vs ~17pt on iOS) needs more vertical room than the iOS metrics. This governs ONLY that
-    /// chip; the hero/detail action row AND the full-width form CTAs both ride
-    /// `ActionRow.controlHeight(.tv)` so the control families read at one height.
-    /// This library-header chip stays its own knob. Pairs with `contentHMargin(.tv)` for the gutter.
-    static let tvControlHeight: CGFloat = 64
-
-    /// Holds the Genre chip's place while the genres load.
-    static let tvGenreChipWidth: CGFloat = 140
-
     /// Max content width for the settings / form surfaces (the Settings tab's server + storage cards,
-    /// the file-server add forms). tvOS widens it for the same reason as `tvControlHeight`: the 10-foot type
+    /// the file-server add forms). tvOS widens it: the 10-foot type
     /// renders ~1.5× the iOS size, so the iOS measure crammed the rows into wrapping, oversized lines.
     /// Centered via a trailing `.frame(maxWidth: .infinity)` at each call site. One knob per family so
     /// the surfaces can't drift apart. The logged-out Connect flow now shares this same scaffold.
@@ -159,11 +148,8 @@ enum AppLayout {
         }
     }
 
-    /// Headroom above a tvOS in-content CHIP ROW — the library grid's Genre/Sort header
-    /// (`LibraryHeaderControls`, plus the `LibraryHeaderControlsSkeleton` that stands in for it on
-    /// first load) and the search screen's scope chips (`SearchScopeChips`). Both rows are the first
-    /// thing inside their scroll, directly above a poster grid, so they inset identically; the pair
-    /// was hand-synced across three call sites before this existed.
+    /// Headroom above a tvOS in-content CHIP ROW: `SortControls` over a wall and `SearchScopeChips`
+    /// over the search results. Both are the first thing inside their scroll.
     static let chipRowTopPadding: CGFloat = Space.s8
 
     /// Clearance BELOW a tvOS in-content chip row, before the first poster row. The load-bearing
