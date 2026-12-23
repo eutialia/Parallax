@@ -126,8 +126,8 @@ struct PlayerShelf: View {
                     .font(metrics.noticeFont)
                     .foregroundStyle(Color.playerSecondary)
                     .lineLimit(LineLimit.shelfNotice)
-                PlayerGlassChip(systemImage: "arrow.clockwise", label: "Retry", metrics: metrics,
-                                accessibilityLabel: "Retry") {
+                PlayerGlassChip(systemImage: "arrow.clockwise", label: RetryWords.title, metrics: metrics,
+                                accessibilityLabel: RetryWords.title) {
                     if let shown = vm.seasonShelf?.shown { vm.showSeason(shown) }
                 }
             }

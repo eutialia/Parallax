@@ -36,14 +36,9 @@ struct StatusStateView: View {
     /// The single recovery button a state may offer under its message (e.g. "Enter Password…" on a
     /// file-server share whose saved credential stopped working). One action, not a stack: an empty/error
     /// screen with a menu of choices stops being a status and starts being a form.
-    struct Action {
-        let title: String
-        let handler: () -> Void
-
-        init(_ title: String, handler: @escaping () -> Void) {
-            self.title = title
-            self.handler = handler
-        }
+    enum Action {
+        case retry(() -> Void)
+        case button(String, () -> Void)
     }
 
     private let layout: Layout
@@ -117,18 +112,14 @@ struct StatusStateView: View {
                             .padding(.top, StatusState.messageTop)
                     }
                     if let action {
-                        // Prominent, not plain glass: on a dead-end status screen this button is
-                        // the only way forward, the role `PlayerErrorScrim` reserves prominence
-                        // for. (`SettingsRetryError`'s `.glass` Retry sits among other rows.)
-                        Button(action: action.handler) {
-                            Text(action.title)
-                                // The style draws its label white, and the app's tint is white in
-                                // dark mode. tvOS has no tint and inverts the label on focus.
-                                #if !os(tvOS)
-                                .foregroundStyle(Color.buttonLabel)
-                                #endif
+                        Group {
+                            switch action {
+                            case .retry(let handler):
+                                RetryButton(place: .onlyWayForward, action: handler)
+                            case .button(let title, let handler):
+                                Button(title) { handler() }.buttonStyle(.prominentAction)
+                            }
                         }
-                        .buttonStyle(.glassProminent)
                         .padding(.top, StatusState.actionTop)
                     }
                 }
@@ -215,7 +206,7 @@ extension EnvironmentValues {
         title: "Sign-In Refused",
         systemImage: "key.slash",
         message: "nas.example rejected the sign-in. Enter the password again to reconnect.",
-        action: .init("Enter Password…") {}
+        action: .button("Enter Password…") {}
     )
     .screenFloor()
     #if !os(tvOS)

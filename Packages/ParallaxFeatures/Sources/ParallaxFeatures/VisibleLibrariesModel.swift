@@ -28,6 +28,8 @@ public final class VisibleLibrariesModel {
     }
 
     public static let title = "Visible Libraries"
+    public static let failureTitle = "Couldn’t Load Libraries"
+    public static let emptyTitle = "No Libraries"
     public static let emptyMessage = "This server has no libraries."
     public static let footer = "Hidden libraries won’t appear in your library list."
 

@@ -130,9 +130,13 @@ struct FileServerSettingsView: View {
                     .frame(maxWidth: .infinity, minHeight: SettingsMetrics.loadingHeight)
 
             case .failed(let message, let offersPasswordRecovery):
-                SettingsRetryError(message: message, retryFocus: ($focus, .retry)) {
+                RetryNotice(message: message, focus: ($focus, .retry)) {
                     Task { await model.loadShares() }
                 }
+                #if !os(tvOS)
+                .padding(.horizontal, SettingsMetrics.rowHInset)
+                .padding(.vertical, Space.s12)
+                #endif
                 if offersPasswordRecovery {
                     // In-place recovery instead of the old remove-and-re-add dead end: the row
                     // already knows the host, account and shares — only the secret is missing.

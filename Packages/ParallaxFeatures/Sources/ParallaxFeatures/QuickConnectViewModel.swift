@@ -32,9 +32,9 @@ public final class QuickConnectViewModel {
         if case .showingCode = uiState { "Waiting for approval…" } else { nil }
     }
 
-    /// The button that starts over with a new code, after a failure.
-    public var retryTitle: String? {
-        if case .failure = uiState { "Try Again" } else { nil }
+    /// Whether the screen offers to start over with a new code: after a failure.
+    public var offersRetry: Bool {
+        if case .failure = uiState { true } else { false }
     }
 
     private let sessionManager: SessionManager

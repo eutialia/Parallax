@@ -18,7 +18,7 @@ struct QuickConnectScreenScenarios {
         try await world.until { quickConnect.uiState == .showingCode("100001") }
 
         #expect(quickConnect.approvalNote == "Waiting for approval…")
-        #expect(quickConnect.retryTitle == nil)
+        #expect(!quickConnect.offersRetry)
     }
 
     @Test("a server with Quick Connect turned off offers Try Again, and no waiting note")
@@ -30,7 +30,8 @@ struct QuickConnectScreenScenarios {
 
         await quickConnect.consume(serverURLInput: den.url.absoluteString)
 
-        #expect(quickConnect.retryTitle == "Try Again")
+        #expect(quickConnect.offersRetry)
+        #expect(RetryWords.title == "Try Again")
         #expect(quickConnect.approvalNote == nil)
     }
 
@@ -51,6 +52,7 @@ struct QuickConnectScreenScenarios {
         try await world.until { quickConnect.uiState == .awaitingCode && den.heldResponseCount > 0 }
         #expect(quickConnect.statusText == "Getting a code from your server…")
         #expect(quickConnect.approvalNote == nil)
+        #expect(!quickConnect.offersRetry)
 
         den.releaseResponses()
         try await world.until { quickConnect.uiState == .showingCode("100001") }

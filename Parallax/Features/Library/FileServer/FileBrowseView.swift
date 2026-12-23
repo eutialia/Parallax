@@ -136,7 +136,7 @@ private struct FileBrowseLevelView: View {
             systemImage: systemImage,
             message: notice.message,
             action: notice.passwordRecovery.map { label in
-                StatusStateView.Action(label) { isEnteringPassword = true }
+                .button(label) { isEnteringPassword = true }
             }
         )
     }
