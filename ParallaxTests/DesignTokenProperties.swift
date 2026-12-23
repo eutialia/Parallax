@@ -51,6 +51,19 @@ struct DesignTokenProperties {
         }
     }
 
+    /// WCAG's contrast between a color and white, 1 to 21. It asks for 3 for large words and icons.
+    private func contrastWithWhite(_ color: Color, dark: Bool) -> Double {
+        let face = resolve(color, dark: dark)
+        let linear = [face.red, face.green, face.blue].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 1.05 / (0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2] + 0.05)
+    }
+
+    /// The system fills the sidebar's selected row with the tint and always writes on it in white.
+    @Test("the iPad sidebar's selected row shows its name, in light and in dark mode", arguments: [false, true])
+    func sidebarTintCarriesWhiteWords(dark: Bool) {
+        #expect(contrastWithWhite(.sidebarTint, dark: dark) >= 3)
+    }
+
     /// A panel holds cards, a card holds tiles: a corner radius that isn't ordered by
     /// nesting depth reads as a mis-rounded child poking out of its parent. The numbers get
     /// retuned; the ordering does not.

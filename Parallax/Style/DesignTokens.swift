@@ -64,6 +64,10 @@ extension Color {
 
     static let fill               = Color(light: 0x3C3C4B, lightAlpha: 0.10, dark: 0x787887, darkAlpha: 0.24)
 
+    /// The iPad sidebar's tint. The system fills the selected row with it and writes on that in white
+    /// in both themes, and draws the other rows' icons in it, so the dark face has to read both ways.
+    static let sidebarTint        = Color(light: 0x1C1C24, dark: 0x7A7A84)
+
     static let glassBorder        = Color(light: 0xFDFDFF, lightAlpha: 0.80, dark: 0xFFFFFF, darkAlpha: 0.14)
 
     /// Type, marks and rings drawn on artwork or on the video.
