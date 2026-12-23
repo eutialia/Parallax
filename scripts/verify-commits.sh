@@ -10,8 +10,8 @@ set -euo pipefail
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 BASE=${1:-origin/main}
 HEAVY="$ROOT/scripts/heavy.sh"
-DERIVED=/tmp/dd-verify-commits
-LOGS=$(mktemp -d /tmp/verify-commits.XXXXXX)
+mkdir -p "$ROOT/.build"
+LOGS=$(mktemp -d "$ROOT/.build/verify-commits.XXXXXX")
 TREE="$LOGS/tree"
 
 COMMITS=$(git -C "$ROOT" rev-list --reverse "$BASE..HEAD")
@@ -21,6 +21,8 @@ git -C "$ROOT" worktree add -q --detach "$TREE" HEAD
 trap 'git -C "$ROOT" worktree remove --force "$TREE"' EXIT
 cp "$ROOT/Config/Signing.local.xcconfig" "$TREE/Config/"
 cd "$TREE"
+
+BUILD=("$HEAVY" xcodebuild -xcconfig Config/CompilationCache.xcconfig -derivedDataPath .build/dd)
 
 FAILED=0
 for commit in $COMMITS; do
@@ -32,13 +34,13 @@ for commit in $COMMITS; do
         shift
         "$@" > "$LOGS/$short-$name.log" 2>&1 || failures+=("$name")
     }
-    attempt ios "$HEAVY" xcodebuild -scheme Parallax -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath "$DERIVED" test
-    attempt tvos "$HEAVY" xcodebuild -scheme Parallax -destination 'generic/platform=tvOS Simulator' -derivedDataPath "$DERIVED" build
+    attempt ios "${BUILD[@]}" -scheme Parallax -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
+    attempt tvos "${BUILD[@]}" -scheme Parallax -destination 'generic/platform=tvOS Simulator' build
     for check in scripts/check-*.sh; do
         attempt "$(basename "$check" .sh)" "$check"
     done
     for package in $(git diff --name-only "$commit~1" "$commit" -- Packages | cut -d/ -f2 | sort -u); do
-        attempt "$package" env ONLY="$package" "$HEAVY" scripts/verify.sh
+        attempt "$package" "${BUILD[@]}" -scheme "$package" -destination 'platform=macOS,arch=arm64' test
     done
     subject=$(git log -1 --format=%s)
     if [ ${#failures[@]} -eq 0 ]; then

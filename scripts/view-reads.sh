@@ -19,21 +19,15 @@ build() {
     "$@" > "$LOG" 2>&1 || { tail -30 "$LOG" >&2; echo "ERROR: $*" >&2; exit 1; }
 }
 
-# Per checkout, so worktrees running this at once keep their indexes apart.
-SCRATCH="/tmp/view-reads-$(basename "$ROOT")"
-DERIVED="$SCRATCH/dd"
+DERIVED="$ROOT/.build/view-reads"
 # The app's tests run on iOS only, so tvOS builds the app alone, for its tvOS-only views.
 build xcodebuild -project "$ROOT/Parallax.xcodeproj" -scheme Parallax -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$DERIVED" COMPILER_INDEX_STORE_ENABLE=YES build-for-testing
 build xcodebuild -project "$ROOT/Parallax.xcodeproj" -scheme Parallax -destination 'generic/platform=tvOS Simulator' \
     -derivedDataPath "$DERIVED" COMPILER_INDEX_STORE_ENABLE=YES build
 
-STORES=("$DERIVED/Index.noindex/DataStore")
-for dir in "$ROOT"/Packages/*/; do
-    [ -f "$dir/Package.swift" ] || continue
-    name=$(basename "$dir")
-    build swift build --package-path "$dir" --build-tests --enable-index-store --scratch-path "$SCRATCH/idx-$name"
-    STORES+=("$SCRATCH/idx-$name/out/Products/Debug/index/store")
-done
+build xcodebuild -project "$ROOT/Parallax.xcodeproj" -scheme Packages -destination 'platform=macOS,arch=arm64' \
+    -derivedDataPath "$DERIVED" COMPILER_INDEX_STORE_ENABLE=YES build-for-testing
 
-exec python3 -I "$ROOT/scripts/view_reads.py" "$ROOT" "$ROOT/scripts/view-reads-baseline.txt" "${STORES[@]}" "$@"
+exec python3 -I "$ROOT/scripts/view_reads.py" "$ROOT" "$ROOT/scripts/view-reads-baseline.txt" \
+    "$DERIVED/Index.noindex/DataStore" "$@"

@@ -6,7 +6,7 @@ let package = Package(
     platforms: [
         .iOS(.v26),
         .tvOS(.v26),
-        // Test host only: nothing ships on macOS, but `swift test` runs here.
+        // Test host only: nothing ships on macOS, but the `Packages` scheme runs these tests here.
         .macOS(.v26),
     ],
     products: [

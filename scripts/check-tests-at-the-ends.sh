@@ -9,6 +9,8 @@
 #
 # No test opens a real `UserDefaults` suite either; `InMemoryDefaults` stands in for the edge.
 #
+# Every package's tests are in Packages.xctestplan: one left out is never run, and the run passes.
+#
 # A package is checked once its tests meet the rule. Append it to PACKAGES then. The app's own
 # test target, ParallaxTests, is held to the same rule: its adapter cases enter through
 # `AppEnvironment.live()` and import the app without @testable.
@@ -28,6 +30,15 @@ PACKAGES=(
     ParallaxPlayback
     ParallaxSubtitles
 )
+
+PLANNED=$(jq -r '.testTargets[] | select(.enabled != false) | .target.name' "$REPO_ROOT/Packages.xctestplan")
+for manifest in "$REPO_ROOT"/Packages/*/Package.swift; do
+    pkg=$(basename "$(dirname "$manifest")")
+    if ! grep -qx "${pkg}Tests" <<< "$PLANNED"; then
+        echo "ERROR: $pkg's tests are not in Packages.xctestplan, so nothing runs them" >&2
+        exit 1
+    fi
+done
 
 TEST_DIRS=()
 for pkg in "${PACKAGES[@]}"; do

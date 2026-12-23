@@ -1,0 +1,68 @@
+{
+  "configurations" : [
+    {
+      "id" : "5B0B6E0E-6F0C-4F0B-9C0E-0A1B2C3D4E01",
+      "name" : "Default",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false,
+    "environmentVariableEntries" : [
+      {
+        "key" : "PACKAGE_RESOURCE_BUNDLE_PATH",
+        "value" : "$(BUILT_PRODUCTS_DIR)"
+      }
+    ],
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Packages/ParallaxFeatures",
+      "identifier" : "ParallaxFeatures",
+      "name" : "ParallaxFeatures"
+    }
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Packages/ParallaxCore",
+        "identifier" : "ParallaxCoreTests",
+        "name" : "ParallaxCoreTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages/ParallaxJellyfin",
+        "identifier" : "ParallaxJellyfinTests",
+        "name" : "ParallaxJellyfinTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages/ParallaxFileBrowse",
+        "identifier" : "ParallaxFileBrowseTests",
+        "name" : "ParallaxFileBrowseTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages/ParallaxPlayback",
+        "identifier" : "ParallaxPlaybackTests",
+        "name" : "ParallaxPlaybackTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages/ParallaxSubtitles",
+        "identifier" : "ParallaxSubtitlesTests",
+        "name" : "ParallaxSubtitlesTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages/ParallaxFeatures",
+        "identifier" : "ParallaxFeaturesTests",
+        "name" : "ParallaxFeaturesTests"
+      }
+    }
+  ],
+  "version" : 1
+}
