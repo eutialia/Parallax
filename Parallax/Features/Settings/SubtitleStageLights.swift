@@ -82,7 +82,9 @@ struct SubtitleStageLights: View {
                 // distance from the (virtual) video bottom edge.
                 if let frame = preview.frame, let image = frame.image {
                     Image(decorative: image, scale: preview.pointScale)
-                        .position(cue.center)
+                        // Not `.position`: it would measure from the top of the lights, which reach
+                        // half a screen above this one.
+                        .offset(x: cue.center.x - size.width / 2, y: cue.center.y - size.height / 2)
                 }
             }
             .frame(width: size.width, height: size.height)
