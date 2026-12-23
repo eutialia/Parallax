@@ -18,7 +18,7 @@ struct VisibleLibrariesView: View {
     }
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             if case .rows(let rows) = model.phase {
                 SettingsGroup(footer: VisibleLibrariesModel.footer) {
                     ForEach(rows) { row in

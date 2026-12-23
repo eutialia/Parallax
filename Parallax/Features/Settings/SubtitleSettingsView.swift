@@ -12,7 +12,7 @@ struct SubtitleSettingsView: View {
     @Environment(SubtitlePreviewState.self) private var preview
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SubtitleControlsList(groups: prefs.optionGroups, onPick: { prefs.pick($0) })
         }
         .navigationTitle("Subtitles")

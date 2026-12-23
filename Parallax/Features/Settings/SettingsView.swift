@@ -228,8 +228,7 @@ struct SettingsContentView<Storage: View>: View {
     @ViewBuilder var storage: Storage
 
     var body: some View {
-        // No brand lockup: that's the logged-out Connect flow's identity, not the signed-in root's.
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: "Servers") {
                 ForEach(jellyfinServers) { server in
                     NavigationLink(value: SettingsView.Route.server(server.session)) {

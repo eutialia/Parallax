@@ -23,7 +23,7 @@ struct SMBLoginView: View {
 
     var body: some View {
         @Bindable var model = model
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             if let group = model.discoveredGroup {
                 SettingsGroup(title: group.title) {
                     ForEach(group.rows) { server in

@@ -368,11 +368,6 @@ extension View {
         font(.system(size: 46, weight: .semibold, design: .monospaced)).textCase(.lowercase)
     }
 
-    /// The app's name under the brand tile.
-    func brandTitleType() -> some View {
-        scaledFont(30, relativeTo: .title, weight: .bold)
-    }
-
     /// The small uppercase label voice: Settings group headers, browse-wall groups, detail field
     /// labels, dividers. The font and color stay with the role; this is the casing and spacing.
     func capsLabel() -> some View {

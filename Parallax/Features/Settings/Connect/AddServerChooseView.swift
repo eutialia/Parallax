@@ -9,7 +9,7 @@ struct AddServerChooseView: View {
     @State private var barTitle = BarTitleReveal()
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             ServerTypeChoiceGroup()
         } header: {
             FormIntroHeader(title: "Add a Server", subtitle: "Choose how Parallax connects to your media.")

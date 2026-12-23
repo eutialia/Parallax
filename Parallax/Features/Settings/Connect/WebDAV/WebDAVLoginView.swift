@@ -19,7 +19,7 @@ struct WebDAVLoginView: View {
 
     var body: some View {
         @Bindable var model = model
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             CredentialForm(
                 server: CredentialSection(title: "Server", footer: model.serverFooter, fields: [
                     CredentialField(

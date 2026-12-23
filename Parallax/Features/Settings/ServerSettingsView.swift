@@ -85,7 +85,7 @@ struct ServerSettingsContentView: View {
     @State private var barTitle = BarTitleReveal()
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: "Connection") {
                 SettingsRow(systemImage: "globe", title: "Address", value: host)
             }

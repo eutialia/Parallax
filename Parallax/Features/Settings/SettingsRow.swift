@@ -136,7 +136,7 @@ struct SettingsToggle: View {
 #if DEBUG
 #Preview("Settings rows", arguments: [ColorScheme.dark, .light]) { scheme in
     NavigationStack {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             SettingsGroup(title: "Links", footer: "What the section is about.") {
                 NavigationLink(value: 1) {
                     SettingsRow(image: "JellyfinGlyph", title: "home-jellyfin", subtitle: "Jellyfin · jellyfin.example.lan")

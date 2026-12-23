@@ -3,19 +3,17 @@ import SwiftUI
 /// The shell every settings and connect page sits in: the system's grouped list. iPhone and iPad
 /// put what the page is about above the rows, Apple TV beside them.
 struct SettingsScaffold<Header: View, Content: View>: View {
-    var brandSubtitle: String? = nil
-    var showsBrand: Bool = true
     @ViewBuilder var content: Content
     /// What the page is about: a server's identity, a task's intro.
     @ViewBuilder var header: Header
 
-    private var hasLockup: Bool { showsBrand || Header.self != EmptyView.self }
+    private var hasHeader: Bool { Header.self != EmptyView.self }
 
     var body: some View {
         #if os(tvOS)
         HStack(spacing: 0) {
-            if hasLockup {
-                lockup
+            if hasHeader {
+                header
                     .padding(.horizontal, Space.s40)
                     // From the top, so the picture sits at one height whatever is written under it.
                     .padding(.top, AppLayout.tvTitleSafeVInset + AppLayout.tvSettingsLockupTopInset)
@@ -27,14 +25,14 @@ struct SettingsScaffold<Header: View, Content: View>: View {
                 // A focused row grows past the list's edges.
                 .scrollClipDisabled()
                 .contentMargins(.top, AppLayout.tvSettingsPageTop, for: .scrollContent)
-                .frame(maxWidth: hasLockup ? .infinity : AppLayout.tvSettingsListWidth)
+                .frame(maxWidth: hasHeader ? .infinity : AppLayout.tvSettingsListWidth)
         }
         .tvSettingsPage()
         #else
         GeometryReader { page in
             List {
-                if hasLockup {
-                    Section { lockup.frame(maxWidth: .infinity) }
+                if hasHeader {
+                    Section { header.frame(maxWidth: .infinity) }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
@@ -49,32 +47,11 @@ struct SettingsScaffold<Header: View, Content: View>: View {
         .background(BackgroundField.style.ignoresSafeArea())
         #endif
     }
-
-    @ViewBuilder
-    private var lockup: some View {
-        if showsBrand {
-            #if os(tvOS)
-            FormIntroHeader(title: "Parallax", subtitle: brandSubtitle)
-            #else
-            VStack(spacing: Space.s16) {
-                BrandMark(glyph: .brandIcon, title: "Parallax")
-                if let brandSubtitle {
-                    Text(brandSubtitle)
-                        .font(.lockupSubtitle)
-                        .foregroundStyle(Color.secondaryLabel)
-                        .multilineTextAlignment(.center)
-                }
-            }
-            #endif
-        } else {
-            header
-        }
-    }
 }
 
 extension SettingsScaffold where Header == EmptyView {
-    init(brandSubtitle: String? = nil, showsBrand: Bool = true, @ViewBuilder content: () -> Content) {
-        self.init(brandSubtitle: brandSubtitle, showsBrand: showsBrand, content: content, header: { EmptyView() })
+    init(@ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { EmptyView() })
     }
 }
 

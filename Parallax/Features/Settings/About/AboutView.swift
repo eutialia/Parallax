@@ -11,7 +11,7 @@ struct AboutView: View {
     let versionText: String
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             aboutGroup
             privacyGroup
             acknowledgementsGroup

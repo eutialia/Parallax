@@ -107,7 +107,7 @@ struct DiagnosticsContentView: View {
     var onTriggerTestCrash: (() -> Void)? = nil
 
     var body: some View {
-        SettingsScaffold(showsBrand: false) {
+        SettingsScaffold {
             shareSection
             sessionsSection
             settingsSection
