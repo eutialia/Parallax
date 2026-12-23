@@ -142,8 +142,8 @@ struct MediaDeliveryConvertedVideoTests {
     }
 
     @Test(
-        "video stored as fields plays as a picture for each field, at twice the frame rate, whatever its codec",
-        arguments: ["numbered-interlaced-mpeg2.ts", "numbered-interlaced-h264.ts"])
+        "video stored as fields plays as a picture for each field, whatever its codec, and whether the file declares the rate of its frames or of its fields",
+        arguments: ["numbered-interlaced-mpeg2.ts", "numbered-interlaced-h264.ts", "numbered-interlaced-declared-as-fields"])
     func fieldsBecomePictures(name: String) async throws {
         // A device that decodes H.264 still shows its fields combed.
         let (segments, master) = try await Self.delivered(name)

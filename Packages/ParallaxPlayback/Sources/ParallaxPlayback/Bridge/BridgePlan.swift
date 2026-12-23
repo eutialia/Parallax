@@ -183,7 +183,7 @@ struct BridgePlan: Sendable {
     let omittedAudio: [DemuxedStream]
     /// Bits per second of the densest segment, all streams of the file counted.
     let peakBitrate: Int
-    /// Nanoseconds in the file's own time: where the first picture shows, which AVPlayer makes
+    /// Nanoseconds in the file's own time: when the first keyframe shows, which AVPlayer makes
     /// item time zero.
     let start: Int64
 
@@ -247,23 +247,23 @@ struct BridgePlan: Sendable {
             demuxer.end(of: duration, lastSegmentStart: lastSegmentStart, firstKeyframe: keyframes[0].time)
         }
 
-        // The earliest picture shown is within the reorder depth of the keyframe, and audio
-        // runs in time order. An init segment is written from one MP4 sample, which may join
-        // several frames.
+        // In a recording cut part way through, pictures shown before the first keyframe can be
+        // stored after it. AVPlayer drops them.
+        let videoStart = cuts.boundaries[0]
+
+        // Audio runs in time order. An init segment is written from one MP4 sample, which may
+        // join several frames.
         let opening = try await demuxer.opening(
-            // A stream of fields shows its rate in its first two frames.
             before: cuts.spans[0].upperBound,
-            videoPackets: videoStream.parameters.reorderDepth + (videoStream.parameters.isInterlaced ? 2 : 1),
+            // A stream of fields shows its rate in its first two frames.
+            videoPackets: videoStream.parameters.isInterlaced ? videoStream.parameters.reorderDepth + 2 : 1,
             audioPackets: CodecParameters.mostFramesPerSample, of: Set(copyable.map(\.index)),
             audioSpan: Self.convertedAudioOpening, of: Set(convertible.map(\.index)),
             byteLimit: Self.openingByteLimit)
         func packets(of stream: DemuxedStream) -> [MediaPacket] { opening.filter { $0.stream == stream.index } }
-        guard let videoStart = packets(of: videoStream).compactMap(\.presentationTime).min() else {
-            throw SegmentWriter.Failure.untimedSample
-        }
 
         let audioDecisions = audioStreams.map { AudioDecision(for: $0, copied: isCopied($0), openingWith: packets(of: $0)) }
-        let audioStart = audioDecisions.compactMap { $0.start(from: cuts.boundaries[0]) }.min()
+        let audioStart = audioDecisions.compactMap { $0.start(from: videoStart) }.min()
         guard audioStreams.isEmpty || audioStart != nil else { throw noDeliverableAudio }
 
         let videoDelivery: Delivery
@@ -320,7 +320,7 @@ struct BridgePlan: Sendable {
             audio.append(Track(
                 rendition: rendition, initSegment: try SegmentWriter.initSegment(for: rendition, describedBy: described),
                 segments: segments[..<lastWithAudio] + [cuts.segment(from: lastWithAudio, on: videoRendition.clock)],
-                leadingSilence: copied?.leadingSilence(on: rendition.clock, from: cuts.boundaries[0])))
+                leadingSilence: copied?.leadingSilence(on: rendition.clock, from: videoStart)))
         }
         self.audio = audio
         start = videoStart

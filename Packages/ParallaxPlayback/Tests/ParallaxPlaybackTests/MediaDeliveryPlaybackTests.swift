@@ -154,6 +154,21 @@ struct MediaDeliveryPlaybackTests {
         starts.lastIndex { $0 <= seconds }
     }
 
+    /// The cut is at picture 48, a keyframe that pictures 46 and 47 are stored after.
+    @Test("a subtitle line in a recording cut part way through comes with the picture it was written for")
+    func linesKeepTheirPictureAfterACut() async throws {
+        let played = try await PlayedFile("numbered-h264-cut-recording")
+        let shown = await played.framesShown(for: .seconds(1))
+        var batches = played.file.delivery.lines(of: 2).makeAsyncIterator()
+        let line = try #require(await batches.next()?.first)
+        await played.stop()
+
+        let first = try #require(shown.first)
+        #expect(shown.allSatisfy { abs(($0.seconds - first.seconds) * 24 - Double($0.number - first.number)) < 0.1 }, "\(shown)")
+        let picture72 = first.seconds + Double(72 - first.number) / 24
+        #expect(abs(line.start / .seconds(1) - picture72) < 0.005, "\(line.start), picture 72 at \(picture72) s")
+    }
+
     @Test("AVPlayer plays each codec the bridge delivers", arguments: [
         "flac", "eac3", "opus", "av1", "h264-high10", "dolby-vision-8-4",
         // ALAC copied, and FLAC converted from MP3, from TrueHD in 5.1 at 48 and 96 kHz, and from
