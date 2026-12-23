@@ -48,9 +48,14 @@ extension FakeJellyfinServer {
         case hlsVariant
         /// Trickplay sprite-sheet tiles (`/Videos/<id>/Trickplay/...`).
         case trickplay
+        /// The next episode to watch (`/Shows/NextUp`).
+        case nextUp
+        /// One season's episodes, as a series page asks for them (`/Items?parentId=<season>`).
+        case episodes(season: Int)
 
-        func matches(_ method: String, _ path: String) -> Bool {
-            switch self {
+        func matches(_ exchange: StubHTTPTransport.Exchange) -> Bool {
+            let path = exchange.path
+            return switch self {
             case .all: true
             case .libraryList: path == "/UserViews"
             case .items: path == "/Items"
@@ -61,6 +66,8 @@ extension FakeJellyfinServer {
             case .hlsMaster: path.hasSuffix("/master.m3u8")
             case .hlsVariant: path.hasSuffix("/main.m3u8")
             case .trickplay: path.contains("/Trickplay/")
+            case .nextUp: path == "/Shows/NextUp"
+            case .episodes(let season): path == "/Items" && exchange.query("parentId")?.hasSuffix("-season-\(season)") == true
             }
         }
     }
@@ -369,7 +376,7 @@ extension FakeJellyfinServer {
 
     func failure(for exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply? {
         let failure = state.withLock { state in
-            state.fidelity.failures.last { $0.requests.matches(exchange.method, exchange.path) }
+            state.fidelity.failures.last { $0.requests.matches(exchange) }
         }
         return failure.map { failure in
             StubHTTPTransport.Reply(
