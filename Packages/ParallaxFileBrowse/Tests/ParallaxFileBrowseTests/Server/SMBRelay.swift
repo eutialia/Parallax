@@ -134,12 +134,12 @@ final class SMBRelay: Sendable {
     /// holding the rest.
     func releaseOneReply() {
         state.withLock { state in
-            guard !state.heldReplies.isEmpty else {
-                state.repliesOwed += 1
-                return
+            while !state.heldReplies.isEmpty {
+                let held = state.heldReplies.removeFirst()
+                state.pairs[held.pair]?.client.send(content: held.bytes, completion: .contentProcessed { _ in })
+                if !Self.isInterim(held.bytes) { return }
             }
-            let held = state.heldReplies.removeFirst()
-            state.pairs[held.pair]?.client.send(content: held.bytes, completion: .contentProcessed { _ in })
+            state.repliesOwed += 1
         }
     }
 
@@ -193,8 +193,9 @@ final class SMBRelay: Sendable {
             if finished || error != nil {
                 let wasOpen = self.state.withLock { state in
                     guard state.pairs.removeValue(forKey: id) != nil else { return false }
-                    // Only an orderly end is the client's own close; a reset from here is not.
-                    if finished, error == nil { state.traffic.closedByClient += 1 }
+                    // A client that closes with a reply unread resets the connection. The relay's
+                    // own resets are not counted: they take the pair out first.
+                    state.traffic.closedByClient += 1
                     return true
                 }
                 if wasOpen {
@@ -216,7 +217,7 @@ final class SMBRelay: Sendable {
                     var buffer = state.unframedReplies[id, default: Data()] + bytes
                     while let frame = Self.takeFrame(from: &buffer) {
                         if state.holdsReplies, state.repliesOwed > 0 {
-                            state.repliesOwed -= 1
+                            if !Self.isInterim(frame) { state.repliesOwed -= 1 }
                             client.send(content: frame, completion: .contentProcessed { _ in })
                         } else if state.holdsReplies {
                             state.heldReplies.append((id, frame))
@@ -247,6 +248,12 @@ final class SMBRelay: Sendable {
         guard buffer.count >= 4 + length else { return nil }
         defer { buffer = Data(buffer.dropFirst(4 + length)) }
         return Data(buffer.prefix(4 + length))
+    }
+
+    /// Whether a reply only says the server is still working on the request (STATUS_PENDING).
+    /// Samba sends one ahead of the reply to a read it could not answer at once.
+    private static func isInterim(_ frame: Data) -> Bool {
+        frame.count >= 16 && frame[4] == 0xFE && frame[12..<16].elementsEqual([0x03, 0x01, 0, 0])
     }
 
     /// Counts the SMB2 requests in the client's bytes. A frame is a 4-byte length and then one
