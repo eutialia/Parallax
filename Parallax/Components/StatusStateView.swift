@@ -171,9 +171,9 @@ struct StatusStateView: View {
 extension EnvironmentValues {
     /// Whether a bare `StatusStateView` provides its own tvOS focus target. Defaults on — the
     /// no-focusable-content screens (empty file-server folder, file-server-only Home, failed feeds) are exactly
-    /// where the remote otherwise goes dead. The Search screen turns it off: its states always
-    /// render under the system search keyboard (and, on tvOS, the persistent scope chips), so
-    /// focus always has a real home and the invisible surface must not compete with it.
+    /// where the remote otherwise goes dead. A screen with controls beside the state turns it off:
+    /// Search's keyboard and filter, a wall's sort and genre chips. Focus has a real home there, and
+    /// the invisible surface must not compete with it.
     @Entry var statusStateProvidesTVFocusTarget = true
 }
 

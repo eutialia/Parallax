@@ -52,6 +52,7 @@ struct FavoritesView: View {
             VStack(spacing: 0) {
                 if idiom == .tv, favorites.showsControls { FavoritesSortControls(favorites: favorites) }
                 StatusStateView(title: title, systemImage: "heart", message: message)
+                    .environment(\.statusStateProvidesTVFocusTarget, !favorites.showsControls)
             }
         case .placeholder, .wall:
             wall
