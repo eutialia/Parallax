@@ -194,7 +194,9 @@ struct MediaDeliveryLargeFileTests {
         failing.failReads(after: bytes)
         let url = delivery.url(of: path)
         let request = "GET \(url.path) HTTP/1.1\r\nHost: \(url.host() ?? "")\r\nConnection: close\r\n\r\n"
-        let response = try await rawHTTPExchange(with: url, sending: Data(request.utf8), timeout: .seconds(30))
+        let client = try SocketClient(url)
+        client.send(request)
+        let response = await client.receive(timeout: .seconds(30)).data
         await delivery.stop()
 
         let head = String(decoding: response.prefix(while: { $0 != 0x0D }), as: UTF8.self)
