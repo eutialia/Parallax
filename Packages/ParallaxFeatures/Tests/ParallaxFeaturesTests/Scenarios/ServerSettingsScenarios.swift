@@ -124,7 +124,7 @@ struct ServerSettingsScenarios {
         #expect(page.versionText == "—")
     }
 
-    @Test("hiding a library shows N of M on the server page and survives a relaunch")
+    @Test("hiding a library shows N of M on the server page and survives a relaunch, and showing it again brings All back")
     func hiddenLibraryChangesSummaryAndPersists() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Movies").library("Shows", of: .shows)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
@@ -139,11 +139,10 @@ struct ServerSettingsScenarios {
         #expect(picker.rows.map(\.title) == ["Movies", "Shows"])
         #expect(picker.rows.map(\.symbolName) == ["film", "tv"])
         #expect(VisibleLibrariesModel.footer == "Hidden libraries won’t appear in your library list.")
-        #expect(picker.rows.map(\.accessibilityValue) == ["Visible", "Visible"])
+        #expect(picker.rows.map(\.isVisible) == [true, true])
         let tokenBefore = world.app.router.libraryReloadToken
         await picker.toggle(try #require(picker.rows.last).collection)
         #expect(picker.rows.map(\.isVisible) == [true, false])
-        #expect(picker.rows.map(\.accessibilityValue) == ["Visible", "Hidden"])
         #expect(world.app.router.libraryReloadToken != tokenBefore)
         try await world.until { page.visibleSummary == "1 of 2" }
 
@@ -151,9 +150,15 @@ struct ServerSettingsScenarios {
         let reopened = ServerSettingsModel(session: try #require(await world.app.services.serverStore.active), app: world.app)
         world.mount { await reopened.run() }
         try await world.until { reopened.visibleSummary == "1 of 2" }
+
+        let reopenedPicker = VisibleLibrariesModel(session: session, app: world.app)
+        await reopenedPicker.load()
+        await reopenedPicker.toggle(try #require(reopenedPicker.rows.last).collection)
+        #expect(reopenedPicker.rows.map(\.isVisible) == [true, true])
+        try await world.until { reopened.visibleSummary == "All" }
     }
 
-    @Test("Visible Libraries waits while it lists, says so when a server has no library, and says it couldn't when the server doesn't answer")
+    @Test("Visible Libraries waits while it lists, says so when a server has no library, and says it couldn't when the server doesn't answer, until it does")
     func visibleLibrariesStates() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
@@ -169,6 +174,10 @@ struct ServerSettingsScenarios {
         await picker.load()
         #expect(VisibleLibrariesModel.failureTitle == "Couldn’t Load Libraries")
         #expect(picker.phase == .failed("Couldn’t load this server’s libraries."))
+
+        den.comeBackOnline()
+        await picker.load()
+        #expect(picker.phase == .empty)
     }
 }
 

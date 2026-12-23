@@ -8,106 +8,76 @@ struct QuickConnectView: View {
     let login: LoginViewModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var viewModel: QuickConnectViewModel?
+    @State private var viewModel: QuickConnectViewModel
     @State private var retryToken: Int = 0
 
-    /// Body only — the brand mark + scaffold are supplied by the host (`LoginView` in settings, the
-    /// source picker when logged out), so the shared "Parallax" mark stays put across the password
-    /// ↔ Quick Connect swap.
+    init(login: LoginViewModel) {
+        self.login = login
+        _viewModel = State(initialValue: login.makeQuickConnectModel())
+    }
+
     var body: some View {
-        #if os(tvOS)
-        // Two rows of the settings list: the code, then the way back. The task rides the first,
-        // because a modifier on a section runs once for each of its rows. The stack keeps that row
-        // one view while its state changes: on the bare content the task would restart with it.
-        Section {
+        // The task rides a row, because a modifier on a section runs once for each of its rows. The
+        // stack keeps that row one view while its state changes: on the bare content the task would
+        // restart with it.
+        SettingsGroup {
             VStack(spacing: 0) { content }
                 .frame(maxWidth: .infinity)
-                .task(id: retryToken) { await consume() }
-            switchToPasswordButton
-        } header: {
-            Text("Approve this device from a Jellyfin session that’s already signed in")
+                .listRowBackground(Color.clear)
+                // `.task(id:)` cancels the previous run and starts a new one each time the id
+                // changes, so the stream lives as long as the view does.
+                .task(id: retryToken) { await viewModel.consume(serverURLInput: login.serverURLInput) }
+            // Where the password form has its Quick Connect button, so going back and forth happens
+            // in one place.
+            FormButton(title: "Use Password Instead", systemImage: "person.fill", strength: .quiet) {
+                withAnimation(reduceMotion ? nil : .organicSettle) { login.switchToPassword() }
+            }
         }
-        #else
-        VStack(spacing: Space.s22) {
-            AuthSubtitle("Approve this device from a Jellyfin session that’s already signed in")
-            content
-            switchToPasswordButton
-        }
-        .task(id: retryToken) { await consume() }
-        #endif
-    }
-
-    /// Switch back to password — occupies the exact slot the sign-in body's "Use Quick Connect"
-    /// button does, so toggling between the two happens in one place.
-    private var switchToPasswordButton: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .organicSettle) { login.switchToPassword() }
-        } label: {
-            Label("Use Password Instead", systemImage: "person.fill")
-                .formActionLabel()
-        }
-        .formActionButton(.glass)
-    }
-
-    /// Runs under `.task(id:)`, which cancels the previous run and starts a new one each time the
-    /// id changes, so the stream lives as long as the view does.
-    private func consume() async {
-        if viewModel == nil {
-            viewModel = login.makeQuickConnectModel()
-        }
-        await viewModel?.consume(serverURLInput: login.serverURLInput)
     }
 
     @ViewBuilder
     private var content: some View {
-        if let vm = viewModel {
-            switch vm.uiState {
-            case .idle, .starting, .awaitingCode:
-                VStack(spacing: Space.s12) {
-                    QuickConnectLoadingSkeleton()
-                    Text(vm.statusText)
-                        .font(.formStatus)
-                        .foregroundStyle(Color.secondaryLabel)
-                }
-            case .showingCode(let code):
-                VStack(spacing: Space.s16) {
-                    Text(vm.statusText)
-                        .font(.formStatus)
-                        .foregroundStyle(Color.secondaryLabel)
-                        .multilineTextAlignment(.center)
-                    Text(code)
-                        .pairingCodeType()
-                        .lineLimit(1)
-                        .minimumScaleFactor(MinimumScale.code)
-                        .padding(.horizontal, Space.s22)
-                        .padding(.vertical, Space.s16)
-                        .background(Color.surface, in: .rect(cornerRadius: Radius.card))
-                    if let note = vm.approvalNote {
-                        waitingIndicator(note)
-                    }
-                }
-            case .signingIn:
-                VStack(spacing: Space.s12) {
-                    QuickConnectLoadingSkeleton()
-                    Text(vm.statusText)
-                        .font(.formStatus)
-                        .foregroundStyle(Color.secondaryLabel)
-                }
-            case .failure:
-                VStack(spacing: Space.s12) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.statusGlyph)
-                        .foregroundStyle(Color.destructive)
-                    Text(vm.statusText)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Color.label)
-                    if vm.offersRetry {
-                        RetryButton(place: .onlyWayForward) { retryToken &+= 1 }
-                    }
+        switch viewModel.uiState {
+        case .idle, .starting, .awaitingCode, .signingIn:
+            VStack(spacing: Space.s12) {
+                QuickConnectLoadingSkeleton()
+                Text(viewModel.statusText)
+                    .font(.formStatus)
+                    .foregroundStyle(Color.secondaryLabel)
+            }
+            // A list animates its rows' changes, and a copy fading out never goes while the
+            // skeleton's endless sweep runs on it.
+            .transition(.identity)
+        case .showingCode(let code):
+            VStack(spacing: Space.s16) {
+                Text(viewModel.statusText)
+                    .font(.formStatus)
+                    .foregroundStyle(Color.secondaryLabel)
+                    .multilineTextAlignment(.center)
+                Text(code)
+                    .pairingCodeType()
+                    .lineLimit(1)
+                    .minimumScaleFactor(MinimumScale.code)
+                    .padding(.horizontal, Space.s22)
+                    .padding(.vertical, Space.s16)
+                    .background(Color.surface, in: .rect(cornerRadius: Radius.card))
+                if let note = viewModel.approvalNote {
+                    waitingIndicator(note)
                 }
             }
-        } else {
-            QuickConnectLoadingSkeleton()
+            .transition(.identity)
+        case .failure:
+            VStack(spacing: Space.s12) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.statusGlyph)
+                    .foregroundStyle(Color.destructive)
+                Text(viewModel.statusText)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.label)
+                if viewModel.offersRetry {
+                    RetryButton(place: .onlyWayForward) { retryToken &+= 1 }
+                }
+            }
         }
     }
 

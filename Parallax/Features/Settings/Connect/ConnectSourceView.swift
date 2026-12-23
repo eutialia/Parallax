@@ -13,21 +13,13 @@ import ParallaxFeatures
 /// A successful Jellyfin sign-in (`LoginView` with `onSignedIn` nil drives the router itself) or a first
 /// SMB add routes to home, which unmounts this whole view.
 struct ConnectSourceView: View {
-    @Environment(AppRouter.self) private var router
-    @Environment(AppModel.self) private var app
-    @State private var path: [ConnectRoute] = []
+    let app: AppModel
+    @State private var path: [AddServerRoute] = []
     @State private var settings: SettingsViewModel
 
     init(app: AppModel) {
+        self.app = app
         _settings = State(initialValue: SettingsViewModel(app: app))
-    }
-
-    private enum ConnectRoute: Hashable {
-        case jellyfin
-        /// Re-authenticating a known server; payload is its address to pre-fill.
-        case signInAgain(String)
-        case smb
-        case webdav
     }
 
     var body: some View {
@@ -48,46 +40,10 @@ struct ConnectSourceView: View {
                         }
                     }
                 }
-                ServerTypeChoiceGroup(
-                    onChooseJellyfin: { path.append(.jellyfin) },
-                    onChooseSMB: { path.append(.smb) },
-                    onChooseWebDAV: { path.append(.webdav) }
-                )
+                ServerTypeChoiceGroup()
             }
-            .navigationDestination(for: ConnectRoute.self) { route in
-                switch route {
-                case .jellyfin:
-                    LoginView()
-                        .navigationTitle("Jellyfin")
-                        #if !os(tvOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                case .signInAgain(let serverURL):
-                    // `onSignedIn` stays nil, as on the add path: LoginView drives the router
-                    // itself, and a successful sign-in replaces the persisted row in place
-                    // (deterministic server id) rather than adding a duplicate.
-                    LoginView(prefilledServerURL: serverURL)
-                        .navigationTitle("Sign In Again")
-                        #if !os(tvOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                case .smb:
-                    // Saving the share routes a first source onto SMB-only home
-                    // (`SMBAddServerModel.save`), which unmounts this view.
-                    SMBLoginView(app: app, onAdded: {})
-                        .navigationTitle("Network Share")
-                        #if !os(tvOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                case .webdav:
-                    // Saving routes the first source home, as SMB's does, which unmounts this view.
-                    WebDAVLoginView(app: app, onAdded: {})
-                        .navigationTitle("WebDAV")
-                        #if !os(tvOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                }
-            }
+            // Signing in or saving a first server routes home, which unmounts this view.
+            .addServerDestinations(app: app, onSignedIn: nil, onAdded: {})
         }
         .task { await settings.refresh() }
         // The surface color is owned by whoever wraps this per platform — `tvSettingsFloor()` on
@@ -127,9 +83,8 @@ private struct ConnectPreview: View {
                     }
                 }
             }
-            ServerTypeChoiceGroup(onChooseJellyfin: {}, onChooseSMB: {}, onChooseWebDAV: {})
+            ServerTypeChoiceGroup()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .screenFloor()
     }
 

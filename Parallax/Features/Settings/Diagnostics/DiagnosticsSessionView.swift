@@ -15,20 +15,15 @@ struct DiagnosticsSessionView: View {
     }
 
     var body: some View {
-        SettingsScaffold(showsBrand: false, scrolls: false) {
+        SettingsTextPage(text: text) {
             if let crash = model.crashSummary {
-                SettingsGroup(title: "Crash") {
-                    Text(crash)
-                        .font(.crashReport)
-                        .foregroundStyle(Color.destructive)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(SettingsMetrics.rowHInset)
-                }
+                Text(crash)
+                    .font(.crashReport)
+                    .foregroundStyle(Color.destructive)
             }
-            SettingsGroup(title: "Log") {
-                logBody
-            }
+        }
+        .overlay {
+            if model.log == .loading { ProgressView() }
         }
         .navigationTitle(model.title)
         #if !os(tvOS)
@@ -39,35 +34,5 @@ struct DiagnosticsSessionView: View {
 
     private var text: String {
         if case .loaded(let text) = model.log { text } else { "" }
-    }
-
-    @ViewBuilder
-    private var logBody: some View {
-        logText
-            .overlay {
-                if model.log == .loading { ProgressView() }
-            }
-    }
-
-    @ViewBuilder
-    private var logText: some View {
-        #if os(tvOS)
-        // tvOS `Text` is never focusable, so a long log would have no focus target and the remote
-        // could not scroll it — `FocusableScrollText` is the shared fix (same one the licence pages
-        // use), which is also why the scaffold above runs with `scrolls: false`.
-        FocusableScrollText(text: text, font: .plainText)
-            .frame(maxHeight: .infinity)
-            .padding(SettingsMetrics.rowHInset)
-        #else
-        ScrollView {
-            Text(text)
-                .font(.plainText)
-                .foregroundStyle(Color.label)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(SettingsMetrics.rowHInset)
-        }
-        .frame(maxHeight: SettingsMetrics.logMaxHeight)
-        #endif
     }
 }

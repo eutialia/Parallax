@@ -7,21 +7,19 @@ import ParallaxFeatures
 /// management lives in one place. Shown two ways: a centered form sheet on iPad (from the sidebar
 /// footer; `isModal` adds a Done button), and an inline tab on iPhone and tvOS (the tab bar is the exit).
 ///
-/// Layout + visual language come from `SettingsScaffold` (two-column brand-left on tvOS, brand-top on
-/// iPad/iPhone) and `SettingsGroup`/`SettingsListRow` (the inset-grouped card idiom from the redesign
-/// handoff). The view itself is the VM-wiring shell; `SettingsContentView` is the pure, previewable
-/// presentation.
+/// The view itself is the VM-wiring shell; `SettingsContentView` is the pure, previewable presentation.
 ///
 /// The iPad sheet is presented from the stable `RootView`, above `RootTabView`'s `.id(activeServerID)`
 /// remount, so switching or adding a server (which re-points the router) doesn't tear the panel down.
 struct SettingsView: View {
     /// Presented modally as a sheet (iPad) vs. embedded as a tab (iPhone / tvOS). Modal gets a Done
     /// button to dismiss; the tab relies on the tab bar as its exit.
-    var isModal: Bool = false
+    let isModal: Bool
 
-    @Environment(AppModel.self) private var app
-    @State private var viewModel: SettingsViewModel?
-    @State private var path: [Route] = []
+    let app: AppModel
+    @State private var viewModel: SettingsViewModel
+    /// Holds `Route` and `AddServerRoute` values.
+    @State private var path = NavigationPath()
     /// iPhone only: the Add-Server task presents as its OWN page sheet (option #1 / Modality HIG —
     /// Settings is a tab there, not a sheet, so a fresh sheet with a Cancel is correct). iPad pushes the
     /// task within the existing form sheet (no stacked sheets); tvOS pushes full-screen.
@@ -32,13 +30,9 @@ struct SettingsView: View {
     /// add task is literally part of Settings.
     enum Route: Hashable {
         case server(Session)
+        case visibleLibraries(Session)
         case fileServer(FileServerRef)
         case addServerChoose
-        case addJellyfin
-        /// Re-authenticating an existing, signed-out server; payload is its address to pre-fill.
-        case signInAgain(String)
-        case addSMB
-        case addWebDAV
         case subtitles
         case about
         case license(Acknowledgement)
@@ -49,6 +43,12 @@ struct SettingsView: View {
         case diagnosticsSession(DiagnosticsSession)
         /// tvOS only: serve the logs over the LAN, since tvOS has no share sheet.
         case diagnosticsHandoff
+    }
+
+    init(app: AppModel, isModal: Bool = false) {
+        self.app = app
+        self.isModal = isModal
+        _viewModel = State(initialValue: SettingsViewModel(app: app))
     }
 
     var body: some View {
@@ -73,16 +73,17 @@ struct SettingsView: View {
                 }
                 .navigationDestination(for: Route.self) { route in
                     destination(for: route)
+                        .tvHidesTabSidebar()
                 }
+                .addServerDestinations(app: app, onSignedIn: handleAddedServer, onAdded: handleAddedFileServer)
                 #if !os(tvOS)
                 .sheet(isPresented: $presentingAddServer) {
-                    if let viewModel {
-                        AddServerFlow(
-                            onAddedJellyfin: { Task { await viewModel.didAddServer() } },
-                            onAddedFileServer: { Task { await viewModel.refresh() } },
-                            onClose: { presentingAddServer = false }
-                        )
-                    }
+                    AddServerFlow(
+                        app: app,
+                        onSignedIn: handleAddedServer,
+                        onAdded: handleAddedFileServer,
+                        onClose: { presentingAddServer = false }
+                    )
                 }
                 #endif
         }
@@ -95,65 +96,20 @@ struct SettingsView: View {
         .presentationSizing(.form)
         #endif
         .presentationBackground(BackgroundField.style)
-        .task {
-            if viewModel == nil {
-                viewModel = SettingsViewModel(app: app)
-            }
-            await viewModel?.refresh()
-        }
+        .task { await viewModel.refresh() }
     }
 
     @ViewBuilder
     private func destination(for route: Route) -> some View {
-        routeContent(for: route)
-            .tvHidesTabSidebar()
-    }
-
-    @ViewBuilder
-    private func routeContent(for route: Route) -> some View {
         switch route {
         case .server(let session):
-            if let vm = viewModel {
-                ServerSettingsView(session: session, vm: vm, app: app, onRemoved: { path = [] })
-            }
+            ServerSettingsView(session: session, vm: viewModel, app: app, onRemoved: popToRoot)
+        case .visibleLibraries(let session):
+            VisibleLibrariesView(session: session, app: app)
         case .fileServer(let ref):
-            if let vm = viewModel {
-                FileServerSettingsView(ref: ref, vm: vm, app: app, onRemoved: { path = [] })
-            }
+            FileServerSettingsView(ref: ref, vm: viewModel, app: app, onRemoved: popToRoot)
         case .addServerChoose:
-            AddServerChooseView(
-                onChooseJellyfin: { path.append(.addJellyfin) },
-                onChooseSMB: { path.append(.addSMB) },
-                onChooseWebDAV: { path.append(.addWebDAV) }
-            )
-        case .addJellyfin:
-            LoginView(onSignedIn: { handleAddedServer() })
-                .navigationTitle("Add Jellyfin Server")
-                #if !os(tvOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-        case .signInAgain(let serverURL):
-            // Same form as adding a server — the persisted row is replaced in place on success
-            // (deterministic server id) — but with the address already filled, because we know it.
-            // Making someone retype a URL the app is literally displaying on the row above is the
-            // kind of small cruelty that turns a 2-tap recovery into a hunt through router settings.
-            LoginView(prefilledServerURL: serverURL, onSignedIn: { handleAddedServer() })
-                .navigationTitle("Sign In Again")
-                #if !os(tvOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-        case .addSMB:
-            SMBLoginView(app: app, onAdded: { handleAddedFileServer() })
-                .navigationTitle("Add SMB Server")
-                #if !os(tvOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-        case .addWebDAV:
-            WebDAVLoginView(app: app, onAdded: { handleAddedFileServer() })
-                .navigationTitle("Add WebDAV Server")
-                #if !os(tvOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
+            AddServerChooseView()
         case .subtitles:
             SubtitleSettingsView()
         case .about:
@@ -173,43 +129,34 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var root: some View {
-        if let vm = viewModel {
-            SettingsContentView(
-                jellyfinServers: vm.jellyfinRows,
-                fileServers: vm.fileServerRows,
-                signedOutJellyfinServers: vm.signedOutRows,
-                onSelectJellyfin: { row in path.append(.server(row.session)) },
-                onSelectFileServer: { ref in path.append(.fileServer(ref)) },
-                onSignInSignedOut: { server in path.append(.signInAgain(server.signInAddress)) },
-                onRemoveSignedOut: { id in Task { await vm.removeSignedOutServer(id) } },
-                onAddServer: {
-                    // iPad (Settings IS a form sheet) and tvOS push the task in place; iPhone presents it
-                    // as its own page sheet so Cancel aborts the whole flow in one tap (option #1).
-                    #if os(tvOS)
-                    path.append(.addServerChoose)
-                    #else
-                    if isModal { path.append(.addServerChoose) } else { presentingAddServer = true }
-                    #endif
-                },
-                onSelectSubtitles: { path.append(.subtitles) },
-                onSelectAbout: { path.append(.about) },
-                onSelectDiagnostics: { path.append(.diagnostics) },
-                storage: { ThumbnailCacheCard(app: app) }
-            )
-        } else {
-            ScrollView { ServerListLoadingSkeleton() }
-                .scrollDisabled(true)
-        }
+        SettingsContentView(
+            jellyfinServers: viewModel.jellyfinRows,
+            fileServers: viewModel.fileServerRows,
+            signedOutJellyfinServers: viewModel.signedOutRows,
+            onSignInSignedOut: { path.append(AddServerRoute.signInAgain($0.signInAddress)) },
+            onRemoveSignedOut: { id in Task { await viewModel.removeSignedOutServer(id) } },
+            onAddServer: {
+                // iPad (Settings IS a form sheet) and tvOS push the task in place; iPhone presents it
+                // as its own page sheet so Cancel aborts the whole flow in one tap (option #1).
+                #if os(tvOS)
+                path.append(Route.addServerChoose)
+                #else
+                if isModal { path.append(Route.addServerChoose) } else { presentingAddServer = true }
+                #endif
+            },
+            storage: { ThumbnailCacheCard(app: app) }
+        )
     }
 
-    /// After the pushed `LoginView` signs in: re-point the router at the now-active server, then pop
-    /// back to the list so the new server is visible.
+    private func popToRoot() { path = NavigationPath() }
+
+    /// After a Jellyfin sign-in: re-point the router at the now-active server, then pop back to the
+    /// list so the new server is visible.
     private func handleAddedServer() {
         Task {
-            await viewModel?.didAddServer()
-            path = []
+            await viewModel.didAddServer()
+            popToRoot()
         }
     }
 
@@ -217,8 +164,8 @@ struct SettingsView: View {
     /// the new source (`SMBAddServerModel.save`, `WebDAVAddServerModel.save`).
     private func handleAddedFileServer() {
         Task {
-            await viewModel?.refresh()
-            path = []
+            await viewModel.refresh()
+            popToRoot()
         }
     }
 }
@@ -229,47 +176,25 @@ struct SettingsView: View {
 /// step pushes INSIDE this sheet with a back chevron. iPad doesn't use this — there Settings is already a
 /// form sheet, so the task pushes within it (no stacked sheets, per the Modality HIG).
 private struct AddServerFlow: View {
-    @Environment(AppModel.self) private var app
-    var onAddedJellyfin: () -> Void
-    var onAddedFileServer: () -> Void
+    let app: AppModel
+    var onSignedIn: () -> Void
+    var onAdded: () -> Void
     /// Explicit close (the presenter flips its `isPresented` state) instead of `@Environment(\.dismiss)`:
     /// reading `dismiss` in the view that owns a `NavigationStack` re-renders it on every push —
     /// `DismissAction`'s identity tracks the navigation state — which rebuilt the stack and looped the
     /// render graph forever (the add-SMB freeze; see `SettingsDoneButton` for the tvOS/iPad twin).
     var onClose: () -> Void
 
-    @State private var path: [SettingsView.Route] = []
-
     var body: some View {
-        NavigationStack(path: $path) {
-            AddServerChooseView(
-                onChooseJellyfin: { path.append(.addJellyfin) },
-                onChooseSMB: { path.append(.addSMB) },
-                onChooseWebDAV: { path.append(.addWebDAV) }
-            )
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onClose() }
+        NavigationStack {
+            AddServerChooseView()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { onClose() }
+                    }
                 }
-            }
-            .navigationDestination(for: SettingsView.Route.self) { route in
-                switch route {
-                case .addJellyfin:
-                    LoginView(onSignedIn: { onAddedJellyfin(); onClose() })
-                        .navigationTitle("Jellyfin")
-                        .navigationBarTitleDisplayMode(.inline)
-                case .addSMB:
-                    SMBLoginView(app: app, onAdded: { onAddedFileServer(); onClose() })
-                        .navigationTitle("Network Share")
-                        .navigationBarTitleDisplayMode(.inline)
-                case .addWebDAV:
-                    WebDAVLoginView(app: app, onAdded: { onAddedFileServer(); onClose() })
-                        .navigationTitle("WebDAV")
-                        .navigationBarTitleDisplayMode(.inline)
-                default:
-                    EmptyView()
-                }
-            }
+                .addServerDestinations(
+                    app: app, onSignedIn: { onSignedIn(); onClose() }, onAdded: { onAdded(); onClose() })
         }
         .presentationBackground(BackgroundField.style)
     }
@@ -297,84 +222,55 @@ struct SettingsContentView<Storage: View>: View {
     let jellyfinServers: [JellyfinServerRow]
     let fileServers: [FileServerRow]
     var signedOutJellyfinServers: [SignedOutServerRow] = []
-    let onSelectJellyfin: (JellyfinServerRow) -> Void
-    let onSelectFileServer: (FileServerRef) -> Void
     var onSignInSignedOut: (SignedOutServerRow) -> Void = { _ in }
     var onRemoveSignedOut: (ServerID) -> Void = { _ in }
     let onAddServer: () -> Void
-    let onSelectSubtitles: () -> Void
-    var onSelectAbout: () -> Void = {}
-    var onSelectDiagnostics: () -> Void = {}
     @ViewBuilder var storage: Storage
 
     var body: some View {
-        // The redesign root is a plain inset-grouped list under the "Settings" nav title — no brand
-        // lockup (that's the logged-out Connect flow's identity, not the signed-in settings root).
+        // No brand lockup: that's the logged-out Connect flow's identity, not the signed-in root's.
         SettingsScaffold(showsBrand: false) {
-            serversSection
-            playbackSection
+            SettingsGroup(title: "Servers") {
+                ForEach(jellyfinServers) { server in
+                    NavigationLink(value: SettingsView.Route.server(server.session)) {
+                        SettingsRow(
+                            image: "JellyfinGlyph",
+                            title: server.title,
+                            subtitle: SettingsRow.serverSubtitle(full: server.subtitle, short: server.shortSubtitle)
+                        )
+                    }
+                    .accessibilityHint("Opens server settings")
+                }
+                ForEach(signedOutJellyfinServers) { server in
+                    SignedOutServerButton(server: server, onSignIn: onSignInSignedOut, onRemove: onRemoveSignedOut)
+                }
+                ForEach(fileServers) { row in
+                    NavigationLink(value: SettingsView.Route.fileServer(row.ref)) {
+                        SettingsRow(systemImage: row.systemImage, title: row.title, subtitle: row.subtitle)
+                    }
+                    .accessibilityHint("Opens server settings")
+                }
+                SettingsButton(systemImage: "plus", title: "Add Server", action: onAddServer)
+            }
+
+            SettingsGroup(title: "Playback") {
+                NavigationLink(value: SettingsView.Route.subtitles) {
+                    SettingsRow(systemImage: "captions.bubble", title: "Subtitles")
+                }
+            }
+
             storage
-            aboutSection
-        }
-    }
 
-    private var serversSection: some View {
-        SettingsGroup(title: "Servers") {
-            ForEach(jellyfinServers) { server in
-                Button { onSelectJellyfin(server) } label: {
-                    SettingsRowLabel(
-                        image: "JellyfinGlyph",
-                        iconSize: IconSize.server,
-                        title: server.title,
-                        subtitle: SettingsRowLabel.serverSubtitle(full: server.subtitle, short: server.shortSubtitle),
-                        accessory: .chevron
-                    )
+            SettingsGroup(title: "About") {
+                NavigationLink(value: SettingsView.Route.about) {
+                    SettingsRow(systemImage: "info.circle", title: "About Parallax")
                 }
-                .tvListRowButton()
-                .accessibilityHint("Opens server settings")
-            }
-            ForEach(signedOutJellyfinServers) { server in
-                SignedOutServerButton(
-                    server: server,
-                    onSignIn: onSignInSignedOut,
-                    onRemove: onRemoveSignedOut
-                )
-            }
-            ForEach(fileServers) { row in
-                Button { onSelectFileServer(row.ref) } label: {
-                    SettingsRowLabel(
-                        systemImage: row.systemImage,
-                        iconSize: IconSize.server,
-                        title: row.title,
-                        subtitle: row.subtitle,
-                        accessory: .chevron
-                    )
+                // Ships in Release on purpose: the crashes this exists to explain happen on devices no
+                // debugger is attached to. See `DiagnosticsView`.
+                NavigationLink(value: SettingsView.Route.diagnostics) {
+                    SettingsRow(systemImage: "stethoscope", title: "Diagnostics")
                 }
-                .tvListRowButton()
-                .accessibilityHint("Opens server settings")
             }
-            Button { onAddServer() } label: {
-                SettingsRowLabel(systemImage: "plus", title: "Add Server", isAccent: true)
-            }
-            .tvListRowButton()
-        }
-    }
-
-    private var playbackSection: some View {
-        SettingsGroup(title: "Playback") {
-            SettingsListRow(systemImage: "captions.bubble", title: "Subtitles",
-                            accessory: .chevron, action: onSelectSubtitles)
-        }
-    }
-
-    private var aboutSection: some View {
-        SettingsGroup(title: "About") {
-            SettingsListRow(systemImage: "info.circle", title: "About Parallax",
-                            accessory: .chevron, action: onSelectAbout)
-            // Ships in Release on purpose: the crashes this exists to explain happen on devices no
-            // debugger is attached to. See `DiagnosticsView`.
-            SettingsListRow(systemImage: "stethoscope", title: "Diagnostics",
-                            accessory: .chevron, action: onSelectDiagnostics)
         }
     }
 }
@@ -411,20 +307,19 @@ private struct SettingsRootPreview: View {
                     ))
                 ),
             ].compactMap { SignedOutServerRow($0) },
-            onSelectJellyfin: { _ in },
-            onSelectFileServer: { _ in },
             onAddServer: {},
-            onSelectSubtitles: {},
             storage: {
                 SettingsGroup(
                     title: "Storage",
                     footer: "Cached artwork and thumbnails. Clearing won’t remove anything from your sources."
                 ) {
-                    SettingsListRow(systemImage: "photo.on.rectangle", title: "Thumbnail Cache", value: "7.7 MB")
+                    SettingsButton(
+                        systemImage: "photo.on.rectangle", title: "Clear Thumbnail Cache", value: "7.7 MB",
+                        role: .destructive
+                    ) {}
                 }
             }
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .screenFloor()
     }
 }

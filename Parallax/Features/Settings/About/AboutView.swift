@@ -29,21 +29,11 @@ struct AboutView: View {
                 + "source code, including everything needed to rebuild this app, lives at the "
                 + "address above."
         ) {
-            SettingsRowLabel(
-                systemImage: "app.badge.checkmark",
-                title: "Version",
-                value: versionText
-            )
+            SettingsRow(systemImage: "app.badge.checkmark", title: "Version", value: versionText)
             NavigationLink(value: SettingsView.Route.license(.parallax)) {
-                SettingsRowLabel(
-                    systemImage: "doc.text",
-                    title: "License",
-                    value: "GPLv3",
-                    accessory: .link
-                )
+                SettingsRow(systemImage: "doc.text", title: "License", value: "GPLv3")
             }
-            .tvListRowButton()
-            SettingsRowLabel(
+            SettingsRow(
                 systemImage: "chevron.left.forwardslash.chevron.right",
                 title: "Source Code",
                 subtitle: "github.com/eutialia/Parallax"
@@ -58,11 +48,7 @@ struct AboutView: View {
                 + "the media servers you add; your sign-ins stay in the device Keychain and go to "
                 + "their own server."
         ) {
-            SettingsRowLabel(
-                systemImage: "hand.raised",
-                title: "Data Collection",
-                value: "None"
-            )
+            SettingsRow(systemImage: "hand.raised", title: "Data Collection", value: "None")
         }
     }
 
@@ -78,7 +64,6 @@ struct AboutView: View {
                     NavigationLink(value: SettingsView.Route.license(entry)) {
                         row(for: entry)
                     }
-                    .tvListRowButton()
                     .accessibilityHint(Acknowledgement.opensLicenseHint)
                 } else {
                     row(for: entry)
@@ -88,76 +73,30 @@ struct AboutView: View {
     }
 
     private func row(for entry: Acknowledgement) -> some View {
-        SettingsRowLabel(
-            title: entry.name,
-            subtitle: entry.rowSubtitle,
-            accessory: entry.opensLicense ? .link : .none
-        )
+        SettingsRow(title: entry.name, subtitle: entry.rowSubtitle)
     }
 }
 
 /// One component's attribution + full license text, pushed from an About row. The header carries the
 /// per-entry facts the row can't fit (role, © line, upstream address) — for the CC-BY-SA glyph that
 /// header IS the required attribution.
-///
-/// On tvOS the body is NOT plain `Text` in the scaffold's list — a single focus stop taller than
-/// the screen (a bare `.focusable()`) has exactly one valid scroll offset, so tvOS (which scrolls
-/// only by moving focus) can never scroll it. Instead the body is a `FocusableScrollText` (bridged,
-/// focusable `UITextView`), and the scaffold itself is told `scrolls: false` so the region gets a
-/// bounded height straight from the screen instead of an infinite proposal from a scrolling parent.
 struct LicenseTextView: View {
     let entry: Acknowledgement
 
     var body: some View {
-        SettingsScaffold(showsBrand: false, scrolls: scaffoldScrolls) {
-            header
-            licenseBody
+        SettingsTextPage(text: entry.license?.text ?? "") {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                Text(entry.licenseHeading)
+                    .font(.rowTitle)
+                    .foregroundStyle(Color.label)
+                Text(entry.licenseSource)
+                    .font(.rowSubtitle)
+                    .foregroundStyle(Color.secondaryLabel)
+            }
         }
         .navigationTitle(entry.name)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text(entry.licenseHeading)
-                .font(.rowTitle)
-                .foregroundStyle(Color.label)
-            Text(entry.licenseSource)
-                .font(.rowSubtitle)
-                .foregroundStyle(Color.secondaryLabel)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, SettingsMetrics.headerInset)
-    }
-
-    @ViewBuilder
-    private var licenseBody: some View {
-        if let license = entry.license {
-            #if os(tvOS)
-            // Full-contrast `.label` here (not iOS's `.secondaryLabel` below) is a deliberate
-            // divergence for 10-foot legibility, not an oversight.
-            FocusableScrollText(text: license.text, font: .plainText)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .padding(.horizontal, SettingsMetrics.headerInset)
-            #else
-            Text(license.text)
-                .font(.plainText)
-                .foregroundStyle(Color.secondaryLabel)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, SettingsMetrics.headerInset)
-            #endif
-        }
-    }
-
-    /// tvOS only — see the type doc comment. iOS keeps the scaffold's normal (default `true`)
-    /// ScrollView; touch scrolling already works there and this flag is a no-op on that branch.
-    private var scaffoldScrolls: Bool {
-        #if os(tvOS)
-        false
-        #else
-        true
         #endif
     }
 }

@@ -84,10 +84,6 @@ public nonisolated struct ShareRow: Hashable, Identifiable, Sendable {
         self.isUnavailable = isUnavailable
     }
 
-    public var accessibilityValue: String {
-        isUnavailable ? "Unavailable" : isSelected ? "Enabled" : "Disabled"
-    }
-
     /// `live` in its order, each picked when it is in `picked`, then every picked name the server
     /// no longer offers, by name.
     nonisolated static func rows(live: [OfferedShare], picked: Set<String>) -> [ShareRow] {

@@ -4,7 +4,7 @@ import ParallaxJellyfin
 import ParallaxFeatures
 
 /// Add-SMB-server form: collects host + credentials, validates the connection by
-/// enumerating shares, then hands off to `SMBShareSelectionView` to let the user
+/// enumerating shares, then hands off to `LibraryPickerView` to let the user
 /// choose which shares to mount as libraries.
 ///
 /// Discovery lifecycle mirrors `LoginView`: `SMBAddServerModel.discoverServers()` runs for as
@@ -15,11 +15,6 @@ struct SMBLoginView: View {
 
     /// The add-server flow, shared with the pushed share picker.
     @State private var model: SMBAddServerModel
-    #if !os(tvOS)
-    @State private var showPassword = false
-    @FocusState private var focusedField: Field?
-    private enum Field: CaseIterable { case host, username, password }
-    #endif
 
     init(app: AppModel, onAdded: @escaping () -> Void) {
         _model = State(initialValue: app.makeSMBAddServer())
@@ -29,16 +24,37 @@ struct SMBLoginView: View {
     var body: some View {
         @Bindable var model = model
         SettingsScaffold(showsBrand: false) {
-            SettingsFormStack {
-                discoveredServersSection
-
-                connectionFieldsSection
-
-                if let error = model.connectionError {
-                    SettingsFormError(error)
+            if let group = model.discoveredGroup {
+                SettingsGroup(title: group.title) {
+                    ForEach(group.rows) { server in
+                        Button { model.pick(server) } label: {
+                            SettingsRow(systemImage: "network", title: server.name, subtitle: server.host)
+                        }
+                    }
                 }
+            }
 
-                connectButton
+            CredentialForm(
+                server: CredentialSection(title: "Server", fields: [
+                    // The placeholder has to read as an example: a hostname that looked real was
+                    // taken for a server found on the network.
+                    CredentialField(title: "Address", placeholder: "e.g. 192.168.1.10", text: $model.host, keyboard: .URL),
+                ]),
+                account: CredentialSection(title: "Sign In", footer: "Leave blank to connect as a guest.", fields: [
+                    CredentialField(title: "Username", placeholder: "Optional", text: $model.username),
+                    CredentialField(title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
+                ]),
+                onSubmit: model.submitIfReady
+            )
+
+            if let error = model.connectionError { SettingsFormError(error) }
+
+            SettingsGroup {
+                // One button that turns into Cancel, never a disabled Connect beside a new Cancel:
+                // on Apple TV, disabling the focused control leaves focus nowhere to go and the
+                // remote goes dead.
+                FormButton(title: model.primaryTitle, isWorking: model.isConnecting, action: model.primaryAction)
+                    .disabled(!model.isPrimaryEnabled)
             }
         } header: {
             // iOS names the task in its bar.
@@ -46,7 +62,7 @@ struct SMBLoginView: View {
             FormIntroHeader(
                 glyph: .symbol("externaldrive.badge.wifi"),
                 title: "Network Share",
-                subtitle: "Connect over SMB. Leave the account blank to join as a guest."
+                subtitle: "Connect over SMB to a shared folder."
             )
             #endif
         }
@@ -57,103 +73,13 @@ struct SMBLoginView: View {
         // tabs mid-connect and back showed a stale Cancel+spinner with no live task behind it.
         .onDisappear { model.cancelConnect() }
         .navigationDestination(isPresented: $model.showShareSelector) {
-            SMBShareSelectionView(model: model, onAdded: onAdded)
-                .tvHidesTabSidebar()
+            LibraryPickerView(
+                noun: "Shares", systemImage: "externaldrive.badge.wifi", rows: model.shareRows,
+                onToggle: model.toggleShare, saveError: model.saveError, addTitle: model.addButtonTitle,
+                isSaving: model.isSaving, canSave: model.canSave,
+                onSave: { Task { if await model.save() { onAdded() } } }
+            )
+            .tvHidesTabSidebar()
         }
-    }
-
-    // MARK: - Discovered servers
-
-    @ViewBuilder
-    private var discoveredServersSection: some View {
-        if let group = model.discoveredGroup {
-            SettingsGroup(title: group.title) {
-                ForEach(group.rows) { server in
-                    SettingsListRow(
-                        systemImage: "network",
-                        title: server.name,
-                        subtitle: server.host
-                    ) {
-                        model.pick(server)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Fields
-
-    @ViewBuilder
-    private var connectionFieldsSection: some View {
-        @Bindable var model = model
-        SettingsFormStack {
-            SettingsGroup(title: "Server") {
-                #if os(tvOS)
-                CredentialRowList(rows: [
-                    CredentialRow(id: "host", title: "Address", placeholder: "e.g. 192.168.1.10", text: $model.host, keyboard: .URL),
-                ])
-                #else
-                CredentialFieldRow(icon: "externaldrive.badge.wifi") {
-                    HStack(spacing: 0) {
-                        Text("smb://").foregroundStyle(Color.tertiaryLabel)
-                        // Placeholder must read as an OBVIOUS example: a plausible real-looking
-                        // hostname here ("mynas.local") was mistaken for a LAN-discovered value.
-                        TextField("mynas.local", text: $model.host)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitChain(.host, focus: $focusedField) { model.submitIfReady() }
-                    }
-                }
-                #endif
-            }
-            SettingsGroup(title: "Sign In", footer: "Leave blank to connect as a guest.") {
-                #if os(tvOS)
-                CredentialRowList(rows: [
-                    CredentialRow(id: "username", title: "Username", placeholder: "Optional", text: $model.username),
-                    CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
-                ])
-                #else
-                CredentialFieldRow(icon: "person") {
-                    TextField("Username", text: $model.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitChain(.username, focus: $focusedField) { model.submitIfReady() }
-                }
-                CredentialFieldRow(icon: "lock") {
-                    HStack {
-                        Group {
-                            if showPassword { TextField("Password", text: $model.password) }
-                            else { SecureField("Password", text: $model.password) }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitChain(.password, focus: $focusedField) { model.submitIfReady() }
-                        PasswordRevealToggle(isRevealed: $showPassword)
-                    }
-                }
-                #endif
-            }
-        }
-    }
-
-    // MARK: - Connect button
-
-    /// ONE button that MORPHS Connect ⇄ Cancel — never a disabled Connect plus a separately-inserted
-    /// Cancel. On tvOS, disabling the *focused* control strands the focus engine: focus has nowhere to
-    /// land (the just-appeared Cancel doesn't receive it), so the D-pad goes dead and Menu can't pop —
-    /// the reported freeze. Keeping a single button with a STABLE identity means focus never moves: it
-    /// stays focusable while connecting and tapping it cancels, so there's always a live focus target
-    /// and a way out. While working, `formActionLabel` keeps the "Cancel" title VISIBLE beside the
-    /// spinner — hidden, the in-flight button read as a frozen blank pill on Apple TV.
-    private var connectButton: some View {
-        Button(action: model.primaryAction) {
-            Text(model.primaryTitle)
-                .formActionLabel(isWorking: model.isConnecting)
-        }
-        .formActionButton(.solid)
-        // Disabled ONLY when idle with an incomplete form — never while connecting, or focus is
-        // stranded the instant the button would shed focus.
-        .disabled(!model.isPrimaryEnabled)
     }
 }

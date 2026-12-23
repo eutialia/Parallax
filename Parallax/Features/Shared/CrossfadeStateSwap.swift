@@ -11,11 +11,10 @@ extension View {
     /// Flips `.id(phase)` on the wrapped content so the swap is a REAL insert/remove: a
     /// `.transition` attached to an otherwise-stable wrapper never fires, because nothing about
     /// that wrapper's own identity changed — only forcing a fresh `.id` guarantees SwiftUI tears
-    /// the old subtree down and animates a new one in (same recipe as `LoginView`'s
-    /// `.id(vm.mode)`).
+    /// the old subtree down and animates a new one in.
     ///
     /// iOS/iPadOS only: `.easeOut(duration: 0.25)`, pure opacity — kept even under Reduce
-    /// Motion (precedent `LoginView.swift:99`), since there's no position/scale to gentle down,
+    /// Motion, since there's no position/scale to gentle down,
     /// unlike `staleWhileRevalidate`'s dim, which Reduce Motion drops entirely.
     ///
     /// tvOS keeps the pre-existing hard cut, skipping the `.id`/`.transition`/`.animation`

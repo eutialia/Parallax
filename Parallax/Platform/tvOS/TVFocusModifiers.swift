@@ -47,6 +47,24 @@ extension View {
         #endif
     }
 
+    /// The title in a list's button row. Apple TV gets two of them wrong on the white focus: a
+    /// destructive button turns pale pink, and any button stays white once rows were inserted above
+    /// it behind a pushed page. So the focused color is set here.
+    @ViewBuilder
+    func tvRowTitle(role: ButtonRole? = nil) -> some View {
+        #if os(tvOS)
+        TVFocusReader { isFocused in
+            if isFocused {
+                self.foregroundStyle(role == .destructive ? Color.destructive : Color.playerInk)
+            } else {
+                self
+            }
+        }
+        #else
+        self
+        #endif
+    }
+
     /// Poster/artwork button style: NATIVE `.borderless` on tvOS — the system content
     /// lockup (lift + drop shadow + specular sheen + parallax tilt, all engine-driven and
     /// floated above grid siblings, none of which a custom style can fake). Pairs with
@@ -134,17 +152,6 @@ extension View {
         #endif
     }
 
-    /// Button style for a row of a settings card. `.plain` on iOS and iPadOS, where the card
-    /// draws the row. On tvOS the row belongs to the system list, which styles and focuses it.
-    @ViewBuilder
-    func tvListRowButton() -> some View {
-        #if os(tvOS)
-        self
-        #else
-        self.buttonStyle(.plain)
-        #endif
-    }
-
     /// Apply to a screen-filling STATIC state (an empty/error placeholder, a loading spinner)
     /// so the tvOS focus engine still has a target on a screen with no interactive content.
     /// Without one, focus never enters the screen and the remote goes dead: a Menu press has
@@ -214,29 +221,6 @@ extension View {
     func tvFocused<V: Hashable>(_ binding: FocusState<V>.Binding, equals value: V) -> some View {
         #if os(tvOS)
         self.focused(binding, equals: value)
-        #else
-        self
-        #endif
-    }
-
-    /// `tvFocused(_:equals:)` for a handle that is only sometimes there. The target is OPTIONAL and
-    /// no-ops on `nil` inside the modifier: a shared atom (`SettingsRetryError`) is only sometimes
-    /// handed a focus handle by its caller, and folding the nil-check in here lets that atom apply
-    /// the modifier unconditionally instead of branching into `_ConditionalContent` at the call site.
-    ///
-    /// The optional MUST be a compile-time constant per call site: whether it's `nil` or non-`nil`
-    /// can't flip across a re-render. The `if let`/`else` below runs inside a `@ViewBuilder`, so
-    /// nil↔non-nil toggles which branch of `_ConditionalContent` is built — that re-identifies the
-    /// modified view and drops its focus/state, exactly like swapping `buttonStyle`s mid-selection
-    /// (see `tvPosterButton()`'s identity-stability warning above).
-    @ViewBuilder
-    func tvFocused<V: Hashable>(_ target: (binding: FocusState<V?>.Binding, value: V)?) -> some View {
-        #if os(tvOS)
-        if let target {
-            self.focused(target.binding, equals: target.value)
-        } else {
-            self
-        }
         #else
         self
         #endif

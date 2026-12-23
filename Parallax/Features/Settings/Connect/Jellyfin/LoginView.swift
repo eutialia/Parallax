@@ -2,38 +2,26 @@ import SwiftUI
 import ParallaxJellyfin
 import ParallaxFeatures
 
-/// The Jellyfin sign-in form. Pushed as a screen on both paths now — from the logged-out Connect
-/// picker and from Settings' "Add Server" — so it owns its own view model and wears the shared
-/// `SettingsScaffold` (brand rail) like every other settings/connect surface. No more in-place slide
-/// (the picker pushes via its `NavigationStack`), so the chromeless / onBack / external-VM plumbing the
-/// slide needed is gone.
+/// The Jellyfin sign-in form, pushed from the signed-out Connect screen and from Settings.
 struct LoginView: View {
-    /// Seeds the server field when re-authenticating a server Parallax already knows — a signed-out
-    /// row whose token was lost or revoked. Nil for a genuine add, where the field starts empty (and
-    /// LAN discovery may fill it). Set, it also suppresses that autofill: a discovered LAN server is
-    /// a guess, and it must not overwrite the exact address the user asked to sign back into.
-    var prefilledServerURL: String?
-    /// Called after a successful sign-in. When nil (the logged-out Connect path) the view drives the
-    /// router itself via the model; Settings' add-server flow passes a closure to refresh + pop.
-    var onSignedIn: (() -> Void)?
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(AppModel.self) private var app
-    @State private var viewModel: LoginViewModel?
-    #if !os(tvOS)
-    @State private var showPassword = false
-    /// Drives the return-key field walk: return advances to the next field, and "go" on the last
-    /// (password) submits. Declared in `allCases` order, which `submitChain` reads as the sequence.
-    @FocusState private var focusedField: Field?
-    private enum Field: CaseIterable { case server, username, password }
-    #endif
+    @State private var vm: LoginViewModel
+
+    /// - Parameters:
+    ///   - prefilledServerURL: The address of a server Parallax already has, when signing in to it
+    ///     again. Nil for a new one, where a server found on the network may fill the field.
+    ///   - onSignedIn: Runs after a sign-in. Nil on the signed-out root, where the model moves the
+    ///     router itself.
+    init(app: AppModel, prefilledServerURL: String? = nil, onSignedIn: (() -> Void)?) {
+        _vm = State(initialValue: LoginViewModel(app: app, prefilledServerURL: prefilledServerURL, onSignedIn: onSignedIn))
+    }
 
     var body: some View {
-        // No brand on the sign-in form itself: it's always PUSHED from a choose-type screen (first-run's
-        // ConnectSourceView or Settings' AddServerChooseView) which owns the brand/intro, so it reads
-        // under its "Jellyfin" nav title — re-showing the lockup here would double-brand the flow.
         SettingsScaffold(showsBrand: false) {
-            signInBody
+            switch vm.mode {
+            case .password: passwordBody
+            case .quickConnect: QuickConnectView(login: vm)
+            }
         } header: {
             // iOS names the task in its bar.
             #if os(tvOS)
@@ -44,156 +32,57 @@ struct LoginView: View {
             )
             #endif
         }
-        .task {
-            if viewModel == nil {
-                viewModel = LoginViewModel(app: app, prefilledServerURL: prefilledServerURL, onSignedIn: onSignedIn)
-            }
-            await viewModel?.discoverServers()
-        }
+        .task { await vm.discoverServers() }
     }
 
     @ViewBuilder
-    private var signInBody: some View {
-        if let vm = viewModel {
-            Group {
-                switch vm.mode {
-                case .password:
-                    passwordBody(vm: vm)
-                case .quickConnect:
-                    QuickConnectView(login: vm)
+    private var passwordBody: some View {
+        if let group = vm.discoveredGroup {
+            SettingsGroup(title: group.title) {
+                ForEach(group.rows) { server in
+                    Button { vm.pick(server) } label: {
+                        SettingsRow(systemImage: "wifi", title: server.name, subtitle: server.address.absoluteString)
+                    }
                 }
             }
-            // Identity tied to the mode so the swap is a real insert/remove that the transition
-            // animates (a transition on a stable wrapper wouldn't fire); driven by the withAnimation
-            // at the toggle sites.
-            .id(vm.mode)
-            // Reduce Motion swaps the blur-replace for a plain cross-fade (the app-wide gating idiom).
-            // Both arms are boxed as AnyTransition — `.blurReplace` is a `Transition`, not an
-            // `AnyTransition` member, so the ternary can't unify them unwrapped.
-            .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
-        } else {
-            LoginCardLoadingSkeleton()
         }
-    }
 
-    @ViewBuilder
-    private func passwordBody(vm: LoginViewModel) -> some View {
-        @Bindable var vm = vm
-        SettingsFormStack {
-            // LAN-discovered servers as a grouped section: tap to quick-fill the URL.
-            if let group = vm.discoveredGroup {
-                SettingsGroup(title: group.title) {
-                    ForEach(group.rows) { server in
-                        SettingsListRow(
-                            systemImage: "wifi",
-                            title: server.name,
-                            subtitle: server.address.absoluteString
-                        ) {
-                            vm.pick(server)
-                        }
-                    }
-                }
-            }
+        CredentialForm(
+            server: CredentialSection(title: "Server", fields: [
+                CredentialField(
+                    title: "Address", placeholder: "https://jellyfin.example.com", text: $vm.serverURLInput,
+                    keyboard: .URL, textContentType: .URL
+                ),
+            ]),
+            account: CredentialSection(title: "Account", fields: [
+                CredentialField(title: "Username", placeholder: "Required", text: $vm.username, textContentType: .username),
+                CredentialField(
+                    title: "Password", placeholder: "Optional", text: $vm.password,
+                    isSecure: true, textContentType: .password
+                ),
+            ])
+        ) { Task { await vm.submitIfReady() } }
 
-            SettingsGroup(title: "Server") {
-                #if os(tvOS)
-                CredentialRowList(rows: [
-                    CredentialRow(id: "server", title: "Address", placeholder: "https://jellyfin.example.com", text: $vm.serverURLInput, keyboard: .URL, textContentType: .URL),
-                ])
-                #else
-                CredentialFieldRow(icon: "globe") {
-                    TextField("", text: $vm.serverURLInput, prompt: Self.urlPrompt)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .textContentType(.URL)
-                        .submitChain(.server, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
-                }
-                #endif
-            }
-            SettingsGroup(title: "Account") {
-                #if os(tvOS)
-                CredentialRowList(rows: [
-                    CredentialRow(id: "username", title: "Username", placeholder: "Username", text: $vm.username, textContentType: .username),
-                    CredentialRow(id: "password", title: "Password", placeholder: "Password", text: $vm.password, isSecure: true, textContentType: .password),
-                ])
-                #else
-                CredentialFieldRow(icon: "person") {
-                    TextField("Username", text: $vm.username)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .textContentType(.username)
-                        .submitChain(.username, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
-                }
-                CredentialFieldRow(icon: "lock") {
-                    HStack {
-                        Group {
-                            if showPassword {
-                                TextField("Password", text: $vm.password)
-                            } else {
-                                SecureField("Password", text: $vm.password)
-                            }
-                        }
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        // Tag both states .password so the "Show" toggle's plain TextField keeps AutoFill alive.
-                        .textContentType(.password)
-                        .submitChain(.password, focus: $focusedField, onComplete: { Task { await vm.submitIfReady() } })
-                        PasswordRevealToggle(isRevealed: $showPassword)
-                    }
-                }
-                #endif
-            }
+        if let error = vm.errorMessage { SettingsFormError(error) }
 
-            if let error = vm.errorMessage {
-                SettingsFormError(error)
-            }
-
-            // Connect (solid primary) — needs a server and a username; passwordless Jellyfin
-            // accounts are valid, so the password field is not part of the gate.
-            Button {
-                Task { await vm.submit() }
-            } label: {
-                Text("Connect").formActionLabel(isWorking: vm.isWorking)
-            }
-            .formActionButton(.solid)
-            .disabled(!vm.canConnect)
-            .padding(.top, Space.s3)
-
-            #if !os(tvOS)
-            HStack(spacing: Space.s12) {
-                Hairline()
-                Text("or").font(.sectionHeader).capsLabel().foregroundStyle(Color.tertiaryLabel)
-                Hairline()
-            }
-            #endif
-
-            // Quick Connect (glass) — needs a server URL to pair against.
-            Button {
+        SettingsGroup(footer: quickConnectFooter) {
+            // Needs a server and a username. Jellyfin accounts can have no password, so an empty one
+            // does not hold the button back.
+            FormButton(title: "Connect", isWorking: vm.isWorking) { Task { await vm.submit() } }
+                .disabled(!vm.canConnect)
+            FormButton(title: "Use Quick Connect", systemImage: "bolt.fill", strength: .quiet) {
                 withAnimation(reduceMotion ? nil : .organicSettle) { vm.switchToQuickConnect() }
-            } label: {
-                Label("Use Quick Connect", systemImage: "bolt.fill")
-                    .formActionLabel()
             }
-            .formActionButton(.glass)
             .disabled(!vm.canUseQuickConnect)
-
-            // tvOS says this beside the list.
-            #if !os(tvOS)
-            Text("Quick Connect signs you in with a code from your server, without a password.")
-                .font(.rowSubtitle)
-                .foregroundStyle(Color.secondaryLabel)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, Space.s3)
-            #endif
         }
     }
 
-    #if !os(tvOS)
-    /// URL-shaped placeholders get auto-styled as blue links, which ignores `.tint` and
-    /// `.foregroundStyle`. Feeding the example as an `AttributedString` with an explicit color renders
-    /// it in the normal placeholder gray instead.
-    private static var urlPrompt: Text {
-        var prompt = AttributedString("https://jellyfin.example.com")
-        prompt.swiftUI.foregroundColor = Color.tertiaryLabel
-        return Text(prompt)
+    /// Apple TV says this beside the list.
+    private var quickConnectFooter: String? {
+        #if os(tvOS)
+        nil
+        #else
+        "Quick Connect signs you in with a code from your server, without a password."
+        #endif
     }
-    #endif
 }

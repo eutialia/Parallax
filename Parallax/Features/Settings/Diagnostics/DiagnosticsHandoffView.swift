@@ -39,7 +39,7 @@ struct DiagnosticsHandoffView: View {
     private var content: some View {
         switch model.phase {
         case .starting:
-            SettingsListRow(systemImage: "wifi", title: "Starting…")
+            Text("Starting…")
         case .serving(let address):
             VStack(alignment: .leading, spacing: Space.s12) {
                 Text("Open this address in a browser on your phone or computer:")
@@ -50,8 +50,9 @@ struct DiagnosticsHandoffView: View {
                     .foregroundStyle(Color.label)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Space.s12)
         case .failed(let message):
-            SettingsListRow(systemImage: "exclamationmark.triangle", title: message, role: .destructive)
+            Text(message).foregroundStyle(Color.destructive)
         }
     }
 }

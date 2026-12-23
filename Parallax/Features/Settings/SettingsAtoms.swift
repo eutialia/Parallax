@@ -1,29 +1,5 @@
 import SwiftUI
 
-/// The leading selection circle on a library/folder picker row (handoff `.selc`). An empty ring,
-/// or a filled disc and check once the path becomes a library. Filled with `Color.buttonFill` so it
-/// reads as the same ink/white "selected" token the primary button uses.
-struct SelectionCircle: View {
-    let isOn: Bool
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .strokeBorder(isOn ? Color.clear : Color.tertiaryLabel, lineWidth: SettingsMetrics.selectionCircleStroke)
-            Circle()
-                .fill(isOn ? Color.buttonFill : Color.clear)
-            if isOn {
-                Image(systemName: "checkmark")
-                    .font(.selectionCheck)
-                    .foregroundStyle(Color.buttonLabel)
-            }
-        }
-        .frame(width: SettingsMetrics.selectionCircle, height: SettingsMetrics.selectionCircle)
-        .animation(.pressDim, value: isOn)
-        .accessibilityHidden(true)
-    }
-}
-
 /// A status pill — the server-detail "Connected" LED chip and the tvOS header version pill (handoff
 /// `.statuspill` / `.tv-idhead .pill`). A leading dot-LED or SF Symbol, then a label, on a soft `fill`
 /// capsule.
@@ -94,7 +70,7 @@ struct ServerIdentityHero: View {
                     .foregroundStyle(Color.label)
             } else if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.leadingSymbol(IconSize.lockup))
+                    .font(.lockupSymbol)
                     .foregroundStyle(Color.label)
             }
             #endif

@@ -3,6 +3,7 @@ import ParallaxFeatures
 import ParallaxJellyfin
 
 struct RootView: View {
+    @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
     @Environment(PlaybackPresenter.self) private var playback
 
@@ -70,7 +71,7 @@ struct RootView: View {
         // instead (see RootTabView), so this only ever fires on iPad's sidebar-footer action.
         #if !os(tvOS)
         .sheet(isPresented: $router.presentingSettings) {
-            SettingsView(isModal: true)
+            SettingsView(app: app, isModal: true)
         }
         #endif
         // The player lives at the stable root — ABOVE RootTabView's

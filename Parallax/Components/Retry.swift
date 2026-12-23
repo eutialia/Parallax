@@ -27,13 +27,10 @@ struct RetryButton: View {
     }
 }
 
-/// One line saying what didn't load, with its retry: a section of Favorites, a refresh of a library,
-/// a server's shares.
-struct RetryNotice<Focus: Hashable>: View {
+/// One line saying what didn't load, with its retry: a section of Favorites, a refresh of a library.
+/// A settings list says it in rows instead.
+struct RetryNotice: View {
     let message: String
-    /// For a screen that moves tvOS focus onto the button when the failure replaces the row that
-    /// had it.
-    var focus: (binding: FocusState<Focus?>.Binding, value: Focus)?
     let onRetry: () -> Void
 
     var body: some View {
@@ -43,17 +40,10 @@ struct RetryNotice<Focus: Hashable>: View {
                 .foregroundStyle(Color.secondaryLabel)
             Spacer(minLength: Space.s8)
             RetryButton(place: .amongContent, action: onRetry)
-                .tvFocused(focus)
         }
         .accessibilityElement(children: .combine)
         // The button is at the far end of the line, out of reach of a poster below its start.
         .tvFocusSection()
-    }
-}
-
-extension RetryNotice where Focus == Never {
-    init(message: String, onRetry: @escaping () -> Void) {
-        self.init(message: message, focus: nil, onRetry: onRetry)
     }
 }
 

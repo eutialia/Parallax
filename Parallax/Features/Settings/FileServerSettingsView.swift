@@ -14,7 +14,9 @@ struct FileServerSettingsView: View {
     /// removal so its `fileServers` list drops the row — see `removeServer()`.
     let vm: SettingsViewModel
     let app: AppModel
-    /// Pops this page. Not `\.dismiss`, for the render loop described on `ServerSettingsView.onRemoved`.
+    /// Pops this page. Not `\.dismiss`: a view that reads it and owns a `navigationDestination`
+    /// re-renders on every change to it, and the pushed page's `tvHidesTabSidebar` changes it on
+    /// every pass, so the push loops the render graph forever on tvOS.
     let onRemoved: () -> Void
 
     @State private var model: FileServerSettingsModel
@@ -59,7 +61,7 @@ struct FileServerSettingsView: View {
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             SettingsGroup(title: "Connection") {
-                SettingsRowLabel(
+                SettingsRow(
                     systemImage: ref.data.systemImage,
                     title: "Address",
                     value: model.addressText
@@ -69,7 +71,7 @@ struct FileServerSettingsView: View {
             sharesSection
 
             SettingsGroup {
-                SettingsListRow(systemImage: "trash", title: "Remove Server", role: .destructive) {
+                SettingsButton(systemImage: "trash", title: "Remove Server", role: .destructive) {
                     isConfirmingRemove = true
                 }
             }
@@ -127,22 +129,19 @@ struct FileServerSettingsView: View {
             switch model.loadState {
             case .loading:
                 ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.loadingHeight)
+                    .frame(maxWidth: .infinity)
 
             case .failed(let message, let offersPasswordRecovery):
-                RetryNotice(message: message, focus: ($focus, .retry)) {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.secondaryLabel)
+                SettingsButton(systemImage: "arrow.clockwise", title: RetryWords.title) {
                     Task { await model.loadShares() }
                 }
-                #if !os(tvOS)
-                .padding(.horizontal, SettingsMetrics.rowHInset)
-                .padding(.vertical, Space.s12)
-                #endif
+                .tvFocused($focus, equals: .retry)
                 if offersPasswordRecovery {
                     // In-place recovery instead of the old remove-and-re-add dead end: the row
                     // already knows the host, account and shares — only the secret is missing.
-                    SettingsListRow(systemImage: "key", title: "Enter Password…") {
-                        isEnteringPassword = true
-                    }
+                    SettingsButton(systemImage: "key", title: "Enter Password…") { isEnteringPassword = true }
                 }
 
             case .loaded:
@@ -156,10 +155,10 @@ struct FileServerSettingsView: View {
     @ViewBuilder
     private var loadedShares: some View {
         if let empty = model.emptyText {
-            SettingsSectionFooter(empty)
+            Text(empty).foregroundStyle(Color.secondaryLabel)
         } else {
             ForEach(model.rows) { row in
-                ShareSelectionRow(row: row) { model.toggle(row.name) }
+                LibraryToggle(row: row) { model.toggle(row.name) }
                     .tvFocused($focus, equals: .row(row.name))
             }
         }

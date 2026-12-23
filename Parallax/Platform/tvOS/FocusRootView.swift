@@ -142,9 +142,7 @@ struct FocusRootView: View {
             }
 
             Tab(RootTabs.settingsTitle, systemImage: "gearshape", value: AppTab.settings) {
-                NavigationStack {
-                    SettingsView()
-                }
+                SettingsView(app: app)
             }
         }
         .tabViewStyle(.sidebarAdaptable)

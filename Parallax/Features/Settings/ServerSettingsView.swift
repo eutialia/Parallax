@@ -13,13 +13,10 @@ struct ServerSettingsView: View {
     let session: Session
     let vm: SettingsViewModel
     let app: AppModel
-    /// Pops this page. Not `\.dismiss`: a view that reads it and owns a `navigationDestination`
-    /// re-renders on every change to it, and the pushed page's `tvHidesTabSidebar` changes it on
-    /// every pass, so the push loops the render graph forever on tvOS.
+    /// Pops this page.
     let onRemoved: () -> Void
 
     @State private var isConfirmingRemove = false
-    @State private var showingVisibleLibraries = false
     @State private var model: ServerSettingsModel
 
     init(session: Session, vm: SettingsViewModel, app: AppModel, onRemoved: @escaping () -> Void) {
@@ -45,13 +42,9 @@ struct ServerSettingsView: View {
             statusLed: statusLed,
             visibleLibrariesLabel: model.visibleSummary,
             removeError: model.removeError,
-            onVisibleLibraries: { showingVisibleLibraries = true },
+            visibleLibraries: .visibleLibraries(session),
             onRemove: { isConfirmingRemove = true }
         )
-        .navigationDestination(isPresented: $showingVisibleLibraries) {
-            VisibleLibrariesView(session: session, app: app)
-                .tvHidesTabSidebar()
-        }
         .task {
             await model.probeServer()
         }
@@ -86,7 +79,7 @@ struct ServerSettingsContentView: View {
     var statusLed: Color = Color.ok
     let visibleLibrariesLabel: String
     var removeError: String? = nil
-    let onVisibleLibraries: () -> Void
+    let visibleLibraries: SettingsView.Route
     let onRemove: () -> Void
 
     @State private var barTitle = BarTitleReveal()
@@ -94,24 +87,20 @@ struct ServerSettingsContentView: View {
     var body: some View {
         SettingsScaffold(showsBrand: false) {
             SettingsGroup(title: "Connection") {
-                SettingsRowLabel(systemImage: "globe", title: "Address", value: host)
+                SettingsRow(systemImage: "globe", title: "Address", value: host)
             }
 
             SettingsGroup(
                 title: "Libraries",
                 footer: "Choose which of this server’s libraries appear in Parallax."
             ) {
-                SettingsListRow(
-                    systemImage: "books.vertical",
-                    title: "Visible Libraries",
-                    value: visibleLibrariesLabel,
-                    accessory: .chevron,
-                    action: onVisibleLibraries
-                )
+                NavigationLink(value: visibleLibraries) {
+                    SettingsRow(systemImage: "books.vertical", title: "Visible Libraries", value: visibleLibrariesLabel)
+                }
             }
 
             SettingsGroup {
-                SettingsListRow(systemImage: "trash", title: "Remove Server", role: .destructive, action: onRemove)
+                SettingsButton(systemImage: "trash", title: "Remove Server", role: .destructive, action: onRemove)
             }
 
             if let removeError {
@@ -144,7 +133,7 @@ private struct JellyfinServerDetailPreview: View {
                 versionText: "Jellyfin 12.2.0",
                 statusText: "Connected",
                 visibleLibrariesLabel: "4 of 6",
-                onVisibleLibraries: {},
+                visibleLibraries: .about,
                 onRemove: {}
             )
         }

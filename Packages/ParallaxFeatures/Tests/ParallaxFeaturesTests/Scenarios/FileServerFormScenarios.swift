@@ -60,7 +60,6 @@ struct FileServerFormScenarios {
         add.toggleFolder("Shows")
         #expect(add.addButtonTitle == "Add 1 Folder")
         #expect(add.folderRows.map(\.isSelected) == [false, true])
-        #expect(add.folderRows.map(\.accessibilityValue) == ["Disabled", "Enabled"])
         add.toggleFolder("Movies")
         #expect(add.addButtonTitle == "Add 2 Folders")
         #expect(add.canSave)

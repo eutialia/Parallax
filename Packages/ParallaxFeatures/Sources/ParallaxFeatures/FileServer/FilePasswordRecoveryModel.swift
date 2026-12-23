@@ -63,7 +63,7 @@ public final class FilePasswordRecoveryModel {
     }
 
     public func submit() {
-        // The keyboard's return key routes here unconditionally (`submitChain`), so it can fire
+        // The keyboard's return key lands here even while the button is disabled, so it can fire
         // while a verify is already in flight.
         guard !isVerifying else { return }
         errorMessage = nil

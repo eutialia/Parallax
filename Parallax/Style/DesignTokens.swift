@@ -63,7 +63,6 @@ extension Color {
     static let separator          = Color(light: 0x1C1C28, lightAlpha: 0.12, dark: 0xFFFFFF, darkAlpha: 0.10)
 
     static let fill               = Color(light: 0x3C3C4B, lightAlpha: 0.10, dark: 0x787887, darkAlpha: 0.24)
-    static let fillSecondary      = Color(light: 0x3C3C4B, lightAlpha: 0.06, dark: 0x787887, darkAlpha: 0.16)
 
     static let glassBorder        = Color(light: 0xFDFDFF, lightAlpha: 0.80, dark: 0xFFFFFF, darkAlpha: 0.14)
 
@@ -137,9 +136,7 @@ extension Color {
     /// The most a seek's pulse lights the unplayed bar.
     var scrubPulse: Color { opacity(0.3) }
 
-    // Bright pill in dark mode (white fill / ink label), dark pill in light mode
-    // (deep-graphite fill / off-white label) — used everywhere including over hero photography.
-    static let buttonFill         = Color(light: 0x22222A, dark: 0xFFFFFF)
+    /// The words on a prominent button: ink on its white in dark mode, off-white on its ink in light.
     static let buttonLabel        = Color(light: 0xF5F5F8, dark: 0x0A0A0C)
     // The hero/detail Play pill has NO tokens here on purpose: it is theme-FIXED white + `playerInk`
     // in both themes (owner directive 2026-07-14 — it rides artwork and must not flip with the app
@@ -417,11 +414,9 @@ extension InsettableShape {
 enum Radius {
     static let panel: CGFloat = 24    // sidebar, large bars, modals
     static let card: CGFloat = 18     // cards, list groups, info cards
-    static let field: CGFloat = 14    // text fields, form buttons
     static let tile: CGFloat = 12     // posters, thumbs, small tiles
     static let chip: CGFloat = 10     // the library-banner type-glyph chip
     static let badge: CGFloat = 7     // 4K/HDR/CC metadata badges (per handoff)
-    static let titleLine: CGFloat = 6 // a loading stub standing in for a title line
     static let textLine: CGFloat = 4  // a loading stub standing in for a line of text
     static let flat: CGFloat = 0      // a loading stub that fills a full-bleed band
 
@@ -433,8 +428,6 @@ enum Radius {
 enum IconSize {
     /// Leading a row.
     static let row: CGFloat = 18
-    /// Leading a server's two-line row.
-    static let server: CGFloat = 22
     /// Over the name on a server's page.
     static let lockup: CGFloat = 32
     /// The box around a symbol on a library's card and beside Settings in the sidebar.
@@ -484,7 +477,6 @@ enum StubCount {
     static let shelfTiles = 4
     static let overviewLines = 4
     static let seasons = 2
-    static let servers = 2
     /// Lines under a picture: its name, then its length or its place in the season.
     static let tileLines = 2
     /// How wide the light crossing a placeholder is, against the placeholder.
@@ -810,6 +802,8 @@ extension ControlSize {
     static let launchSpinner = ControlSize.large
     /// The spinner where a menu row's check goes.
     static let menuSpinner = ControlSize.small
-    /// A button on the line of text it answers: the retry beside a notice.
+    /// A form's action, as wide as the form.
+    static let formButton = ControlSize.large
+    /// On a line of text: the retry beside a notice, the spinner in a form's button.
     static let besideText = ControlSize.small
 }

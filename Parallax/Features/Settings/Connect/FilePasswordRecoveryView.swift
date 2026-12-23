@@ -11,16 +11,11 @@ import ParallaxFeatures
 /// Deliberately a single field. The row already knows the host, the account, the domain and the
 /// selected shares (all persisted); only the secret is missing, so asking for anything else would be
 /// asking the user to re-type what the screen is showing them. The server identity renders read-only
-/// above the field for context, in the same grouped-card idiom as `SMBLoginView`'s form.
+/// above the field for context.
 ///
 /// Verification runs before anything is written; see `FilePasswordRecoveryModel`.
 struct FilePasswordRecoveryView: View {
     @State private var model: FilePasswordRecoveryModel
-    #if !os(tvOS)
-    @State private var showPassword = false
-    @FocusState private var focusedField: Field?
-    private enum Field: CaseIterable { case password }
-    #endif
 
     /// `onRecovered` runs after the new password verified and was stored — the host reloads
     /// whatever it was doing (the share list, the browse level) and pops this screen.
@@ -29,24 +24,25 @@ struct FilePasswordRecoveryView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
         SettingsScaffold(showsBrand: false) {
-            SettingsFormStack {
-                SettingsGroup(title: "Server") {
-                    SettingsRowLabel(
-                        systemImage: model.data.systemImage,
-                        title: "Address",
-                        value: model.addressText
-                    )
-                    SettingsRowLabel(systemImage: "person", title: "Account", value: model.accountText)
-                }
+            SettingsGroup(title: "Server") {
+                SettingsRow(systemImage: model.data.systemImage, title: "Address", value: model.addressText)
+                SettingsRow(systemImage: "person", title: "Account", value: model.accountText)
+            }
 
-                passwordSection
+            CredentialForm(
+                account: CredentialSection(footer: model.passwordFooter, fields: [
+                    CredentialField(title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
+                ]),
+                onSubmit: model.submit
+            )
 
-                if let errorMessage = model.errorMessage {
-                    SettingsFormError(errorMessage)
-                }
+            if let errorMessage = model.errorMessage { SettingsFormError(errorMessage) }
 
-                submitButton
+            SettingsGroup {
+                // One button that turns into Cancel, for the focus reason `SMBLoginView` gives.
+                FormButton(title: model.primaryTitle, isWorking: model.isVerifying, action: model.primaryAction)
             }
         } header: {
             // iOS names the task in its bar.
@@ -65,46 +61,5 @@ struct FilePasswordRecoveryView: View {
         // Full reset, not a bare cancel: a cancelled task's early returns skip the epilogue, which
         // would leave the spinner latched if the screen were re-entered.
         .onDisappear { model.cancel() }
-    }
-
-    // MARK: - Field
-
-    /// tvOS uses the Settings-style row list (row → single-field keyboard screen); iOS keeps the
-    /// inline grouped field. Same split as `SMBLoginView`.
-    @ViewBuilder
-    private var passwordSection: some View {
-        @Bindable var model = model
-        SettingsGroup(title: "Password", footer: model.passwordFooter) {
-            #if os(tvOS)
-            CredentialRowList(rows: [
-                CredentialRow(id: "password", title: "Password", placeholder: "Optional", text: $model.password, isSecure: true),
-            ])
-            #else
-            CredentialFieldRow(icon: "lock") {
-                HStack {
-                    Group {
-                        if showPassword { TextField("Password", text: $model.password) }
-                        else { SecureField("Password", text: $model.password) }
-                    }
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitChain(.password, focus: $focusedField) { model.submit() }
-                    PasswordRevealToggle(isRevealed: $showPassword)
-                }
-            }
-            #endif
-        }
-    }
-
-    // MARK: - Submit button
-
-    /// ONE button that morphs Save ⇄ Cancel, never a disabled button plus an inserted one: on tvOS
-    /// disabling the focused control strands the focus engine (see `SMBLoginView.connectButton`).
-    private var submitButton: some View {
-        Button(action: model.primaryAction) {
-            Text(model.primaryTitle)
-                .formActionLabel(isWorking: model.isVerifying)
-        }
-        .formActionButton(.solid)
     }
 }

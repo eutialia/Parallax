@@ -53,18 +53,6 @@ extension Font {
     /// A crash report's lines, in columns.
     static let crashReport = rowSubtitle.monospaced()
 
-    /// A settings row's body label (plain action rows). tvOS `Body` (the 29pt default). iOS `.body`.
-    static var rowBody: Font {
-        #if os(tvOS)
-        .system(size: 29, weight: .regular)
-        #else
-        .body
-        #endif
-    }
-
-    /// The label of a row that stands out from its neighbors.
-    static let rowBodyEmphasized = rowBody.weight(.semibold)
-
     /// The centered secondary line under the auth brand mark ("Choose how to connect"). tvOS
     /// `Caption 1`. iOS `.subheadline`.
     static var authSubtitle: Font {
@@ -72,16 +60,6 @@ extension Font {
         .system(size: 25, weight: .regular)
         #else
         .subheadline
-        #endif
-    }
-
-    /// Uppercase group header above a settings section ("SERVERS", "STORAGE", "THIS SERVER"). tvOS
-    /// `Caption 2` (the 23pt floor; all-caps per the tvOS subheading convention). iOS `.footnote` semibold.
-    static var sectionHeader: Font {
-        #if os(tvOS)
-        .system(size: 23, weight: .semibold)
-        #else
-        .footnote.weight(.semibold)
         #endif
     }
 
@@ -192,12 +170,10 @@ extension Font {
     /// A server's name above its rows in the iPad sidebar.
     static let sidebarSectionHeader = Font.caption.weight(.semibold)
 
-    /// A symbol leading a row or standing over a server's name, at an `IconSize`.
-    static func leadingSymbol(_ size: CGFloat = IconSize.row) -> Font { .system(size: size, weight: .medium) }
+    /// The symbol standing over a server's name.
+    static let lockupSymbol = Font.system(size: IconSize.lockup, weight: .medium)
     /// The symbol on a rounded square tile, half as large as the tile.
     static func tileSymbol(on tile: CGFloat) -> Font { .system(size: tile / 2, weight: .semibold) }
-    /// The check in a picker's filled circle.
-    static let selectionCheck = Font.system(size: SettingsMetrics.selectionCircle / 2, weight: .bold)
     /// The oversized symbol on a card with no artwork.
     static let watermark = Font.system(size: IconSize.watermark)
     /// The symbol in one of the player's glass discs. A wide one, like the arrows with a bar, is
@@ -236,34 +212,8 @@ extension Font {
         #endif
     }
 
-    /// A settings row's trailing value: an address, a count, a size.
-    static var rowValue: Font {
-        #if os(tvOS)
-        .system(size: 25, weight: .regular)
-        #else
-        .subheadline
-        #endif
-    }
-
-    /// A size that updates in place. The digits keep one width.
-    static let rowCounter = rowValue.monospacedDigit()
-
-    /// A small text button at the end of a row: Clear, Show, Hide.
-    static let rowValueAction = rowValue.weight(.semibold)
-
-    /// The chevron closing a settings row.
-    static var rowChevron: Font {
-        #if os(tvOS)
-        .subheadline.weight(.semibold)
-        #else
-        .rowSubtitle.weight(.semibold)
-        #endif
-    }
-
     /// What a form is doing or why it stopped: pairing status, a retry message.
     static let formStatus = Font.callout
-    /// A field's error under a form.
-    static let formError = Font.footnote
     /// The symbol heading a failed form step.
     static let statusGlyph = Font.largeTitle
     /// A long plain text to read through: a licence, a diagnostics log.
@@ -400,15 +350,6 @@ extension View {
     /// A hero's title set in text.
     func heroTitleType(_ scale: HeroTitle.Scale, idiom: AppIdiom) -> some View {
         scaledFont(scale.pointSize(idiom: idiom), relativeTo: .largeTitle, weight: scale.weight(idiom: idiom))
-    }
-
-    /// The check closing the picked row. An Apple TV list row owns its size and its focused color.
-    func rowCheckmarkType() -> some View {
-        #if os(tvOS)
-        fontWeight(.semibold)
-        #else
-        font(.rowBodyEmphasized).foregroundStyle(Color.label)
-        #endif
     }
 
     /// The uppercase line over a hero title.

@@ -9,7 +9,7 @@ import ParallaxJellyfin
 @Observable
 @MainActor
 public final class VisibleLibrariesModel {
-    /// One library on the picker: checked when it shows in the library list.
+    /// One library on the picker: switched on when it shows in the library list.
     public struct Row: Identifiable, Equatable, Sendable {
         public let collection: MediaCollection
         public let isVisible: Bool
@@ -17,7 +17,6 @@ public final class VisibleLibrariesModel {
         public var id: CollectionID { collection.id }
         public var title: String { collection.name }
         public var symbolName: String { collection.collectionType.symbolName }
-        public var accessibilityValue: String { isVisible ? "Visible" : "Hidden" }
     }
 
     public enum Phase: Equatable, Sendable {
@@ -74,9 +73,9 @@ public final class VisibleLibrariesModel {
             // Rebuild the merged library wherever it's shown, so the change is immediate.
             app.router.bumpLibraryRevision()
         } catch {
-            // Persist failed — revert the optimistic toggle so the checkmark matches what's stored,
+            // Persist failed — revert the optimistic toggle so the switch matches what's stored,
             // and DON'T bump the revision (the roots would re-read the unchanged set and diverge from
-            // this screen). The reverted checkmark is the feedback that the change didn't take.
+            // this screen). The reverted switch is the feedback that the change didn't take.
             if wasHidden { hidden.insert(id) } else { hidden.remove(id) }
         }
     }
