@@ -503,6 +503,18 @@ ffmpeg -v error -y \
     -t 60 -map 0:v -map 1:a \
     -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -x264-params open-gop=1 -pix_fmt yuv420p \
     -c:a aac -b:a 24k -ac 1 -bitexact -fflags +bitexact -f mpegts "$OUT/ts-h264-open-gop.ts"
+# A recording cut at picture 48, a keyframe that pictures 46 and 47 are stored after, with a
+# subtitle line on picture 72.
+work=$(mktemp -d)
+printf '1\n00:00:03,000 --> 00:00:04,000\nPicture 72\n' > "$work/line.srt"
+ffmpeg -v error -y \
+    -f lavfi -i "color=black:size=160x90:rate=24,format=gray,geq=lum='if(mod(floor(N/pow(2\,floor(X/10)))\,2)\,235\,16)',format=yuv420p" \
+    -f lavfi -i "sine=frequency=440:sample_rate=48000" -i "$work/line.srt" \
+    -t 8 -map 0:v -map 1:a -map 2:s \
+    -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -x264-params open-gop=1 -pix_fmt yuv420p \
+    -c:a aac -b:a 24k -ac 1 -c:s srt -bitexact -fflags +bitexact "$work/whole.mkv"
+mkvmerge --quiet --deterministic 0 --split parts:00:00:02-00:00:08 -o "$OUT/numbered-h264-cut-recording.mkv" "$work/whole.mkv"
+rm -r "$work"
 # Two programs in one transport stream, as a recording of a whole multiplex has: the second
 # program's audio is AC-3 at 880 Hz and is not the first program's to play.
 ffmpeg -v error -y \
@@ -1015,6 +1027,9 @@ fields() {
 fields numbered-interlaced-mpeg2.ts -c:v mpeg2video -b:v 150k -muxrate 0
 fields numbered-interlaced-h264.ts -c:v libx264 -preset veryfast -x264-params tff=1:open-gop=1 -keyint_min 24
 fields numbered-interlaced-h264.mp4 -c:v libx264 -preset veryfast -x264-params tff=1:open-gop=1 -keyint_min 24
+# The same video with no sound, in a container that declares fifty a second, the rate of its fields.
+ffmpeg -v error -y -i "$OUT/numbered-interlaced-h264.mp4" -map 0:v -c copy -r 50 -bitexact -fflags +bitexact \
+    "$OUT/numbered-interlaced-declared-as-fields.mkv"
 # The numbered picture in HDR, its squares at the level SDR white is shown at: 203 nits in PQ,
 # code 576 of 1023, and three quarters of the signal in HLG, code 721. A minute long, so the
 # picture 5% in has squares lit.

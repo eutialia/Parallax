@@ -26,8 +26,8 @@ struct ConvertedVideo: Sendable {
     /// nothing.
     let frameRate: DemuxedStream.FrameRate?
 
-    /// `packets` are the stream's own, of those the file opens with, and `start` is the
-    /// earliest time among them. Throws `videoCodec` for a stream the decoder gives no picture
+    /// `packets` are the stream's own, of those the file opens with, and `start` is when the
+    /// first of them shows. Throws `videoCodec` for a stream the decoder gives no picture
     /// of, and `videoEncoder` when `openEncoder` gives no encoder or the encoder no picture.
     init(
         _ stream: DemuxedStream, openingWith packets: [MediaPacket], startingAt start: Int64,
