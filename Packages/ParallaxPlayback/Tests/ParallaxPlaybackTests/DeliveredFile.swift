@@ -131,7 +131,12 @@ final class RecordingRelay: Sendable {
         listener = try NWListener(using: parameters, on: .any)
         listener.newConnectionHandler = { [weak self, queue] client in
             guard let self else { return client.cancel() }
-            let server = NWConnection(to: target, using: .tcp)
+            // Left to pick, Network.framework can take a port pair that a finished delivery's
+            // connection still holds the other way round, and then it never connects. From
+            // loopback to the server's own address no such pair exists.
+            let route = NWParameters.tcp
+            route.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            let server = NWConnection(to: target, using: route)
             let requests = RequestLines { path in self.requested.withLock { $0.append(path) } }
             let place = self.traffic.withLock { $0.append(Traffic()); return $0.count - 1 }
             let count = { @Sendable (toServer: Bool, bytes: Int, closed: String?) in

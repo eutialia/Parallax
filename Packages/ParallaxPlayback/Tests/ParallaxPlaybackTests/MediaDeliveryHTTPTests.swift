@@ -69,15 +69,16 @@ struct MediaDeliveryHTTPTests {
         "\(method) \(url.path) HTTP/1.1\r\nHost: x\r\n\(fields)\r\n"
     }
 
-    /// What the server sent on one connection before it closed it. A close by the exchange's
-    /// own deadline instead is a failure: the server held a connection it should have let go.
+    /// What the server sent on one connection before it closed it. A connection it should have let
+    /// go and still holds is a failure.
     private static func exchange(
         _ url: URL, _ text: String, halfClosing: Bool = false, sourceLocation: SourceLocation = #_sourceLocation
     ) async throws -> Data {
-        let started = ContinuousClock.now
-        let response = try await rawHTTPExchange(
-            with: url, sending: Data(text.utf8), halfCloseAfterSend: halfClosing, timeout: .seconds(4))
-        #expect(ContinuousClock.now - started < .seconds(3), "the server never closed", sourceLocation: sourceLocation)
+        let client = try SocketClient(url)
+        client.send(text)
+        if halfClosing { client.closeSending() }
+        let (response, closed) = await client.receive(timeout: .seconds(3))
+        #expect(closed, "the server never closed", sourceLocation: sourceLocation)
         return response
     }
 
