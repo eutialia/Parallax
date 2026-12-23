@@ -63,13 +63,11 @@ private extension AppWorld {
         case .movie(let id, .jellyfin(let session)):
             let page = await app.movieDetail(id, on: session)
             await page.load()
-            guard case .loaded(let detail) = page.state else { return nil }
-            return detail.movie.title
+            return page.phase.title
         case .series(let id, .jellyfin(let session)):
             let page = await app.seriesDetail(id, on: session)
             await page.load()
-            guard case .loaded(let detail, _) = page.state else { return nil }
-            return detail.series.title
+            return page.phase.title
         case .movie(_, .fileServer), .series(_, .fileServer):
             return nil
         }

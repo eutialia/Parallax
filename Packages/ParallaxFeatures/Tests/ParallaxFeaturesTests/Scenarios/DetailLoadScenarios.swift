@@ -12,20 +12,16 @@ struct DetailLoadScenarios {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Arrival", in: "Films")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: try await world.session(on: den))
-        #expect(detail.state == .idle)
+        #expect(detail.phase == .loading)
 
         den.holdResponses()
         let load = Task { await detail.load() }
         try await world.until { den.heldResponseCount > 0 }
-        #expect(detail.state == .loading)
+        #expect(detail.phase == .loading)
 
         den.releaseResponses()
         await load.value
-        guard case .loaded(let shown) = detail.state else {
-            Issue.record("the movie page never showed the movie")
-            return
-        }
-        #expect(shown.movie.title == "Arrival")
+        #expect(detail.phase.title == "Arrival")
     }
 
     @Test("a series page holds its placeholder from the moment it opens until the server answers, then shows the series")
@@ -34,23 +30,19 @@ struct DetailLoadScenarios {
             .series("Severance", in: "Shows", episodes: [1])
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        #expect(detail.state == .idle)
+        #expect(detail.phase == .loading)
 
         den.holdResponses()
         let load = Task { await detail.load() }
         try await world.until { den.heldResponseCount > 0 }
-        #expect(detail.state == .loading)
+        #expect(detail.phase == .loading)
 
         den.releaseResponses()
         await load.value
-        guard case .loaded(let shown, _) = detail.state else {
-            Issue.record("the series page never showed the series")
-            return
-        }
-        #expect(shown.series.title == "Severance")
+        #expect(detail.phase.title == "Severance")
     }
 
-    @Test("a movie or series page that couldn't reach its server says so under its own title, and loads by itself when the network returns")
+    @Test("a movie or series page that couldn't reach its server says so under its own title, and goes back to its placeholder and loads by itself when the network returns")
     func failedPagesSayWhyAndRecover() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shows", of: .shows)
             .movie("Arrival", in: "Films").series("Severance", in: "Shows", episodes: [1])
@@ -63,21 +55,21 @@ struct DetailLoadScenarios {
         await movie.load()
         await series.load()
 
-        #expect(movie.state == .failed("Couldn’t find your server. Check the URL, or make sure it’s online."))
-        #expect(movie.failureTitle == "Couldn’t Load This Title")
-        #expect(series.state == .failed("Couldn’t find your server. Check the URL, or make sure it’s online."))
-        #expect(series.failureTitle == "Couldn’t Load This Series")
+        let reason = "Couldn’t find your server. Check the URL, or make sure it’s online."
+        #expect(movie.phase == .failed(title: "Couldn’t Load This Title", message: reason))
+        #expect(series.phase == .failed(title: "Couldn’t Load This Series", message: reason))
 
         den.comeBackOnline()
+        den.holdResponses()
         try await world.comeOnline()
+        try await world.until { movie.phase == .loading && series.phase == .loading }
+        den.releaseResponses()
 
-        try await world.until {
-            if case .loaded = movie.state, case .loaded = series.state { true } else { false }
-        }
-        guard case .loaded(let shown) = movie.state, case .loaded(let page, _) = series.state else {
-            Issue.record("a recovered page never showed its title")
-            return
-        }
-        #expect([shown.movie.title, page.series.title] == ["Arrival", "Severance"])
+        try await world.until { movie.phase.title == "Arrival" && series.phase.title == "Severance" }
     }
+}
+
+extension DetailPhase {
+    var header: DetailHeader? { if case .loaded(let header) = self { header } else { nil } }
+    var title: String? { header.map { HeroText(item: $0.item, regularWidth: false).title } }
 }

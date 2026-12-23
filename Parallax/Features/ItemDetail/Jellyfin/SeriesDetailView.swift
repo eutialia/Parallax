@@ -10,159 +10,40 @@ struct SeriesDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
     @Environment(\.displayScale) private var displayScale
-    @State private var viewModel: SeriesDetailViewModel?
-    // The hero band's stretch + parallax channel — same wiring as Home (see `heroScrollChannel`).
-    @State private var heroScroll = HeroScrollState()
-    @State private var barTitle = BarTitleReveal()
-
-    /// `crossfadeStateSwap`'s discriminator for `body`'s Group. Only `vm.state`'s own case, not
-    /// `vm.isRefreshing`/`vm.episodesLoading` — a post-playback refresh keeps `.loaded` throughout,
-    /// so it can't compound with the page's own `staleWhileRevalidate` dim (or the season-shelves'
-    /// own inline episode skeleton, which is a deeper, un-crossfaded swap by design).
-    private var contentPhase: DetailContentPhase {
-        guard let vm = viewModel else { return .skeleton }
-        switch vm.state {
-        case .idle, .loading: return .skeleton
-        case .loaded: return .loaded
-        case .failed: return .failed
-        }
-    }
+    @State private var series: SeriesDetailViewModel?
 
     var body: some View {
-        Group {
-            if let vm = viewModel {
-                switch vm.state {
-                case .idle, .loading:
-                    DetailLoadingSkeleton(reserve: .episodeNumbered)
-                case .loaded(let sd, _):
-                    // Built ONCE and handed to both halves of the hero: the fixed `heroBackdrop`
-                    // behind the scroll view paints it, and the in-scroll `HeroBand` reserves its
-                    // room (and renders it on tvOS). Two instances would mean two image loads and
-                    // two chances to drift.
-                    let heroImage = HeroBandImage(
-                        landscapeRef: sd.series.imageRef(.backdrop(index: 0)),
-                        posterRef: sd.series.imageRef(.primary),
-                        session: session,
-                        regularWidth: idiom.usesLandscapeHeroBand
-                    )
-                    ScrollView {
-                        // Band→ledger gap is the shared clearance token: the floor bleed washes
-                        // artwork color down here, so the first text line needs more air than a
-                        // plain section gap (see `HeroMetrics.floorTextClearance`).
-                        VStack(alignment: .leading, spacing: HeroMetrics.floorTextClearance(idiom: idiom)) {
-                            HeroBand(scroll: heroScroll, floorBleedHash: heroImage.displayedRef?.blurHash) {
-                                heroImage
-                            } foreground: {
-                                HeroForeground(
-                                    eyebrow: nil,
-                                    title: HeroTitle(
-                                        item: .series(sd.series),
-                                        session: session,
-                                        idiom: idiom,
-                                        scale: .detail
-                                    )
-                                ) {
-                                    if let meta = vm.heroMetadata {
-                                        DetailHeroMetadataRow(metadata: meta)
-                                    }
-                                } actions: {
-                                    // Play never disappears — and is never CONDITIONAL. A
-                                    // fully-watched series gets no /Shows/NextUp episode (Jellyfin
-                                    // treats finished — and empty — series as watched), so the
-                                    // target falls back to the first episode; mid-series the same
-                                    // pill reads "Resume S# E#". One `HeroPlayButton`, always
-                                    // emitted, one identity: it carries the row's default-focus
-                                    // pin, and `load()` reaches `.loaded` before the episodes do,
-                                    // so an `if` here hands the tvOS landing to Favorite for good
-                                    // (see `SeriesPlayAction`). The ACTION is what's
-                                    // gated; `.disabled()` would drop the pill from the focus
-                                    // chain and reproduce the bug.
-                                    let playAction = vm.playAction
-                                    HeroPlayButton(title: playAction.title, longestTitle: vm.playReserveTitle) {
-                                        vm.play()
-                                    }
-                                    // The pill stays focusable and enabled in both target-less
-                                    // states (see above), so the hint is VoiceOver's only honest
-                                    // signal that activating it is currently inert. It says which
-                                    // one: still loading, or nothing to play.
-                                    .accessibilityHint(playAction.accessibilityHint)
-                                    // A settled series with no episodes gets a dimmed pill — the
-                                    // load is over, so "looks normal, does nothing" would just be
-                                    // a lie. Opacity, NOT `.disabled()`: disabling drops it out of
-                                    // the tvOS focus chain, which is the focus bug all over again.
-                                    .opacity(playAction.availability == .unavailable ? Dim.inactive : 1)
-                                    HeroToggleButton(toggle: vm.favoriteToggle) {
-                                        Task { await vm.toggleFavorite() }
-                                    }
-                                }
-                            }
-                            .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)
-                            .barTitleHeader(barTitle)
-
-                            // Overview + ledger sit straight on the floor above the season shelves.
-                            // A phone stacks them, so there the ledger follows the shelves. The
-                            // overview block is focusable, so even a series with NO season shelf
-                            // has a tvOS scroll target. Body + shelves stay inside the tvOS
-                            // title-safe region while the hero bleeds.
-                            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-                                if let info = vm.info {
-                                    DetailMetadataSection(info: info, part: idiom == .compact ? .overview : .all)
-                                }
-                                seasonEpisodeShelves(vm: vm)
-                                if idiom == .compact, let info = vm.info {
-                                    DetailMetadataSection(info: info, part: .ledger)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .tvContentInset()
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.bottom, Space.s30)
-                        // Dim + crossfade the page while `refresh()` re-pulls progress after
-                        // playback, so the episode progress bars / watched checks and the Resume
-                        // target swap under the dim instead of snapping — same recipe as Home's
-                        // shelves. tvOS swaps instantly (no crossfade); see the modifier.
-                        .staleWhileRevalidate(isRefreshing: vm.isRefreshing)
-                    }
-                    .scrollClipDisabled(true)
-                    .heroScrollChannel(heroScroll)
-                    // The hero's picture, pinned behind the scroll content. Ahead of the
-                    // `heroScreenSafeArea()`/`screenFloor()` pair applied to the outer Group, so it
-                    // inherits the dropped top inset and still sits in front of the floor.
-                    .heroBackdrop(scroll: heroScroll, artwork: heroImage)
-                    .heroTopScrollEdgeEffect(scroll: heroScroll)
-                    #if !os(tvOS)
-                    .barTitle(
-                        HeroText(item: .series(sd.series), regularWidth: idiom.usesLandscapeHeroBand).title,
-                        after: barTitle
-                    )
-                    #endif
-                case .failed(let message):
-                    StatusStateView.failure(vm.failureTitle, message: message)
+        DetailPage(
+            phase: series?.phase ?? .loading, isRefreshing: series?.isRefreshing ?? false,
+            session: session, reserve: .episodeNumbered
+        ) {
+            if let series {
+                HeroPlayButton(title: series.playAction.title, longestTitle: series.playReserveTitle) {
+                    series.play()
                 }
-            } else {
-                DetailLoadingSkeleton(reserve: .episodeNumbered)
+                // With nothing to play yet, or at all, the button dims and says so but is never
+                // disabled: that would open the page with focus on the heart.
+                .accessibilityHint(series.playAction.accessibilityHint)
+                .opacity(series.playAction.availability == .unavailable ? Dim.inactive : 1)
+                HeroToggleButton(toggle: series.favoriteToggle) { Task { await series.toggleFavorite() } }
+            }
+        } details: {
+            if let series {
+                // A phone has no room for the facts beside the overview, so they follow the seasons.
+                if let info = series.info {
+                    DetailMetadataSection(info: info, part: idiom == .compact ? .overview : .all)
+                }
+                seasonEpisodeShelves(vm: series)
+                if idiom == .compact, let info = series.info {
+                    DetailMetadataSection(info: info, part: .ledger)
+                }
             }
         }
-        // iOS-only crossfade of the whole skeleton→loaded/failed swap; see `crossfadeStateSwap`.
-        // Applied here, INSIDE the chrome modifiers below, so those stay on a stable outer node —
-        // a phase flip must not re-fire the `.task` below or touch the pushed container's own
-        // identity (this view sits under a `.navigationTransition(.zoom)` from `ItemNavigation+View`,
-        // applied further out still). tvOS hard-cuts as before.
-        .crossfadeStateSwap(contentPhase)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .heroScreenSafeArea()
-        .screenFloor()
-        // Explicit visibility ON PURPOSE (review-restored guard): an ancestor once propagated
-        // `.toolbar(.hidden)` down this stack and the zoom push lost its back button — this
-        // screen is a `.zoom` destination and must always keep a (transparent) system bar.
-        .toolbarVisibility(.visible, for: .navigationBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .task {
-            if viewModel == nil {
-                viewModel = await app.seriesDetail(itemID, on: session)
-                await viewModel?.load()
-            }
+            guard series == nil else { return }
+            let opened = await app.seriesDetail(itemID, on: session)
+            series = opened
+            await opened.load()
         }
     }
 
