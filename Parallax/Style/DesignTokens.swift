@@ -494,7 +494,6 @@ enum StubCount {
 /// How many lines a text may take before it is cut.
 enum LineLimit {
     static let title = 2
-    static let notice = 2
     /// Why the player's shelf has no episodes.
     static let shelfNotice = 3
     /// The raw error under a playback failure.
@@ -811,4 +810,6 @@ extension ControlSize {
     static let launchSpinner = ControlSize.large
     /// The spinner where a menu row's check goes.
     static let menuSpinner = ControlSize.small
+    /// A button on the line of text it answers: the retry beside a notice.
+    static let besideText = ControlSize.small
 }

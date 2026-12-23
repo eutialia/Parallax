@@ -85,7 +85,7 @@ extension PlayerViewModel {
             title: "Playback Stopped",
             message: error.userMessage,
             details: error.diagnosticDescription,
-            retry: error.retryCanSucceed ? "Try Again" : nil,
+            retry: error.retryCanSucceed ? RetryWords.title : nil,
             copyDetails: "Copy Details",
             dismiss: "Close"
         )
@@ -97,7 +97,7 @@ extension PlayerViewModel {
         return trackSwitchFailure.map {
             PlayerFailureScrim(
                 title: $0.title, message: $0.message, details: nil,
-                retry: "Try Again", copyDetails: nil, dismiss: "Keep Current Track"
+                retry: RetryWords.title, copyDetails: nil, dismiss: "Keep Current Track"
             )
         }
     }

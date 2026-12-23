@@ -161,8 +161,6 @@ extension Font {
 
     /// A one-line notice in the page: a failed refresh, an empty state's description.
     static let notice = Font.subheadline
-    /// The retry beside a notice.
-    static let noticeAction = Font.subheadline.weight(.semibold)
     /// The heading of a page that has no navigation bar: a sign-in form, the full overview.
     static let pageTitle = Font.title2.weight(.bold)
     /// The overview under a hero title. The wide band has bare artwork behind it, where regular

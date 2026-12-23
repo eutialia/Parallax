@@ -101,14 +101,8 @@ struct QuickConnectView: View {
                     Text(vm.statusText)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.label)
-                    if let retry = vm.retryTitle {
-                        Button {
-                            retryToken &+= 1
-                        } label: {
-                            Label(retry, systemImage: "arrow.clockwise")
-                                .formActionLabel()
-                        }
-                        .formActionButton(.glass)
+                    if vm.offersRetry {
+                        RetryButton(place: .onlyWayForward) { retryToken &+= 1 }
                     }
                 }
             }

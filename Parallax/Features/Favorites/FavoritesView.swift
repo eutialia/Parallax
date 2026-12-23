@@ -125,7 +125,7 @@ private struct FavoritesSectionView: View {
                 // Named, not swallowed: with two servers configured, silently dropping the
                 // unreachable one's section would look like the user simply has fewer favorites
                 // than they remember. The rest of the wall stays usable.
-                SectionFailureRow(message: failureMessage) {
+                RetryNotice(message: failureMessage) {
                     Task { await grid.load() }
                 }
             } else {
@@ -221,27 +221,6 @@ private struct FavoritesSortToolbarButton: View {
     }
 }
 #endif
-
-/// A section whose server couldn't be reached, with its own retry. Deliberately compact — it sits
-/// inside a wall of working content, so it's a line, not a full-screen takeover.
-private struct SectionFailureRow: View {
-    let message: String
-    let onRetry: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-            Label(message, systemImage: "exclamationmark.triangle")
-                .font(.notice)
-                .foregroundStyle(Color.secondaryLabel)
-                .lineLimit(LineLimit.notice)
-            Spacer(minLength: Space.s8)
-            Button("Try Again", action: onRetry)
-                .font(.noticeAction)
-        }
-        .padding(.vertical, Space.s8)
-        .accessibilityElement(children: .combine)
-    }
-}
 
 #if DEBUG
 /// The wall's shape with two servers: a titled section per server, each with its own count, the

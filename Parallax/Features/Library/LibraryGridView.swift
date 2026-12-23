@@ -140,25 +140,14 @@ struct LibraryGridView: View {
     }
 
     private func refreshErrorBanner(message: String, vm: LibraryGridViewModel) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-            Label(message, systemImage: "exclamationmark.triangle")
-                .font(.notice)
-                .foregroundStyle(Color.secondaryLabel)
-                .lineLimit(LineLimit.notice)
-            Spacer(minLength: Space.s8)
-            Button("Try Again") { Task { await vm.retryRefresh() } }
-                .font(.noticeAction)
-        }
-        .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
-        .padding(.vertical, Space.s8)
-        // No opaque backing on iPhone/iPad: the banner rides `safeAreaBar`, whose scroll-edge
-        // treatment IS the backing — a fill here would re-create the "extra background behind
-        // the bar" the migration removed. tvOS still inlines the banner in scroll content
-        // (no bar hosting), so it keeps its own fill.
-        #if os(tvOS)
-        .background(Color.fill)
-        #endif
-        .accessibilityElement(children: .combine)
+        RetryNotice(message: message) { Task { await vm.retryRefresh() } }
+            .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
+            .padding(.vertical, Space.s8)
+            // No backing on iPhone and iPad: the bar's scroll-edge treatment is the backing. On
+            // tvOS the notice sits in the scroll content, with no bar behind it.
+            #if os(tvOS)
+            .background(Color.fill)
+            #endif
     }
 
     @ViewBuilder

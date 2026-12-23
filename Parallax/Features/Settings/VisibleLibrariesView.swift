@@ -19,21 +19,7 @@ struct VisibleLibrariesView: View {
 
     var body: some View {
         SettingsScaffold(showsBrand: false) {
-            switch model.phase {
-            case .loading:
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.loadingHeight)
-                    // A pushed tvOS screen with no focusable content traps the remote (Menu
-                    // suspends the app instead of popping) — the loading and empty states here
-                    // are exactly that, so each keeps a focus target. The error branch has its
-                    // Retry button; the loaded branch has the library rows.
-                    .tvFocusableSurface()
-            case .failed(let message):
-                SettingsRetryError(message: message) { Task { await model.load() } }
-            case .empty:
-                SettingsSectionFooter(VisibleLibrariesModel.emptyMessage)
-                    .tvFocusableSurface()
-            case .rows(let rows):
+            if case .rows(let rows) = model.phase {
                 SettingsGroup(footer: VisibleLibrariesModel.footer) {
                     ForEach(rows) { row in
                         Button { Task { await model.toggle(row.collection) } } label: {
@@ -47,6 +33,26 @@ struct VisibleLibrariesView: View {
                         .accessibilityValue(row.accessibilityValue)
                     }
                 }
+            }
+        }
+        .overlay {
+            switch model.phase {
+            case .rows:
+                EmptyView()
+            case .loading:
+                ProgressView()
+                    // A pushed tvOS screen with nothing to focus makes Menu close the app.
+                    .tvFocusableSurface()
+            case .failed(let message):
+                StatusStateView(
+                    title: VisibleLibrariesModel.failureTitle, systemImage: "exclamationmark.triangle",
+                    message: message, action: .retry { Task { await model.load() } }
+                )
+            case .empty:
+                StatusStateView(
+                    title: VisibleLibrariesModel.emptyTitle, systemImage: "rectangle.stack",
+                    message: VisibleLibrariesModel.emptyMessage
+                )
             }
         }
         .navigationTitle(VisibleLibrariesModel.title)

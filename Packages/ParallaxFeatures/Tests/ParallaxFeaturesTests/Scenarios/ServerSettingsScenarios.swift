@@ -162,10 +162,12 @@ struct ServerSettingsScenarios {
 
         await picker.load()
         #expect(picker.phase == .empty)
+        #expect(VisibleLibrariesModel.emptyTitle == "No Libraries")
         #expect(VisibleLibrariesModel.emptyMessage == "This server has no libraries.")
 
         den.goOffline()
         await picker.load()
+        #expect(VisibleLibrariesModel.failureTitle == "Couldn’t Load Libraries")
         #expect(picker.phase == .failed("Couldn’t load this server’s libraries."))
     }
 }

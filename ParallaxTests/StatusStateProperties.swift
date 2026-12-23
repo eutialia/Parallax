@@ -10,7 +10,7 @@ struct StatusStateProperties {
     @Test("a status screen's button shows its words, in light and in dark mode", arguments: [UIUserInterfaceStyle.light, .dark])
     func buttonShowsItsWords(style: UIUserInterfaceStyle) async throws {
         let screen = StatusStateView(
-            title: "Sign-In Refused", systemImage: "key.slash", message: nil, action: .init("Enter Password…") {}
+            title: "Sign-In Refused", systemImage: "key.slash", message: nil, action: .button("Enter Password…") {}
         )
         .tint(Color.label)
         .background(style == .dark ? .black : .white)
