@@ -383,9 +383,7 @@ struct AdaptivePosterGridLoadingSkeleton: View {
 }
 
 /// First-list placeholder for one file-server browse level, built on the wall's OWN containers: the real
-/// `FileBrowseSortChipSkeleton` (an `FileBrowseSortChip` standing in for itself — tvOS only, empty
-/// elsewhere), then
-/// two real `FileBrowseSection`s at the shared `fileBrowseGridColumns` density, redacted so each
+/// `SortControls` holding its place on Apple TV, then two real `FileBrowseSection`s at the shared `fileBrowseGridColumns` density, redacted so each
 /// header renders as a bar at its own line box. Nothing here re-implements a header, a gap or a
 /// column count: change `FileBrowseGrid` and this moves with it.
 ///
@@ -403,11 +401,11 @@ struct FileBrowseLoadingSkeleton: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        // Chip in a spacing-0 wrapper mirroring the loaded tree (`VStack(spacing: 0) { sortHeader;
+        // Chip in a spacing-0 wrapper mirroring the loaded tree (`VStack(spacing: 0) { SortControls;
         // FileBrowseGrid }`): its own bottom clearance is the ONLY gap under it — parking it inside
         // the section-spaced stack double-gapped the first section 52pt low.
         VStack(alignment: .leading, spacing: 0) {
-            FileBrowseSortChipSkeleton()
+            if idiom == .tv { SortControls(placeholder: BrowseSortMenu.placeholder) }
             VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                 // Folders carry a single name line under the card; videos the filename + duration
                 // pair — mirror both so neither section's rows land short/tall before the swap.
@@ -425,7 +423,6 @@ struct FileBrowseLoadingSkeleton: View {
         .accessibilityLabel("Loading contents")
         // A content-less tvOS screen needs a focus target or a Menu press suspends the app —
         // carried IN the skeleton (like `DetailLoadingSkeleton`) so no future host can forget it.
-        // The chip stand-in above is deliberately NOT that target (hidden AND `.disabled`).
         .tvFocusableSurface()
     }
 
@@ -972,7 +969,7 @@ private struct FileWallShell<Content: View>: View {
     }
 }
 
-/// The loaded browse wall's shape: the shipping `FileBrowseSortHeader` (tvOS only, empty elsewhere)
+/// The loaded browse wall's shape: the shipping `SortControls` (Apple TV only)
 /// over the two `FileBrowseSection`s the skeleton stands in for, at the idiom's landscape column
 /// count, with the REAL cells — a `FolderBrowseCard` (one caption line) and the `MediaTile` an
 /// `FileThumbnailTile` resolves to before its frame-grab lands (two caption lines). The real tile is
@@ -989,7 +986,9 @@ private struct LoadedSMBWall: View {
         // `FileBrowseView.content`'s own shape: a spacing-0 wrapper so the chip row's bottom
         // clearance is the only gap under it — the same wrapper `FileBrowseLoadingSkeleton` uses.
         VStack(alignment: .leading, spacing: 0) {
-            FileBrowseSortHeader(menu: BrowseSortMenu(browse: .default), onSelectField: { _ in }, onSelectDirection: { _ in })
+            if idiom == .tv {
+                SortControls(menu: BrowseSortMenu(browse: .default), onSelectField: { _ in }, onSelectDirection: { _ in })
+            }
             VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
                 FileBrowseSection("Folders") {
                     fileParityGrid(idiom: idiom, count: count) { _ in
@@ -1050,9 +1049,7 @@ private func fileParityGrid<Cell: View>(
 /// The tv half of the same check — and two of its metrics are out of reach from an iOS render, so
 /// judge them on a tvOS destination or not at all:
 ///
-/// - The sort chip row. `FileBrowseSortHeader` and its stand-in are both `#if os(tvOS)` inside, so
-///   on iOS the row is simply absent from both halves; what an iOS render shows is the SECTIONS at
-///   the tv idiom's spacing tokens.
+/// - The sort chip row. `SortControls` is a menu button on iOS and its row of chips on tvOS.
 /// - The thumbnail↔caption gap. On tvOS both halves are `.borderless` button lockups whose gap the
 ///   system owns (`MediaTileSkeleton` builds the same lockup); on iOS both resolve to the contained
 ///   stack, so an iOS render exercises neither the lockup nor its gap.

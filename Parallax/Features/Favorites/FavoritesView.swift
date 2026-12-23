@@ -36,12 +36,9 @@ struct FavoritesView: View {
             .crossfadeStateSwap(contentPhase)
             #if !os(tvOS)
             .mediaWallTitle(RootTabs.favoritesTitle, filter: viewModel.selectedGenre, idiom: idiom)
-            // One combined Sort menu in the nav bar, exactly as a library grid has. Unconditional
-            // (not gated on loaded state): a toolbar item inserted mid-push doesn't render until
-            // the transition settles, so the button was blinking in late.
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    FavoritesSortToolbarButton(viewModel: viewModel)
+                    FavoritesSortControls(viewModel: viewModel)
                 }
             }
             #endif
@@ -70,7 +67,7 @@ struct FavoritesView: View {
         case .empty(let title, let message):
             VStack(spacing: 0) {
                 if idiom == .tv, viewModel.showsControls {
-                    FavoritesHeaderControls(viewModel: viewModel)
+                    FavoritesSortControls(viewModel: viewModel)
                 }
                 StatusStateView(title: title, systemImage: "heart", message: message)
             }
@@ -90,10 +87,8 @@ struct FavoritesView: View {
                     // tvOS: the last row of section N carries the same focus lift as GridSection's own
                     // header gap (see `AppLayout.focusSafeHeaderGap`'s doc comment for the lift arithmetic).
                     VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-                        // tvOS: Genre + Sort scroll WITH the wall (in-content) so the focus engine can climb
-                        // back up to them. iPhone/iPad carry the controls in the nav bar instead.
                         if idiom == .tv, viewModel.showsControls {
-                            FavoritesHeaderControls(viewModel: viewModel)
+                            FavoritesSortControls(viewModel: viewModel)
                         }
                         ForEach(viewModel.visibleSections) { section in
                             FavoritesSectionView(section: section, columns: columns)
@@ -192,35 +187,19 @@ private struct FavoritesLoadMoreFooter: View {
     }
 }
 
-private struct FavoritesHeaderControls: View {
+private struct FavoritesSortControls: View {
     let viewModel: FavoritesViewModel
 
     var body: some View {
-        LibraryHeaderControls(
-            sortMenu: viewModel.sortMenu,
-            genreMenu: viewModel.genreMenu,
+        SortControls(
+            menu: viewModel.sortMenu,
+            genres: viewModel.genreMenu,
             onSelectField: { viewModel.sortField = $0 },
             onSelectDirection: { viewModel.sortDirection = $0 },
             onSelectGenre: { viewModel.selectedGenre = $0 }
         )
     }
 }
-
-#if !os(tvOS)
-private struct FavoritesSortToolbarButton: View {
-    let viewModel: FavoritesViewModel
-
-    var body: some View {
-        LibrarySortMenuButton(
-            sortMenu: viewModel.sortMenu,
-            genreMenu: viewModel.genreMenu,
-            onSelectField: { viewModel.sortField = $0 },
-            onSelectDirection: { viewModel.sortDirection = $0 },
-            onSelectGenre: { viewModel.selectedGenre = $0 }
-        )
-    }
-}
-#endif
 
 #if DEBUG
 /// The wall's shape with two servers: a titled section per server, each with its own count, the
@@ -296,7 +275,7 @@ private struct FavoritesLoadingPlaceholder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
             if idiom == .tv {
-                LibraryHeaderControlsSkeleton()
+                SortControls(placeholder: LibrarySortMenu.placeholder, genres: .placeholder)
             }
             // A stand-in server name: redaction masks the glyphs but keeps the line box, so
             // this only sets the bar's WIDTH — real names land anywhere near it.

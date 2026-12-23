@@ -40,7 +40,7 @@ struct LibraryGridView: View {
             case .empty(let title, let message):
                 VStack(spacing: 0) {
                     if idiom == .tv, let vm = viewModel, vm.showsControls {
-                        headerControls(vm: vm)
+                        LibrarySortControls(viewModel: vm)
                     }
                     StatusStateView(title: title, systemImage: "rectangle.stack", message: message)
                 }
@@ -60,13 +60,9 @@ struct LibraryGridView: View {
         // name (from the selected tab's label), so an in-content title would just duplicate it.
         #if !os(tvOS)
         .mediaWallTitle(title, filter: viewModel?.genreMenu.selected, idiom: idiom)
-        // iPhone + iPad carry ONE combined Sort menu in the nav bar's trailing edge — direction
-        // tiles on top, sort fields below, genre folded in as a submenu. Unconditional (not
-        // gated on the view model): a toolbar item inserted mid-push doesn't render until the
-        // transition settles, so the button was blinking in late. tvOS instead keeps Genre +
-        // Sort as in-content chips (see `gridContent`): toolbar items don't join its focus
-        // engine, and the header must stay focus-reachable.
-        .toolbar { libraryControlsToolbar }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { LibrarySortControls(viewModel: viewModel) }
+        }
         #endif
         .itemDetailNavigation()
         .screenFloor()
@@ -104,13 +100,8 @@ struct LibraryGridView: View {
             Group {
                 if let vm = viewModel, case .grid(let awaitingFirstPage) = vm.phase {
                     VStack(spacing: 0) {
-                        // tvOS: Genre + Sort scroll WITH the grid (in-content), side by side (Genre ⇄
-                        // Sort is left/right, header ⇄ grid is up/down). They live inside the focusable
-                        // scroll so the focus engine can climb back up to them after scrolling down — a
-                        // pinned header sits outside that scroll and can't be refocused via the remote.
-                        // iPhone/iPad carry the controls in the nav bar instead (see `body`'s toolbar).
                         if idiom == .tv, vm.showsControls {
-                            headerControls(vm: vm)
+                            LibrarySortControls(viewModel: vm)
                             if let message = vm.refreshErrorMessage {
                                 refreshErrorBanner(message: message, vm: vm)
                             }
@@ -164,39 +155,22 @@ struct LibraryGridView: View {
             LibraryLoadMoreFooter(vm: vm, columns: columns)
         }
     }
+}
 
-    /// Centered Genre + Sort control row — tvOS only, living INSIDE the scroll content (see
-    /// `gridContent`) so the focus engine can scroll back up to it. Shared with the Favorites wall,
-    /// which drives the identical controls from its own coordinator.
-    private func headerControls(vm: LibraryGridViewModel) -> some View {
-        LibraryHeaderControls(
-            sortMenu: vm.sortMenu,
-            genreMenu: vm.genreMenu,
-            onSelectField: { vm.sortField = $0 },
-            onSelectDirection: { vm.sortDirection = $0 },
-            onSelectGenre: { vm.selectedGenre = $0 }
+/// The grid's sort and genre, read in a view of its own so a change doesn't redraw the wall. There
+/// before the grid is: a toolbar item added during a push shows up only once the push has settled.
+private struct LibrarySortControls: View {
+    let viewModel: LibraryGridViewModel?
+
+    var body: some View {
+        SortControls(
+            menu: viewModel?.sortMenu ?? .placeholder,
+            genres: viewModel?.genreMenu ?? .placeholder,
+            onSelectField: { viewModel?.sortField = $0 },
+            onSelectDirection: { viewModel?.sortDirection = $0 },
+            onSelectGenre: { viewModel?.selectedGenre = $0 }
         )
     }
-
-    #if !os(tvOS)
-    /// Nav-bar placement of the library controls (iPhone + iPad): ONE menu carrying the
-    /// Photos-style direction tiles, the sort fields, and Genre as a nested submenu
-    /// (see `LibrarySortMenuButton`).
-    /// Renders from plain values so it can mount before the view model exists.
-    @ToolbarContentBuilder
-    private var libraryControlsToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            LibrarySortMenuButton(
-                sortMenu: viewModel?.sortMenu ?? .placeholder,
-                genreMenu: viewModel?.genreMenu ?? GenreMenu(genres: [], selected: nil),
-                onSelectField: { viewModel?.sortField = $0 },
-                onSelectDirection: { viewModel?.sortDirection = $0 },
-                onSelectGenre: { viewModel?.selectedGenre = $0 }
-            )
-        }
-    }
-    #endif
-
 }
 
 /// Isolated grid body so `LibraryGridView` toolbar/loading-footer updates don't re-evaluate the grid.
@@ -257,12 +231,8 @@ private struct LibraryGridLoadingPlaceholder: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The loaded tvOS header itself, redacted — its chips render as flat capsules over
-            // the hidden real Menus, so the row's geometry is the shipping control's and the
-            // swap is shift-free. iPhone/iPad carry those controls in the nav bar, not the
-            // content, so they skip the row entirely.
             if idiom == .tv {
-                LibraryHeaderControlsSkeleton()
+                SortControls(placeholder: LibrarySortMenu.placeholder, genres: .placeholder)
             }
             AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns, shimmer: false)
         }

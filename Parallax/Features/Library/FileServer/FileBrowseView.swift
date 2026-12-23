@@ -94,13 +94,9 @@ private struct FileBrowseLevelView: View {
         // stack" warning. The one declaration lives where the share root is first pushed —
         // `fileBrowseDestination()` below, applied at `libraryEntryDestination(for:)`'s `.fileServer` case.
         #if !os(tvOS)
-        // iPhone/iPad carry the sort control in the nav bar's trailing edge. (tvOS instead rides it
-        // in-content above the grid — toolbar items can't join the tvOS focus engine; see
-        // `FileBrowseSortHeader`.) Mounted unconditionally so it doesn't blink in after the push
-        // settles.
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                FileBrowseToolbarSortButton(model: model)
+                FileBrowseSortControls(model: model)
             }
         }
         #endif
@@ -183,7 +179,7 @@ private struct FileBrowseLevelView: View {
             // trap this scoping avoids; mirrors `LibraryGridView.gridScrollContent`, whose
             // header controls sit outside its own `MediaGrid`-scoped modifier).
             #if os(tvOS)
-            FileBrowseHeaderSortControls(model: model)
+            FileBrowseSortControls(model: model)
             #endif
             FileBrowseWallGrid(model: model, path: path, prefetchLookahead: prefetchLookahead)
                 .modifier(FileBrowseRefreshDimModifier(model: model))
@@ -220,31 +216,17 @@ private struct FileBrowseRefreshDimModifier: ViewModifier {
     }
 }
 
-#if os(tvOS)
-private struct FileBrowseHeaderSortControls: View {
+private struct FileBrowseSortControls: View {
     let model: FileBrowseViewModel
 
     var body: some View {
-        FileBrowseSortHeader(
+        SortControls(
             menu: model.sortMenu,
             onSelectField: { model.sortField = $0 },
             onSelectDirection: { model.sortDirection = $0 }
         )
     }
 }
-#else
-private struct FileBrowseToolbarSortButton: View {
-    let model: FileBrowseViewModel
-
-    var body: some View {
-        FileBrowseSortButton(
-            menu: model.sortMenu,
-            onSelectField: { model.sortField = $0 },
-            onSelectDirection: { model.sortDirection = $0 }
-        )
-    }
-}
-#endif
 
 /// The folders-then-media wall for one browse level. Standalone (plain inputs, no environment or network)
 /// so it renders in a `#Preview` and stays the single place the two cell kinds + layout live.

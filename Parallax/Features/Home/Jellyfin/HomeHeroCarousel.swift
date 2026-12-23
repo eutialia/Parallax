@@ -123,7 +123,7 @@ struct HomeHeroCarousel: View {
             // row DOES now carry a default-focus pin on Play (`HeroForeground`'s focus scope +
             // `PrimaryPlayButton.tvPrefersDefaultFocus`), but that governs only DEFAULT-focus
             // resolution on screen open — user-directed Up presses still land geometric-nearest.
-            // Same structural fix, same reasoning as `LibraryHeaderControls`'s full-width
+            // Same structural fix, same reasoning as `SortControls`'s full-width
             // section (device-verified there) — only the "lands on Play" claim was wrong.
             .tvFocusSection()
             // Compare ids (not entries) so a favorite toggle doesn't reset the page; a changed entry

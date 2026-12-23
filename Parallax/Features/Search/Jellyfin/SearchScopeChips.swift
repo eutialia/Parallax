@@ -8,7 +8,7 @@ import ParallaxFeatures
 /// layer — chrome outside the app's own view tree — so it can never scroll away with the results
 /// (on device it read as "always centered", pinned above content that moved under it) and the
 /// focus engine treats it as system chrome rather than a stop in the results' focus order. This
-/// row lives INSIDE the results scroll instead, exactly like `LibraryHeaderControls` does for the
+/// row lives INSIDE the results scroll instead, exactly like `SortControls` does for the
 /// library grid's Genre/Sort chips.
 ///
 /// Value-driven (selection in, callback out) rather than owning the scope: the scope is the search
@@ -24,7 +24,7 @@ struct SearchScopeChips: View {
     let onSelect: (SearchScope) -> Void
 
     var body: some View {
-        // No `GlassEffectContainer` — same reason `LibraryHeaderControls` skips it: on tvOS the
+        // No `GlassEffectContainer` — same reason `SortControls` skips it: on tvOS the
         // container re-renders native button glass in its own layer and desyncs from the system
         // focus lift.
         HStack(spacing: Space.s12) {
@@ -40,7 +40,7 @@ struct SearchScopeChips: View {
         .accessibilityLabel(SearchScopeOption.groupLabel)
         .padding(.top, AppLayout.chipRowTopPadding)
         // Clear the first results row at 10-foot distance so the chips' focus lift can't collide
-        // with row 1's. Shared with `LibraryHeaderControls` through the token — both rows sit above
+        // with row 1's. Shared with `SortControls` through the token — both rows sit above
         // a poster grid and must inset alike.
         .padding(.bottom, AppLayout.chipRowBottomClearance)
         // The chips sit centered, so they only cover the middle columns. The tvOS focus engine
@@ -71,7 +71,7 @@ struct SearchScopeChips: View {
     /// Never branch the STYLE on selection (`.glass` when off, `.glassProminent` when on): a
     /// `buttonStyle` swap puts the two states in different `_ConditionalContent` branches, which
     /// tears the Button down and drops tvOS focus mid-selection. One style, tint-only change —
-    /// the same identity-stability rule `LibraryHeaderControls` records for its Genre menu.
+    /// the same identity-stability rule `SortControls` records for its Genre menu.
     ///
     /// Not `.bordered`: on tvOS its platter AND label both take the tint, so under our monochrome
     /// `Color.label` the two collapse and the label goes invisible until focus inverts it.
@@ -80,7 +80,7 @@ struct SearchScopeChips: View {
     /// draws a white label regardless of what its tint resolves to, so on the light face BOTH states
     /// went out white-on-near-white (render-proven: 10.5:1 for the selected chip only because it
     /// already overrode; 1.31:1 for the unselected ones, which is invisible text). The general
-    /// "leave it bare so the style owns it" rule `LibraryHeaderControls` records applies to `.glass`,
+    /// "leave it bare so the style owns it" rule `SortControls` records applies to `.glass`,
     /// whose tint colors the label — not to this style, which colors the capsule.
     ///
     /// The colors are read off the enclosing Button's focus via `TVFocusReader` — the same mechanism
