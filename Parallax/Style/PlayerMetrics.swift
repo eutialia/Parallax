@@ -353,9 +353,7 @@ struct PlayerMetrics: Equatable {
     var errorDetailMaxWidth: CGFloat { 440 * errorU }
     var errorButtonsTop: CGFloat { 28 * errorU }
 
-    // iPhone chrome layout — fixed values, not u-scaled: the phone HUD is authored at 1×
-    // alongside its bespoke round-button sizes (see `PlayerControlsView.phoneControls`).
-    // Named here so the phone layout has one home instead of scattered literals.
+    // iPhone, at its own fixed sizes rather than `u` times the big screen's.
     static let phonePadX: CGFloat = 26
     static let phoneTopBarTop: CGFloat = 22
     static let phoneTopBarGap: CGFloat = 14
