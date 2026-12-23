@@ -36,6 +36,6 @@ struct DetailHeroScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: title)), on: try await world.session(on: den))
         await detail.load()
-        return detail.heroMetadata
+        return detail.phase.header?.metadata
     }
 }

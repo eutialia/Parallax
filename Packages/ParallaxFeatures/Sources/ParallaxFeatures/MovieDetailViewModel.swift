@@ -7,11 +7,18 @@ import ParallaxJellyfin
 @Observable
 @MainActor
 public final class MovieDetailViewModel {
-    public enum LoadState: Equatable {
-        case idle, loading, loaded(MovieDetail), failed(String)
+    private enum LoadState {
+        case loading, loaded(MovieDetail), failed(String)
     }
 
-    public private(set) var state: LoadState = .idle
+    private var state: LoadState = .loading
+    public var phase: DetailPhase {
+        switch state {
+        case .loading: .loading
+        case .loaded(let detail): .loaded(DetailHeader(movie: detail.movie))
+        case .failed(let message): .failed(title: "Couldn’t Load This Title", message: message)
+        }
+    }
     public private(set) var isFavorite = false
     public var favoriteToggle: ItemToggle { .favorite(isFavorite) }
     public private(set) var isPlayed = false
@@ -86,15 +93,6 @@ public final class MovieDetailViewModel {
     }
 
     public var playedToggle: ItemToggle { .played(isPlayed) }
-
-    public let failureTitle = "Couldn’t Load This Title"
-
-    /// The hero's fact line and badges, or nil when the movie has none to show.
-    public var heroMetadata: DetailMetadata? {
-        guard case .loaded(let md) = state else { return nil }
-        let metadata = DetailMetadata(movie: md.movie)
-        return metadata.isEmpty ? nil : metadata
-    }
 
     /// The overview and ledger below the hero, or nil when the movie has nothing to put there.
     public var info: DetailInfo? {

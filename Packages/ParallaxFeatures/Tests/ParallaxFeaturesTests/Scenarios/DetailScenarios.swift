@@ -118,12 +118,10 @@ struct DetailScenarios {
         let session = try await world.session(on: den)
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
         await detail.load()
-        guard case .loaded(let page, let seasons) = detail.state, let season = seasons.first else {
-            Issue.record("the series page never loaded its season")
-            return
-        }
+        let series = try #require(detail.phase.header?.item)
+        let season = try #require(detail.populatedSeasons.first)
         let second = try #require(detail.episodes(for: season.id).first { $0.name == "Severance S1E2" })
-        #expect(MediaTileMenuAction.menu(for: .series(page.series), on: session).map(\.title) == ["Add to Favorites", "Mark All Watched"])
+        #expect(MediaTileMenuAction.menu(for: series, on: session).map(\.title) == ["Add to Favorites", "Mark All Watched"])
 
         let menu = MediaTileMenuAction.menu(for: .episode(second), on: session, context: MediaTileMenuContext(showsGoToSeries: false))
         #expect(menu == [.togglePlayed(second.id, played: false)])
@@ -156,10 +154,7 @@ struct DetailScenarios {
         let load = Task { await detail.load() }
         try await world.until { den.heldResponseCount == 1 }
 
-        guard case .loaded = detail.state else {
-            Issue.record("the page waited for its episodes before it laid out")
-            return
-        }
+        #expect(detail.phase.title == "Severance")
         #expect(detail.episodesLoading)
         #expect(detail.playAction.title == "Play" && detail.playAction.availability == .loading)
         #expect(detail.playAction.accessibilityHint == "Loading episodes")
@@ -235,8 +230,8 @@ struct DetailScenarios {
         await rated.load()
         await bare.load()
 
-        #expect(rated.heroMetadata?.textParts == ["★ 8.7", "TV-MA"])
-        #expect(bare.heroMetadata == nil)
+        #expect(rated.phase.header?.metadata?.textParts == ["★ 8.7", "TV-MA"])
+        #expect(bare.phase.title == "Pilot Only" && bare.phase.header?.metadata == nil)
     }
 
     @Test("favoriting one title from two pages at once sends the server one request, and both pages end on the heart")
@@ -315,9 +310,10 @@ extension DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: try await world.session(on: den))
         await detail.load()
-        #expect(detail.heroMetadata?.textParts == ["2016", "116 min"])
-        #expect(detail.playedToggle.accessibilityLabel == "Mark Watched")
+        #expect(detail.phase.header?.metadata?.textParts == ["2016", "116 min"])
+        #expect([detail.playedToggle.accessibilityLabel, detail.playedToggle.systemImage] == ["Mark Watched", "checkmark"])
         #expect(!detail.playedToggle.isSelected)
+        #expect(detail.playedToggle == .played(false))
 
         await detail.togglePlayed()
 

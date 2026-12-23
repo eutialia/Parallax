@@ -7,11 +7,18 @@ import ParallaxJellyfin
 @Observable
 @MainActor
 public final class SeriesDetailViewModel {
-    public enum LoadState: Equatable {
-        case idle, loading, loaded(SeriesDetail, [Season]), failed(String)
+    private enum LoadState {
+        case loading, loaded(SeriesDetail, [Season]), failed(String)
     }
 
-    public private(set) var state: LoadState = .idle
+    private var state: LoadState = .loading
+    public var phase: DetailPhase {
+        switch state {
+        case .loading: .loading
+        case .loaded(let detail, _): .loaded(DetailHeader(series: detail.series))
+        case .failed(let message): .failed(title: "Couldn’t Load This Series", message: message)
+        }
+    }
     private(set) var episodesBySeasonID: [ItemID: [Episode]] = [:]
 
     /// Showing the blocking full-screen failure — the state an offline→online recovery should
@@ -267,15 +274,6 @@ public final class SeriesDetailViewModel {
             if let first = episodesBySeasonID[season.id]?.first { return first }
         }
         return nil
-    }
-
-    public let failureTitle = "Couldn’t Load This Series"
-
-    /// The hero's fact line, or nil when the series has none to show.
-    public var heroMetadata: DetailMetadata? {
-        guard case .loaded(let sd, _) = state else { return nil }
-        let metadata = DetailMetadata(series: sd.series)
-        return metadata.isEmpty ? nil : metadata
     }
 
     /// The overview and ledger above the season shelves, or nil when the series has nothing to put there.

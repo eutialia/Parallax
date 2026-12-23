@@ -4,17 +4,14 @@ import SwiftUI
 /// movie/series detail header build: an optional eyebrow capsule, the title/logo, a subtitle
 /// slot (overview/meta line on Home, the metadata badge row on detail), and an action row.
 ///
-/// Centralizes the column's vertical rhythm (`Space.s12`) so the three call sites can't drift. It does NOT place itself in the
+/// Centralizes the column's vertical rhythm (`Space.s12`) so the call sites can't drift. It does NOT place itself in the
 /// readable column or size the band — that's `heroForegroundPlacement` (applied by `HeroBand`)
 /// and `heroBandFrame`. Content only; chrome lives one layer out.
 struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
     /// Uppercase kicker (FEATURED / CONTINUE WATCHING …) rendered as a capsule — Home only; `nil`
     /// on detail headers, which lead with the title.
     let eyebrow: String?
-    /// Title/logo treatment — built by the caller so each side picks its own `Scale`. Generic over
-    /// the view rather than pinned to `HeroTitle` so `DetailLoadingSkeleton` can hang a stub in the
-    /// same slot and inherit this column's rhythm instead of re-rolling it; the three
-    /// shipping call sites still pass a `HeroTitle` and infer it.
+    /// A `HeroTitle`, or its placeholder on a page still loading.
     let title: Title
     /// When set (Home carousel), crossfades only the non-focusable header copy (`eyebrow`,
     /// `title`, `subtitle`) when the page changes while keeping `HeroForeground` and its action
