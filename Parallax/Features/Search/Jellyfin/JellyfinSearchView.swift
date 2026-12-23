@@ -43,14 +43,7 @@ private struct JellyfinSearchScreen: View {
         // That floats a search affordance across every tab's chrome; this app wants the field to
         // exist only on the search page, full width. Don't re-hoist.
         //
-        // The scope selector is OURS on BOTH platforms — deliberately no `.searchScopes` in any
-        // production path. (The one exception is `SearchScopeBandPreview`, a `#if !os(tvOS) && DEBUG`
-        // A/B harness that renders the system control on purpose, to keep the comparison this
-        // decision rests on reproducible.)
-        // tvOS used to use it and the bar rendered in the search PRESENTATION layer: chrome outside
-        // this view tree, so it could never scroll away with the results (it read as "always
-        // centered" on device) and the focus engine treated it as system chrome. tvOS now draws
-        // `SearchScopeChips` inside the scrolling content; iOS keeps the segmented Picker above it.
+        // The scope is `SearchScopePicker`, in the page, and not `.searchScopes`: see it for why.
         #if os(tvOS)
         .searchable(text: $viewModel.query, prompt: JellyfinSearchViewModel.fieldPrompt)
         #else
@@ -100,7 +93,7 @@ private struct JellyfinSearchScreen: View {
 /// (isolated in `SearchRefiningOverlay`) so toggling the refining pill never re-evaluates the
 /// scroll shell or results grid.
 private struct JellyfinSearchContent: View {
-    let viewModel: JellyfinSearchViewModel
+    @Bindable var viewModel: JellyfinSearchViewModel
     @Environment(\.appIdiom) private var idiom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -114,10 +107,7 @@ private struct JellyfinSearchContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // iOS only: coordinates the scope row's slide with the content swap it rides on.
-        // tvOS draws its own scope row (`SearchScopeChips`) in-content now, inside the
-        // persistent `TVSearchScopeSurface` (see `content` below) — not the system search
-        // chrome — but that row doesn't slide in/out with a transition, so it has nothing
-        // for this transaction to coordinate.
+        // tvOS has it inside `TVSearchScopeSurface`, where it doesn't slide.
         #if !os(tvOS)
         .animation(reduceMotion ? nil : .stateCrossfade, value: viewModel.hasActiveSearch)
         #endif
@@ -126,9 +116,9 @@ private struct JellyfinSearchContent: View {
     /// The screen's content, in ONE of two shells.
     ///
     /// tvOS mounts a SINGLE `TVSearchScopeSurface` for every state — including the pre-view-model
-    /// placeholder — so the scope-chip row lives at one fixed position in the view tree while the
-    /// body under it swaps. That is load-bearing, not tidiness: the row used to be rebuilt inside
-    /// each branch, so narrowing the scope to zero results tore the FOCUSED chip out of the tree
+    /// placeholder — so the scope picker lives at one fixed position in the view tree while the
+    /// body under it swaps. That is load-bearing, not tidiness: the picker used to be rebuilt inside
+    /// each branch, so narrowing the scope to zero results tore the FOCUSED picker out of the tree
     /// and the focus engine handed focus back to the system keyboard.
     ///
     /// iPhone/iPad keep the shape they always had: a scroll shell for the states that scroll, and
@@ -138,10 +128,9 @@ private struct JellyfinSearchContent: View {
     private var content: some View {
         if idiom == .tv {
             TVSearchScopeSurface(
-                scope: viewModel.scope,
+                scope: $viewModel.scope,
                 showsScopes: viewModel.hasActiveSearch,
-                isShowingSkeleton: isShowingSkeleton,
-                onSelectScope: { viewModel.scope = $0 }
+                isShowingSkeleton: isShowingSkeleton
             ) {
                 stateBody
             }
@@ -199,10 +188,7 @@ private struct JellyfinSearchContent: View {
 }
 
 #if !os(tvOS)
-/// iOS/iPadOS scope row: OURS, in content — deliberately NOT `.searchScopes`.
-/// The system scope capsule renders in the search presentation layer with its
-/// own Liquid Glass drop shadow and no styling API — an unblended floating
-/// slab on the flat floor (render-proven in SearchScopeBandPreview).
+/// The scope picker over the results on iPhone and iPad.
 ///
 /// Keyed on the VM's STATE (`hasActiveSearch`), not `query.isEmpty`: the query flips on the
 /// keystroke but the content swaps 350ms later (debounce), so a query-keyed
@@ -218,17 +204,12 @@ private struct IOSSearchScopeBar: View {
 
     var body: some View {
         if viewModel.hasActiveSearch {
-            Picker(SearchScopeOption.groupLabel, selection: $viewModel.scope) {
-                ForEach(SearchScopeOption.all) { option in
-                    Text(option.title).tag(option.scope)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
-            .padding(.top, Space.s8)
-            .padding(.bottom, Space.s12)
-            // Reduce Motion drops the slide for a plain fade (movement → cross-dissolve).
-            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            SearchScopePicker(scope: $viewModel.scope)
+                .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
+                .padding(.top, Space.s8)
+                .padding(.bottom, Space.s12)
+                // Reduce Motion drops the slide for a plain fade (movement → cross-dissolve).
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
         }
     }
 }
@@ -245,7 +226,7 @@ private struct SearchRefiningOverlay: View {
     var body: some View {
         if viewModel.showsRefiningIndicator {
             SearchRefiningSkeleton()
-                // Passive status capsule, not a control — on tvOS it overlays the chip row
+                // Passive status capsule, not a control — on tvOS it overlays the picker
                 // region, and without this it would swallow focus/select from underneath.
                 .allowsHitTesting(false)
         }

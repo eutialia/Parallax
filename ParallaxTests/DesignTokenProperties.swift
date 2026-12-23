@@ -75,12 +75,4 @@ struct DesignTokenProperties {
             #expect(zip(scale, scale.dropFirst()).allSatisfy { $0 < $1 }, "\(scale)")
         }
     }
-
-    /// The scope chips signal selection with fill alone (`SearchScopeChips`), so the resting fill
-    /// stays clearly quieter than the selected one on both faces, or four chips read as four
-    /// selections. The alphas are tuned by eye; the ordering is not.
-    @Test("a resting chip's fill stays clearly quieter than a selected chip's, in both appearances", arguments: [false, true])
-    func restingChipIsQuieter(dark: Bool) {
-        #expect(resolve(.chipRestFill, dark: dark).alpha < resolve(.chipSelectedFill, dark: dark).alpha - 0.2)
-    }
 }
