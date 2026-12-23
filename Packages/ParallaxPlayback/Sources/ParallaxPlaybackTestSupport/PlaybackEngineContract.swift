@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ParallaxCore
 import ParallaxPlayback
+import ParallaxTestPolling
 
 /// One engine and the media it plays, as that engine's suite stands them up for the contract.
 ///
@@ -202,7 +203,12 @@ public enum PlaybackEngineContract {
         try await requireEventually({ record.positions(of: opened).contains { $0.provenance == .observed && !$0.isBuffering } },
                                     "the stream never played", timeout: .seconds(15))
 
-        let info = await stage.engine.debugSnapshot()
+        // AVPlayer can play for a moment before it lists what it has buffered.
+        var info = PlaybackDebugInfo.empty
+        _ = try await Ceiling.poll(.seconds(5)) {
+            info = await stage.engine.debugSnapshot()
+            return !info.loadedRanges.isEmpty
+        }
         #expect(info.itemStatus == "ready")
         #expect(info.playheadSeconds != nil)
         #expect(info.presentationWidth != nil && info.presentationHeight != nil, "\(info)")
