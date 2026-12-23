@@ -3,8 +3,6 @@ import Testing
 
 @Suite("Form fields properties")
 struct FormFieldsProperties {
-    private enum Field: CaseIterable { case server, username, password }
-
     @Test("an empty row shows its placeholder, a secret shows one dot per character up to twelve, and anything else shows itself",
           arguments: ["", "a", "hunter2", "twelve-chars", "a passphrase longer than twelve", "pässwörd 🔑"])
     func rowShowsItsValue(value: String) {
@@ -19,8 +17,9 @@ struct FormFieldsProperties {
         #expect(plain == value)
     }
 
-    @Test("each field's return key moves to the next field in declaration order, and the last one's submits")
-    func returnKeyWalksTheFields() {
-        #expect(Field.allCases.map { FormFields.field(after: $0) } == [.username, .password, nil])
+    @Test("each field's return key moves to the next field in the form, and the last one's submits",
+          arguments: [["Password"], ["Address", "Username", "Password"]])
+    func returnKeyWalksTheFields(order: [String]) {
+        #expect(order.map { FormFields.next(after: $0, in: order) } == order.dropFirst().map(Optional.some) + [nil])
     }
 }

@@ -67,10 +67,15 @@ enum AppLayout {
     static let tvSettingsListWidth: CGFloat = 1000
     /// The first settings row's distance below the title-safe top.
     static let tvSettingsListTopInset: CGFloat = 90
+    static var tvSettingsPageTop: CGFloat { tvTitleSafeVInset + tvSettingsListTopInset }
     /// The picture beside a settings list, below the title-safe top.
     static let tvSettingsLockupTopInset: CGFloat = 150
     #else
     static let settingsContentWidth: CGFloat = 560
+    /// What keeps a settings list that wide in the middle of a wider page.
+    static func settingsMargin(pageWidth: CGFloat) -> CGFloat {
+        max(Space.s16, (pageWidth - settingsContentWidth) / 2)
+    }
     #endif
 
     /// Compact is 16 and regular is 20 — the system's own layout margins, which is

@@ -34,7 +34,7 @@ struct DiagnosticsView: View {
     var body: some View {
         DiagnosticsContentView(
             savedRuns: model.savedRuns,
-            loggingValue: model.loggingValue,
+            isLogging: model.isLoggingEnabled,
             onToggleLogging: { model.toggleLogging() },
             onDeleteLogs: { isConfirmingClear = true },
             export: { [model] in try await model.export() },
@@ -97,7 +97,7 @@ struct DiagnosticsView: View {
 /// `#Preview` with mock sessions.
 struct DiagnosticsContentView: View {
     let savedRuns: DiagnosticsModel.SavedRuns
-    let loggingValue: String
+    let isLogging: Bool
     let onToggleLogging: () -> Void
     let onDeleteLogs: () -> Void
     /// The file Share Logs hands over, written when the share is performed.
@@ -123,17 +123,13 @@ struct DiagnosticsContentView: View {
                 footer: "Flush runs the connection teardown the app performs when it returns to the foreground, and records how long each disconnect takes. Test Crash faults on purpose to check crash capture. The saved logs survive it."
             ) {
                 if let onFlushSMBConnections {
-                    SettingsListRow(
-                        systemImage: "bolt.horizontal",
-                        title: "Flush SMB Connections",
-                        action: onFlushSMBConnections
+                    SettingsButton(
+                        systemImage: "bolt.horizontal", title: "Flush SMB Connections", action: onFlushSMBConnections
                     )
                 }
                 if let onTriggerTestCrash {
-                    SettingsListRow(
-                        systemImage: "exclamationmark.triangle",
-                        title: "Trigger Test Crash",
-                        action: onTriggerTestCrash
+                    SettingsButton(
+                        systemImage: "exclamationmark.triangle", title: "Trigger Test Crash", action: onTriggerTestCrash
                     )
                 }
             }
@@ -147,22 +143,12 @@ struct DiagnosticsContentView: View {
         SettingsGroup(title: "Share", footer: Self.shareFooter) {
             #if os(tvOS)
             NavigationLink(value: SettingsView.Route.diagnosticsHandoff) {
-                SettingsRowLabel(
-                    systemImage: "wifi",
-                    title: "Send to Another Device",
-                    accessory: .link
-                )
+                SettingsRow(systemImage: "wifi", title: "Send to Another Device")
             }
-            .tvListRowButton()
             #else
             ShareLink(item: DiagnosticsExport(export: export), preview: SharePreview("Parallax Diagnostics")) {
-                SettingsRowLabel(
-                    systemImage: "square.and.arrow.up",
-                    title: "Share Logs",
-                    isAccent: true
-                )
+                SettingsRow(systemImage: "square.and.arrow.up", title: "Share Logs")
             }
-            .buttonStyle(.plain)
             #endif
         }
     }
@@ -180,19 +166,17 @@ struct DiagnosticsContentView: View {
         SettingsGroup(title: "Saved Runs", footer: savedRunsFooter) {
             switch savedRuns {
             case .none(let note):
-                SettingsListRow(systemImage: "doc.text", title: "No Saved Logs", value: note)
+                SettingsRow(systemImage: "doc.text", title: "No Saved Logs", value: note)
             case .runs(let rows, _):
                 ForEach(rows) { row in
                     NavigationLink(value: SettingsView.Route.diagnosticsSession(row.session)) {
-                        SettingsRowLabel(
-                            systemImage: row.endedInCrash ? "exclamationmark.triangle" : "doc.text",
-                            title: row.title,
-                            subtitle: row.subtitle,
-                            accessory: .link,
-                            isDestructive: row.endedInCrash
-                        )
+                        if row.endedInCrash {
+                            SettingsRow(systemImage: "exclamationmark.triangle", title: row.title, subtitle: row.subtitle)
+                                .foregroundStyle(Color.destructive)
+                        } else {
+                            SettingsRow(systemImage: "doc.text", title: row.title, subtitle: row.subtitle)
+                        }
                     }
-                    .tvListRowButton()
                 }
             }
         }
@@ -208,17 +192,12 @@ struct DiagnosticsContentView: View {
             title: "Settings",
             footer: "Logging records the app’s connections, screens and errors, so a crash can be explained afterwards."
         ) {
-            SettingsListRow(
-                systemImage: "text.append",
-                title: "Save Logs on This Device",
-                value: loggingValue,
-                action: onToggleLogging
+            SettingsToggle(
+                systemImage: "text.append", title: "Save Logs on This Device",
+                isOn: isLogging, onToggle: onToggleLogging
             )
-            SettingsListRow(
-                systemImage: "trash",
-                title: "Delete Saved Logs",
-                role: .destructive,
-                action: onDeleteLogs
+            SettingsButton(
+                systemImage: "trash", title: "Delete Saved Logs", role: .destructive, action: onDeleteLogs
             )
         }
     }
@@ -265,7 +244,7 @@ private struct DiagnosticsExport: Transferable {
                     crashSummary: nil
                 ),
             ].map(DiagnosticsRunRow.init), footer: "Newest first. The last 5 runs are kept."),
-            loggingValue: "On",
+            isLogging: true,
             onToggleLogging: {},
             onDeleteLogs: {},
             export: { URL.temporaryDirectory.appending(path: "diagnostics.txt") }
@@ -278,7 +257,7 @@ private struct DiagnosticsExport: Transferable {
     NavigationStack {
         DiagnosticsContentView(
             savedRuns: .none(note: "Logging off"),
-            loggingValue: "Off",
+            isLogging: false,
             onToggleLogging: {},
             onDeleteLogs: {},
             export: { URL.temporaryDirectory.appending(path: "diagnostics.txt") }

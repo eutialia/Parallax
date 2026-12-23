@@ -39,42 +39,56 @@ struct SubtitleControlsList: View {
     let onPick: (SubtitleOption) -> Void
 
     var body: some View {
-        #if os(tvOS)
         ForEach(groups) { group in
-            SettingsGroup(title: group.title, footer: group.caption) { rows(of: group) }
-        }
-        Section {
-        } footer: {
-            Text(Self.footnoteText)
-        }
-        #else
-        VStack(spacing: Space.s22) {
-            ForEach(groups) { group in
-                VStack(spacing: Space.s8) {
-                    SettingsGroup(title: group.title) { rows(of: group) }
-                    caption(group.caption)
+            SettingsGroup(title: group.title, footer: group.caption) {
+                #if os(tvOS)
+                // Apple TV's inline picker does not mark the picked row.
+                ForEach(group.options) { option in
+                    Button { onPick(option) } label: {
+                        LabeledContent {
+                            if option.isSelected { Image(systemName: "checkmark") }
+                        } label: {
+                            label(for: option)
+                        }
+                    }
+                    .accessibilityAddTraits(option.isSelected ? .isSelected : [])
                 }
+                #else
+                Picker(group.title, selection: selection(in: group)) {
+                    ForEach(group.options) { option in
+                        label(for: option).tag(option.id)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                #endif
             }
-            caption(Self.footnoteText)
-                .padding(.top, Space.s8)
         }
-        #endif
+        Section {} footer: { Text(Self.footnoteText) }
     }
 
-    @ViewBuilder
-    private func rows(of group: SubtitleOptionGroup) -> some View {
-        ForEach(group.options) { option in
+    private func label(for option: SubtitleOption) -> some View {
+        Label {
+            Text(option.title).tvRowTitle()
+        } icon: {
             if let swatch = option.swatch {
-                colorRow(option, swatch: swatch)
-            } else {
-                SettingsListRow(
-                    title: option.title,
-                    accessory: option.isSelected ? .checkmark : .none,
-                    action: { onPick(option) }
-                )
+                Circle()
+                    .fill(Color(swatch))
+                    .frame(width: IconSize.swatch, height: IconSize.swatch)
+                    .overlay(Circle().hairline())
             }
         }
     }
+
+    #if !os(tvOS)
+    private func selection(in group: SubtitleOptionGroup) -> Binding<SubtitleOption.ID?> {
+        Binding {
+            group.options.first(where: \.isSelected)?.id
+        } set: { id in
+            if let option = group.options.first(where: { $0.id == id }) { onPick(option) }
+        }
+    }
+    #endif
 
     /// The one place the scope is stated, now that nothing above it varies: these
     /// lists reach plain subtitles only, and a subtitle that arrived with its own
@@ -85,54 +99,4 @@ struct SubtitleControlsList: View {
     /// which takes size, colour, typeface and background from here but has no
     /// placement knob.
     private static let footnoteText = "These settings style plain subtitles. Subtitles that come with their own styling keep it: the colors, sizes and placement stay the creator’s, and only the typeface is swapped for one that ships with Parallax. Image subtitles keep their original look. Position applies only where Parallax draws the subtitle itself."
-
-    #if !os(tvOS)
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.rowSubtitle)
-            .foregroundStyle(Color.secondaryLabel)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, SettingsMetrics.headerInset)
-    }
-    #endif
-
-    /// Color row: a filled swatch in the glyph column (the only control that needs an arbitrary
-    /// fill, so it can't go through `SettingsRowLabel`'s tinted glyph), otherwise the exact
-    /// grouped-row layout.
-    private func colorRow(_ option: SubtitleOption, swatch: SubtitleStyle.RGBA) -> some View {
-        Button {
-            onPick(option)
-        } label: {
-            HStack(spacing: Space.s12) {
-                Circle()
-                    .fill(Color(swatch))
-                    .frame(width: IconSize.swatch, height: IconSize.swatch)
-                    .overlay(Circle().hairline())
-                    #if !os(tvOS)
-                    .frame(width: SettingsMetrics.glyphColumn, alignment: .center)
-                    #endif
-                Text(option.title)
-                    #if !os(tvOS)
-                    .font(.rowBody)
-                    .foregroundStyle(Color.label)
-                    #endif
-                    .lineLimit(1)
-                Spacer(minLength: Space.s12)
-                if option.isSelected {
-                    Image(systemName: "checkmark")
-                        .rowCheckmarkType()
-                }
-            }
-            #if !os(tvOS)
-            .padding(.horizontal, SettingsMetrics.rowHInset)
-            .padding(.vertical, Space.s12)
-            .frame(minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            #endif
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(option.isSelected ? .isSelected : [])
-        }
-        .tvListRowButton()
-    }
 }

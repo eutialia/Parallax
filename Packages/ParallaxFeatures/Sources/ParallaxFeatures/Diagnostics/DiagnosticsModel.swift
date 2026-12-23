@@ -35,9 +35,6 @@ public final class DiagnosticsModel {
         )
     }
 
-    /// The logging switch's value.
-    public var loggingValue: String { isLoggingEnabled ? "On" : "Off" }
-
     /// What the screen's `.task` runs.
     public func reload() async {
         sessions = await log.readSessions()

@@ -617,45 +617,6 @@ struct EpisodeListLoadingSkeleton: View {
     }
 }
 
-struct ServerListLoadingSkeleton: View {
-    var body: some View {
-        VStack(spacing: Space.s12) {
-            ForEach(0..<StubCount.servers, id: \.self) { _ in
-                HStack(spacing: Space.s12) {
-                    SkeletonBlock(cornerRadius: Radius.chip)
-                        .frame(width: IconSize.chip, height: IconSize.chip)
-                    VStack(alignment: .leading, spacing: Space.s3) {
-                        SkeletonText(font: .rowBody)
-                        SkeletonText(font: .rowSubtitle, width: StubWidth.line)
-                    }
-                }
-                .padding(Space.s16)
-                .background(Color.fillSecondary, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            }
-            SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
-        }
-        .padding(Space.s16)
-        .skeletonShimmer()
-    }
-}
-
-/// Placeholder for the sign-in form's body (the brand header is rendered by `LoginView` itself, so
-/// the matched mark stays put through the swap). Flattened to match the cardless auth screens — the
-/// field group + a CTA block straight on the floor, no inner panel.
-struct LoginCardLoadingSkeleton: View {
-    var body: some View {
-        VStack(spacing: Space.s22) {
-            VStack(spacing: Space.s12) {
-                SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
-                SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
-                SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
-            }
-            SkeletonBlock(cornerRadius: Radius.field, height: ControlHeight.form)
-        }
-        .skeletonShimmer()
-    }
-}
-
 struct QuickConnectLoadingSkeleton: View {
     var body: some View {
         VStack(spacing: Space.s16) {

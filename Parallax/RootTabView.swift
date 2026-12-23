@@ -147,9 +147,7 @@ struct RootTabView: View {
             // opens the modal sheet from `RootView` via its sidebar footer.
             if tabs.showsSettings {
                 Tab(RootTabs.settingsTitle, systemImage: "gearshape", value: AppTab.settings) {
-                    NavigationStack {
-                        SettingsView()
-                    }
+                    SettingsView(app: app)
                 }
             }
 

@@ -4,7 +4,7 @@ import ParallaxCore
 import ParallaxFileBrowse
 import ParallaxJellyfin
 
-/// The add-SMB-server flow behind `SMBLoginView` and `SMBShareSelectionView`: collect host +
+/// The add-SMB-server flow behind `SMBLoginView` and `LibraryPickerView`: collect host +
 /// credentials, validate them by enumerating shares, let the user pick which shares to mount, and
 /// save the server.
 @Observable

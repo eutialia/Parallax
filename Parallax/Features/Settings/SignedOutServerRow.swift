@@ -13,11 +13,6 @@ import ParallaxJellyfin
 /// Deliberately passive: a row that sits in a list, with the prompt appearing only on tap. Nothing
 /// auto-presents and nothing is modal until you ask — a dead token is a thing to fix when you feel
 /// like it, not an interruption, and any other servers keep working meanwhile.
-///
-/// A single ROW rather than the whole `ForEach`, so it stays one declared subview per server:
-/// `SettingsGroup` interleaves its hairlines via `Group(subviews:)`, which flattens `ForEach` but
-/// treats a custom view as one opaque leaf — a wrapper here would collapse every signed-out server
-/// into a single undivided block.
 struct SignedOutServerButton: View {
     let server: SignedOutServerRow
     let onSignIn: (SignedOutServerRow) -> Void
@@ -29,14 +24,12 @@ struct SignedOutServerButton: View {
 
     var body: some View {
         Button { isPrompting = true } label: {
-            SettingsRowLabel(
+            SettingsRow(
                 image: "JellyfinGlyph",
-                iconSize: IconSize.server,
                 title: server.title,
-                subtitle: SettingsRowLabel.serverSubtitle(full: server.subtitle, short: server.shortSubtitle)
+                subtitle: SettingsRow.serverSubtitle(full: server.subtitle, short: server.shortSubtitle)
             )
         }
-        .tvListRowButton()
         .accessibilityHint("Sign in again or remove this server")
         // Attached per-row (not on the list) so iPad's popover rendering anchors to the tapped row.
         .confirmationDialog(

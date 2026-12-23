@@ -51,13 +51,12 @@ struct DesignTokenProperties {
         }
     }
 
-    /// A panel holds cards, a card holds fields and tiles: a corner radius that isn't ordered by
+    /// A panel holds cards, a card holds tiles: a corner radius that isn't ordered by
     /// nesting depth reads as a mis-rounded child poking out of its parent. The numbers get
     /// retuned; the ordering does not.
     @Test("the radius and spacing scales stay strictly ordered")
     func metricScalesAreOrdered() {
-        let radii = [Radius.flat, Radius.textLine, Radius.titleLine, Radius.badge, Radius.chip,
-                     Radius.tile, Radius.field, Radius.card, Radius.panel]
+        let radii = [Radius.flat, Radius.textLine, Radius.badge, Radius.chip, Radius.tile, Radius.card, Radius.panel]
         let spacing = [Space.s3, Space.s8, Space.s12, Space.s16, Space.s22, Space.s30, Space.s40]
         for scale in [radii, spacing] {
             #expect(zip(scale, scale.dropFirst()).allSatisfy { $0 < $1 }, "\(scale)")

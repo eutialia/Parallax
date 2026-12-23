@@ -28,6 +28,8 @@ struct SubtitleOptionsProperties {
     func pickingMarksOneAndKeepsTheRest(_ style: SubtitleStyle) {
         let groups = SubtitleOptions.groups(for: style)
         #expect(groups.allSatisfy { $0.options.filter(\.isSelected).count <= 1 })
+        // The iPhone picker finds the picked option by it.
+        #expect(groups.allSatisfy { Set($0.options.map(\.id)).count == $0.options.count })
         for (index, group) in groups.enumerated() {
             for option in group.options {
                 let after = SubtitleOptions.groups(for: option.picks)

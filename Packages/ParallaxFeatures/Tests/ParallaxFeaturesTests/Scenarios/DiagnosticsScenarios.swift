@@ -52,7 +52,7 @@ struct DiagnosticsScenarios {
             return
         }
         #expect(rows.count == 1)
-        #expect(diagnostics.loggingValue == "On")
+        #expect(diagnostics.isLoggingEnabled)
         let flush = try await world.thisRunsRecords("AppLifecycle")
         #expect(flush.count == 2)
         #expect(flush.allSatisfy { $0.hasSuffix(" at=2027-01-15T08:00:02Z") })
@@ -69,7 +69,7 @@ struct DiagnosticsScenarios {
         diagnostics.toggleLogging()
         await reloading.value
 
-        #expect(diagnostics.loggingValue == "Off")
+        #expect(!diagnostics.isLoggingEnabled)
     }
 
     @Test("Logging turned off is still off on the next launch")
@@ -79,7 +79,7 @@ struct DiagnosticsScenarios {
 
         await world.relaunch()
 
-        #expect(world.app.makeDiagnostics().loggingValue == "Off")
+        #expect(!world.app.makeDiagnostics().isLoggingEnabled)
     }
 
     @Test("A launch with logging off keeps no run and says so; turning it on starts this run")
@@ -88,7 +88,7 @@ struct DiagnosticsScenarios {
         let diagnostics = world.app.makeDiagnostics()
         await diagnostics.reload()
         #expect(diagnostics.savedRuns == .none(note: "Logging off"))
-        #expect(diagnostics.loggingValue == "Off")
+        #expect(!diagnostics.isLoggingEnabled)
 
         diagnostics.toggleLogging()
         await diagnostics.reload()
@@ -98,7 +98,7 @@ struct DiagnosticsScenarios {
             return
         }
         #expect(rows.map { $0.subtitle.hasPrefix("This run · ") } == [true])
-        #expect(diagnostics.loggingValue == "On")
+        #expect(diagnostics.isLoggingEnabled)
     }
 
     @Test("The saved runs say which is this one, how big each is and which crashed, newest first")

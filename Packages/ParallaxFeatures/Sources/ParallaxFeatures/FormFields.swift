@@ -7,10 +7,8 @@ public nonisolated enum FormFields {
         return isSecure ? String(repeating: "•", count: min(value.count, 12)) : value
     }
 
-    /// The field the return key moves to, in declaration order; nil on the last, whose return key
-    /// submits the form.
-    public static func field<Field: Hashable & CaseIterable>(after field: Field) -> Field? {
-        let order = Array(Field.allCases)
-        return order.firstIndex(of: field).map { $0 + 1 }.flatMap { $0 < order.count ? order[$0] : nil }
+    /// The field the return key moves to; nil on the last, whose return key submits the form.
+    public static func next<Field: Hashable>(after field: Field, in order: [Field]) -> Field? {
+        order.firstIndex(of: field).map { $0 + 1 }.flatMap { $0 < order.count ? order[$0] : nil }
     }
 }

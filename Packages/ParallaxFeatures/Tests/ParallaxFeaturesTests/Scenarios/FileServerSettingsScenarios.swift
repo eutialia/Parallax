@@ -57,7 +57,7 @@ struct FileServerSettingsScenarios {
         #expect(settings.rows.map(\.name) == ["Media", "Photos", "Old"])
         #expect(settings.rows.map(\.isSelected) == [true, false, true])
         #expect(settings.rows.map(\.subtitle) == [nil, "Family", "Unavailable on server"])
-        #expect(settings.rows.map(\.accessibilityValue) == ["Enabled", "Disabled", "Unavailable"])
+        #expect(settings.rows.map(\.isUnavailable) == [false, false, true])
         #expect(settings.sharesFooter == "Choose which shares on this server appear as libraries in Parallax. Turn off an unavailable share to remove its library.")
         #expect(settings.emptyText == nil)
         #expect(settings.focusTarget == .row("Media"))
