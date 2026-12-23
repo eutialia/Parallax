@@ -59,6 +59,8 @@ struct DetailScenarios {
         #expect(detail.playButtonTitle == "Resume")
         detail.play()
         try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(6900), of: .seconds(6960))
+        try await world.until { den.playbackReports.count == 1 }
 
         den.finish("Arrival")
         den.holdResponses()
