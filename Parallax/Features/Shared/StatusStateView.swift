@@ -120,9 +120,16 @@ struct StatusStateView: View {
                         // Prominent, not plain glass: on a dead-end status screen this button is
                         // the only way forward, the role `PlayerErrorScrim` reserves prominence
                         // for. (`SettingsRetryError`'s `.glass` Retry sits among other rows.)
-                        Button(action.title, action: action.handler)
-                            .buttonStyle(.glassProminent)
-                            .padding(.top, StatusState.actionTop)
+                        Button(action: action.handler) {
+                            Text(action.title)
+                                // The style draws its label white, and the app's tint is white in
+                                // dark mode. tvOS has no tint and inverts the label on focus.
+                                #if !os(tvOS)
+                                .foregroundStyle(Color.buttonLabel)
+                                #endif
+                        }
+                        .buttonStyle(.glassProminent)
+                        .padding(.top, StatusState.actionTop)
                     }
                 }
             case .searchNoResults:
@@ -200,6 +207,21 @@ extension EnvironmentValues {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Color.background)
     .preferredColorScheme(.dark)
+}
+
+/// The button under the app's own tint. Its words must read in both appearances.
+#Preview("With a button", arguments: [ColorScheme.dark, .light]) { scheme in
+    StatusStateView(
+        title: "Sign-In Refused",
+        systemImage: "key.slash",
+        message: "nas.example rejected the sign-in. Enter the password again to reconnect.",
+        action: .init("Enter Password…") {}
+    )
+    .screenFloor()
+    #if !os(tvOS)
+    .tint(Color.label)
+    #endif
+    .preferredColorScheme(scheme)
 }
 
 // iOS-host mimics only: inline-bar display mode, top-bar toolbar placement, and the
