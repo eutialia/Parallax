@@ -553,7 +553,7 @@ enum HomeShelf {
     static let footerFrostRamp: [(location: Double, strength: Double)] =
         [(0, 0), (0.35, 0.15), (0.6, 0.55), (0.82, 0.9), (1, 1)]
     /// Caption/progress insets inside the frosted footer — shared by `MediaTile` and the
-    /// `GlassSurface` preview tile so the two can't drift apart. Horizontal inset equals
+    /// `TileFooterGlass` preview tile so the two can't drift apart. Horizontal inset equals
     /// `Radius.tile`: the caption and the bar share ONE left edge (a bar-only extra inset
     /// mis-aligned them, device-caught), and at the radius line the bar's ends clear the
     /// corner curvature the tvOS focus lift magnifies. One value serves both constraints.
