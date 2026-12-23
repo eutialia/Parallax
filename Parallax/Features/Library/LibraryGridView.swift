@@ -29,6 +29,7 @@ struct LibraryGridView: View {
                 VStack(spacing: 0) {
                     if idiom == .tv, let grid, grid.showsControls { LibrarySortControls(grid: grid) }
                     StatusStateView(title: title, systemImage: "rectangle.stack", message: message)
+                        .environment(\.statusStateProvidesTVFocusTarget, grid?.showsControls != true)
                 }
             case nil, .placeholder, .grid:
                 wall
