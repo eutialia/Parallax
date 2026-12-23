@@ -63,7 +63,7 @@ LENGTH_CALL = (
 )
 ONE_AS_A_LENGTH = re.compile(
     rf"\b\w*({LENGTH})[XY]?(: \w+)?\s*[:=(]\s*-?$|\b({LENGTH_CALL})\([^()\n]*$|: (TimeInterval|Duration) = $"
-    r"|\b(Space|Radius|IconSize|ControlHeight|metrics|m)\.\w+ [+-] $"
+    r"|\b(Space|Radius|IconSize|metrics|m)\.\w+ [+-] $"
 )
 
 

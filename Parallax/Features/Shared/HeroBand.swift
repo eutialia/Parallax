@@ -942,14 +942,9 @@ private struct PreviewHeroForeground: View {
             AdaptiveHeroOverview(
                 text: "A crew on humanity's last orbital station races to prevent a cascade failure before re-entry, rationing oxygen while the ground crew fights to reach them in time."
             )
-            Label("Play", systemImage: "play.fill")
-                .font(.headline).foregroundStyle(Color.playerInk)
-                .padding(.horizontal, Space.s22).frame(height: 46)
-                // Mirror PrimaryPlayButton's shipping face: white-tinted dark-pinned glass on
-                // iPhone/iPad (this preview file is !tvOS, so no flat branch needed).
-                .glassEffect(.regular.tint(.white), in: Capsule())
-                .environment(\.colorScheme, .dark)
-                .fixedSize(horizontal: false, vertical: true)
+            HeroActions {
+                HeroPlayButton(title: "Play", longestTitle: "Resume") {}
+            }
                 .padding(.top, Space.s8)
         }
         .frame(maxHeight: HeroMetrics.foregroundMaxHeight(idiom: idiom), alignment: .bottom)

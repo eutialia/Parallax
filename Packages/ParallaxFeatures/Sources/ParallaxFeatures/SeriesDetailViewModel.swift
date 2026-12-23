@@ -24,7 +24,7 @@ public final class SeriesDetailViewModel {
     /// (`SeriesPlayAction.Availability`), so it must be set on every exit path.
     public private(set) var episodesSettled = false
     public private(set) var isFavorite = false
-    public var favoriteToggle: FavoriteToggle { FavoriteToggle(isFavorite: isFavorite) }
+    public var favoriteToggle: ItemToggle { .favorite(isFavorite) }
     public private(set) var resumeEpisode: Episode?
     /// Drives the stale-while-revalidate dim during `refresh()` (re-pull after a
     /// playback session ends). Also a re-entrancy guard — see `refreshQueued` below for what

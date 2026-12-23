@@ -169,8 +169,8 @@ struct HomeScenarios {
         let home = try #require(world.app.home)
         let pages = home.heroFeed.map(\.id)
         let heat = try #require(home.heroFeed.first { $0.entry.presentation.displayTitle == "Heat" })
-        func heatIsFavorite() -> Bool? {
-            home.heroFeed.first { $0.id == heat.id }?.entry.presentation.userData.isFavorite
+        func heart() -> ItemToggle? {
+            (home.heroFeed.first { $0.id == heat.id }?.entry.presentation.userData.isFavorite).map(ItemToggle.favorite)
         }
 
         den.goOffline()
@@ -179,7 +179,7 @@ struct HomeScenarios {
         #expect(home.isShowingFavoriteError)
         #expect(HomeViewModel.favoriteErrorTitle == "Couldn’t Update Favorite")
         #expect(home.favoriteErrorMessage == "Couldn’t find your server. Check the URL, or make sure it’s online.")
-        #expect(heatIsFavorite() == false)
+        #expect(heart()?.systemImage == "heart")
 
         home.isShowingFavoriteError = false
         #expect(home.favoriteErrorMessage == nil)
@@ -188,7 +188,7 @@ struct HomeScenarios {
         await home.toggleFavorite(for: heat.entry.presentation.id, source: heat.source.sourceID)
 
         #expect(!home.isShowingFavoriteError)
-        #expect(heatIsFavorite() == true)
+        #expect(heart()?.systemImage == "heart.fill")
         #expect(den.isFavorite("Heat"))
         #expect(home.heroFeed.map(\.id) == pages)
     }

@@ -377,8 +377,7 @@ struct LibraryListLoadingPlaceholder: View {
 /// reserving two title lines would push the action row down on every one-line title.
 ///
 /// It used to re-implement all three by hand and had drifted off every one: an 18pt gap
-/// where the page uses 30/34/48, 44pt action stubs where `ActionRow.controlHeight` is 50/52/76, and
-/// a magic negative top padding standing in for the foreground's real bottom-anchored
+/// where the page uses 30/34/48, short action stubs, and a magic negative top padding standing in for the foreground's real bottom-anchored
 /// placement. The band's own artwork rides `.background` because on iPhone/iPad the shipping band
 /// is a transparent spacer whose picture is mounted OUTSIDE the scroll (`HeroBackdrop`) — the
 /// skeleton has no picture to mount, so it fills the reserved rect instead.
@@ -440,24 +439,15 @@ struct DetailLoadingSkeleton: View {
             .padding(.trailing, Space.s40)
     }
 
-    /// Play pill + two circle actions at the row's real control metrics — the pill takes its
-    /// footprint from a hidden copy of `PrimaryPlayButton`'s label composition (`.headline` inside
-    /// `Space.s22` insets at `ActionRow.controlHeight`), the discs from that same diameter.
-    ///
-    /// The pill's copy is the host's `layoutReserveTitle`, not "Play": both detail pages pass
-    /// their reserve to `PrimaryPlayButton`, which ZStacks it behind the live title — so the
-    /// shipping pill is ALWAYS the reserve's width, and a "Play"-wide stub slid the two discs right
-    /// on load.
     @ViewBuilder
     private var actionStubs: some View {
-        let diameter = ActionRow.controlHeight(idiom)
-        Label(ItemPlayButtonLabel.layoutReserveTitle(for: reserve), systemImage: "play.fill")
-            .font(.actionLabel)
-            .padding(.horizontal, Space.s22)
-            .frame(height: diameter)
+        HeroPlayButton(title: "Play", longestTitle: ItemPlayButtonLabel.layoutReserveTitle(for: reserve)) {}
             .skeletonStandIn(in: Capsule())
-        Circle().fill(Color.fill).frame(width: diameter, height: diameter)
-        Circle().fill(Color.fill).frame(width: diameter, height: diameter)
+        HeroToggleButton(toggle: .favorite(false)) {}.skeletonStandIn(in: Circle())
+        // Only a movie has the watched button.
+        if reserve == .verbOnly {
+            HeroToggleButton(toggle: .played(false)) {}.skeletonStandIn(in: Circle())
+        }
     }
 }
 
@@ -510,7 +500,7 @@ struct SearchRefiningSkeleton: View {
         SkeletonText(font: .tileDetail, width: StubWidth.word)
             .skeletonShimmer()
             .padding(Space.s8)
-            // Flat app-drawn chrome (matches `surfacePanel`): this pill floats over the search RESULTS
+            // Flat app-drawn chrome: this pill floats over the search RESULTS
             // grid, not the player or a system bar, so Liquid Glass isn't earned here (material rule).
             .background(Color.surface, in: Capsule())
             .overlay { Capsule().hairline() }
@@ -729,13 +719,12 @@ private struct LoadedDetailPage: View {
                         // live title says. Dropping it here let a "Play"-wide skeleton stub pass
                         // a render it should have failed. This fixture is a MOVIE, so it takes
                         // the movie reserve — the same one the skeleton half is given.
-                        PrimaryPlayButton(
+                        HeroPlayButton(
                             title: "Play",
-                            fillWidth: false,
-                            layoutReserveTitle: ItemPlayButtonLabel.layoutReserveTitle(for: .verbOnly)
+                            longestTitle: ItemPlayButtonLabel.layoutReserveTitle(for: .verbOnly)
                         ) { }
-                        CircleGlassButton(systemImage: "heart", accessibilityLabel: "Favorite") { }
-                        CircleGlassButton(systemImage: "checkmark", accessibilityLabel: "Mark Watched") { }
+                        HeroToggleButton(toggle: .favorite(false)) { }
+                        HeroToggleButton(toggle: .played(false)) { }
                     }
                 }
                 .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)

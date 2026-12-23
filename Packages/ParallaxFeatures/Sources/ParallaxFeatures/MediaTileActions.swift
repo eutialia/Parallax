@@ -99,7 +99,7 @@ extension MediaTileMenuAction {
         case .viewDetails: "View Details"
         case .play(_, let resumes): resumes ? "Resume" : "Play"
         case .playFromBeginning: "Play from Beginning"
-        case .toggleFavorite(_, let isFavorite): FavoriteToggle(isFavorite: isFavorite).accessibilityLabel
+        case .toggleFavorite(_, let isFavorite): ItemToggle.favorite(isFavorite).accessibilityLabel
         case .togglePlayed(_, let played): played ? "Mark as Unwatched" : "Mark as Watched"
         case .toggleSeriesPlayed(_, let played): played ? "Mark All Unwatched" : "Mark All Watched"
         }
@@ -116,16 +116,22 @@ extension MediaTileMenuAction {
     }
 }
 
-/// The heart button on a hero or a detail page. Its label says what a tap does, and it reads as
-/// selected while the item is a favorite, so VoiceOver says "selected" rather than rereading the label.
-public nonisolated struct FavoriteToggle: Equatable, Sendable {
+/// A round button beside Play: the heart, or the watched check. Its label says what a press does, and
+/// it reads as selected while it is on, so VoiceOver says "selected" rather than rereading the label.
+public nonisolated struct ItemToggle: Equatable, Sendable {
     public let systemImage: String
     public let accessibilityLabel: String
     public let isSelected: Bool
 
-    public init(isFavorite: Bool) {
-        systemImage = isFavorite ? "heart.fill" : "heart"
-        accessibilityLabel = isFavorite ? "Remove from Favorites" : "Add to Favorites"
-        isSelected = isFavorite
+    public static func favorite(_ isFavorite: Bool) -> ItemToggle {
+        isFavorite
+            ? ItemToggle(systemImage: "heart.fill", accessibilityLabel: "Remove from Favorites", isSelected: true)
+            : ItemToggle(systemImage: "heart", accessibilityLabel: "Add to Favorites", isSelected: false)
+    }
+
+    public static func played(_ isPlayed: Bool) -> ItemToggle {
+        isPlayed
+            ? ItemToggle(systemImage: "checkmark.circle.fill", accessibilityLabel: "Mark Unwatched", isSelected: true)
+            : ItemToggle(systemImage: "checkmark", accessibilityLabel: "Mark Watched", isSelected: false)
     }
 }

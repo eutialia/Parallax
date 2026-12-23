@@ -10,6 +10,8 @@ enum HeroMetrics {
     static func contentMaxWidth(idiom: AppIdiom) -> CGFloat {
         idiom == .tv ? 1080 : 720
     }
+    /// The buttons in the hero's row on Apple TV, as tall as the system's own at that size.
+    static let tvActionHeight: CGFloat = 94
     /// Overview blurb — tighter on iPad so three lines wrap sooner. tv holds iPad's ~32em measure
     /// at the tvOS subheadline size (≈29pt vs 15pt): 480 × 29/15 ≈ 880.
     static func overviewMaxWidth(idiom: AppIdiom) -> CGFloat {

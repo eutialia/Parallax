@@ -70,7 +70,7 @@ public nonisolated enum ItemPlayButtonLabel {
 /// exists, and an availability that says whether there's anything to play — and if not, whether
 /// that's temporary.
 ///
-/// Structural on purpose. `PrimaryPlayButton` carries the hero action row's default-focus pin
+/// Structural on purpose. `HeroPlayButton` carries the hero action row's default-focus pin
 /// (see `HeroForeground`), tvOS resolves default focus exactly once — at the skeleton→content
 /// cut — and `SeriesDetailViewModel.load()` reaches `.loaded` a round-trip BEFORE the episode
 /// lists and the /Shows/NextUp target. So the row's first laid-out frame has no play target,

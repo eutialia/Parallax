@@ -66,21 +66,18 @@ struct MovieDetailView: View {
                                 } actions: {
                                     // "Resume" when the movie is mid-watch — the player already
                                     // resumes from the saved position; the pill just never admitted it.
-                                    PrimaryPlayButton(
+                                    HeroPlayButton(
                                         title: vm.playButtonTitle,
-                                        fillWidth: false,
-                                        layoutReserveTitle: ItemPlayButtonLabel.layoutReserveTitle(for: .verbOnly)
+                                        longestTitle: ItemPlayButtonLabel.layoutReserveTitle(for: .verbOnly)
                                     ) {
                                         vm.play()
                                     }
-                                    FavoriteActionButton(toggle: vm.favoriteToggle) {
+                                    HeroToggleButton(toggle: vm.favoriteToggle) {
                                         Task { await vm.toggleFavorite() }
                                     }
-                                    CircleGlassButton(
-                                        systemImage: vm.playedToggle.systemImage,
-                                        accessibilityLabel: vm.playedToggle.accessibilityLabel
-                                    ) { Task { await vm.togglePlayed() } }
-                                    .accessibilityAddTraits(vm.playedToggle.isSelected ? .isSelected : [])
+                                    HeroToggleButton(toggle: vm.playedToggle) {
+                                        Task { await vm.togglePlayed() }
+                                    }
                                 }
                             }
                             .heroBandFrame(regularWidth: idiom.usesLandscapeHeroBand)

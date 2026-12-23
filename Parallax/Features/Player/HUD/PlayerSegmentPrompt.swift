@@ -117,7 +117,7 @@ struct PlayerSegmentPrompt: View {
 }
 
 /// The pure visual: a white capsule with ink content — the hero Play/Resume pill's
-/// vocabulary (`PrimaryPlayButton`), for contrast over the always-dark player — and a
+/// look (`HeroPlayButton`), for contrast over the always-dark player — and a
 /// reverse-fill countdown wash that drains its width to zero over the prompt's
 /// lifetime. Stateless, so the `#Preview` can exercise the chrome and the drain at any
 /// fraction without a live view model.
@@ -169,7 +169,7 @@ private struct SegmentPromptButton: View {
                 .fill(Color.playerInkFill)
                 .scaleEffect(x: max(0, min(1, drain)), anchor: .leading)
         }
-        // The hero Play/Resume vocabulary (PrimaryPlayButton): a white face + ink
+        // The hero's Play look (`HeroPlayButton`): a white face + ink
         // label in both themes — high contrast over the always-dark player. iOS rides
         // white-tinted interactive glass pinned dark; tvOS keeps the flat white fill
         // (never focused here — the floor remote drives this pill).
@@ -177,7 +177,8 @@ private struct SegmentPromptButton: View {
         // Unlike the hero pill, nothing else carries visibility here — no focus
         // platter, no `tvChipButton()` lift/shadow — so a soft ink hairline keeps
         // the capsule's silhouette when the video behind it is near-white.
-        .flatControlFill(focused: false, rest: .platter, hairline: .playerInkFill, in: shape)
+        .background(Color.platter, in: shape)
+        .overlay(shape.hairline(.playerInkFill))
         #else
         .glassEffect(.regular.tint(.platter).interactive(), in: shape)
         .environment(\.colorScheme, .dark)

@@ -1,43 +1,6 @@
 import SwiftUI
 
-// App-drawn surfaces are FLAT — Liquid Glass is reserved for the player + system bars (see
-// DESIGN.md's material rule). This file owns the flat card (`surfacePanel`), the flat control
-// fill + focus platter (`flatControlFill`), and the one remaining real-material surface: the
-// shelf footer's progressive blur over poster artwork.
 extension View {
-    /// Flat paper-surface card — an opaque
-    /// `Color.surface` fill + hairline, for cards that sit on the flat screen floor and
-    /// read better solid than translucent (the detail description card, per the handoff's
-    /// "paper-surface, radius 18"). Default radius = card (18).
-    func surfacePanel(cornerRadius: CGFloat = Radius.card) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(Color.surface, in: shape)
-            .overlay(shape.hairline())
-    }
-
-    /// Flat control fill that inverts to the tvOS HIG white platter on focus. The whole
-    /// non-player button system (Play pill, circle actions, form CTAs, Genre/Sort chips) is
-    /// flat — Liquid Glass is reserved for the player + system bars — so this is the one place
-    /// the rest-fill / focus-platter swap lives. iOS never focuses (`focused` is always false),
-    /// so it's just the rest fill + hairline. The ink content on focus is the caller's job
-    /// (pass `focused ? ink : rest` to `.foregroundStyle`). Pair with `tvChipButton()` for the
-    /// focus lift.
-    func flatControlFill<S: InsettableShape>(
-        focused: Bool, rest: Color, hairline: Color? = nil, in shape: S
-    ) -> some View {
-        // The platter fades in over a rest fill that stays put: two fills crossfading show
-        // through each other halfway.
-        background(shape.fill(Color.platter).opacity(focused ? 1 : 0))
-            .background(shape.fill(rest))
-            .overlay {
-                if let hairline {
-                    shape.hairline(hairline.opacity(focused ? 0 : 1))
-                }
-            }
-            .animation(.tvFocusChrome(focused), value: focused)
-            .contentShape(shape)
-    }
-
     /// Continue Watching / Next Up — TV-style footer: a frosted blur that **ramps up**
     /// toward the caption (poster stays crisp at the top edge, fully frosted at the
     /// bottom) plus a darkening scrim for legibility. Pair with

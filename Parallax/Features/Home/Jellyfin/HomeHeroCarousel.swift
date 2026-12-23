@@ -120,8 +120,7 @@ struct HomeHeroCarousel: View {
             // control actually catches the diverted Up depends on the focused tile's column: it likely
             // lands the chevron (the rightmost control) rather than Play for shelf columns nearer the
             // trailing edge. That directional landing was evaluated on device and accepted. The action
-            // row DOES now carry a default-focus pin on Play (`HeroForeground`'s focus scope +
-            // `PrimaryPlayButton.tvPrefersDefaultFocus`), but that governs only DEFAULT-focus
+            // row DOES now carry a default-focus pin on Play (`HeroActions`), but that governs only DEFAULT-focus
             // resolution on screen open — user-directed Up presses still land geometric-nearest.
             // Same structural fix, same reasoning as `SortControls`'s full-width
             // section (device-verified there) — only the "lands on Play" claim was wrong.
@@ -233,33 +232,25 @@ struct HomeHeroCarousel: View {
                     EmptyView()
                 }
             } actions: {
-                PrimaryPlayButton(
+                HeroPlayButton(
                     title: entry.playButtonTitle,
-                    fillWidth: false,
-                    layoutReserveTitle: viewModel.heroPlayReserveTitle
+                    longestTitle: viewModel.heroPlayReserveTitle
                 ) {
                     playback.play(entry.playTarget, in: session)
                 }
-                FavoriteActionButton(toggle: FavoriteToggle(isFavorite: item.userData.isFavorite)) {
+                HeroToggleButton(toggle: .favorite(item.userData.isFavorite)) {
                     Task { await viewModel.toggleFavorite(for: item.id, source: sourced.source.sourceID) }
                 }
                 #if os(tvOS)
                 // The forward pager affordance — the RIGHTMOST focusable in the action row. A bare
-                // chevron at rest (`bareUntilFocused`); on focus it lights up to the same white platter
-                // + lift as Favorite. Select advances; so does a right-press, but ONLY because the
+                // chevron at rest; on focus it lights up like Favorite. Select advances; so does a right-press, but ONLY because the
                 // chevron is the focused control — `onMoveCommand` below gates on `chevronFocused`, so a
                 // right-press during ordinary Play→Favorite→chevron navigation never pages. There is no
                 // left/previous counterpart by design (left from Play just reveals the sidebar). Shown
                 // only for a real carousel.
                 if viewModel.heroPages {
-                    CircleGlassButton(
-                        systemImage: "chevron.right",
-                        accessibilityLabel: HomeViewModel.heroNextPageLabel,
-                        bareUntilFocused: true
-                    ) {
-                        commit(to: carousel.displayedPage + 1)
-                    }
-                    .focused($chevronFocused)
+                    HeroNextButton { commit(to: carousel.displayedPage + 1) }
+                        .focused($chevronFocused)
                 }
                 #endif
             }
@@ -348,9 +339,9 @@ private extension Array {
                 .font(.notice)
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(2)
-            HStack(spacing: ActionRow.gap) {
-                PrimaryPlayButton(title: "Play", fillWidth: false) {}
-                CircleGlassButton(systemImage: "heart", accessibilityLabel: "Favorite") {}
+            HeroActions {
+                HeroPlayButton(title: "Play", longestTitle: "Resume") {}
+                HeroToggleButton(toggle: .favorite(false)) {}
             }
             .padding(.top, Space.s8)
         }
