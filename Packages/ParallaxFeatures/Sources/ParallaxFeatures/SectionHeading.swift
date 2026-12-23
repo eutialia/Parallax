@@ -14,6 +14,8 @@ public nonisolated struct SectionHeading: Equatable, Sendable {
         self.noun = noun
     }
 
+    public init(title: String) { self.init(title: title, count: nil, noun: "") }
+
     /// "Shows, 5 results": one header stop instead of the title and then a stray number.
     public var accessibilityLabel: String {
         guard let count else { return title }

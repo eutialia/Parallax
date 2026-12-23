@@ -76,15 +76,7 @@ private struct FileBrowseLevelView: View {
             }
         }
         .crossfadeStateSwap(contentPhase)
-        // tvOS deliberately carries NO in-content title, matching `LibraryGridView` (a tvOS
-        // navigation title renders as in-content text that clips against the grid when the wall
-        // scrolls). At the share ROOT the collapsed sidebar's pill names the surface; pushed folder
-        // levels run unlabeled — `tvHidesTabSidebar()` drops that pill with the rest of the tab
-        // chrome, a known trade against the broken-sidebar-over-push bug it exists to avoid. iOS
-        // keeps the bar title (the current folder name) for drill-down orientation.
-        #if !os(tvOS)
-        .mediaWallTitle(model.title, idiom: idiom)
-        #endif
+        .tileWallBar(model.title) { FileBrowseSortControls(model: model) }
         // Recursion: drilling into a folder pushes a child `FileBrowsePath`, which lands back here a
         // level deeper. NOT registered here — a `navigationDestination(for:)` only needs declaring
         // ONCE per `NavigationStack`, at any ancestor of the pushes; a deeper push still resolves
@@ -93,13 +85,6 @@ private struct FileBrowseLevelView: View {
         // deep, which is exactly SwiftUI's "A navigationDestination... was declared earlier on the
         // stack" warning. The one declaration lives where the share root is first pushed —
         // `fileBrowseDestination()` below, applied at `libraryEntryDestination(for:)`'s `.fileServer` case.
-        #if !os(tvOS)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                FileBrowseSortControls(model: model)
-            }
-        }
-        #endif
         .screenFloor()
         // In-place credential recovery, from both password-shaped dead ends on this screen (the
         // lost Keychain slot before the lister exists, and the server refusing the sign-in at the
@@ -145,51 +130,25 @@ private struct FileBrowseLevelView: View {
         AppLayout.prefetchRows(sparing: prefersReducedResourceUsage) * AppLayout.landscapeGridColumns(idiom: idiom)
     }
 
-    private var showsSkeleton: Bool {
+    private var isLoading: Bool {
         if case .loading = model.screen { true } else { false }
     }
 
-    /// One scroll view for the skeleton and the wall. The bar's large title follows the scroll
-    /// view under it, and blinked when the arrival replaced that scroll view.
     private var listedLevel: some View {
-        ScrollView {
-            Group {
-                if showsSkeleton {
-                    // The wall's shape instead of a bare spinner. It carries the tvOS focus target:
-                    // Menu mid-list must pop, not suspend the app.
-                    FileBrowseLoadingSkeleton()
-                } else {
-                    wall
-                }
+        TileWall(isLoading: isLoading, isTabRoot: path.isShareRoot) {
+            VStack(spacing: 0) {
+                if idiom == .tv { FileBrowseSortControls(model: model) }
+                FileBrowseWall(model: model, path: path, prefetchLookahead: prefetchLookahead)
+                    .staleWhileRevalidate(isRefreshing: model.isRefreshing)
             }
-            .crossfadeStateSwap(showsSkeleton)
-        }
-        .scrollDisabled(showsSkeleton)
-        // The share ROOT keeps the tvOS tab chrome, so it takes the root-chrome bypass to rest
-        // at the same y as the chrome-less pushed levels — see `mediaWallContentMargins`.
-        .mediaWallContentMargins(iosVertical: Space.s12, tvRootChromeBypass: path.isShareRoot)
-    }
-
-    private var wall: some View {
-        VStack(spacing: 0) {
-            // The sort chip stays OUTSIDE `.staleWhileRevalidate` below — that modifier
-            // applies `.allowsHitTesting(false)` while refreshing, and a pushed tvOS level
-            // hides the tab sidebar, so trapping the chip too would leave the level with
-            // zero focusable elements for the length of the re-list (the tvOS empty-focus
-            // trap this scoping avoids; mirrors `LibraryGridView.gridScrollContent`, whose
-            // header controls sit outside its own `MediaGrid`-scoped modifier).
-            #if os(tvOS)
-            FileBrowseSortControls(model: model)
-            #endif
-            FileBrowseWallGrid(model: model, path: path, prefetchLookahead: prefetchLookahead)
-                .modifier(FileBrowseRefreshDimModifier(model: model))
+        } placeholder: {
+            FileBrowsePlaceholder()
         }
     }
 }
 
-/// Grid observer kept separate from `FileBrowseRefreshDimModifier` and the sort controls so
-/// `model.isRefreshing` and `model.sortMenu` updates never re-evaluate `FileBrowseGrid`.
-private struct FileBrowseWallGrid: View {
+/// Reads the listing in a view of its own, so a refresh or another sort doesn't redraw it.
+private struct FileBrowseWall: View {
     let model: FileBrowseViewModel
     let path: FileBrowsePath
     let prefetchLookahead: Int
@@ -207,15 +166,6 @@ private struct FileBrowseWallGrid: View {
     }
 }
 
-private struct FileBrowseRefreshDimModifier: ViewModifier {
-    let model: FileBrowseViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content.staleWhileRevalidate(isRefreshing: model.isRefreshing, reduceMotion: reduceMotion)
-    }
-}
-
 private struct FileBrowseSortControls: View {
     let model: FileBrowseViewModel
 
@@ -228,11 +178,7 @@ private struct FileBrowseSortControls: View {
     }
 }
 
-/// The folders-then-media wall for one browse level. Standalone (plain inputs, no environment or network)
-/// so it renders in a `#Preview` and stays the single place the two cell kinds + layout live.
-/// Folders are compact `FolderBrowseCard`s wrapped in a `NavigationLink` to the child path; media use
-/// the same `FileThumbnailTile` the library grid uses, wrapped in a play button. Each kind is its own
-/// titled section so the boundary reads as an intentional group break, not a ragged half-empty row.
+/// A folder's subfolders, then its videos, each under a title.
 struct FileBrowseGrid: View {
     let folders: RowGroup<FileEntry>?
     let videos: RowGroup<Item>?
@@ -242,106 +188,71 @@ struct FileBrowseGrid: View {
     let tileRevision: Int
     /// A video's picture, words, and progress.
     let tile: @MainActor (Item) async -> FileTile
-    /// Fired when a media tile materialises in the lazy grid (its index in `videos`) — drives the
-    /// owner's viewport-ahead prefetch window. Optional so previews need no prefetch plumbing.
+    /// A video's place in the list, as its tile is about to come on screen.
     var onMediaTileAppeared: ((Int) -> Void)? = nil
     let onPlay: (Item) -> Void
 
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        // Folders above media, each in its own titled section at the dense landscape column count
-        // (4-up on iPad). The section header turns the folder→media boundary into a deliberate break
-        // (an incomplete folder row otherwise just reads as ragged empty space).
-        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
+        VStack(spacing: AppLayout.sectionGap(idiom: idiom)) {
             if let folders {
-                FileBrowseSection(folders.title) {
-                    LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
-                        ForEach(folders.rows, id: \.self) { folder in
-                            NavigationLink(value: level.child(named: folder.name)) {
-                                FolderBrowseCard(name: folder.name)
-                            }
-                            // `pressableTileButton()`: iOS press-scale to match the same bounded,
-                            // glyph-led tile idiom as the library grid; tvOS forwards to
-                            // `tvPosterButton()`, unchanged.
-                            .pressableTileButton()
+                TileSection(heading: SectionHeading(title: folders.title)) {
+                    TileGrid(items: folders.rows, columns: columns) { folder in
+                        NavigationLink(value: level.child(named: folder.name)) {
+                            FolderBrowseCard(name: folder.name)
                         }
+                        .pressableTileButton()
                     }
-                    // Each section grid is its own tvOS focus section so entering it (Down from
-                    // the centered sort chip, or across the Folders→Videos boundary) diverts to
-                    // the NEAREST tile. Without it the engine aims at the middle column, and a
-                    // row sparser than that column index leaves Down with no candidate — focus
-                    // strands on the chip. Mirrors the same modifier on `MediaGrid`.
-                    .tvFocusSection()
                 }
             }
             if let videos {
-                FileBrowseSection(videos.title) {
-                    LazyVGrid(columns: columns, spacing: AppLayout.posterGridRowSpacing(idiom: idiom)) {
-                        // Indexed so a cell's materialisation can report its position for the
-                        // prefetch window; identity stays the item's own id (not the offset), so
-                        // moves under a re-sort animate as moves, not wholesale replacements.
-                        ForEach(videos.rows.enumerated(), id: \.element.id) { index, item in
-                            Button { onPlay(item) } label: {
-                                // `.lockup()`: sibling label children on tvOS so the filename
-                                // nudges clear of the focus lift (contained on iOS).
-                                FileThumbnailTile(item: item, revision: tileRevision, load: { await tile($0) }, aspectRatio: MediaImage.landscape)
-                                    .lockup()
-                            }
-                            // Same artwork-tile idiom as the library grid/search results — press-scale
-                            // on iOS; tvOS forwards to `tvPosterButton()`, unchanged.
-                            .pressableTileButton()
-                            // `onAppear` on a lazy-grid cell fires at materialisation (viewport-near),
-                            // which is exactly the "the user is approaching this row" signal the
-                            // prefetch window keys on.
-                            .onAppear { onMediaTileAppeared?(index) }
+                TileSection(heading: SectionHeading(title: videos.title)) {
+                    TileGrid(
+                        items: videos.rows,
+                        columns: columns,
+                        onTileAppear: { index, _ in onMediaTileAppeared?(index) }
+                    ) { item in
+                        Button { onPlay(item) } label: {
+                            FileThumbnailTile(item: item, revision: tileRevision, load: { await tile($0) }, aspectRatio: MediaImage.landscape)
+                                .lockup()
                         }
+                        .pressableTileButton()
                     }
-                    // Same nearest-tile entry divert as the Folders grid above.
-                    .tvFocusSection()
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var columns: [GridItem] { fileBrowseGridColumns(idiom: idiom) }
+    private var columns: Int { AppLayout.landscapeGridColumns(idiom: idiom) }
 }
 
-/// A titled group in the file-server browse wall (Folders / Videos), under the same heading as
-/// every other wall of tiles.
-///
-/// Its own view (not a method on `FileBrowseGrid`) because `FileBrowseLoadingSkeleton` renders the
-/// SAME container with placeholder leaves — the header type, its gap and the stack's alignment
-/// are then one definition instead of two that drift (the skeleton rule).
-struct FileBrowseSection<Content: View>: View {
-    let title: String
-    let content: () -> Content
-
-    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.content = content
-    }
-
+/// A row of folders over rows of videos. A level's real shape is unknown until it is listed, so one
+/// with no folders lifts its videos when it arrives.
+private struct FileBrowsePlaceholder: View {
     @Environment(\.appIdiom) private var idiom
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppLayout.focusSafeHeaderGap(idiom: idiom)) {
-            Text(title)
-                .font(.mediaSectionTitle)
-                .accessibilityAddTraits(.isHeader)
-            content()
+        VStack(spacing: 0) {
+            if idiom == .tv { SortControls(placeholder: BrowseSortMenu.placeholder) }
+            VStack(spacing: AppLayout.sectionGap(idiom: idiom)) {
+                section("Folders", rows: 1, metadataLines: 1)
+                section("Videos", rows: StubCount.videoRows, metadataLines: StubCount.tileLines)
+            }
+            .redacted(reason: .placeholder)
         }
     }
-}
 
-/// The browse wall's tile columns — dense 16:9 landscape cells at the idiom's column count.
-/// Shared by `FileBrowseGrid` and the loading skeleton so the two can't lay out different walls.
-func fileBrowseGridColumns(idiom: AppIdiom) -> [GridItem] {
-    posterGridColumns(
-        fixedColumns: AppLayout.landscapeGridColumns(idiom: idiom),
-        columnSpacing: AppLayout.posterGridColumnSpacing(idiom: idiom)
-    )
+    private func section(_ title: String, rows: Int, metadataLines: Int) -> some View {
+        TileSection(heading: SectionHeading(title: title)) {
+            TileGridPlaceholder(
+                rows: rows,
+                columns: AppLayout.landscapeGridColumns(idiom: idiom),
+                aspectRatio: MediaImage.landscape,
+                metadataLines: metadataLines
+            )
+        }
+    }
 }
 
 /// A folder cell sized to match the media tiles in the same wall: a 16:9 glyph card (a folder symbol
@@ -349,10 +260,7 @@ func fileBrowseGridColumns(idiom: AppIdiom) -> [GridItem] {
 /// layout so subfolders and videos align column-for-column. The big `LibraryBannerCard` is reserved
 /// for the handful of top-level library banners; a directory of season folders wants this denser
 /// tile, not a wall of two-up banners.
-///
-/// Internal (not private) so the skeleton ↔ wall parity preview in `LoadingSkeleton.swift` can
-/// render the real folder cell in its loaded half.
-struct FolderBrowseCard: View {
+private struct FolderBrowseCard: View {
     let name: String
 
     var body: some View {

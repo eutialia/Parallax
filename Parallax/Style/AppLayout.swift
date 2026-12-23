@@ -26,13 +26,13 @@ enum AppLayout {
     /// sentence ("60 points from the top and bottom", unchanged since WWDC19). Used where a
     /// screen opts out of the container's top safe area and rebuilds the title-safe margin by
     /// hand — the tvOS tab-ROOT walls, where the collapsed-sidebar chrome inflates the container
-    /// inset to 120pt (measured in-sim, tvOS 26; see `mediaWallContentMargins`). Re-measure if a
+    /// inset to 120pt (measured in-sim, tvOS 26; see `TileWall`). Re-measure if a
     /// tvOS update moves the title-safe band.
     static let tvTitleSafeVInset: CGFloat = 60
 
     /// Top clearance for the tvOS **system search screen** under a `.sidebarAdaptable` TabView.
     /// The collapsed sidebar pill's chrome band IS reserved as safe area at tab roots (see
-    /// `tvTitleSafeVInset` / `mediaWallContentMargins`), but the `.searchable` screen IGNORES it
+    /// `tvTitleSafeVInset` / `TileWall`), but the `.searchable` screen IGNORES it
     /// and pins its field + keyboard to the container's very top — the two system components
     /// don't know about each other, so the pill lands on the search field (framework gap,
     /// render-proven in `TVSearchLayoutPreview`). Plain `.padding(.top, …)` on the searchable
@@ -114,7 +114,7 @@ enum AppLayout {
         }
     }
 
-    /// Header→content gap for a sectioned grid (`GridSection`). A native focus lift raises a 2:3
+    /// Header→content gap for a sectioned grid (`TileSection`). A native focus lift raises a 2:3
     /// grid tile's top edge ≈ height × 0.05 + shadow; 40 is the project's focus-safe floor (see
     /// `AppLayout` spacing rationale / DESIGN.md). iPhone/iPad have no focus lift, so they keep the
     /// tight gap.

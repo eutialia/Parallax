@@ -209,7 +209,6 @@ private struct HomeShelves: View {
     let viewModel: HomeViewModel
 
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -232,7 +231,7 @@ private struct HomeShelves: View {
         .tvContentInset()
         // Dim + crossfade the progress-driven shelves while `refresh()` re-pulls
         // them after playback — same recipe as the library grid's sort/filter.
-        .staleWhileRevalidate(isRefreshing: vm.isRefreshing, reduceMotion: reduceMotion)
+        .staleWhileRevalidate(isRefreshing: vm.isRefreshing)
     }
 
     // MARK: - Item rendering helpers

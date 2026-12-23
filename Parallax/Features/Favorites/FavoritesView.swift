@@ -3,72 +3,54 @@ import ParallaxCore
 import ParallaxJellyfin
 import ParallaxFeatures
 
-/// `FavoritesView.body`'s branch discriminator — see `crossfadeStateSwap`.
+/// What `crossfadeStateSwap` tells apart.
 private enum FavoritesContentPhase: Hashable {
     case wall
     case failed
     case empty
 }
 
-/// Favorites across every signed-in Jellyfin server, one titled section per server.
+/// The favorites of every signed-in Jellyfin server, one titled section each, which pages itself.
 ///
-/// The sectioning rationale lives on `FavoritesViewModel`. Structurally this is N independent
-/// library grids stacked in one scroll view, which is why it needs no merge logic: each section
-/// renders its own server's items in its own server's order, and each paginates itself as you reach
-/// its end (the grids are lazy, so a section below the fold hasn't fetched a second page yet).
-///
-/// A single server still gets a section header. Suppressing it would make the screen silently
-/// change shape when a second server is added — and the header is the thing that explains why the
-/// sort restarts partway down, so it has to be present whenever it's true, not only when it's
-/// crowded.
+/// One server still gets a title: it says why the sort starts over partway down, and without it the
+/// screen would change shape when a second server is added.
 struct FavoritesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.appIdiom) private var idiom
 
-    @State private var viewModel = FavoritesViewModel()
-
-    /// Jellyfin items carry 2:3 portrait posters; this drives BOTH the tile aspect ratio and the
-    /// column count so every section, its skeleton, and its load-more strip stay in lockstep.
-    private var columns: Int { AppLayout.posterGridColumns(idiom: idiom) }
+    @State private var favorites = FavoritesViewModel()
 
     var body: some View {
         content
             .crossfadeStateSwap(contentPhase)
-            #if !os(tvOS)
-            .mediaWallTitle(RootTabs.favoritesTitle, filter: viewModel.selectedGenre, idiom: idiom)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    FavoritesSortControls(viewModel: viewModel)
-                }
+            .tileWallBar(RootTabs.favoritesTitle, filter: favorites.selectedGenre) {
+                FavoritesSortControls(favorites: favorites)
             }
-            #endif
             .itemDetailNavigation()
             .screenFloor()
-            .task { await viewModel.run(in: app) }
+            .task { await favorites.run(in: app) }
     }
 
     private var contentPhase: FavoritesContentPhase {
-        switch viewModel.screen {
+        switch favorites.screen {
         case .placeholder, .wall: .wall
         case .failed: .failed
         case .empty: .empty
         }
     }
 
-    private var showsSkeleton: Bool {
-        if case .placeholder = viewModel.screen { true } else { false }
+    private var isLoading: Bool {
+        if case .placeholder = favorites.screen { true } else { false }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch viewModel.screen {
+        switch favorites.screen {
         case .failed(let title, let message):
             StatusStateView.failure(title, message: message)
         case .empty(let title, let message):
             VStack(spacing: 0) {
-                if idiom == .tv, viewModel.showsControls {
-                    FavoritesSortControls(viewModel: viewModel)
-                }
+                if idiom == .tv, favorites.showsControls { FavoritesSortControls(favorites: favorites) }
                 StatusStateView(title: title, systemImage: "heart", message: message)
             }
         case .placeholder, .wall:
@@ -76,219 +58,53 @@ struct FavoritesView: View {
         }
     }
 
-    /// One scroll view for the skeleton and the sections. The bar's large title follows the scroll
-    /// view under it, and blinked when the arrival replaced that scroll view.
     private var wall: some View {
-        ScrollView {
-            Group {
-                if showsSkeleton {
-                    FavoritesLoadingPlaceholder(columns: columns)
-                } else {
-                    // tvOS: the last row of section N carries the same focus lift as GridSection's own
-                    // header gap (see `AppLayout.focusSafeHeaderGap`'s doc comment for the lift arithmetic).
-                    VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-                        if idiom == .tv, viewModel.showsControls {
-                            FavoritesSortControls(viewModel: viewModel)
-                        }
-                        ForEach(viewModel.visibleSections) { section in
-                            FavoritesSectionView(section: section, columns: columns)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        TileWall(isLoading: isLoading) {
+            VStack(spacing: 0) {
+                if idiom == .tv { FavoritesSortControls(favorites: favorites) }
+                VStack(spacing: AppLayout.sectionGap(idiom: idiom)) {
+                    ForEach(favorites.visibleSections) { FavoritesSection(section: $0) }
                 }
             }
-            .crossfadeStateSwap(showsSkeleton)
+        } placeholder: {
+            VStack(spacing: 0) {
+                if idiom == .tv { SortControls(placeholder: LibrarySortMenu.placeholder, genres: .placeholder) }
+                // Redacted, the name is a bar as tall as the real one.
+                TileSection(heading: SectionHeading(title: "Media Server")) {
+                    TileGridPlaceholder(rows: StubCount.gridRows, columns: AppLayout.posterGridColumns(idiom: idiom))
+                }
+                .redacted(reason: .placeholder)
+            }
         }
-        .scrollDisabled(showsSkeleton)
-        // tvOS hosts Favorites only as a sidebar tab ROOT, so it always takes the root-chrome
-        // bypass — same resting geometry as the library grid and SMB walls. See
-        // `mediaWallContentMargins`.
-        .mediaWallContentMargins(tvRootChromeBypass: true)
     }
 }
 
-/// Per-server Favorites section whose child modifiers isolate `isRefreshing` and `isLoadingMore`
-/// state changes from sibling sections and `FavoritesView.body`.
-private struct FavoritesSectionView: View {
+private struct FavoritesSection: View {
     let section: FavoritesViewModel.Section
-    let columns: Int
 
     var body: some View {
-        let grid = section.grid
-        GridSection(heading: section.heading) {
-            if let failureMessage = section.failureMessage {
-                // Named, not swallowed: with two servers configured, silently dropping the
-                // unreachable one's section would look like the user simply has fewer favorites
-                // than they remember. The rest of the wall stays usable.
-                RetryNotice(message: failureMessage) {
-                    Task { await grid.load() }
-                }
+        TileSection(heading: section.heading) {
+            // A server that can't be reached is named, or its favorites would just seem to be gone.
+            if let message = section.failureMessage {
+                RetryNotice(message: message) { Task { await section.grid.load() } }
             } else {
-                FavoritesSectionItemsGrid(grid: grid, session: section.session, columns: columns)
-                    .modifier(FavoritesRefreshDimModifier(grid: grid))
-                FavoritesLoadMoreFooter(grid: grid, columns: columns)
+                PosterGrid(grid: section.grid, session: section.session)
             }
         }
     }
 }
 
-/// Isolated items grid so `grid.isRefreshing` and `grid.isLoadingMore` changes never re-evaluate
-/// every tile inside `MediaGrid`.
-private struct FavoritesSectionItemsGrid: View {
-    let grid: LibraryGridViewModel
-    let session: Session
-    let columns: Int
-
-    var body: some View {
-        MediaGrid(
-            items: grid.items,
-            fixedColumns: columns,
-            // Each section pages itself. Sections below the fold haven't materialized their
-            // last tile yet, so they don't fetch until you scroll into them.
-            onTileAppear: { item in Task { await grid.tileAppeared(item) } }
-        ) { item in
-            // Each section carries its OWN session: the wall mixes servers, so a
-            // screen-level session would build one server's poster URL against another's
-            // host and bearer token. Sectioning makes this trivially correct — every tile
-            // in a section belongs to that section's server, by construction.
-            ItemNavigator(item: item, session: session) {
-                MediaTile(
-                    text: item.gridText,
-                    imageRef: item.gridImageRef,
-                    session: session,
-                    watched: .init(item),
-                    aspectRatio: MediaImage.poster
-                )
-            }
-        }
-    }
-}
-
-private struct FavoritesRefreshDimModifier: ViewModifier {
-    let grid: LibraryGridViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        // Stale-while-revalidate dim → crossfade during the sort/genre round-trip, shared
-        // with the library grid and Home shelves so the three never drift.
-        content.staleWhileRevalidate(isRefreshing: grid.isRefreshing, reduceMotion: reduceMotion)
-    }
-}
-
-private struct FavoritesLoadMoreFooter: View {
-    let grid: LibraryGridViewModel
-    let columns: Int
-
-    var body: some View {
-        if grid.isLoadingMore {
-            AdaptivePosterGridLoadingSkeleton(tileCount: columns, fixedColumns: columns)
-                .padding(.vertical, Space.s12)
-        }
-    }
-}
-
+/// Read in a view of its own so a change doesn't redraw the wall.
 private struct FavoritesSortControls: View {
-    let viewModel: FavoritesViewModel
+    let favorites: FavoritesViewModel
 
     var body: some View {
         SortControls(
-            menu: viewModel.sortMenu,
-            genres: viewModel.genreMenu,
-            onSelectField: { viewModel.sortField = $0 },
-            onSelectDirection: { viewModel.sortDirection = $0 },
-            onSelectGenre: { viewModel.selectedGenre = $0 }
+            menu: favorites.sortMenu,
+            genres: favorites.genreMenu,
+            onSelectField: { favorites.sortField = $0 },
+            onSelectDirection: { favorites.sortDirection = $0 },
+            onSelectGenre: { favorites.selectedGenre = $0 }
         )
-    }
-}
-
-#if DEBUG
-/// The wall's shape with two servers: a titled section per server, each with its own count, the
-/// second starting a fresh sort run below the first. Poster skeletons stand in for tiles — this
-/// preview is about the section rhythm (header placement, the gap between sections, column
-/// alignment across them), which is the only thing sectioning changes.
-///
-/// The gap reads the SAME token the wall does (`AppLayout.sectionGap`) rather than a
-/// hardcoded copy — a preview whose whole subject is the inter-section rhythm has to move when the
-/// wall's rhythm moves, or it starts certifying a layout the app no longer ships.
-#Preview("Favorites · two servers", traits: .fixedLayout(width: 540, height: 980)) {
-    ScrollView {
-        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: .compact)) {
-            GridSection(heading: SectionHeading(title: "Living Room", count: 6, noun: "item")) {
-                AdaptivePosterGridLoadingSkeleton(tileCount: 6, fixedColumns: 3)
-            }
-            GridSection(heading: SectionHeading(title: "Basement NAS", count: 3, noun: "item")) {
-                AdaptivePosterGridLoadingSkeleton(tileCount: 3, fixedColumns: 3)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    .contentMargins(.horizontal, AppLayout.contentHMargin(idiom: .compact), for: .scrollContent)
-    .screenFloor()
-}
-
-/// Parity guard: the first-load placeholder (left) beside the loaded two-server wall
-/// (right), same fixtures as the preview above. The placeholder has to open with a section
-/// header, or the wall's first tile row jumps down by the header's height on arrival. Measure
-/// with `render-ruler.py --pt-width 1080 --scan-col 0.25,0.75` — the first tile run must start
-/// on the same row in both halves. (Lives here, not in `LoadingSkeleton.swift`, because
-/// `FavoritesLoadingPlaceholder` is this screen's private view.)
-#Preview("Favorites skeleton ↔ wall", traits: .fixedLayout(width: 1080, height: 980)) {
-    HStack(alignment: .top, spacing: 0) {
-        FavoritesLoadingPlaceholder(columns: 3)
-            .frame(width: 540)
-            .environment(\.appIdiom, .compact)
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: .compact)) {
-                GridSection(heading: SectionHeading(title: "Living Room", count: 6, noun: "item")) {
-                    AdaptivePosterGridLoadingSkeleton(tileCount: 6, fixedColumns: 3)
-                }
-                GridSection(heading: SectionHeading(title: "Basement NAS", count: 3, noun: "item")) {
-                    AdaptivePosterGridLoadingSkeleton(tileCount: 3, fixedColumns: 3)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollDisabled(true)
-        .mediaWallContentMargins(tvRootChromeBypass: true)
-        .frame(width: 540)
-        .environment(\.appIdiom, .compact)
-    }
-    .frame(maxHeight: .infinity, alignment: .top)
-    // Black so the ruler script's run-lengths separate (see `SkeletonParity`).
-    .background(.black)
-    .preferredColorScheme(.dark)
-}
-#endif
-
-/// First-load placeholder: one section header + poster skeleton, laid out to match a loaded section
-/// so content doesn't shift when it arrives.
-///
-/// It renders the wall's real containers — the same `sectionGap` stack and a real
-/// `GridSection`, redacted so the server-name header reads as a bar. Without the header the first
-/// tile row sat 37pt above where the wall put it (render-measured); the wall's own preview
-/// had shown the correct shape all along.
-private struct FavoritesLoadingPlaceholder: View {
-    let columns: Int
-
-    @Environment(\.appIdiom) private var idiom
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AppLayout.sectionGap(idiom: idiom)) {
-            if idiom == .tv {
-                SortControls(placeholder: LibrarySortMenu.placeholder, genres: .placeholder)
-            }
-            // A stand-in server name: redaction masks the glyphs but keeps the line box, so
-            // this only sets the bar's WIDTH — real names land anywhere near it.
-            GridSection(heading: SectionHeading(title: "Media Server", count: nil, noun: "item")) {
-                AdaptivePosterGridLoadingSkeleton(tileCount: columns * StubCount.gridRows, fixedColumns: columns, shimmer: false)
-            }
-            .redacted(reason: .placeholder)
-        }
-        // ONE shimmer clock for the whole placeholder — the header bar and the tvOS chip row
-        // sweep with the tiles instead of sitting static beside them, which is why the grid
-        // goes in with `shimmer: false`.
-        .skeletonShimmer()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading favorites")
     }
 }
