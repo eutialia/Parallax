@@ -963,8 +963,8 @@ struct PlayerControlsView: View {
     private func previousButton(size: CGFloat) -> some View {
         if let previous = vm.previousButton {
             PlayerRoundButton(systemImage: "backward.end.fill", size: size, hasWideSymbol: true,
-                              isEnabled: previous.isEnabled,
                               accessibilityLabel: previous.accessibilityLabel) { controls.playPrevious() }
+                .disabled(!previous.isEnabled)
                 .tvFocused($chipRowFocus, equals: .previous)
                 #if os(tvOS)
                 .modifier(FrameAnchor(key: ChipRowFocus.previous) {
@@ -979,8 +979,8 @@ struct PlayerControlsView: View {
     private func nextButton(size: CGFloat) -> some View {
         if let next = vm.nextButton {
             PlayerRoundButton(systemImage: "forward.end.fill", size: size, hasWideSymbol: true,
-                              isEnabled: next.isEnabled,
                               accessibilityLabel: next.accessibilityLabel) { controls.playNext() }
+                .disabled(!next.isEnabled)
                 .tvFocused($chipRowFocus, equals: .next)
                 #if os(tvOS)
                 .modifier(FrameAnchor(key: ChipRowFocus.next) {

@@ -21,8 +21,7 @@ struct PressableTileStyle: ButtonStyle {
             .animation(configuration.isPressed ? .tilePressResponse : .tilePressRelease, value: configuration.isPressed)
     }
 
-    /// Reduce Motion pins the scale — the grow/shrink is the movement WCAG 2.3.3 targets — mirroring
-    /// the `TVFocusEffect` precedent that drops its focus lift under RM.
+    /// Reduce Motion pins the scale: the grow/shrink is the movement WCAG 2.3.3 targets.
     private func pressedScale(_ pressed: Bool) -> CGFloat {
         pressed && !reduceMotion ? Scale.pressed : 1
     }

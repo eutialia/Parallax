@@ -6,7 +6,7 @@ import ParallaxFeatures
 /// at `u = 1.0`, a 1366-wide iPad at `u ≈ 0.711`, so the two platforms stay visually
 /// identical — just scaled. Control sizes at u=1.0 target the HIG's tvOS metrics:
 /// 66pt buttons (the documented default; 56 is the floor), ≥23pt text, and gaps sized
-/// so the 1.06 focus lift can't crowd a neighbour. The iPhone player is authored
+/// so the focus lift can't crowd a neighbour. The iPhone player is authored
 /// separately: its round-button sizes are the fixed `phone*` statics below, but its
 /// chips and progress bar reuse these formulas at the fixed `.phone` scale.
 struct PlayerMetrics: Equatable {
@@ -109,8 +109,8 @@ struct PlayerMetrics: Equatable {
     /// The quieter line under a label.
     var captionSize: CGFloat { deviceClass == .phone ? 11 : 20 * u }
 
-    /// 24 at u=1.0 — the HIG's spacing floor for bezel-less controls, so a focused
-    /// chip's 1.06 lift + shadow clears its neighbour instead of crowding it.
+    /// 24 at u=1.0 — the HIG's spacing floor for bezel-less controls, so a focused chip's lift
+    /// and shadow clear its neighbour.
     var chipsGap: CGFloat { 24 * u }
     /// Top-bar HStack spacing: the big layout uses `chipsGap`; iPhone its own compact gap.
     var topBarGap: CGFloat { deviceClass == .phone ? Self.phoneTopBarGap : chipsGap }
@@ -222,14 +222,32 @@ struct PlayerMetrics: Equatable {
     /// this; its tap target pads out to it.
     static let tapTarget: CGFloat = 44
 
-    // Buttons / chips — 64 at u=1.0, near the HIG's 66pt tvOS default and ~42–46pt on iPad
-    // (with `padMinScale = 0.65`). Any touch control drawn under 44pt pads its hit target out
-    // to `tapTarget`.
+    /// What Apple's glass button adds around its label: on every side of a circle, above and below
+    /// a capsule. Subtracted from the label, so a button comes out the size it is given.
+    #if os(tvOS)
+    static let glassInset: CGFloat = 15
+    #else
+    static let glassInset: CGFloat = 7
+    #endif
+    /// The same at the ends of a capsule.
+    #if os(tvOS)
+    static let glassInsetX: CGFloat = 30
+    #else
+    static let glassInsetX: CGFloat = 12
+    #endif
+
+    // Buttons / chips — the system's own 66 on Apple TV, which is the least its glass button takes,
+    // and ~42–46pt on iPad (with `padMinScale = 0.65`).
     var closeSize: CGFloat { deviceClass == .phone ? Self.phoneCloseSize : 64 * u }
     // iPhone chips are authored at fixed sizes (the `phoneChip*` statics) so the bottom stack
     // fits comfortably on a 393pt landscape iPhone with the shelf open.
-    var chipHeight: CGFloat { deviceClass == .phone ? Self.phoneChipHeight : 64 * u }
-    var chipPadX: CGFloat { deviceClass == .phone ? Self.phoneChipPadX : 18 * u }
+    var chipHeight: CGFloat {
+        switch deviceClass {
+        case .phone: Self.phoneChipHeight
+        case .pad: 64 * u
+        case .tv: 66
+        }
+    }
     var chipGap: CGFloat { deviceClass == .phone ? Self.phoneChipGap : 9 * u }
     var chipIconSize: CGFloat { deviceClass == .phone ? Self.phoneChipIconSize : 26 * u }
     /// Indeterminate spinner size for the chip's glyph slot: the 10-foot chip carries a 26pt
@@ -274,7 +292,7 @@ struct PlayerMetrics: Equatable {
     // and "the episode title has no room". On a phone it stays well inside a portrait screen. A
     // title that doesn't fit scrolls.
     var promptWidth: CGFloat { deviceClass == .phone ? 280 : 460 * u }
-    var promptPadX: CGFloat { deviceClass == .phone ? 16 : chipPadX }
+    var promptPadX: CGFloat { deviceClass == .phone ? 16 : 18 * u }
     var promptIconSize: CGFloat { deviceClass == .phone ? 15 : chipIconSize }
     var promptIconGap: CGFloat { deviceClass == .phone ? 8 : 10 * u }
 
@@ -351,7 +369,6 @@ struct PlayerMetrics: Equatable {
     // iPhone chip pill — compact, fixed (see `chipHeight` and friends for why the phone
     // breaks from the `64 * u` big-screen formula).
     static let phoneChipHeight: CGFloat = 34
-    static let phoneChipPadX: CGFloat = 12
     static let phoneChipGap: CGFloat = 6
     static let phoneChipIconSize: CGFloat = 15
 }

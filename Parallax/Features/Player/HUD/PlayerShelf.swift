@@ -29,8 +29,8 @@ struct PlayerShelfTabs<SeasonChip: View>: View {
     var body: some View {
         HStack(spacing: metrics.chipRowGap) {
             ForEach(tabs) { tab in
-                PlayerGlassChip(systemImage: nil, label: tab.title, isActive: open == tab, marksAtOnce: true,
-                                metrics: metrics, accessibilityLabel: tab.title) { choose(tab) }
+                PlayerGlassChip(systemImage: nil, label: tab.title, isActive: open == tab, metrics: metrics,
+                                accessibilityLabel: tab.title) { choose(tab) }
                     .accessibilityAddTraits(open == tab ? .isSelected : [])
                     .tvFocused(focus, equals: .tab(tab))
                     .modifier(FrameAnchor(key: tab, onChange: onTabFrame))

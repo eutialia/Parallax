@@ -122,27 +122,10 @@ extension View {
         #endif
     }
 
-    /// Chip/transport button style for controls that carry their OWN chrome (glass capsule,
-    /// glass circle — the player chips and Settings server card; app-level buttons are
-    /// native `.glass` and don't come through here). On tvOS a custom style that lifts via
-    /// `TVFocusEffect` (gentle scale + shadow) instead of the system `.card` platter,
-    /// which drew a bright rounded box around the control and read as a
-    /// "super white" focus highlight that overlapped neighbours. `.plain` on iOS. Owns the
-    /// button style — see `tvPosterButton()` for why a paired inner `.buttonStyle(.plain)` must
-    /// not be added.
-    @ViewBuilder
-    func tvChipButton() -> some View {
-        #if os(tvOS)
-        self.buttonStyle(TVGlassChipButtonStyle())
-        #else
-        self.buttonStyle(.plain)
-        #endif
-    }
-
     /// Row style for items INSIDE a glass panel (the track menus): no system chrome and
-    /// no scale lift — the row's own white platter (`TVFocusReader` in the label) is the
-    /// whole focus affordance, and `tvChipButton()`'s 1.06 lift made a full-width row
-    /// overflow its panel's edges on focus. `.plain` on iOS. Owns the button style.
+    /// no lift, which would take a full-width row past its panel's edges — the row's own white
+    /// platter (`TVFocusReader` in the label) is the whole focus affordance. `.plain` on iOS.
+    /// Owns the button style.
     @ViewBuilder
     func tvMenuRowButton() -> some View {
         #if os(tvOS)
@@ -203,7 +186,7 @@ extension View {
     ///
     /// Always applies one modifier rather than branching on the optional: an `if let` here
     /// would build `_ConditionalContent`, and a nil↔non-nil flip across re-renders would
-    /// re-identify the modified view and drop its focus/state (the `tvFocused` hazard below).
+    /// re-identify the modified view and drop its focus/state.
     /// The modifier instead disables the preference against an inert fallback namespace, so
     /// the view type is stable no matter how the optional behaves.
     @ViewBuilder
@@ -238,19 +221,6 @@ private struct TVPrefersDefaultFocusModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.prefersDefaultFocus(namespace != nil, in: namespace ?? inert)
-    }
-}
-
-/// Chip/transport button style: lifts the label with `TVFocusEffect` (gentle
-/// scale + shadow), and on press dims it and sets it back down — no system `.card` platter. Applying
-/// it to `configuration.label` works because the label is a descendant of the
-/// focusable Button, so its `@Environment(\.isFocused)` reports the Button's focus.
-struct TVGlassChipButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? Dim.pressed : 1)
-            .animation(.pressDim, value: configuration.isPressed)
-            .modifier(TVFocusEffect(isPressed: configuration.isPressed))
     }
 }
 
@@ -292,33 +262,6 @@ struct TVQuietReadingPlatter: ViewModifier {
             }
             .padding(.vertical, -Space.s16)
             .padding(.horizontal, -Space.s16)
-    }
-}
-
-/// Reads the enclosing Button's focus and applies a uniform lift (scale + drop shadow).
-/// It lives on the button's label (a descendant of the focusable Button), so
-/// `isFocused` reports the Button's state — `ButtonStyleConfiguration` exposes only `isPressed`,
-/// never focus, which is why a press-only custom style appears dead as focus moves across it on
-/// Apple TV. Defaults are the gentle chip lift. (Posters no longer use this: they wear the
-/// native `.borderless` lockup — see `tvPosterButton()`.)
-private struct TVFocusEffect: ViewModifier {
-    let isPressed: Bool
-
-    @Environment(\.isFocused) private var isFocused
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Select sets the control back down for as long as it is held.
-    private var lifted: Bool { isFocused && !isPressed && !reduceMotion }
-
-    func body(content: Content) -> some View {
-        content
-            // Reduce Motion pins the scale-lift: the white platter + drop shadow still mark focus at
-            // 10 feet (legibility cues, not motion), but the grow/shrink is the part WCAG 2.3.3 targets.
-            .scaleEffect(lifted ? Scale.focusLift : 1)
-            // Only the shadow's opacity moves: a radius that animates redraws the blur every frame.
-            .dropShadow(.focusLift.opacity(isFocused ? 1 : 0))
-            .animation(.tvFocusChrome(isFocused), value: isFocused)
-            .animation(isPressed ? .tilePressResponse : .tilePressRelease, value: isPressed)
     }
 }
 #endif
