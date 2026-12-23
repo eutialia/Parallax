@@ -142,9 +142,6 @@ extension Color {
 
     /// The words on a prominent button: ink on its white in dark mode, off-white on its ink in light.
     static let buttonLabel        = Color(light: 0xF5F5F8, dark: 0x0A0A0C)
-    // The hero/detail Play pill has NO tokens here on purpose: it is theme-FIXED white + `playerInk`
-    // in both themes (owner directive 2026-07-14 — it rides artwork and must not flip with the app
-    // theme). See PrimaryPlayButton.swift.
     /// Selected-chip glass tint (the library header chips' `.tint` when a genre is
     /// applied). Translucent on purpose: at the old 0.92 the tint was effectively opaque,
     /// so the "glass" chip read as flat paint — and on tvOS a solid white chip is the
@@ -346,8 +343,6 @@ enum Scale {
     static let focusLift: CGFloat = 1.06
     /// Where something that grows into place starts: the paused glyph, a seek's chevron.
     static let entering: CGFloat = 0.85
-    /// A circle reads smaller than the pill it stands beside at the same height.
-    static let discBesidePill: CGFloat = 1.05
     /// A light drawn mark, like Jellyfin's, reads smaller than a solid symbol of the same size.
     static let templateGlyph: CGFloat = 1.1
 }
@@ -460,11 +455,6 @@ enum TileMark {
     static let progressBar: CGFloat = 5
 }
 
-enum ControlHeight {
-    /// A form's field, and the button under it. Both grow with the text size.
-    static let form: CGFloat = 50
-}
-
 /// How long a loading line is when it does not fill its place. Its height is its font's.
 enum StubWidth {
     static let word: CGFloat = 64
@@ -554,35 +544,6 @@ enum StatusState {
         Space.s30
         #else
         Space.s16
-        #endif
-    }
-}
-
-/// Hero / detail action row (Play pill + circle buttons). The pill height and circle diameter
-/// are matched so the row aligns (iPhone 50 / iPad 52 / Apple TV 76). The tv height is taller
-/// than a strict scale-up: the tv `.headline` resolves to ~38pt, and the earlier 62pt height
-/// held that label at ratio 1.6 vs iPad's 3.1 — visibly squashed. 76 (ratio 2.0) matches
-/// native tvOS button proportions around a 38pt label without ballooning the row.
-enum ActionRow {
-    static func controlHeight(_ idiom: AppIdiom) -> CGFloat {
-        #if os(tvOS)
-        76
-        #else
-        idiom == .regular ? 52 : ControlHeight.form
-        #endif
-    }
-    static let gap: CGFloat = Space.s16
-    /// Glyph font inside the circle buttons (Favorite, Watched, pager chevron). iOS keeps the
-    /// Play pill's `.headline` (17pt in the 50/52pt disc) so the row's optical weight matches.
-    /// tvOS pins an explicit size instead: its `.headline` resolves to 38pt (HIG tv ramp), which
-    /// overfills the disc — glyph/disc 0.61 vs iOS's 0.34. 30pt (~0.39 in the 76pt disc) keeps
-    /// the same 10-ft legibility boost over strict proportionality (would be ~26pt) the old
-    /// 26-in-62 (0.42) carried, without the crowded look.
-    static var glyphFont: Font {
-        #if os(tvOS)
-        .system(size: 30, weight: .semibold)
-        #else
-        .headline.weight(.semibold)
         #endif
     }
 }
@@ -808,6 +769,8 @@ extension ControlSize {
     static let menuSpinner = ControlSize.small
     /// A form's action, as wide as the form.
     static let formButton = ControlSize.large
+    /// Play and the round buttons beside it.
+    static let heroAction = ControlSize.extraLarge
     /// On a line of text: the retry beside a notice, the spinner in a form's button.
     static let besideText = ControlSize.small
 }

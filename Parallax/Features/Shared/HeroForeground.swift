@@ -4,8 +4,7 @@ import SwiftUI
 /// movie/series detail header build: an optional eyebrow capsule, the title/logo, a subtitle
 /// slot (overview/meta line on Home, the metadata badge row on detail), and an action row.
 ///
-/// Centralizes the column's vertical rhythm (`Space.s12`), the action-row spacing/top inset, and
-/// the tvOS focus grouping so the three call sites can't drift. It does NOT place itself in the
+/// Centralizes the column's vertical rhythm (`Space.s12`) so the three call sites can't drift. It does NOT place itself in the
 /// readable column or size the band — that's `heroForegroundPlacement` (applied by `HeroBand`)
 /// and `heroBandFrame`. Content only; chrome lives one layer out.
 struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
@@ -26,16 +25,10 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
     /// `@MainActor`: the slot builds view content on the main actor (and may touch main-actor VM
     /// state, e.g. `DetailMetadata`) — function types don't inherit the view's default isolation.
     @ViewBuilder var subtitle: @MainActor () -> Subtitle
-    /// The action controls — Play pill plus the trailing circle buttons (Favorite, and the
-    /// Watched / play-from-start variants). The row's `HStack`, spacing, top inset, and focus
-    /// section are supplied here; the caller passes only the buttons. `@MainActor` for the same
-    /// reason as `subtitle` — Series reads `vm.resumeEpisode` / `ItemPlayButtonLabel.shouldResumeSeries`.
+    /// What `HeroActions` holds: Play, then the round buttons.
     @ViewBuilder var actions: @MainActor () -> Actions
 
     @Environment(\.appIdiom) private var idiom
-    /// Scope for the action row's default-focus pin — published into the row's environment so
-    /// `PrimaryPlayButton` can claim default focus without the call sites threading anything.
-    @Namespace private var actionRowNamespace
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -50,36 +43,8 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
             } else {
                 copyBlock
             }
-            HStack(spacing: Space.s16) {
-                actions()
-            }
-            // The row's controls are a fixed height, so their labels stop growing where they
-            // would no longer fit inside.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            // No `GlassEffectContainer` — it misrenders member glass on both platforms (nudged
-            // glyphs off the discs on tvOS, desynced focus lift, gray-washed iOS frost; all
-            // pixel-measured in the "Action row parity" preview). The native buttons never sit
-            // close enough to want the blend anyway.
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, Space.s8)
-            // The scope + `PrimaryPlayButton`'s environment-read `tvPrefersDefaultFocus` pin
-            // Play as the DEFAULT-focus landing inside this row. Without the pin, a freshly
-            // pushed detail screen resolves initial focus geometrically, and WHICH control wins
-            // depends on the row's control count — movie's three controls (Play/Favorite/Watched)
-            // landed Favorite while series's two landed Play. Default-focus evaluation only:
-            // user-directed presses (Home's accepted chevron landing on Up) are untouched.
-            // INVARIANT: the claimant must be STRUCTURALLY unconditional — an `if` (or a
-            // `.disabled()`) around `PrimaryPlayButton` silently disarms this pin.
-            .environment(\.heroActionRowFocusScope, actionRowNamespace)
-            .tvFocusScope(actionRowNamespace)
-            // One focus group so the row is a single traversal unit instead of scattered geometry
-            // hits. On Home this section nests INSIDE a full-width band-level section
-            // (`HomeHeroCarousel`'s `.tvFocusSection()`) that catches Up presses from shelf columns
-            // past this row's intrinsic width and diverts them into this section. `focusSection()`
-            // has no landing preference of its own, so DIRECTIONAL entry stays geometric-nearest
-            // (the diverted Up press may land the chevron — evaluated on device and accepted);
-            // only DEFAULT-focus resolution is pinned to Play, via the scope above.
-            .tvFocusSection()
+            HeroActions(buttons: actions)
+                .padding(.top, Space.s8)
         }
         // Cap the column so the title/actions never climb arbitrarily up the band; the fixed rows
         // hold their height and the subtitle absorbs the remainder.
@@ -100,13 +65,6 @@ struct HeroForeground<Title: View, Subtitle: View, Actions: View>: View {
             subtitle()
         }
     }
-}
-
-extension EnvironmentValues {
-    /// The enclosing hero action row's focus scope, when there is one. `PrimaryPlayButton` reads
-    /// this to claim the row's default focus; nil (any host outside a hero action row) leaves the
-    /// button inert, so standalone Play pills carry no stray focus preference.
-    @Entry var heroActionRowFocusScope: Namespace.ID? = nil
 }
 
 /// The Home hero's eyebrow capsule (renders a `HeroEyebrow` kind's text). Detail headers omit it

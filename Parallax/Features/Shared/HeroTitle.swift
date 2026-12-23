@@ -107,7 +107,7 @@ private struct PreviewHeroLogo: View {
 /// Foreground column for the scale panels — `HeroForeground`'s skeleton with the logo mocked
 /// and, because an iOS-destination render can't apply the tvOS Dynamic-Type ramp, the semantic
 /// fonts pinned to their per-platform resolved sizes (caption 12→25, subheadline 15→29,
-/// headline 17→38 — HIG tvOS table) and the pill to `ActionRow.controlHeight`'s device values.
+/// headline 17→38 — HIG tvOS table) and the pill to a height for each.
 private struct PreviewLogoForeground: View {
     @Environment(\.appIdiom) private var idiom
 

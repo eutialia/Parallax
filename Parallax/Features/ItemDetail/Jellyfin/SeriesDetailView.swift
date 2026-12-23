@@ -70,7 +70,7 @@ struct SeriesDetailView: View {
                                     // fully-watched series gets no /Shows/NextUp episode (Jellyfin
                                     // treats finished — and empty — series as watched), so the
                                     // target falls back to the first episode; mid-series the same
-                                    // pill reads "Resume S# E#". One `PrimaryPlayButton`, always
+                                    // pill reads "Resume S# E#". One `HeroPlayButton`, always
                                     // emitted, one identity: it carries the row's default-focus
                                     // pin, and `load()` reaches `.loaded` before the episodes do,
                                     // so an `if` here hands the tvOS landing to Favorite for good
@@ -78,11 +78,7 @@ struct SeriesDetailView: View {
                                     // gated; `.disabled()` would drop the pill from the focus
                                     // chain and reproduce the bug.
                                     let playAction = vm.playAction
-                                    PrimaryPlayButton(
-                                        title: playAction.title,
-                                        fillWidth: false,
-                                        layoutReserveTitle: vm.playReserveTitle
-                                    ) {
+                                    HeroPlayButton(title: playAction.title, longestTitle: vm.playReserveTitle) {
                                         vm.play()
                                     }
                                     // The pill stays focusable and enabled in both target-less
@@ -95,7 +91,7 @@ struct SeriesDetailView: View {
                                     // a lie. Opacity, NOT `.disabled()`: disabling drops it out of
                                     // the tvOS focus chain, which is the focus bug all over again.
                                     .opacity(playAction.availability == .unavailable ? Dim.inactive : 1)
-                                    FavoriteActionButton(toggle: vm.favoriteToggle) {
+                                    HeroToggleButton(toggle: vm.favoriteToggle) {
                                         Task { await vm.toggleFavorite() }
                                     }
                                 }

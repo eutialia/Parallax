@@ -8,8 +8,7 @@ import ParallaxJellyfin
 ///
 /// One in-flight guard per (`ItemID`, operation) so rapid taps or two surfaces toggling the
 /// same item don't issue parallel writes; favorite and played are guarded independently, so
-/// toggling one never coalesces the other on the same item (ported from the old
-/// `FavoriteToggle`, which guarded favorites alone).
+/// toggling one never coalesces the other on the same item.
 ///
 /// App-root injected via `.environment(...)` like `PlaybackPresenter`; callers hand in the
 /// `LibraryRepository` they already resolved for the item's session (playback is per-server

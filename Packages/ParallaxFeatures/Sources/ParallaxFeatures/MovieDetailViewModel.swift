@@ -13,7 +13,7 @@ public final class MovieDetailViewModel {
 
     public private(set) var state: LoadState = .idle
     public private(set) var isFavorite = false
-    public var favoriteToggle: FavoriteToggle { FavoriteToggle(isFavorite: isFavorite) }
+    public var favoriteToggle: ItemToggle { .favorite(isFavorite) }
     public private(set) var isPlayed = false
 
     /// Showing the blocking full-screen failure — the state an offline→online recovery should
@@ -85,18 +85,7 @@ public final class MovieDetailViewModel {
         if !playedInFlight { isPlayed = merged.played }
     }
 
-    /// The watched control's glyph, the action VoiceOver names, and whether it reads as selected.
-    public nonisolated struct PlayedToggle: Equatable, Sendable {
-        public let systemImage: String
-        public let accessibilityLabel: String
-        public let isSelected: Bool
-    }
-
-    public var playedToggle: PlayedToggle {
-        isPlayed
-            ? PlayedToggle(systemImage: "checkmark.circle.fill", accessibilityLabel: "Mark Unwatched", isSelected: true)
-            : PlayedToggle(systemImage: "checkmark", accessibilityLabel: "Mark Watched", isSelected: false)
-    }
+    public var playedToggle: ItemToggle { .played(isPlayed) }
 
     public let failureTitle = "Couldn’t Load This Title"
 
