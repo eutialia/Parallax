@@ -76,7 +76,7 @@ struct StartupTuningLoadTests {
 /// The forward-buffer target is a startup knob: it buys the first frame sooner. Left on for the
 /// session, AVPlayer keeps only that much ahead of the playhead, and the progress bar's buffered
 /// layer shrinks back onto the dot between segments.
-@Suite("StartupTuning — after startup", .serialized, .timeLimit(.minutes(1)))
+@Suite("StartupTuning — after startup", .tags(.playsInRealTime), .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct StartupTuningReleaseTests {
     @Test("once playback starts, the buffer runs past the startup target")

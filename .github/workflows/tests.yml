@@ -29,7 +29,7 @@ jobs:
         run: >
           xcodebuild -scheme Packages -testPlan CI
           -destination 'platform=macOS,arch=arm64'
-          -collect-test-diagnostics never
+          -parallel-testing-enabled NO -collect-test-diagnostics never
           -resultBundlePath results/packages.xcresult test
       - uses: actions/upload-artifact@v7
         if: failure()
