@@ -7,7 +7,7 @@ import Testing
 
 /// What a signed-in SMB share does, entered where ParallaxFeatures enters and run against a real
 /// Samba server. Only the network between the two (`SMBRelay`) and the clock are the case's.
-@Suite("An SMB share", .timeLimit(.minutes(1)))
+@Suite("An SMB share", .tags(.needsContainer), .timeLimit(.minutes(1)))
 struct SMBShareCases {
     private struct World {
         let server: SambaServer

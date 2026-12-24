@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import ParallaxCore
+import ParallaxCoreTestSupport
 import ParallaxPlayback
 
 /// The chapters a delivery reads out of a file.
@@ -24,7 +25,7 @@ struct MediaDeliveryChapterTests {
 
     /// The ASF file's first picture shows 43 ms in, so its chapters start that much sooner.
     @Test("an MKV, a bridged MP4 and an ASF file with markers each give their chapters in order, a chapter with no title unnamed",
-          arguments: [("chaptered", 0), ("chaptered-ac3.mp4", 0), ("chaptered.asf", 43)])
+          .tags(.needsVideoEncoder), arguments: [("chaptered", 0), ("chaptered-ac3.mp4", 0), ("chaptered.asf", 43)])
     func bridgedContainersGiveTheirChapters(file: String, firstPicture: Int) async throws {
         let chapters = try await chapters(of: file, support: Self.aacOnly)
         #expect(chapters == [

@@ -20,8 +20,8 @@ You keep the copyright to your work. Contributions are voluntary and unpaid. Bli
 - `#if os(...)` is allowed only in the app target, never in `Packages/`. CI enforces this.
 - Packages must not import SwiftUI or Combine.
 - Before submitting, run the tests of the `Packages` scheme on My Mac and of the `Parallax` scheme on
-  an iPhone simulator, and build the app for tvOS; CI runs only the drift checks. The file-share tests
-  need Docker.
+  an iPhone and an Apple TV simulator. The file-share tests need Docker. On a pull request CI runs
+  only the drift checks; the tests run on GitHub after the merge.
 - New SwiftPM dependencies must be credited in the in-app About screen
   (`Parallax/Features/Settings/About/Acknowledgements.swift`) and `CREDITS.md`;
   `scripts/check-acknowledgements.sh` enforces this in CI.

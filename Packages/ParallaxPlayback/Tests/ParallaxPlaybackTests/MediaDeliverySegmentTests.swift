@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 import ParallaxCore
+import ParallaxCoreTestSupport
 import ParallaxPlayback
 
 /// The segments a bridged delivery serves, fetched over HTTP and read back by libavformat's own
@@ -186,7 +187,7 @@ struct MediaDeliverySegmentTests {
     ///
     /// One case at a time: `copyNextSampleBuffer` blocks its thread, and ten cases at once hold
     /// every thread the readers' own work needs.
-    @Test("Apple's decoder turns each audio rendition back into its source's tone, for its whole length", .serialized, arguments: [
+    @Test("Apple's decoder turns each audio rendition back into its source's tone, for its whole length", .tags(.needsVideoEncoder), .serialized, arguments: [
         ("h264-mkvmerge", "a0", 440.0, 6, 12.0), ("h264-mkvmerge", "a1", 440, 6, 12),
         ("frame-numbers-hevc", "a0", 440, 30, 60), ("he-aac", "a0", 440, 2, 4), ("he-aac-v2", "a0", 440, 2, 4),
         ("flac", "a0", 440, 2, 4), ("eac3", "a0", 440, 2, 4), ("opus", "a0", 440, 2, 4),
@@ -301,7 +302,7 @@ struct MediaDeliverySegmentTests {
     /// Converted audio is FLAC, which decodes from a segment's first sample with nothing
     /// dropped, so a segment's samples start at its first sample's time.
     @Test("converted audio keeps its place against the video: a burst made on a numbered picture plays within 5 ms of it",
-          .serialized, arguments: ["numbered-clicks-wmv2.asf", "numbered-clicks-wma.mkv", "numbered-clicks-mp3.mkv"])
+          .tags(.needsVideoEncoder), .serialized, arguments: ["numbered-clicks-wmv2.asf", "numbered-clicks-wma.mkv", "numbered-clicks-mp3.mkv"])
     func convertedAudioKeepsItsPlace(name: String) async throws {
         let file = try await DeliveredFile.start(name)
         let video: Data, audioInit: Data

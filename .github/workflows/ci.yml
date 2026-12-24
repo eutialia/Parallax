@@ -10,7 +10,7 @@ jobs:
   drift-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run no-platform-drift check
         run: ./scripts/check-no-platform-drift.sh
       - name: Run no-dismiss-in-nav-owner check

@@ -7,7 +7,7 @@ import Testing
 /// The cases every share passes: the in-memory one ParallaxFeatures scenarios use, SMB against
 /// Samba, and WebDAV against its HTTP edge. They keep the in-memory share honest. The SMB ones
 /// also meet the 20-second deadline every request has, on the clock the connections count it on.
-@Suite("Every share", .timeLimit(.minutes(1)))
+@Suite("Every share", .tags(.needsContainer), .timeLimit(.minutes(1)))
 struct FileShareContractCases {
     enum Kind: String, CaseIterable, Sendable {
         case inMemory, samba, webDAV

@@ -214,7 +214,7 @@ struct MediaDeliveryProbeTests {
         #expect(try await Self.route(of: file, support: mp4Only) == .unplayable(.container(.mov)))
     }
 
-    @Test("an MP4 in a profile the device decodes is served, and one in a profile it does not is bridged", arguments: [
+    @Test("an MP4 in a profile the device decodes is served, and one in a profile it does not is bridged", .tags(.needsVideoEncoder), arguments: [
         ("numbered-h264-high10.mp4", decoding(video: [.h264, .hevc]), Route.bridged),
         ("numbered-h264-high10.mp4", AVPlayerSupport(
             containers: [.mp4, .mov, .hls], videoCodecs: [.h264, .hevc], audioCodecs: [.aac], decodesH264High10: true),
@@ -230,7 +230,7 @@ struct MediaDeliveryProbeTests {
     }
 
     /// An `av1C` record's second byte opens with the stream's profile: 0 Main, 1 High, 2 Professional.
-    @Test("an AV1 MP4 above Main is bridged on a device that decodes AV1 Main", arguments: [1, 2] as [UInt8])
+    @Test("an AV1 MP4 above Main is bridged on a device that decodes AV1 Main", .tags(.needsVideoEncoder), arguments: [1, 2] as [UInt8])
     func av1AboveMainIsBridged(profile: UInt8) async throws {
         let main = try Self.fixture("numbered-av1.mp4")
         let record = try #require(main.firstRange(of: Data("av1C".utf8)))

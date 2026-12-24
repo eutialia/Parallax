@@ -2,13 +2,14 @@ import AVFoundation
 import Foundation
 import Testing
 import ParallaxCore
+import ParallaxCoreTestSupport
 import ParallaxPlayback
 
 /// Video a delivery converts to HEVC on a device with the fewest decoders, fetched over HTTP and
 /// read back by Apple's decoder. The fixtures' pictures carry their own frame numbers.
 ///
 /// One case at a time: `copyNextSampleBuffer` blocks its thread.
-@Suite("MediaDelivery — converted video", .serialized, .timeLimit(.minutes(1)))
+@Suite("MediaDelivery — converted video", .tags(.needsVideoEncoder), .serialized, .timeLimit(.minutes(1)))
 struct MediaDeliveryConvertedVideoTests {
     /// One picture of a segment.
     struct Picture: Equatable {
