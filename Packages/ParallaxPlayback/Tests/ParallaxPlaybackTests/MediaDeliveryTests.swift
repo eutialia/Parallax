@@ -349,7 +349,7 @@ struct MediaDeliveryTests {
     }
 
     @MainActor
-    @Test("an MP4 whose video the device cannot decode is bridged, and plays converted to HEVC", arguments: [
+    @Test("an MP4 whose video the device cannot decode is bridged, and plays converted to HEVC", .tags(.needsVideoEncoder), arguments: [
         // AV1 where there is no AV1 decoder, 10-bit H.264 where the H.264 decoder takes 8 bits
         // only, and H.264 4:2:2 as a camera records it. 10 bits become Main 10.
         ("numbered-av1.mp4", "hvc1.2.4.L30.B0"), ("numbered-h264-high10.mp4", "hvc1.2.4.L30.B0"),
@@ -384,7 +384,7 @@ struct MediaDeliveryTests {
     /// Fifty numbered pictures a second, woven into 25 frames, the even picture on the top
     /// field, which holds the middle row.
     @MainActor
-    @Test("an interlaced MP4 is bridged, and plays as a picture for each field")
+    @Test("an interlaced MP4 is bridged, and plays as a picture for each field", .tags(.needsVideoEncoder))
     func interlacedMP4IsBridged() async throws {
         let (delivery, master, ready) = try await Self.played("numbered-interlaced-h264.mp4")
         let shown = await ready.framesShown(for: .seconds(3))

@@ -1,0 +1,91 @@
+name: Tests
+
+# After a merge. The tests run on a Mac here before a pull request opens.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests
+  cancel-in-progress: true
+
+env:
+  # The newest Xcode on the xcode-27 image, which is not the image's default.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  packages:
+    name: Packages on macOS
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test every package with the CI plan
+        # Shorter than the job's limit, so a hang still uploads what ran.
+        timeout-minutes: 30
+        run: >
+          xcodebuild -scheme Packages -testPlan CI
+          -destination 'platform=macOS,arch=arm64'
+          -collect-test-diagnostics never
+          -resultBundlePath results/packages.xcresult test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: packages
+          path: results
+
+  devices:
+    name: ${{ matrix.platform }}
+    runs-on: xcode-27
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: iOS, device: iPhone 18 Pro }
+          - { platform: tvOS, device: Apple TV 4K (4th generation) }
+    env:
+      DESTINATION: platform=${{ matrix.platform }} Simulator,OS=latest
+    steps:
+      - uses: actions/checkout@v7
+      # One device to a command: two at once have hung.
+      - name: Test the app on ${{ matrix.device }}
+        timeout-minutes: 30
+        run: >
+          xcodebuild -scheme Parallax -destination "$DESTINATION,name=${{ matrix.device }}"
+          -parallel-testing-enabled NO -collect-test-diagnostics never
+          -resultBundlePath results/app.xcresult test
+      - name: Test the app on iPad (A16)
+        if: ${{ !cancelled() && matrix.platform == 'iOS' }}
+        timeout-minutes: 15
+        run: >
+          xcodebuild -scheme Parallax -destination "$DESTINATION,name=iPad (A16)"
+          -parallel-testing-enabled NO -collect-test-diagnostics never
+          -resultBundlePath results/app-ipad.xcresult test
+      - name: Test the shared logic on ${{ matrix.device }}
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: >
+          xcodebuild -scheme ParallaxFeatures -destination "$DESTINATION,name=${{ matrix.device }}"
+          -parallel-testing-enabled NO -collect-test-diagnostics never
+          -resultBundlePath results/features.xcresult test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ${{ matrix.platform }}
+          path: results
+
+  # Release compiles a whole module at once and rejects names Debug lets through; the v1.2.0
+  # archive failed on one.
+  release:
+    name: Release build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
+          xcodebuild -scheme Parallax -configuration Release
+          -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

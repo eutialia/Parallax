@@ -1,11 +1,12 @@
 import AVFoundation
 import Foundation
 import Testing
+import ParallaxCoreTestSupport
 import ParallaxPlayback
 
 /// What AVPlayer shows of a file `MediaDelivery` bridges, read from the number each numbered
 /// fixture draws into its pictures.
-@Suite("MediaDelivery — what AVPlayer shows", .serialized, .timeLimit(.minutes(1)))
+@Suite("MediaDelivery — what AVPlayer shows", .tags(.playsInRealTime), .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct MediaDeliveryPlaybackTests {
 

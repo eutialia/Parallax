@@ -14,7 +14,7 @@ struct MediaDeliveryPreviewTests {
         containers: [.mp4, .mov, .hls], videoCodecs: Set(VideoCodec.allCases), audioCodecs: [.aac],
         decodesH264High10: true)
 
-    @Test("MediaDelivery produces an accurate preview frame for every bridged container family, HDR video, rotated video, anamorphic video, and a late-start file whose first picture is after zero")
+    @Test("MediaDelivery produces an accurate preview frame for every bridged container family, HDR video, rotated video, anamorphic video, and a late-start file whose first picture is after zero", .tags(.needsVideoEncoder))
     func bridgedContainersGiveAccuratePreviewFrames() async throws {
         // Numbered fixtures run at 24 fps with a keyframe every 48 frames (2 s).
         // 1. MKV (60 s): target 30 s -> frame 720 (30 * 24).

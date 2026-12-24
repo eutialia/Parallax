@@ -55,7 +55,8 @@ Run from the repository root, and add `-xcconfig Config/CompilationCache.xcconfi
 - Packages: `xcodebuild -scheme Packages -destination 'platform=macOS,arch=arm64' test` runs every package's tests, and `-scheme ParallaxCore` one package's. In Xcode, the same schemes on My Mac.
 - While you work, use the package's own scheme and `-only-testing:ParallaxCoreTests/SnapshotStoreTests`. `-only-testing` picks what runs, not what builds: under `Packages`, an edit in Core rebuilds every package and takes six times as long.
 - `-only-testing` takes the Swift type name; the `@Suite` display name matches nothing. A filter that matches nothing still ends in `TEST SUCCEEDED`, so a run counts only when it prints `Test run with N tests`.
-- A new package needs a scheme of its own and its tests in `Packages.xctestplan`; `scripts/check-tests-at-the-ends.sh` fails until the plan has them.
+- A new package needs a scheme of its own and its tests in `Packages.xctestplan` and `CI.xctestplan`; `scripts/check-tests-at-the-ends.sh` fails until both have them.
+- GitHub runs the `CI` plan (`-scheme Packages -testPlan CI`), which leaves out every case tagged `.needsContainer`, `.needsVideoEncoder` or `.playsInRealTime`. The tags are in `CaseNeeds.swift`; tag a new case that needs one of those. `Packages`, the default plan, runs everything.
 - Run both sanitizers after touching `SMBConnection`, where a green plain run does not show memory freed under a request: `-scheme ParallaxFileBrowse` with `-enableThreadSanitizer YES`, then with `-enableAddressSanitizer YES OTHER_LDFLAGS="\$(inherited) -Xlinker $(xcrun clang -print-file-name=libclang_rt.asan_osx_dynamic.dylib)"`. Xcode leaves that runtime out of libsmb2's link. Give each its own folder under `.build` as `-derivedDataPath`.
 - Coverage: `-enableCodeCoverage YES -resultBundlePath <path>.xcresult`, without the `-xcconfig`, then `xcrun xccov view --report --only-targets <path>.xcresult`.
 - The SMB cases sign in to Samba in a container and need OrbStack running.
@@ -63,7 +64,7 @@ Run from the repository root, and add `-xcconfig Config/CompilationCache.xcconfi
 - Playback takes about five minutes and the other packages under one; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
 - A case that advances the `TestClock` first waits for the sleep it means to fire, with `waitForSleep(dueIn:)`. Advancing before the sleep is parked passes alone and flakes under load.
 - A new case proves it can fail: break the code it covers, by hand or with `scripts/mutate.py`, watch the case fail, and restore the code.
-- Run the tests for what you changed, and before a PR, the `Packages` scheme's tests, the app's tests, `scripts/heavy.sh scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds and tests each commit on its own. It takes the lock itself, one job at a time. CI runs only the drift checks; the builds and tests are local.
+- Run the tests for what you changed, and before a PR, the `Packages` scheme's tests, the app's tests, `scripts/heavy.sh scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds and tests each commit on its own. It takes the lock itself, one job at a time. A pull request gets only the drift checks on GitHub. After a merge, `tests.yml` runs the `CI` plan, the app's and ParallaxFeatures' tests on the latest iOS and tvOS, and a Release build, so what is not run here is found on `main`.
 
 ### Xcode MCP
 

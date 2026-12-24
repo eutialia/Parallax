@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import ParallaxCore
+import ParallaxCoreTestSupport
 import ParallaxPlayback
 
 /// How a bridged file is laid out for AVPlayer: its segments, its tracks and what each is
@@ -70,7 +71,7 @@ struct MediaDeliveryLayoutTests {
     }
 
     @Test("a device that decodes H.264 High 10 or AV1 gets such a file copied, not converted; one that does not gets it converted",
-          arguments: [
+          .tags(.needsVideoEncoder), arguments: [
             ("av1", "av01.0.00M.08", AVPlayerSupport(
                 containers: [.mp4, .mov, .hls], videoCodecs: [.h264, .hevc, .vp9],
                 audioCodecs: Set(AudioCodec.allCases), decodesH264High10: true)),
@@ -89,7 +90,7 @@ struct MediaDeliveryLayoutTests {
     /// The MP4 forms of the same encodes, which AVPlayer opens: a device with the decoder is
     /// handed the file itself.
     @Test("an MP4 of AV1 or H.264 High 10 is served as it is to a device that decodes it, and bridged as HEVC to one that does not",
-          arguments: [
+          .tags(.needsVideoEncoder), arguments: [
             ("numbered-av1.mp4", AVPlayerSupport(
                 containers: [.mp4, .mov, .hls], videoCodecs: [.h264, .hevc, .vp9],
                 audioCodecs: Set(AudioCodec.allCases), decodesH264High10: true)),

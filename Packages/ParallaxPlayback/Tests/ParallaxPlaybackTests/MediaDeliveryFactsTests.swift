@@ -44,7 +44,7 @@ struct MediaDeliveryFactsTests {
         #expect(audio.handling == .converted(to: "flac"))
     }
 
-    @Test("video the device has no decoder for is converted to HEVC")
+    @Test("video the device has no decoder for is converted to HEVC", .tags(.needsVideoEncoder))
     func convertedVideo() async throws {
         #expect(try await facts("numbered-av1", support: BridgeFixture.fewestDecoders).streams.first
             == Stream(kind: .video, codec: "av1", handling: .converted(to: "hevc")))
