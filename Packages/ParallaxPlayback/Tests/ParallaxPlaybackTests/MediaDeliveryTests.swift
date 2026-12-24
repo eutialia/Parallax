@@ -245,72 +245,32 @@ struct MediaDeliveryTests {
         }
     }
 
-    /// Serves the file, holding every read that starts in `held` until released.
-    private actor HeldReader: RandomAccessReading {
-        private let backing: InMemoryRandomAccessReader
-        private let range: Range<UInt64>
-        private var held: [CheckedContinuation<Void, Never>] = []
-        private var arrival: CheckedContinuation<Void, Never>?
-        private var released = false
-
-        init(_ backing: InMemoryRandomAccessReader, holdingReadsStartingIn range: Range<UInt64>) {
-            self.backing = backing
-            self.range = range
-        }
-
-        var fileSize: UInt64 { get async throws { try await backing.fileSize } }
-
-        func read(offset: UInt64, length: Int) async throws -> Data {
-            if !released, range.contains(offset) {
-                await withCheckedContinuation {
-                    held.append($0)
-                    arrival?.resume()
-                    arrival = nil
-                }
-            }
-            return try await backing.read(offset: offset, length: length)
-        }
-
-        func waitForHeldRead() async {
-            guard held.isEmpty else { return }
-            await withCheckedContinuation { arrival = $0 }
-        }
-
-        func release() {
-            released = true
-            held.forEach { $0.resume() }
-            held = []
-        }
-    }
-
-    /// A transport stream with 4 MB of null packets in its middle, whose reads there are held.
-    /// It has no index, so its keyframes are listed by a read of all of it. Only that listing
-    /// reads the middle: the streams are described from the start of the file and its length is
-    /// taken from the end.
-    private static func transportStreamHeldWhileItsKeyframesAreListed() throws -> HeldReader {
-        let stream = try BridgeFixture.data("ts-h264.ts")
-        let packet = 188
-        let half = stream.count / 2 / packet * packet
-        let null = Data([0x47, 0x1F, 0xFF, 0x10]) + Data(repeating: 0xFF, count: packet - 4)
-        let middle = Data((0..<(4 << 20) / packet).flatMap { _ in null })
-        let file = stream.prefix(half) + middle + stream.suffix(from: stream.startIndex + half)
-        return HeldReader(
-            InMemoryRandomAccessReader(data: file), holdingReadsStartingIn: UInt64(half)..<UInt64(half + middle.count))
+    /// A transport stream stretched to 24 MB. It has no index, so its keyframes are listed by a read
+    /// of all of it, and only that listing reads `middle`: the streams are described from the start
+    /// of the file and its length is taken from the end.
+    private static func recordingListedByReadingItAll() throws -> (PaddedRecording, middle: Range<Int>) {
+        let recording = try PaddedRecording(
+            transportStream: BridgeFixture.data("ts-h264.ts"), packetSize: 188, padding: .middleHalf(past: 24 << 20))
+        return (recording, 4 << 20..<recording.size - (2 << 20))
     }
 
     @Test("a file whose keyframes take longer to list than the probe deadline still opens")
     func longKeyframeListingIsNotATimeout() async throws {
         let clock = TestClock()
-        let reader = try Self.transportStreamHeldWhileItsKeyframesAreListed()
+        let (reader, middle) = try Self.recordingListedByReadingItAll()
+        reader.wedgeReads(startingIn: middle)
         let start = Task {
             try await MediaDelivery.start(
                 reading: reader, fileName: "clip.ts", support: .baseline, clock: clock)
         }
-        await reader.waitForHeldRead()
+        await reader.awaitWedgedRead()
         try await clock.waitForSleep(dueIn: .seconds(4))
+        // A read is asked for at most 4 MB ahead of the packets, so one 12 MB on comes after more of them.
+        reader.release(holdingReadsIn: middle.lowerBound + (12 << 20)..<middle.upperBound)
+        await reader.awaitWedgedRead()
         clock.advance(by: .seconds(4))
         try await clock.waitForSleep(dueIn: .seconds(4))
-        await reader.release()
+        reader.release()
 
         let delivery = try await start.value
         await delivery.stop()
@@ -319,21 +279,26 @@ struct MediaDeliveryTests {
     @Test("a keyframe listing is abandoned once a probe deadline passes with nothing read")
     func stalledKeyframeListingTimesOut() async throws {
         let clock = TestClock()
-        let reader = try Self.transportStreamHeldWhileItsKeyframesAreListed()
+        let (reader, middle) = try Self.recordingListedByReadingItAll()
+        reader.wedgeReads(startingIn: middle)
         let start = Task {
             try await MediaDelivery.start(
                 reading: reader, fileName: "clip.ts", support: .baseline, clock: clock)
         }
-        await reader.waitForHeldRead()
-        try await clock.waitForSleep(dueIn: .seconds(4))
-        clock.advance(by: .seconds(4))
-        try await clock.waitForSleep(dueIn: .seconds(4))
-        clock.advance(by: .seconds(4))
+        await reader.awaitWedgedRead()
+        // What it had fetched is still being listed, and a deadline that saw some of that starts again.
+        let deadlines = Task {
+            while true {
+                try await clock.waitForSleep(dueIn: .seconds(4))
+                clock.advance(by: .seconds(4))
+            }
+        }
 
         await #expect { _ = try await start.value } throws: {
             if case MediaDelivery.ProbeFailure.timedOut = $0 { true } else { false }
         }
-        await reader.release()
+        deadlines.cancel()
+        reader.release()
     }
 
     @Test("a source that fails its reads surfaces the reader's own error, not a timeout")

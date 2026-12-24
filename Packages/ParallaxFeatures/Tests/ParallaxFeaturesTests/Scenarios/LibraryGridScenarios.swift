@@ -170,8 +170,10 @@ struct LibraryGridScenarios {
         den.releaseResponses()
         await opened.value
 
-        try await world.until { grid.items.map(\.displayTitle) == ["Arrival", "Heat"] }
-        #expect(grid.availableGenres == ["Crime", "Drama"])
+        // The titles and the genres are two requests, and either can come back first.
+        try await world.until {
+            grid.items.map(\.displayTitle) == ["Arrival", "Heat"] && grid.availableGenres == ["Crime", "Drama"]
+        }
         #expect(grid.phase == .grid(awaitingFirstPage: false))
     }
 

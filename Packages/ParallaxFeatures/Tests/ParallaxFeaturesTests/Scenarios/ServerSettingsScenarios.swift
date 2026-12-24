@@ -41,7 +41,9 @@ struct ServerSettingsScenarios {
         #expect(await !denPage.remove(from: settings))
 
         #expect(denPage.removeError == "Couldn’t fully sign out of Den: Something went wrong. Try again.")
-        #expect(settings.sessions.map(\.serverName).sorted() == ["Attic", "Den"])
+        // Den had already revoked the token, so a request still on its way can move it to Signed Out.
+        let listed = settings.sessions.map(\.serverName) + settings.signedOutRows.map(\.title)
+        #expect(listed.sorted() == ["Attic", "Den"])
         let atticPage = ServerSettingsModel(
             session: try #require(settings.sessions.first { $0.serverName == "Attic" }), app: world.app)
         #expect(atticPage.removeError == nil)

@@ -225,13 +225,13 @@ struct MediaDeliveryLargeFileTests {
         return try #require(reader.requests.dropFirst(readsToOpen).first).asked
     }
 
-    /// A delivery of the padded recording whose reads past the last 4 MB of `v-2` wait, and a
+    /// A delivery of the padded recording whose reads past the last `held` bytes of `v-2` wait, and a
     /// client asking for that segment.
-    private static func segmentRequestHeldShortOfItsEnd() async throws -> (DeliveredFile, PaddedRecording, SocketClient) {
+    private static func segmentRequest(holdingItsLast held: Int) async throws -> (DeliveredFile, PaddedRecording, SocketClient) {
         let end = try await reads(fetching: "v-2.m4s", from: PaddedRecording()).furthest
         let reader = try PaddedRecording()
         let file = try await DeliveredFile.start(reading: reader, named: "recording.ts", clock: TestClock())
-        reader.wedgeReads(reachingPast: end - (4 << 20))
+        reader.wedgeReads(reachingPast: end - held)
         let url = file.url(of: "v-2.m4s")
         let client = try SocketClient(url)
         client.send("GET \(url.path) HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -243,7 +243,7 @@ struct MediaDeliveryLargeFileTests {
     /// `v-2` is 16 MB of the file, and a fragment holds a second of it.
     @Test("the first fragment of a segment is handed over before the segment's last packet is read")
     func firstFragmentComesBeforeTheSegmentIsRead() async throws {
-        let (file, reader, client) = try await Self.segmentRequestHeldShortOfItsEnd()
+        let (file, reader, client) = try await Self.segmentRequest(holdingItsLast: 4 << 20)
         let received = await client.receive(timeout: .seconds(10), until: Self.hasAFragment)
         reader.release()
         await file.stop()
@@ -253,7 +253,7 @@ struct MediaDeliveryLargeFileTests {
 
     @Test("a segment read cancelled after its first fragment fetches at most one more read, and returns")
     func cancelledSegmentStopsItsRead() async throws {
-        let (file, reader, client) = try await Self.segmentRequestHeldShortOfItsEnd()
+        let (file, reader, client) = try await Self.segmentRequest(holdingItsLast: 6 << 20)
         try #require(Self.hasAFragment(await client.receive(timeout: .seconds(10), until: Self.hasAFragment).data))
         await reader.awaitWedgedRead()
         client.closeSending()
@@ -262,7 +262,7 @@ struct MediaDeliveryLargeFileTests {
         reader.release()
         await file.stop()
 
-        #expect(reader.readsStarted == readsWhenLetGo, "\(reader.readsStarted - readsWhenLetGo) reads after the client went")
+        #expect(reader.readsStarted <= readsWhenLetGo + 1, "\(reader.readsStarted - readsWhenLetGo) reads after the client went")
     }
 
     /// Sixty numbered seconds with a keyframe every ten and MP2 audio, which is converted, padded

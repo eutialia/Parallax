@@ -662,6 +662,18 @@ struct ScrubPreviewScenarios {
 
     @Test("After playback settles, background warm-up caches the current position so the first scrub shows an image immediately instead of a black placeholder")
     func backgroundWarmupSeedsFirstScrubWithoutBlackFlash() async throws {
+        // Nothing the app shows says when the warm-up is done, and the first picture a simulator
+        // decodes takes it seconds. A scrub ends the warm-up, so each longer wait is a new player's.
+        var wait = Duration.milliseconds(30)
+        while try await !firstScrubIsSeeded(afterWarmingFor: wait) {
+            try #require(wait < .seconds(10), "the first scrub showed no image")
+            wait *= 2
+        }
+    }
+
+    /// Whether a scrub `wait` after the warm-up's fetch opens on the picture playback is at. When it
+    /// does, the scrubbed picture then replaces it.
+    private func firstScrubIsSeeded(afterWarmingFor wait: Duration) async throws -> Bool {
         let tile0 = try Self.spriteSheet(cellWidth: 160, cellHeight: 90, tileWidth: 1, tileHeight: 1, colors: [Self.red])
         let tile1 = try Self.spriteSheet(cellWidth: 160, cellHeight: 90, tileWidth: 1, tileHeight: 1, colors: [Self.green])
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
@@ -679,15 +691,18 @@ struct ScrubPreviewScenarios {
         try await world.clock.waitForSleep(dueIn: .milliseconds(1500))
         world.clock.advance(by: .milliseconds(1500))
         try await world.until { Self.trickplayRequests(on: den).count == 1 }
-        // Let the off-main cell extraction finish caching tile 0's cell.
-        try await Task.sleep(for: .milliseconds(30))
+        try await Task.sleep(for: wait)
 
         // Now scrub directly to an uncached tile (tile 1, held on the server): frame 1 immediately
         // seeds with the warmed current-position frame (red) instead of an empty black card.
         den.holdResponses(to: .trickplay)
         controls.scrubDragged(to: 15.0 / 20.0)
-        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.red)
-        let seedImage = player.scrubPreview?.image
+        guard let seedImage = player.scrubPreview?.image else {
+            den.releaseResponses()
+            await world.closePlayer()
+            return false
+        }
+        try Self.expectColor(seedImage, closeTo: Self.red)
         try await world.until { den.heldResponseCount == 1 }
 
         // Releasing tile 1 replaces the seed with the target frame (green).
@@ -695,6 +710,7 @@ struct ScrubPreviewScenarios {
         try await world.until { player.scrubPreview?.image != nil && player.scrubPreview?.image !== seedImage }
         try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.green)
         await world.closePlayer()
+        return true
     }
 
     @Test("Continuous scrub on Apple TV — both floor swipe and full-HUD scrubber swipe — shows the preview card and timestamp bubble together, and hides both when the swipe commits or cancels")

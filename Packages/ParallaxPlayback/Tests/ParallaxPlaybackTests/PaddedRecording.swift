@@ -153,9 +153,10 @@ final class PaddedRecording: RandomAccessReading, Sendable {
         }
     }
 
-    func release() {
+    /// Lets the waiting reads go. Reads that start in `range` from now on wait again.
+    func release(holdingReadsIn range: Range<Int>? = nil) {
         let parked = state.withLock { state in
-            defer { state.wedgedPast = nil; state.wedgedIn = nil; state.wedgedReads = [] }
+            defer { state.wedgedPast = nil; state.wedgedIn = range; state.wedgedReads = [] }
             return state.wedgedReads
         }
         parked.forEach { $0.resume() }
