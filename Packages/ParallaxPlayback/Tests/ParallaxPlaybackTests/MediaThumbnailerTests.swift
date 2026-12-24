@@ -7,7 +7,9 @@ import ParallaxCore
 import ParallaxPlaybackTestSupport
 import ParallaxPlayback
 
-@Suite("MediaThumbnailer", .timeLimit(.minutes(1)))
+/// Serialized because each thumbnail takes one of the 32 sessions a Mac's encoder opens, which
+/// the cases that convert video at the same time need too.
+@Suite("MediaThumbnailer", .serialized, .timeLimit(.minutes(1)))
 struct MediaThumbnailerTests {
     /// The numbered fixtures run at 24 pictures a second with a keyframe every 48, so 5% into a
     /// 12 s file is the keyframe at the start and 5% into a minute is the one at 2 s. An MPG's
