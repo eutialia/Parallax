@@ -3,6 +3,8 @@ import Testing
 import UIKit
 @testable import Parallax
 
+#if !os(tvOS)
+/// Not on Apple TV: the app sets no tint there, and the button colors its own label.
 @Suite("Status screens")
 @MainActor
 struct StatusStateProperties {
@@ -40,3 +42,4 @@ struct StatusStateProperties {
         }
     }
 }
+#endif
