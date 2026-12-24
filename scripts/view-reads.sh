@@ -20,7 +20,7 @@ build() {
 }
 
 DERIVED="$ROOT/.build/view-reads"
-# The app's tests run on iOS only, so tvOS builds the app alone, for its tvOS-only views.
+# tvOS builds the app alone, for its tvOS-only views: its tests are the ones iOS already built.
 build xcodebuild -project "$ROOT/Parallax.xcodeproj" -scheme Parallax -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$DERIVED" COMPILER_INDEX_STORE_ENABLE=YES build-for-testing
 build xcodebuild -project "$ROOT/Parallax.xcodeproj" -scheme Parallax -destination 'generic/platform=tvOS Simulator' \

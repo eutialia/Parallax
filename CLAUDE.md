@@ -51,7 +51,7 @@ Headless `xcodebuild` is the default. Reach for the Xcode MCP only for what head
 Run from the repository root, and add `-xcconfig Config/CompilationCache.xcconfig -derivedDataPath .build/dd` to each command below. The first shares compiled output between checkouts, so a new worktree's first build only compiles what differs.
 
 - iOS: `xcodebuild -scheme Parallax -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build`, or `test`.
-- tvOS: `xcodebuild -scheme Parallax -destination 'generic/platform=tvOS Simulator' build`.
+- tvOS: the same with `'platform=tvOS Simulator,name=Apple TV 4K (4th generation)'`.
 - Packages: `xcodebuild -scheme Packages -destination 'platform=macOS,arch=arm64' test` runs every package's tests, and `-scheme ParallaxCore` one package's. In Xcode, the same schemes on My Mac.
 - While you work, use the package's own scheme and `-only-testing:ParallaxCoreTests/SnapshotStoreTests`. `-only-testing` picks what runs, not what builds: under `Packages`, an edit in Core rebuilds every package and takes six times as long.
 - `-only-testing` takes the Swift type name; the `@Suite` display name matches nothing. A filter that matches nothing still ends in `TEST SUCCEEDED`, so a run counts only when it prints `Test run with N tests`.

@@ -105,7 +105,7 @@ struct PlayerMetricsProperties {
         // Speed stays compact.
         let speedMenu = PlayerMenu.speed(PlayerViewModel.playbackRates, selected: 1)
         let speedWidth = TrackMenuPanelWidth.width(for: speedMenu, chipWidth: 42, availableWidth: 1000, isPad: true)
-        #expect(speedWidth >= 116 && speedWidth <= 140)
+        #expect(speedWidth >= MenuSize.minWidth && speedWidth <= MenuSize.minWidth + 24, "\(speedWidth) pt")
     }
 
     /// A row whose title is its widest line, and one whose detail is, with a badge.
