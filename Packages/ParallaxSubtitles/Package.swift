@@ -1,13 +1,13 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
     name: "ParallaxSubtitles",
     platforms: [
-        .iOS(.v26),
-        .tvOS(.v26),
+        .iOS(.v27),
+        .tvOS(.v27),
         // Test host only: nothing ships on macOS, but the `Packages` scheme runs these tests here.
-        .macOS(.v26),
+        .macOS(.v27),
     ],
     products: [
         // Dynamic on purpose: this package ships as its own dylib, built against the

@@ -60,7 +60,7 @@ struct HomeHeroCarousel: View {
     @Environment(PlaybackPresenter.self) private var playback
     @Environment(\.appIdiom) private var idiom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.prefersReducedResourceUsage) private var prefersReducedResourceUsage
+    @Environment(\.systemPrefersReducedResourceUsage) private var prefersReducedResourceUsage
     @Environment(\.isHomeTabActive) private var isHomeTabActive
 
     // Pauses the auto-advance timer when the hero is scrolled completely off screen.

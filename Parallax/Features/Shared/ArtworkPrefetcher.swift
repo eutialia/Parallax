@@ -117,7 +117,7 @@ private struct ArtworkPrefetchModifier: ViewModifier {
     let session: Session
 
     @Environment(AppModel.self) private var app
-    @Environment(\.prefersReducedResourceUsage) private var prefersReducedResourceUsage
+    @Environment(\.systemPrefersReducedResourceUsage) private var prefersReducedResourceUsage
     @State private var prefetcher: ImagePrefetcher?
 
     private var activeURLs: [URL] { prefersReducedResourceUsage ? [] : urls }
@@ -163,7 +163,7 @@ private struct SourcedArtworkPrefetchModifier: ViewModifier {
     let groups: [ArtworkPrefetchGroup]
 
     @Environment(AppModel.self) private var app
-    @Environment(\.prefersReducedResourceUsage) private var prefersReducedResourceUsage
+    @Environment(\.systemPrefersReducedResourceUsage) private var prefersReducedResourceUsage
     @State private var prefetchers: [ImagePrefetcher] = []
 
     private var activeGroups: [ArtworkPrefetchGroup] { prefersReducedResourceUsage ? [] : groups }
