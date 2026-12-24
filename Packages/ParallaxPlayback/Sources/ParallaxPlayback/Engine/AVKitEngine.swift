@@ -933,13 +933,18 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// completes without touching the network, so it feeds the progress bar's
     /// "instant seek" layer. Nil when nothing around the playhead is buffered.
     private static func bufferedEnd(of item: AVPlayerItem, at time: CMTime) -> CMTime? {
-        for value in item.loadedTimeRanges {
-            let range = value.timeRangeValue
-            if range.containsTime(time) {
-                return CMTimeRangeGetEnd(range)
-            }
-        }
-        return nil
+        bufferedEnd(in: item.loadedTimeRanges.map(\.timeRangeValue), at: time)
+    }
+
+    /// A direct file's range starts exactly where a seek landed, and AVPlayer's running clock
+    /// cuts that time down to a whole nanosecond: playback from 85985/600 s first reads a third
+    /// of a nanosecond before its own range. So a range's start is cut down the same way.
+    nonisolated static func bufferedEnd(in ranges: [CMTimeRange], at time: CMTime) -> CMTime? {
+        ranges.first { range in
+            let start = CMTimeConvertScale(
+                range.start, timescale: 1_000_000_000, method: .roundTowardNegativeInfinity)
+            return start <= time && time < range.end
+        }?.end
     }
 
     /// The chapters of the asset's chapter track, under the first language the track titles them
