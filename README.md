@@ -1,6 +1,6 @@
 # Parallax
 
-A native media player for iPhone, iPad, and Apple TV, built for [Jellyfin](https://jellyfin.org) servers and for SMB and WebDAV shares on a NAS. Swift and SwiftUI, iOS 26.
+A native media player for iPhone, iPad, and Apple TV, built for [Jellyfin](https://jellyfin.org) servers and for SMB and WebDAV shares on a NAS. Swift and SwiftUI, iOS 27.
 
 ## Screenshots
 

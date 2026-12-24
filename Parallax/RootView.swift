@@ -100,8 +100,6 @@ struct RootView: View {
             PlayerPresentationHost()
         }
         #endif
-        // Outermost so the settings sheet and the player layer inherit it too.
-        .bridgesReducedResourceUsage()
         // iOS 27 made the automatic top edge a hard blur with a border under it. The app's
         // bars are floating glass buttons over artwork, which the soft edge is for.
         #if !os(tvOS)

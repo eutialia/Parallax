@@ -48,7 +48,7 @@ private struct FileBrowseLevelView: View {
     let path: FileBrowsePath
 
     @Environment(\.appIdiom) private var idiom
-    @Environment(\.prefersReducedResourceUsage) private var prefersReducedResourceUsage
+    @Environment(\.systemPrefersReducedResourceUsage) private var prefersReducedResourceUsage
     @State private var model: FileBrowseViewModel
     /// Drives the pushed password-recovery form. One level at a time can be in a failure state, so
     /// only one level's binding is ever live.
