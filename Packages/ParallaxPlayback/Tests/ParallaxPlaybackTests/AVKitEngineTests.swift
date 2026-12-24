@@ -466,9 +466,12 @@ struct AVKitSeekSettleTests {
         clock.advance(by: .seconds(10))
         let seek = Task { await engine.seek(to: CMTime(seconds: 33, preferredTimescale: 600)) }   // segment 2 is 26–39 s
         try await clock.waitForSleep(dueIn: .seconds(45))
-        clock.advance(by: .seconds(35))
+        // The scrub can make AVPlayer report waiting again, which starts the stall's deadline over.
+        while log.failure == nil, let soonest = clock.pendingSleeps.first {
+            clock.advance(by: soonest)
+            try await pollUntil { log.failure != nil }
+        }
 
-        try await pollUntil { log.failure != nil }
         #expect(log.failure == .networkStalled)
         #expect(clock.pendingSleeps.isEmpty, "the stream failed and the scrub's stall deadline kept running")
         log.stop()
