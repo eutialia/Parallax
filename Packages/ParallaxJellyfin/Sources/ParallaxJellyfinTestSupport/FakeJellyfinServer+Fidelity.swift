@@ -424,6 +424,9 @@ extension FakeJellyfinServer {
     func withRequestedFields(_ dto: BaseItemDto, of item: CatalogItem, _ exchange: StubHTTPTransport.Exchange) -> BaseItemDto {
         let fields = Set(exchange.queryValues("fields").flatMap { $0.split(separator: ",").map(String.init) })
         var dto = dto
+        if fields.contains(ItemFields.genres.rawValue) {
+            dto.genres = item.genres
+        }
         if fields.contains(ItemFields.dateCreated.rawValue) {
             dto.dateCreated = item.extras.dateAdded
         }

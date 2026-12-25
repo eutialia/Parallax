@@ -106,16 +106,19 @@ struct LibraryCases {
         #expect(try await library.genres(in: .collection(films.id)) == ["Crime", "Drama", "Horror", "Sci-Fi"])
     }
 
-    @Test("Favorites span every library, and list only their own genres")
+    @Test("Favorites span every library, list the genres of the films and shows in them once each, not of a starred album, and narrow to one")
     func favorites() async throws {
-        let den = Self.films().library("Shows", of: .shows).series("Severance", in: "Shows", episodes: [2])
-            .favorite("Alien").favorite("Severance")
+        let den = Self.films().library("Shows", of: .shows).series("Severance", in: "Shows", genres: ["Drama", "Sci-Fi"], episodes: [2])
+            .library("Music", of: .music).album("Kind of Blue", in: "Music", genres: ["Jazz"])
+            .favorite("Alien").favorite("Severance").favorite("Kind of Blue")
         let (library, _) = await Self.library(den)
 
         let page = try await library.items(in: .favorites, filter: ItemFilter(), sort: .defaultForLibrary, cursor: nil)
 
         #expect(Set(Self.titles(page)) == ["Alien", "Severance"])
-        #expect(try await library.genres(in: .favorites) == ["Horror", "Sci-Fi"])
+        #expect(try await library.genres(in: .favorites) == ["Drama", "Horror", "Sci-Fi"])
+        let drama = try await library.items(in: .favorites, filter: ItemFilter(genres: ["Drama"]), sort: .defaultForLibrary, cursor: nil)
+        #expect(Self.titles(drama) == ["Severance"])
     }
 
     @Test("A film's row carries its subtitles badge from the server's flag, with no streams fetched")

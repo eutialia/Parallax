@@ -253,15 +253,25 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
     }
 
     public func genres(scope: LibraryScope) async throws -> [String] {
-        var params = Paths.GetGenresParameters()
-        params.userID = userID
         switch scope {
-        case .collection(let id): params.parentID = id.rawValue
-        case .favorites: params.isFavorite = true
+        case .collection(let id):
+            var params = Paths.GetGenresParameters()
+            params.userID = userID
+            params.parentID = id.rawValue
+            let response = try await client.send(Paths.getGenres(parameters: params))
+            return response.value.items?.compactMap(\.name) ?? []
+        case .favorites:
+            // `/Genres?isFavorite=true` lists the genres that were starred themselves, and no
+            // Jellyfin request lists the genres of starred titles.
+            var params = Paths.GetItemsParameters()
+            params.userID = userID
+            params.isRecursive = true
+            params.includeItemTypes = [.movie, .series]
+            params.filters = [.isFavorite]
+            params.fields = [.genres]
+            let response = try await client.send(Paths.getItems(parameters: params))
+            return Set((response.value.items ?? []).flatMap { $0.genres ?? [] }).sorted()
         }
-        let request = Paths.getGenres(parameters: params)
-        let response = try await client.send(request)
-        return response.value.items?.compactMap(\.name) ?? []
     }
 }
 

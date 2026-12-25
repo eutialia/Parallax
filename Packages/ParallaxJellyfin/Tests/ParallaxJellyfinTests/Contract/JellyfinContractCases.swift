@@ -37,9 +37,12 @@ struct JellyfinContractCases {
             let fake = FakeJellyfinServer(name: "Contract")
                 .user(JellyfinServer.viewer.username, password: JellyfinServer.viewer.password)
                 .library("Films")
-                .movie(ContractFilm.title, in: "Films", year: ContractFilm.year, minutes: ContractFilm.minutes)
+                .movie(ContractFilm.title, in: "Films", year: ContractFilm.year, genres: ContractFilm.genres,
+                       minutes: ContractFilm.minutes)
                 .picture(of: ContractFilm.title, width: ContractFilm.width, height: ContractFilm.height,
                          aspectRatio: ContractFilm.aspectRatio, isAnamorphic: true)
+                .library("Shows", of: .shows)
+                .series(ContractShow.title, in: "Shows", genres: ContractShow.genres, episodes: [])
                 .chapters(of: ContractFilm.title, ContractFilm.chapters.map { ($0.name, $0.seconds) })
                 .chapterImages(of: ContractFilm.title, ContractFilm.chapters.indices.map { "chapter-\($0)" })
             return Server(
@@ -178,7 +181,7 @@ struct JellyfinContractCases {
 
     // MARK: - Browsing
 
-    @Test("The library list names the film library as one of films", arguments: backings)
+    @Test("The library list names the film library as one of films and the show library as one of shows", arguments: backings)
     func libraries(backing: Backing) async throws {
         let server = try await Self.server(backing)
         let stack = server.stack()
@@ -186,8 +189,8 @@ struct JellyfinContractCases {
 
         let collections = try await library.collections()
 
-        #expect(collections.map(\.name) == ["Films"])
-        #expect(collections.map(\.collectionType) == [.movies])
+        #expect(collections.map(\.name) == ["Films", "Shows"])
+        #expect(collections.map(\.collectionType) == [.movies, .tvShows])
     }
 
     @Test("The film library lists the film with its year and runtime", arguments: backings)
@@ -205,6 +208,59 @@ struct JellyfinContractCases {
         #expect(film.year == ContractFilm.year)
         #expect(film.runtime.map { Int($0.components.seconds / 60) } == ContractFilm.minutes)
         #expect(film.hasSubtitles == false)
+    }
+
+    @Test("Favorites list the genres of the starred films and shows, and a genre narrows them to the titles that carry it", arguments: backings)
+    func favoriteGenres(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let library = await stack.library(try await Self.signIn(server, stack))
+
+        _ = try await library.setFavorite(itemID: Self.film(library), isFavorite: true)
+        let ofTheFilm = try await library.genres(in: .favorites)
+        _ = try await library.setFavorite(itemID: library.item(ContractShow.title, in: "Shows").id, isFavorite: true)
+        let ofBoth = try await library.genres(in: .favorites)
+        let western = try await library.items(in: .favorites, filter: ItemFilter(genres: ["Western"]), sort: .defaultForLibrary, cursor: nil)
+
+        #expect(ofTheFilm == ["Crime", "Drama"])
+        #expect(ofBoth == ["Crime", "Drama", "Western"])
+        #expect(western.items.map(\.displayTitle) == [ContractShow.title])
+    }
+
+    @Test("Asked for favorite genres, the server lists the genres starred themselves, not those of starred titles", arguments: backings)
+    func starredGenres(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let library = await stack.library(session)
+        _ = try await library.setFavorite(itemID: Self.film(library), isFavorite: true)
+        let token = "MediaBrowser Token=\"\(session.accessToken)\""
+
+        let all = try await server.ask("/Genres?userId=\(session.user.id)", token)
+        let starred = try await server.ask("/Genres?userId=\(session.user.id)&isFavorite=true", token)
+
+        #expect(try Self.items(in: all.body).compactMap { $0["Name"] as? String }.sorted() == ["Crime", "Drama", "Western"])
+        #expect(try Self.items(in: starred.body).isEmpty)
+    }
+
+    @Test("A title's genres come only when they are asked for", arguments: backings)
+    func genresField(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let films = "/Items?userId=\(session.user.id)&recursive=true&includeItemTypes=Movie"
+        let token = "MediaBrowser Token=\"\(session.accessToken)\""
+
+        let plain = try await server.ask(films, token)
+        let asked = try await server.ask(films + "&fields=Genres", token)
+
+        #expect(try Self.items(in: plain.body).map { $0["Genres"] as? [String] } == [nil])
+        #expect(try Self.items(in: asked.body).map { $0["Genres"] as? [String] } == [ContractFilm.genres])
+    }
+
+    private static func items(in body: String) throws -> [[String: Any]] {
+        let result = try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any]
+        return try #require(result?["Items"] as? [[String: Any]])
     }
 
     @Test("The film's picture loads through the image pipeline, and the server serves it without a token", arguments: backings)

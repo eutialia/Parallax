@@ -374,13 +374,24 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return self
     }
 
+    @discardableResult
+    public func album(_ title: String, in library: String, genres: [String]) -> Self {
+        state.withLock { state in
+            state.catalog.append(CatalogItem(
+                id: Self.itemID(title), kind: .musicAlbum, name: title,
+                libraryID: Library(name: library, kind: .music).id, genres: genres
+            ))
+        }
+        return self
+    }
+
     /// A series with `episodes[n]` episodes in season n + 1, each 50 minutes long.
     @discardableResult
-    public func series(_ title: String, in library: String, episodes: [Int]) -> Self {
+    public func series(_ title: String, in library: String, genres: [String] = [], episodes: [Int]) -> Self {
         state.withLock { state in
             let seriesID = Self.itemID(title)
             state.catalog.append(CatalogItem(
-                id: seriesID, kind: .series, name: title, libraryID: Library(name: library, kind: .shows).id
+                id: seriesID, kind: .series, name: title, libraryID: Library(name: library, kind: .shows).id, genres: genres
             ))
             for (offset, count) in episodes.enumerated() {
                 let season = offset + 1
@@ -997,12 +1008,14 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return .encoded(BaseItemDtoQueryResult(items: seasons, totalRecordCount: seasons.count))
     }
 
+    /// `isFavorite` asks for the genres starred themselves, whatever titles are. No call stars a
+    /// genre here, so it lists none.
     private func genres(_ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
         let catalog = state.withLock { $0.catalog }
         let parent = exchange.query("parentId")
-        let favoritesOnly = exchange.query("isFavorite") == "true"
-        let names = Set(catalog
-            .filter { (parent == nil || $0.libraryID == parent) && (!favoritesOnly || $0.isFavorite) }
+        let starredOnly = exchange.query("isFavorite") == "true"
+        let names = starredOnly ? [] : Set(catalog
+            .filter { parent == nil || $0.libraryID == parent }
             .flatMap(\.genres))
             .sorted()
         return .encoded(BaseItemDtoQueryResult(items: names.map { BaseItemDto(name: $0) }, totalRecordCount: names.count))
@@ -1216,7 +1229,6 @@ public final class FakeJellyfinServer: Observable, Sendable {
 
     func dto(_ item: CatalogItem) -> BaseItemDto {
         decorated(BaseItemDto(
-            genres: item.genres,
             id: item.id,
             indexNumber: item.kind == .season ? item.seasonNumber : item.episodeNumber,
             name: item.name,

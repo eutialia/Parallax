@@ -195,7 +195,8 @@ public final class LibraryGridViewModel {
 
     /// React to a user-data change from any surface. A Favorites-scope grid drops an item
     /// outright once `change.unfavorited` reports it's no longer a favorite (plain removal, no
-    /// extra animation — it just no longer belongs). `unfavorited` itself is gated on
+    /// extra animation — it just no longer belongs), and asks for the genres of those left.
+    /// `unfavorited` itself is gated on
     /// `operation == .favorite`: a played-operation `UserItemData` can omit the favorite field
     /// entirely, which `UserItemDataDto.toUserItemData()` maps absent→false, so without that
     /// gate marking a favorited item watched would read as "unfavorited" and wrongly vanish it
@@ -210,6 +211,7 @@ public final class LibraryGridViewModel {
         guard change.source == source else { return }
         if case .favorites = scope, change.unfavorited {
             items.removeAll { $0.id == change.itemID }
+            loadGenres()
             return
         }
         guard let index = items.firstIndex(where: { $0.id == change.itemID }) else { return }
@@ -224,13 +226,17 @@ public final class LibraryGridViewModel {
         // exactly "genres were never requested", so the join repairs that without restarting a
         // genre fetch that's already running or done.
         if state == .loading {
-            if genreTask == nil { loadGenres() }
+            if genreTask == nil {
+                isLoadingGenres = true
+                loadGenres()
+            }
             await inFlight?.value
             return
         }
         dropRestorePoint()
         state = .loading
         let generation = beginResetFetch()
+        isLoadingGenres = true
         loadGenres()
         await fetchPage(reset: true, generation: generation)
     }
@@ -242,7 +248,6 @@ public final class LibraryGridViewModel {
 
     private func loadGenres() {
         genreTask?.cancel()
-        isLoadingGenres = true
         genreTask = Task {
             let genres = (try? await repo.genres(in: scope)) ?? []
             guard !Task.isCancelled else { return }
