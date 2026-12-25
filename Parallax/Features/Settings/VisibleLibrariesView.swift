@@ -18,7 +18,7 @@ struct VisibleLibrariesView: View {
     }
 
     var body: some View {
-        SettingsScaffold {
+        SettingsScaffold(title: VisibleLibrariesModel.title) {
             if case .rows(let rows) = model.phase {
                 SettingsGroup(footer: VisibleLibrariesModel.footer) {
                     ForEach(rows) { row in
@@ -49,10 +49,6 @@ struct VisibleLibrariesView: View {
                 )
             }
         }
-        .navigationTitle(VisibleLibrariesModel.title)
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task {
             await model.load()
         }

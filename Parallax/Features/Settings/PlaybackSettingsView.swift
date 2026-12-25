@@ -7,7 +7,7 @@ struct PlaybackSettingsView: View {
     let offersJellyfinSave: Bool
 
     var body: some View {
-        SettingsScaffold {
+        SettingsScaffold(title: TrackPreferences.title) {
             SettingsGroup(title: "Languages") {
                 ForEach(TrackLanguageSetting.allCases) { setting in
                     NavigationLink(value: SettingsView.Route.trackLanguage(setting)) {
@@ -28,10 +28,6 @@ struct PlaybackSettingsView: View {
                 }
             }
         }
-        .navigationTitle(TrackPreferences.title)
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }
 
@@ -40,17 +36,13 @@ struct TrackLanguageView: View {
     let preferences: TrackPreferences
 
     var body: some View {
-        SettingsScaffold {
+        SettingsScaffold(title: setting.title) {
             ForEach(preferences.groups(for: setting)) { group in
                 SettingsOptionGroup(
                     title: group.title, footer: group.footer, options: group.options, onPick: preferences.pick
                 )
             }
         }
-        .navigationTitle(setting.title)
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }
 

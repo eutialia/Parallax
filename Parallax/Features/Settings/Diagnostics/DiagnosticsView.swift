@@ -41,10 +41,6 @@ struct DiagnosticsView: View {
             onFlushSMBConnections: flushSMBConnections,
             onTriggerTestCrash: triggerTestCrash
         )
-        .navigationTitle("Diagnostics")
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task { await model.reload() }
         .confirmationDialog(
             "Delete saved logs?", isPresented: $isConfirmingClear, titleVisibility: .visible
@@ -107,7 +103,7 @@ struct DiagnosticsContentView: View {
     var onTriggerTestCrash: (() -> Void)? = nil
 
     var body: some View {
-        SettingsScaffold {
+        SettingsScaffold(title: "Diagnostics") {
             shareSection
             sessionsSection
             settingsSection

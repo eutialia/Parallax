@@ -16,6 +16,9 @@ struct DiagnosticsSessionView: View {
 
     var body: some View {
         SettingsTextPage(text: text) {
+            #if os(tvOS)
+            TVPageTitle(model.title)
+            #endif
             if let crash = model.crashSummary {
                 Text(crash)
                     .font(.crashReport)

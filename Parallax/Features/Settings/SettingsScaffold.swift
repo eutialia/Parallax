@@ -3,6 +3,8 @@ import SwiftUI
 /// The shell every settings and connect page sits in: the system's grouped list. iPhone and iPad
 /// put what the page is about above the rows, Apple TV beside them.
 struct SettingsScaffold<Header: View, Content: View>: View {
+    /// The name of a pushed page with no header to name it.
+    private(set) var title: String?
     @ViewBuilder var content: Content
     /// What the page is about: a server's identity, a task's intro.
     @ViewBuilder var header: Header
@@ -10,6 +12,19 @@ struct SettingsScaffold<Header: View, Content: View>: View {
     private var hasHeader: Bool { Header.self != EmptyView.self }
 
     var body: some View {
+        if let title {
+            page
+                .navigationTitle(title)
+                #if !os(tvOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+        } else {
+            page
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         #if os(tvOS)
         HStack(spacing: 0) {
             if hasHeader {
@@ -20,12 +35,17 @@ struct SettingsScaffold<Header: View, Content: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             // The system's resting platter is translucent white, which vanishes on the light floor.
-            List { content.listRowBackground(TVRowPlatter()) }
-                .listStyle(.grouped)
-                // A focused row grows past the list's edges.
-                .scrollClipDisabled()
-                .contentMargins(.top, AppLayout.tvSettingsPageTop, for: .scrollContent)
-                .frame(maxWidth: hasHeader ? .infinity : AppLayout.tvSettingsListWidth)
+            List {
+                if let title {
+                    Section {} header: { TVPageTitle(title) }
+                }
+                content.listRowBackground(TVRowPlatter())
+            }
+            .listStyle(.grouped)
+            // A focused row grows past the list's edges.
+            .scrollClipDisabled()
+            .contentMargins(.top, AppLayout.tvSettingsPageTop, for: .scrollContent)
+            .frame(maxWidth: hasHeader ? .infinity : AppLayout.tvSettingsListWidth)
         }
         .tvSettingsPage()
         #else
@@ -50,8 +70,8 @@ struct SettingsScaffold<Header: View, Content: View>: View {
 }
 
 extension SettingsScaffold where Header == EmptyView {
-    init(@ViewBuilder content: () -> Content) {
-        self.init(content: content, header: { EmptyView() })
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, content: content, header: { EmptyView() })
     }
 }
 
@@ -93,11 +113,22 @@ struct SettingsTextPage<Header: View>: View {
 }
 
 #if os(tvOS)
+struct TVPageTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .settingsPageTitleType()
+            .foregroundStyle(Color.label)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 private extension View {
     func tvSettingsPage() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
-            // No system title: it stays put over the rows as they scroll, and the tab or the picture
-            // beside the list already names the page.
+            // No system title: it stays put over the rows as they scroll. `TVPageTitle` leaves with them.
             .toolbarVisibility(.hidden, for: .navigationBar)
             // The Settings tab's root keeps the sidebar pill, whose safe area is 60pt taller than a
             // pushed page's. Dropping it and insetting by hand lands every page at one height.
