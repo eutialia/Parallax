@@ -12,13 +12,9 @@ struct SubtitleSettingsView: View {
     @Environment(SubtitlePreviewState.self) private var preview
 
     var body: some View {
-        SettingsScaffold {
+        SettingsScaffold(title: "Subtitles") {
             SubtitleControlsList(groups: prefs.optionGroups, onPick: { prefs.pick($0) })
         }
-        .navigationTitle("Subtitles")
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         // Drive the floating preview: lit while this menu is on screen, gone when it leaves. Activation
         // is delayed so the lights fade in AFTER the menu's slide-in settles; leaving cancels the
         // `.task`, so a quick in-and-out can't strand the lights on. Fade-out stays immediate.

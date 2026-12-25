@@ -11,20 +11,15 @@ struct AboutView: View {
     let versionText: String
 
     var body: some View {
-        SettingsScaffold {
+        SettingsScaffold(title: "About") {
             aboutGroup
             privacyGroup
             acknowledgementsGroup
         }
-        .navigationTitle("About")
-        #if !os(tvOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 
     private var aboutGroup: some View {
         SettingsGroup(
-            title: "About",
             footer: "Parallax is free software under the GNU General Public License v3. The full "
                 + "source code, including everything needed to rebuild this app, lives at the "
                 + "address above."

@@ -355,6 +355,11 @@ extension View {
         font(.caption.weight(.bold)).tracking(1.5)
     }
 
+    /// The name over an Apple TV settings list, set in a section header, which would capitalize it.
+    func settingsPageTitleType() -> some View {
+        font(.lockupTitle).textCase(nil)
+    }
+
     /// The Quick Connect code. Tracking also trails the last digit, which would sit the code
     /// off the chip's center, so the trailing gap is cancelled.
     func pairingCodeType() -> some View {
