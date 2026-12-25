@@ -3,6 +3,7 @@ import AetherLibavutil
 import AetherLibswscale
 import CoreGraphics
 import Foundation
+import ParallaxCore
 
 extension MediaDemuxer {
     /// The first picture the video's decoder gives from the keyframe nearest `time` that a seek
@@ -118,20 +119,16 @@ enum TilePicture {
         return try drawnUpright(image, size: size, turns: turns)
     }
 
-    /// Upright display aspect ratio (`width / height`) derived from stream parameters alone,
-    /// before decoding any frame.
-    static func aspectRatio(of parameters: CodecParameters) -> Double? {
+    /// The picture's shape from the stream parameters alone, before decoding any frame.
+    static func shape(of parameters: CodecParameters) -> PictureShape? {
         let source = parameters.pointer.pointee
-        let width = Int(source.width)
-        let height = Int(source.height)
+        let (width, height) = (Double(source.width), Double(source.height))
         guard width > 0, height > 0 else { return nil }
         let aspect = source.sample_aspect_ratio
         let pixelAspect = aspect.num > 0 && aspect.den > 0 ? Double(aspect.num) / Double(aspect.den) : 1.0
-        let turns = quarterTurns(of: parameters)
-        let shown = ThumbnailSize(
-            width: width, height: height, pixelAspect: pixelAspect, turnedAQuarter: turns % 2 == 1
-        ).shown
-        return shown.height > 0 ? Double(shown.width) / Double(shown.height) : nil
+        return quarterTurns(of: parameters) % 2 == 1
+            ? PictureShape(stored: CGSize(width: height, height: width), aspectRatio: height / (width * pixelAspect))
+            : PictureShape(stored: CGSize(width: width, height: height), aspectRatio: width * pixelAspect / height)
     }
 
     private static func quarterTurns(of parameters: CodecParameters) -> Int {

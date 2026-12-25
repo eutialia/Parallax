@@ -498,9 +498,10 @@ extension PlayerViewModel {
         fileCleanup = fileItem.cleanup
         fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
         fileChapters = fileItem.chapters
+        filePicture = fileItem.picture
         if let bucket = fileItem.previewBucket, let frame = fileItem.previewFrame {
             scrubPreviews.configureFile(
-                aspectRatio: fileItem.previewAspectRatio ?? (16.0 / 9.0),
+                aspectRatio: fileItem.picture?.aspectRatio ?? (16.0 / 9.0),
                 supportsWarmup: fileItem.delivery?.bridgedBecause != nil,
                 bucket: bucket,
                 frame: frame

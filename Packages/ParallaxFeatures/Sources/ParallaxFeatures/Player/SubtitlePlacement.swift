@@ -1,4 +1,5 @@
 import CoreGraphics
+import ParallaxCore
 import ParallaxPlayback
 import ParallaxSubtitles
 
@@ -11,8 +12,8 @@ import ParallaxSubtitles
 ///
 /// An authored ASS/SSA track draws on the rect the picture occupies, aspect-fit as the video
 /// renders, with the video's native storage size, so `\pos` and the author's cells land on the
-/// picture features they were typeset against. Nothing lifts it. Unknown video dimensions (SMB)
-/// put it on the whole surface.
+/// picture features they were typeset against. Nothing lifts it. Unknown video dimensions put it
+/// on the whole surface.
 nonisolated public struct SubtitlePlacement: Equatable, Sendable {
     /// The render canvas, in surface points.
     public let canvas: SubtitleDriver.Canvas
@@ -21,24 +22,23 @@ nonisolated public struct SubtitlePlacement: Equatable, Sendable {
 
     /// - Parameters:
     ///   - format: the shown track's format; nil while none is shown.
-    ///   - video: the video's native dimensions, when the source reports them.
+    ///   - video: the video's picture, when the source reports its size.
     ///   - liftRatio: the user's lift as a fraction of the surface height.
-    public init(format: SubtitleSourceFormat?, surface: CGSize, video: CGSize?, liftRatio: Double) {
+    public init(format: SubtitleSourceFormat?, surface: CGSize, video: PictureShape?, liftRatio: Double) {
         let whole = CGRect(origin: .zero, size: surface)
         guard format?.needsConversion != true else {
             canvas = SubtitleDriver.Canvas(rect: whole, storage: nil)
             lift = liftRatio * surface.height
             return
         }
-        let storage = video.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
-        canvas = SubtitleDriver.Canvas(rect: storage.map { Self.picture(of: $0, in: surface) } ?? whole, storage: storage)
+        canvas = SubtitleDriver.Canvas(
+            rect: video.map { Self.rect(of: $0, in: surface) } ?? whole, storage: video?.stored)
         lift = 0
     }
 
-    private static func picture(of video: CGSize, in surface: CGSize) -> CGRect {
-        guard surface != .zero else { return .zero }
-        let fit = min(surface.width / video.width, surface.height / video.height)
-        let size = CGSize(width: video.width * fit, height: video.height * fit)
+    private static func rect(of video: PictureShape, in surface: CGSize) -> CGRect {
+        let height = min(surface.height, surface.width / video.aspectRatio)
+        let size = CGSize(width: height * video.aspectRatio, height: height)
         return CGRect(
             x: (surface.width - size.width) / 2, y: (surface.height - size.height) / 2,
             width: size.width, height: size.height
@@ -51,7 +51,7 @@ extension PlayerViewModel {
     public func subtitlePlacement(on surface: CGSize, style: SubtitleStyle) -> SubtitlePlacement {
         SubtitlePlacement(
             format: sidecarSubtitleInfo?.format, surface: surface,
-            video: videoStorageSize, liftRatio: style.verticalOffsetRatio
+            video: picture, liftRatio: style.verticalOffsetRatio
         )
     }
 

@@ -3,7 +3,7 @@ import ParallaxCoreTestSupport
 @testable import ParallaxPlayback
 import Testing
 
-/// Pure keyframe-snapping and MP4 `tkhd` aspect-ratio invariants.
+/// Keyframe-snapping invariants.
 @Suite("Scrub preview lookup properties")
 struct ScrubPreviewLookupProperties {
     @Test("keyframeIndex picks the latest keyframe at or before target time, or 0 before the first, and is idempotent")
@@ -45,26 +45,6 @@ struct ScrubPreviewLookupProperties {
                 let snappedPlayerTime = Duration.nanoseconds(max(0, keyframes[index].time - start))
                 #expect(BridgeSession.keyframeIndex(at: snappedPlayerTime, start: start, in: keyframes) == index)
             }
-        }
-    }
-
-    @Test("tkhd aspect ratio flips width and height on 90/270 degree rotation and rejects non-positive dimensions")
-    func tkhdAspectRatioInvariants() throws {
-        var rng = SeededGenerator(seed: 0x544B_4844_4152)
-        #expect(MediaProbe.tkhdAspectRatio(width: 0, height: 1080, matrixA: 65536, matrixB: 0) == nil)
-        #expect(MediaProbe.tkhdAspectRatio(width: 1920, height: 0, matrixA: 65536, matrixB: 0) == nil)
-
-        for _ in 0..<500 {
-            let w = Double(Int.random(in: 16...3840, using: &rng))
-            let h = Double(Int.random(in: 16...2160, using: &rng))
-            let normal = try #require(MediaProbe.tkhdAspectRatio(width: w, height: h, matrixA: 65536, matrixB: 0))
-            let flipped180 = try #require(MediaProbe.tkhdAspectRatio(width: w, height: h, matrixA: -65536, matrixB: 0))
-            let rotated90 = try #require(MediaProbe.tkhdAspectRatio(width: w, height: h, matrixA: 0, matrixB: 65536))
-            let rotated270 = try #require(MediaProbe.tkhdAspectRatio(width: w, height: h, matrixA: 0, matrixB: -65536))
-            #expect(abs(normal - w / h) < 1e-9)
-            #expect(abs(flipped180 - w / h) < 1e-9)
-            #expect(abs(rotated90 - h / w) < 1e-9)
-            #expect(abs(rotated270 - h / w) < 1e-9)
         }
     }
 }

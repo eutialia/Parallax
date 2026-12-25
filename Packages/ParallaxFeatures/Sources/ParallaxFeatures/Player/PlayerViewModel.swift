@@ -595,6 +595,9 @@ public final class PlayerViewModel {
         }
     }
 
+    /// The picture of the file a file session plays, as its delivery read it.
+    var filePicture: PictureShape?
+
     /// Chapter start fractions (0...1) of the current duration — the progress bars'
     /// tick positions on every platform. Empty until the duration is known.
     /// Cached, not computed-per-read: the scrubber body re-evaluates ~2 Hz off the

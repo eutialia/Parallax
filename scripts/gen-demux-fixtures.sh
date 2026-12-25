@@ -383,6 +383,7 @@ ffmpeg -v error -y \
 ffmpeg -v error -y \
     -f lavfi -i "testsrc2=size=160x90:rate=24" -f lavfi -i "sine=frequency=440:sample_rate=48000" \
     -t 2 -map 0:v -map 1:a -vf setsar=4/3 "${x264[@]}" -c:a aac -b:a 24k -bitexact -fflags +bitexact "$OUT/anamorphic.mkv"
+ffmpeg -v error -y -i "$OUT/anamorphic.mkv" -c copy -movflags +faststart -bitexact -fflags +bitexact "$OUT/anamorphic.mp4"
 # HDR video as its transfer function alone: PQ, which HDR10 and Dolby Vision use, and HLG. The
 # picture is the test pattern. The declared function is all a playlist reads.
 for range in "pq smpte2084" "hlg arib-std-b67"; do
@@ -1055,10 +1056,10 @@ mkvmerge --quiet --deterministic 0 -o "$OUT/numbered-h264-cover.mkv" \
     --attachment-mime-type image/png --attachment-name cover.png --attach-file "$covers/cover.png" \
     "$OUT/numbered-h264-silent.mkv"
 # The app's own scenarios play a numbered film AVPlayer reads as stored, one the bridge
-# delivers, and one whose tile is its cover.
+# delivers, one whose tile is its cover, and one whose pixels are not square.
 scenario_fixtures="${OUT%/Packages/*}/Packages/ParallaxFeatures/Tests/ParallaxFeaturesTests/Fixtures"
 cp "$OUT/numbered-h264-cover-base.mp4" "$scenario_fixtures/numbered-h264.mp4"
-cp "$OUT/numbered-h264-cover.mp4" "$OUT/numbered-h264-silent.mkv" "$OUT/four-audio-tracks.mkv" "$scenario_fixtures/"
+cp "$OUT/numbered-h264-cover.mp4" "$OUT/numbered-h264-silent.mkv" "$OUT/four-audio-tracks.mkv" "$OUT/anamorphic.mkv" "$scenario_fixtures/"
 rm -r "$covers" "$OUT/numbered-h264-cover-base.mp4"
 # Sixteen fonts, 2.8 MB, ahead of the clusters as mkvmerge stores them and as a subtitled anime
 # release carries them.

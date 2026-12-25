@@ -9,8 +9,8 @@ import ParallaxSubtitles
 import Testing
 
 /// Where a picked subtitle is drawn on the screen, for a widescreen film from a Jellyfin server,
-/// which reports the picture's size as 1920×1080, and for one off an SMB share, which reports
-/// none. The window is a portrait iPad's, so the film is letterboxed in it.
+/// which reports the picture's size as 1920×1080, and for one off an SMB share, whose own headers
+/// give it. The window is a portrait iPad's, so the film is letterboxed in it.
 @MainActor
 @Suite("Where a subtitle is drawn", .timeLimit(.minutes(1)))
 struct SubtitlePlacementScenarios {
@@ -59,7 +59,32 @@ struct SubtitlePlacementScenarios {
         await world.closePlayer()
     }
 
-    @Test("an ASS subtitle beside an SMB film, whose picture size the share doesn't report, draws across the whole window, and my lift leaves it where its author put it")
+    @Test("an ASS subtitle beside an SMB film draws on the film's picture as it is shown, at the size the film is stored at, and my lift leaves it where its author put it",
+          arguments: [
+            ("numbered-h264", "mp4", CGRect(x: 0, y: 296, width: 768, height: 432)),
+            // Stored at the same size, with pixels a third wider than they are tall.
+            ("anamorphic", "mkv", CGRect(x: 0, y: 350, width: 768, height: 324)),
+          ])
+    func authoredOnAShareFilmDrawsOnThePicture(name: String, type: String, picture: CGRect) async throws {
+        let film = try Data(contentsOf: try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: type)))
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.playSMBFilm(named: "Heat.\(type)", contents: film, beside: ["Heat.en.ass": Data(Self.ass.utf8)])
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .seconds(1), of: .seconds(10))
+        await player.selectSubtitleTrack(try #require(player.availableSubtitleTracks.first))
+        try await world.until { player.subtitleRenderer != nil }
+
+        let placement = player.subtitlePlacement(on: Self.window, style: Self.raised)
+
+        let rect = placement.canvas.rect
+        #expect(abs(rect.minX - picture.minX) < 0.01 && abs(rect.minY - picture.minY) < 0.01, "\(rect)")
+        #expect(abs(rect.width - picture.width) < 0.01 && abs(rect.height - picture.height) < 0.01, "\(rect)")
+        #expect(placement.canvas.storage == CGSize(width: 160, height: 90))
+        #expect(placement.lift == 0)
+        await world.closePlayer()
+    }
+
+    @Test("an ASS subtitle beside an SMB film whose headers give no picture size draws across the whole window, and my lift leaves it where its author put it")
     func authoredOnAnUnsizedFilmDrawsOnTheWindow() async throws {
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await world.playSMBFilm(beside: ["Heat.en.ass": Data(Self.ass.utf8)])

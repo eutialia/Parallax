@@ -22,7 +22,7 @@ struct MediaDeliveryPreviewTests {
             let delivered = try await DeliveredFile.start("numbered-h264-silent")
             defer { Task { await delivered.stop() } }
             #expect(delivered.delivery.facts.bridgedBecause != nil)
-            let ratio = try #require(delivered.delivery.previewAspectRatio)
+            let ratio = try #require(delivered.delivery.picture).aspectRatio
             #expect(abs(ratio - 160.0 / 90.0) < 0.02)
             let image = try #require(await delivered.delivery.previewFrame(at: .seconds(30)))
             let pixels = try PreviewPixels(image)
@@ -73,7 +73,7 @@ struct MediaDeliveryPreviewTests {
             let delivered = try await DeliveredFile.start("numbered-h264-rotated-90.mp4", support: noH264)
             defer { Task { await delivered.stop() } }
             #expect(delivered.delivery.facts.bridgedBecause != nil)
-            let ratio = try #require(delivered.delivery.previewAspectRatio)
+            let ratio = try #require(delivered.delivery.picture).aspectRatio
             #expect(abs(ratio - 90.0 / 160.0) < 0.02, "expected portrait aspect, got \(ratio)")
             let image = try #require(await delivered.delivery.previewFrame(at: .seconds(4)))
             let pixels = try PreviewPixels(image)
@@ -85,7 +85,7 @@ struct MediaDeliveryPreviewTests {
         do {
             let delivered = try await DeliveredFile.start("anamorphic")
             defer { Task { await delivered.stop() } }
-            let ratio = try #require(delivered.delivery.previewAspectRatio)
+            let ratio = try #require(delivered.delivery.picture).aspectRatio
             #expect(abs(ratio - 213.333 / 90.0) < 0.05, "expected anamorphic aspect, got \(ratio)")
             let image = try #require(await delivered.delivery.previewFrame(at: .zero))
             #expect(image.height == 90 && abs(image.width - 213) <= 1, "\((image.width, image.height))")
@@ -130,7 +130,7 @@ struct MediaDeliveryPreviewTests {
             let delivered = try await DeliveredFile.start("numbered-h264-cover.mp4")
             defer { Task { await delivered.stop() } }
             #expect(delivered.delivery.facts.bridgedBecause == nil)
-            let ratio = try #require(delivered.delivery.previewAspectRatio)
+            let ratio = try #require(delivered.delivery.picture).aspectRatio
             #expect(abs(ratio - 160.0 / 90.0) < 0.02, "expected 16:9 from tkhd, got \(ratio)")
             let frame0 = try PreviewPixels(try #require(await delivered.delivery.previewFrame(at: .zero)))
             let frame6 = try PreviewPixels(try #require(await delivered.delivery.previewFrame(at: .seconds(6))))
@@ -145,7 +145,7 @@ struct MediaDeliveryPreviewTests {
             let delivered = try await DeliveredFile.start("numbered-h264-rotated-90.mp4")
             defer { Task { await delivered.stop() } }
             #expect(delivered.delivery.facts.bridgedBecause == nil)
-            let ratio = try #require(delivered.delivery.previewAspectRatio)
+            let ratio = try #require(delivered.delivery.picture).aspectRatio
             #expect(abs(ratio - 90.0 / 160.0) < 0.02, "expected portrait aspect from rotated tkhd, got \(ratio)")
             let image = try #require(await delivered.delivery.previewFrame(at: .seconds(4)))
             let pixels = try PreviewPixels(image)

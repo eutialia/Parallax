@@ -15,7 +15,7 @@ nonisolated struct FileDelivery: Sendable {
     var url: URL { delivery.url }
     var facts: DeliveryFacts { delivery.facts }
     var chapters: [Chapter] { delivery.chapters }
-    var previewAspectRatio: Double? { delivery.previewAspectRatio }
+    var picture: PictureShape? { delivery.picture }
     var displayHint: PlayableAsset.DisplayCriteriaHint? { delivery.displayHint }
     var linkSample: LinkSample? { delivery.linkSample }
     var estimatedBitrateBitsPerSecond: Double? { delivery.estimatedBitrateBitsPerSecond }

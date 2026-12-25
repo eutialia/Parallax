@@ -24,8 +24,8 @@ struct BridgeSession: MediaResponder {
     let emptyStretches: EmptyStretches
     /// The file's chapters, timed from the first picture.
     let chapters: [Chapter]
-    /// Upright display aspect ratio (`width / height`) of the video stream, known at open.
-    let previewAspectRatio: Double?
+    /// Nil when the video stream's header gives no size.
+    let picture: PictureShape?
 
     /// Reads the file's headers, keyframe list and opening. Throws a `BridgeRefusal` for a file the
     /// bridge cannot deliver, and the reader's own error when a read fails. With
@@ -54,7 +54,7 @@ struct BridgeSession: MediaResponder {
                     emptyStretches: emptyStretches),
                 subtitles: demuxer.streams.compactMap(EmbeddedSubtitle.init), subtitleLines: subtitleLines,
                 emptyStretches: emptyStretches, chapters: demuxer.chapters.chapters(from: plan.start),
-                previewAspectRatio: TilePicture.aspectRatio(of: demuxer.streams[demuxer.videoStream].parameters))
+                picture: TilePicture.shape(of: demuxer.streams[demuxer.videoStream].parameters))
         } catch let failure
             where failure is MediaDemuxer.OpenFailure || failure is MediaDemuxer.ReadFailure
             || failure is SegmentWriter.Failure {

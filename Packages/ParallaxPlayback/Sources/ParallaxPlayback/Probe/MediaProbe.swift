@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import ParallaxCore
 
@@ -56,9 +57,9 @@ struct MediaProbeResult: Sendable, Equatable {
     let decodeOrderShowTimes: DecodeOrderShowTimes?
     /// The chapters of an MP4's `chpl` list. A chapter track is not read here.
     let chapterList: [StoredChapter]
-    /// The video track's upright display aspect ratio (`width / height`) read from `tkhd`.
-    /// Nil for non-MP4 containers or when `tkhd` omits dimensions.
-    let videoAspectRatio: Double?
+    /// The video track's. Nil for non-MP4 containers, or when `tkhd` or the sample entry gives
+    /// no size.
+    let picture: PictureShape?
 
     init(
         container: Container?,
@@ -69,7 +70,7 @@ struct MediaProbeResult: Sendable, Equatable {
         videoProfile: StreamProfile? = nil,
         decodeOrderShowTimes: DecodeOrderShowTimes? = nil,
         chapterList: [StoredChapter] = [],
-        videoAspectRatio: Double? = nil
+        picture: PictureShape? = nil
     ) {
         self.container = container
         self.videoCodec = videoCodec
@@ -79,7 +80,7 @@ struct MediaProbeResult: Sendable, Equatable {
         self.videoProfile = videoProfile
         self.decodeOrderShowTimes = decodeOrderShowTimes
         self.chapterList = chapterList
-        self.videoAspectRatio = videoAspectRatio
+        self.picture = picture
     }
 }
 
@@ -192,12 +193,12 @@ enum MediaProbe {
 
         // The reader holds the start of the `moov` the walk came by, or all of it.
         let moovData = try await reader.read(offset: moovRange.offset, length: Int(moovRange.size))
-        let (video, audio, hazards, profile, showTimes, aspectRatio) = await parseMoov(
+        let (video, audio, hazards, profile, showTimes, picture) = await parseMoov(
             moovData, firstFragment: firstFragment, reader: reader)
         return MediaProbeResult(
             container: container, videoCodec: video, audioCodecs: audio,
             isComplete: !incomplete, avPlayerHazards: hazards, videoProfile: profile, decodeOrderShowTimes: showTimes,
-            chapterList: chapterList(moovData), videoAspectRatio: aspectRatio
+            chapterList: chapterList(moovData), picture: picture
         )
     }
 
@@ -282,7 +283,7 @@ enum MediaProbe {
         reader: any RandomAccessReading
     ) async -> (
         video: ProbedCodec<VideoCodec>, audio: ProbedCodec<[AudioCodec]>, hazards: Set<AVPlayerHazard>, profile: StreamProfile?,
-        decodeOrderShowTimes: DecodeOrderShowTimes?, videoAspectRatio: Double?
+        decodeOrderShowTimes: DecodeOrderShowTimes?, picture: PictureShape?
     ) {
         guard let moovHeader = readBoxHeader(moovData, at: 0, limit: moovData.count) else {
             return (.unknown, .unknown, [], nil, nil, nil)
@@ -297,7 +298,7 @@ enum MediaProbe {
         var hazards: Set<AVPlayerHazard> = []
         var profile: StreamProfile?
         var decodeOrderShowTimes: DecodeOrderShowTimes?
-        var videoAspectRatio: Double?
+        var picture: PictureShape?
 
         for trak in traks {
             let info = extractTrakInfo(moovData, contentRange: trak.contentStart..<trak.boxEnd)
@@ -305,7 +306,7 @@ enum MediaProbe {
             case .video:
                 guard !sawVideoTrak else { continue }
                 sawVideoTrak = true
-                videoAspectRatio = info.aspectRatio
+                picture = info.picture
                 profile = info.firstStsdEntry.flatMap { videoProfile(moovData, entry: $0) }
                 let fragment = firstFragment.flatMap { range in
                     info.trackID.map {
@@ -359,15 +360,14 @@ enum MediaProbe {
             }
         }
 
-        return (videoCodec, audioCodecs, hazards, profile, decodeOrderShowTimes, videoAspectRatio)
+        return (videoCodec, audioCodecs, hazards, profile, decodeOrderShowTimes, picture)
     }
 
     private struct TrakInfo {
         let kind: TrakKind?
         /// `tkhd`'s track_ID, which a fragment's `tfhd` names its track by.
         let trackID: UInt32?
-        /// Upright display aspect ratio (`width / height`) read from `tkhd`.
-        let aspectRatio: Double?
+        let picture: PictureShape?
         let fourccs: [String]
         /// `stbl`'s content range, in `moovData` coordinates — where `stts`/`ctts`/`stsz`/
         /// `stsc`/`stco`/`co64` live. Populated only when the trak resolved a full
@@ -388,7 +388,7 @@ enum MediaProbe {
         contentRange: Range<Int>
     ) -> TrakInfo {
         guard let mdia = firstChildBox(data, type: "mdia", in: contentRange) else {
-            return TrakInfo(kind: nil, trackID: nil, aspectRatio: nil, fourccs: [], stblRange: nil, firstStsdEntry: nil)
+            return TrakInfo(kind: nil, trackID: nil, picture: nil, fourccs: [], stblRange: nil, firstStsdEntry: nil)
         }
         let mdiaRange = mdia.contentStart..<mdia.boxEnd
 
@@ -429,16 +429,19 @@ enum MediaProbe {
             }
         }
 
-        let header = trackHeader(data, trak: contentRange)
+        let header = trackHeader(data, trak: contentRange, sampleEntry: firstStsdEntry)
         return TrakInfo(
-            kind: kind, trackID: header.trackID, aspectRatio: header.aspectRatio,
+            kind: kind, trackID: header.trackID, picture: header.picture,
             fourccs: fourccs, stblRange: stblRange, firstStsdEntry: firstStsdEntry)
     }
 
     /// `tkhd`: version and flags, creation/modification times (32 bits in v0, 64 in v1),
     /// `track_ID`, the 3×3 transformation matrix, and visual presentation `width`/`height`
-    /// (16.16 fixed-point). A quarter-turn matrix swaps the visual dimensions.
-    private static func trackHeader(_ data: Data, trak: Range<Int>) -> (trackID: UInt32?, aspectRatio: Double?) {
+    /// (16.16 fixed-point), the size shown. A quarter-turn matrix swaps the visual dimensions.
+    /// The size stored is the sample entry's: 16-bit `width` and `height`, 24 bytes in.
+    private static func trackHeader(
+        _ data: Data, trak: Range<Int>, sampleEntry: BoxHeader?
+    ) -> (trackID: UInt32?, picture: PictureShape?) {
         guard let tkhd = firstChildBox(data, type: "tkhd", in: trak), tkhd.contentStart < tkhd.boxEnd else {
             return (nil, nil)
         }
@@ -454,14 +457,15 @@ enum MediaProbe {
         let b = Int64(Int32(bitPattern: readUInt32BE(data, at: matrixAt + 4)))
         let width = Double(readUInt32BE(data, at: widthAt)) / 65536.0
         let height = Double(readUInt32BE(data, at: heightAt)) / 65536.0
-        let ratio = tkhdAspectRatio(width: width, height: height, matrixA: a, matrixB: b)
-        return (id, ratio)
-    }
-
-    static func tkhdAspectRatio(width: Double, height: Double, matrixA: Int64, matrixB: Int64) -> Double? {
-        guard width > 0, height > 0, width.isFinite, height.isFinite else { return nil }
-        let turnedAQuarter = abs(matrixB) > abs(matrixA)
-        return turnedAQuarter ? height / width : width / height
+        guard width > 0, height > 0, let sampleEntry, sampleEntry.contentStart + 28 <= sampleEntry.boxEnd else {
+            return (id, nil)
+        }
+        let size = readUInt32BE(data, at: sampleEntry.contentStart + 24)
+        let stored = (width: CGFloat(size >> 16), height: CGFloat(size & 0xFFFF))
+        let turnedAQuarter = abs(b) > abs(a)
+        return (id, turnedAQuarter
+            ? PictureShape(stored: CGSize(width: stored.height, height: stored.width), aspectRatio: height / width)
+            : PictureShape(stored: CGSize(width: stored.width, height: stored.height), aspectRatio: width / height))
     }
 
     static func firstChildBox(_ data: Data, type target: String, in range: Range<Int>) -> BoxHeader? {
