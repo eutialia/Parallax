@@ -195,7 +195,8 @@ public final class LibraryGridViewModel {
 
     /// React to a user-data change from any surface. A Favorites-scope grid drops an item
     /// outright once `change.unfavorited` reports it's no longer a favorite (plain removal, no
-    /// extra animation — it just no longer belongs), and asks for the genres of those left.
+    /// extra animation — it just no longer belongs), and refetches when one became a favorite, since
+    /// only the server knows where it sorts. Either way it asks for the genres again.
     /// `unfavorited` itself is gated on
     /// `operation == .favorite`: a played-operation `UserItemData` can omit the favorite field
     /// entirely, which `UserItemDataDto.toUserItemData()` maps absent→false, so without that
@@ -209,8 +210,12 @@ public final class LibraryGridViewModel {
     /// array rebuild.
     private func apply(_ change: UserDataActions.Change) {
         guard change.source == source else { return }
-        if case .favorites = scope, change.unfavorited {
-            items.removeAll { $0.id == change.itemID }
+        if case .favorites = scope, change.operation == .favorite {
+            if change.unfavorited {
+                items.removeAll { $0.id == change.itemID }
+            } else {
+                Task { await reload() }
+            }
             loadGenres()
             return
         }
