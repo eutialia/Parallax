@@ -232,6 +232,11 @@ public enum TrackLanguage {
         return a == b
     }
 
+    /// The same language in the same script: "eng" is "en", "zh-Hans" is not "zh-Hant" nor "zh".
+    public static func isSame(_ a: String?, _ b: String?) -> Bool {
+        matches(a, b) && script(a) == script(b)
+    }
+
     /// Lowercased subtags, split on BOTH separators: BCP-47 says "-", but track
     /// metadata and Jellyfin's own culture rows show up with "_" just as often.
     private static func subtags(of code: String) -> [String] {

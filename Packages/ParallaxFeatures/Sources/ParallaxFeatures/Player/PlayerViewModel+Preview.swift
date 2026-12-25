@@ -46,6 +46,7 @@ extension PlayerViewModel {
             nowPlaying: PreviewNowPlaying(),
             subtitleFetch: { _ in .rejected },
             fileResumeStore: FileResumeStore(defaults: .standard, now: Date.init),
+            trackPreferences: TrackPreferences(store: SettingsStore(defaults: .standard)) { _ in },
             openLog: Log.retained(category: "PlayerOpen")
         )
         vm.itemTitle = "The Grand Budapest Hotel"

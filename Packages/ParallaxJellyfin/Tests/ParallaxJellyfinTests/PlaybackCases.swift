@@ -309,19 +309,26 @@ struct PlaybackCases {
         #expect(den.configurationWrites == 1)
     }
 
-    @Test("An audio pick writes nothing for a user who keeps picks unremembered, a track with no language, or settings that fail to read")
+    @Test("Choosing any audio language clears the saved one")
+    func anyAudioLanguageClearsTheSavedOne() async throws {
+        let den = Self.den().audioSettings(language: "jpn", for: "ana")
+
+        try await Self.open(on: den).service.rememberTrackSelection(.audio(languageCode: nil))
+
+        #expect(den.audioLanguage(of: "ana") == nil)
+        #expect(den.configurationWrites == 1)
+    }
+
+    @Test("An audio language writes nothing for a user who keeps picks unremembered, or settings that fail to read")
     func audioPickNotSaved() async throws {
         let optedOut = Self.den().audioSettings(language: "jpn", remembersPicks: false, for: "ana")
         let unreadable = Self.den().audioSettings(language: "jpn", for: "ana")
         unreadable.failConfigurationReads()
-        let plain = Self.den()
 
         try await Self.open(on: optedOut).service.rememberTrackSelection(.audio(languageCode: "eng"))
         try await Self.open(on: unreadable).service.rememberTrackSelection(.audio(languageCode: "eng"))
-        try await Self.open(on: plain).service.rememberTrackSelection(.audio(languageCode: nil))
 
-        #expect([optedOut, unreadable, plain].map(\.configurationWrites) == [0, 0, 0])
-        #expect(plain.configurationReads == 0)
+        #expect([optedOut, unreadable].map(\.configurationWrites) == [0, 0])
         #expect(optedOut.audioLanguage(of: "ana") == "jpn")
     }
 

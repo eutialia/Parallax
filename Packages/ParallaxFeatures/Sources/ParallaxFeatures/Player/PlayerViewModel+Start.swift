@@ -156,10 +156,11 @@ extension PlayerViewModel {
                 }
                 let builder = deviceProfileBuilder
                 let diagnostics = diagnostics
+                let settings = trackPreferences.settings
                 prefetchedResolve = PrefetchedResolve(warmTranscode: warmTranscode) {
                     let caps = await builder.build()
                     let resolved = try await diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server] in
-                        try await Self.resolve(itemID, on: server, caps, expectedStart, nil)
+                        try await Self.resolveOpening(itemID, on: server, caps, expectedStart, settings)
                     }
                     return (resolved, caps)
                 }
@@ -262,6 +263,7 @@ extension PlayerViewModel {
         defer { endColdStart(generation) }
         coverLoading()
         didApplyPreferredTracks = false
+        didPickSubtitle = false
         currentStart = .item(item, fromBeginning: fromBeginning)
         playingItem = item
         // The chapter set just changed; refresh the derived fractions against whatever
@@ -496,6 +498,8 @@ extension PlayerViewModel {
         // itself — must be able to tear it down. `stop()` is the backstop (`runPlayer` always
         // calls it); the `.failed` catches below clean up explicitly for the no-exit failures.
         fileCleanup = fileItem.cleanup
+        didApplyPreferredTracks = false
+        didPickSubtitle = false
         fileDelivery = (fileItem.delivery, fileItem.bridgeActivity)
         fileChapters = fileItem.chapters
         filePicture = fileItem.picture
@@ -613,13 +617,9 @@ extension PlayerViewModel {
                     return try await prefetchedResolve.value
                 }
                 let builtCaps = await self.deviceProfileBuilder.build()
-                let selection = self.streamSelection(
-                    for: item,
-                    audioStreamIndex: audioStreamIndex,
-                    subtitleStreamIndex: subtitleStreamIndex
-                )
+                let settings = self.trackPreferences.settings
                 let negotiated = try await self.diagnostics.timingResolve(route: { .jellyfin($0.method) }) { [server = self.server] in
-                    try await Self.resolve(item.id, on: server, builtCaps, startTime, selection)
+                    try await Self.resolveOpening(item.id, on: server, builtCaps, startTime, settings)
                 }
                 return (negotiated, builtCaps)
             }
@@ -753,6 +753,16 @@ extension PlayerViewModel {
     ) async throws -> ResolvedPlayback {
         guard let server else { throw AppError.playback(.unsupportedFormat(reason: nil)) }
         return try await server.info.resolve(item: id, capabilities: caps, startTime: startTime, selection: selection)
+    }
+
+    /// The negotiation for a first play. The server offers a stream around its own default tracks;
+    /// when the Playback settings want others baked in, it is asked again for those.
+    private nonisolated static func resolveOpening(
+        _ id: ItemID, on server: JellyfinPlayback?, _ caps: DeviceCapabilities, _ startTime: CMTime?, _ settings: TrackSettings
+    ) async throws -> ResolvedPlayback {
+        let offered = try await resolve(id, on: server, caps, startTime, nil)
+        guard let selection = await openingSelection(settings, over: offered) else { return offered }
+        return try await resolve(id, on: server, caps, startTime, selection)
     }
 
     /// Races `operation` against a deadline on `clock`; a miss throws

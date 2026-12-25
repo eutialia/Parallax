@@ -33,6 +33,8 @@ struct SettingsView: View {
         case visibleLibraries(Session)
         case fileServer(FileServerRef)
         case addServerChoose
+        case playback
+        case trackLanguage(TrackLanguageSetting)
         case subtitles
         case about
         case license(Acknowledgement)
@@ -110,6 +112,10 @@ struct SettingsView: View {
             FileServerSettingsView(ref: ref, vm: viewModel, app: app, onRemoved: popToRoot)
         case .addServerChoose:
             AddServerChooseView()
+        case .playback:
+            PlaybackSettingsView(preferences: app.trackPreferences, offersJellyfinSave: viewModel.offersJellyfinSave)
+        case .trackLanguage(let setting):
+            TrackLanguageView(setting: setting, preferences: app.trackPreferences)
         case .subtitles:
             SubtitleSettingsView()
         case .about:
@@ -252,7 +258,10 @@ struct SettingsContentView<Storage: View>: View {
                 SettingsButton(systemImage: "plus", title: "Add Server", action: onAddServer)
             }
 
-            SettingsGroup(title: "Playback") {
+            SettingsGroup(title: "General") {
+                NavigationLink(value: SettingsView.Route.playback) {
+                    SettingsRow(systemImage: "play.rectangle", title: TrackPreferences.title)
+                }
                 NavigationLink(value: SettingsView.Route.subtitles) {
                     SettingsRow(systemImage: "captions.bubble", title: "Subtitles")
                 }

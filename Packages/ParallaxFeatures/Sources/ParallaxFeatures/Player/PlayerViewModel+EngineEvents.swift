@@ -253,13 +253,11 @@ extension PlayerViewModel {
                     }
                 }
                 // First inventory only: steer the engine's own picks toward the
-                // user's Jellyfin language preferences (AVKit selects by system
-                // language, not server config). Duplicate/late .ready beats and
-                // post-switch reloads skip it. No-op when resolved == nil (SMB):
-                // applyServerPreferredTracks guards on `resolved`.
+                // languages the user set (AVKit selects by system language).
+                // Duplicate/late .ready beats and post-switch reloads skip it.
                 if !didApplyPreferredTracks {
                     didApplyPreferredTracks = true
-                    await applyServerPreferredTracks()
+                    await applyPreferredTracks()
                 }
             }
         case .playing(let position, let duration, let buffered, let provenance):

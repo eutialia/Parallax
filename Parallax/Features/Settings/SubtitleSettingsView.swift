@@ -40,55 +40,17 @@ struct SubtitleControlsList: View {
 
     var body: some View {
         ForEach(groups) { group in
-            SettingsGroup(title: group.title, footer: group.caption) {
-                #if os(tvOS)
-                // Apple TV's inline picker does not mark the picked row.
-                ForEach(group.options) { option in
-                    Button { onPick(option) } label: {
-                        LabeledContent {
-                            if option.isSelected { Image(systemName: "checkmark") }
-                        } label: {
-                            label(for: option)
-                        }
-                    }
-                    .accessibilityAddTraits(option.isSelected ? .isSelected : [])
+            SettingsOptionGroup(title: group.title, footer: group.caption, options: group.options, onPick: onPick) { option in
+                if let swatch = option.swatch {
+                    Circle()
+                        .fill(Color(swatch))
+                        .frame(width: IconSize.swatch, height: IconSize.swatch)
+                        .overlay(Circle().hairline())
                 }
-                #else
-                Picker(group.title, selection: selection(in: group)) {
-                    ForEach(group.options) { option in
-                        label(for: option).tag(option.id)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                #endif
             }
         }
         Section {} footer: { Text(Self.footnoteText) }
     }
-
-    private func label(for option: SubtitleOption) -> some View {
-        Label {
-            Text(option.title).tvRowTitle()
-        } icon: {
-            if let swatch = option.swatch {
-                Circle()
-                    .fill(Color(swatch))
-                    .frame(width: IconSize.swatch, height: IconSize.swatch)
-                    .overlay(Circle().hairline())
-            }
-        }
-    }
-
-    #if !os(tvOS)
-    private func selection(in group: SubtitleOptionGroup) -> Binding<SubtitleOption.ID?> {
-        Binding {
-            group.options.first(where: \.isSelected)?.id
-        } set: { id in
-            if let option = group.options.first(where: { $0.id == id }) { onPick(option) }
-        }
-    }
-    #endif
 
     /// The one place the scope is stated, now that nothing above it varies: these
     /// lists reach plain subtitles only, and a subtitle that arrived with its own

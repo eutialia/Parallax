@@ -32,6 +32,8 @@ public final class SettingsViewModel {
         signedOutServers = sources.signedOutJellyfinServers
     }
 
+    public var offersJellyfinSave: Bool { !sessions.isEmpty }
+
     public var jellyfinRows: [JellyfinServerRow] { sessions.map { JellyfinServerRow(session: $0) } }
     public var signedOutRows: [SignedOutServerRow] { signedOutServers.compactMap { SignedOutServerRow($0) } }
 

@@ -110,7 +110,7 @@ extension PlayerViewModel {
             // older than this session and names only the pick that failed.
             guard !pendingReload.changesTracks else {
                 if pendingReload.audio == nil, let audio = intent.audio {
-                    persistTrackSelection(.audio(languageCode: audio.pick.languageCode))
+                    trackPreferences.switched(toAudio: audio.pick)
                 }
                 if pendingReload.subtitle == nil, let subtitle = intent.subtitle {
                     pendingReload.subtitle = landed(subtitle)
@@ -118,7 +118,7 @@ extension PlayerViewModel {
                 return
             }
             if let audio = intent.audio {
-                persistTrackSelection(.audio(languageCode: audio.pick.languageCode))
+                trackPreferences.switched(toAudio: audio.pick)
             }
             if let subtitle = intent.subtitle {
                 await settleSubtitle(subtitle)

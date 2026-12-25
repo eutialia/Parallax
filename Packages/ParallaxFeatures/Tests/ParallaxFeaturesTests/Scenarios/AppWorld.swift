@@ -652,6 +652,12 @@ final class AppWorld {
             .flatMap { try? JSONDecoder().decode(SubtitleStyle.self, from: $0) }
     }
 
+    /// The Playback page's settings on disk, which a relaunch reads back.
+    var persistedTrackSettings: TrackSettings? {
+        environment.defaults.data(forKey: TrackPreferences.key.name)
+            .flatMap { try? JSONDecoder().decode(TrackSettings.self, from: $0) }
+    }
+
     struct SidebarSection: Equatable {
         let title: String
         let libraries: [String]
