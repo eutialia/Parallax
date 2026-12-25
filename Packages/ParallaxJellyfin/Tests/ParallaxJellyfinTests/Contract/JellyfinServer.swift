@@ -240,8 +240,10 @@ enum ContractFilm {
     static let minutes = 10
     static let chapters: [(name: String, seconds: Int)] = [("Opening", 0), ("Act Two", 300)]
 
-    private static let width = 320
-    private static let height = 180
+    /// Stored 4:3 with pixels a third wider than they are tall, and so shown 16:9.
+    static let width = 240
+    static let height = 180
+    static let aspectRatio = "16:9"
 
     struct WriteFailed: Error {}
 
@@ -249,6 +251,9 @@ enum ContractFilm {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoPixelAspectRatioKey: [
+                AVVideoPixelAspectRatioHorizontalSpacingKey: 4, AVVideoPixelAspectRatioVerticalSpacingKey: 3,
+            ]],
         ])
         input.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)

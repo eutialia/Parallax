@@ -22,11 +22,14 @@ struct SubtitlePlacementScenarios {
         + "Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,The heat is on.\n"
 
     private func pickTheServersSubtitle(
-        _ content: FakeJellyfinServer.SubtitleTrack.Content
+        _ content: FakeJellyfinServer.SubtitleTrack.Content,
+        on picture: (width: Int, height: Int, aspectRatio: String, isAnamorphic: Bool) = (1920, 1080, "16:9", false)
     ) async throws -> (AppWorld, PlayerViewModel) {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
             .movie("Heat", in: "Films", minutes: 170)
             .streams("Heat", subtitles: [FakeJellyfinServer.SubtitleTrack(language: "eng", title: "English", content)])
+            .picture(of: "Heat", width: picture.width, height: picture.height,
+                     aspectRatio: picture.aspectRatio, isAnamorphic: picture.isAnamorphic)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         world.app.playback.play(ItemID(rawValue: den.itemID(of: "Heat")), in: try await world.session(on: den))
         let player = try await world.openPlayer()
@@ -45,6 +48,34 @@ struct SubtitlePlacementScenarios {
         #expect(placement.canvas == SubtitleDriver.Canvas(
             rect: CGRect(x: 0, y: 296, width: 768, height: 432), storage: CGSize(width: 1920, height: 1080)))
         #expect(placement.lift == 0)
+        await world.closePlayer()
+    }
+
+    @Test("an ASS subtitle from the server draws on the picture as it is shown: a widescreen DVD's at 16:9, and a scope film's at its exact shape, which the server rounds",
+          arguments: [
+            (width: 720, height: 480, aspectRatio: "16:9", isAnamorphic: true, top: 296.0, tall: 432.0),
+            (width: 1920, height: 816, aspectRatio: "2.35:1", isAnamorphic: false, top: 348.8, tall: 326.4),
+          ])
+    func authoredDrawsOnTheShownPicture(
+        width: Int, height: Int, aspectRatio: String, isAnamorphic: Bool, top: Double, tall: Double
+    ) async throws {
+        let (world, player) = try await pickTheServersSubtitle(.ass(Self.ass), on: (width, height, aspectRatio, isAnamorphic))
+
+        let canvas = player.subtitlePlacement(on: Self.window, style: Self.raised).canvas
+
+        #expect(abs(canvas.rect.minX) < 0.01 && abs(canvas.rect.width - Self.window.width) < 0.01, "\(canvas.rect)")
+        #expect(abs(canvas.rect.minY - top) < 0.01 && abs(canvas.rect.height - tall) < 0.01, "\(canvas.rect)")
+        #expect(canvas.storage == CGSize(width: width, height: height))
+        await world.closePlayer()
+    }
+
+    @Test("an ASS subtitle from a server that reports the film's size as zero draws across the whole window")
+    func authoredOnAZeroSizedFilmDrawsOnTheWindow() async throws {
+        let (world, player) = try await pickTheServersSubtitle(.ass(Self.ass), on: (0, 0, "", false))
+
+        let canvas = player.subtitlePlacement(on: Self.window, style: Self.raised).canvas
+
+        #expect(canvas == SubtitleDriver.Canvas(rect: CGRect(origin: .zero, size: Self.window), storage: nil))
         await world.closePlayer()
     }
 

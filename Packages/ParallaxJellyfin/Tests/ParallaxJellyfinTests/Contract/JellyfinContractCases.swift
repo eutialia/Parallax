@@ -38,6 +38,8 @@ struct JellyfinContractCases {
                 .user(JellyfinServer.viewer.username, password: JellyfinServer.viewer.password)
                 .library("Films")
                 .movie(ContractFilm.title, in: "Films", year: ContractFilm.year, minutes: ContractFilm.minutes)
+                .picture(of: ContractFilm.title, width: ContractFilm.width, height: ContractFilm.height,
+                         aspectRatio: ContractFilm.aspectRatio, isAnamorphic: true)
                 .chapters(of: ContractFilm.title, ContractFilm.chapters.map { ($0.name, $0.seconds) })
                 .chapterImages(of: ContractFilm.title, ContractFilm.chapters.indices.map { "chapter-\($0)" })
             return Server(
@@ -272,6 +274,20 @@ struct JellyfinContractCases {
         let answer = try #require(response as? HTTPURLResponse)
         #expect(answer.statusCode == 206)
         #expect(answer.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("video/") == true)
+    }
+
+    @Test("A film whose pixels are not square reaches the player at the size it is stored at and the shape it is shown at", arguments: backings)
+    func anamorphicPicture(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let id = try await Self.film(stack.library(session))
+
+        let resolved = try await stack.player(session).resolve(item: id, capabilities: .phone, startTime: nil)
+
+        let video = try #require(resolved.mediaStreams.first { $0.kind == .video })
+        #expect(video.picture == PictureShape(
+            stored: CGSize(width: ContractFilm.width, height: ContractFilm.height), aspectRatio: 16.0 / 9))
     }
 
     @Test("A device that plays no MP4 gets the server's HLS transcode, keyed for this play session", arguments: backings)

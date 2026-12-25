@@ -188,6 +188,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
         var delivery = Delivery.directPlay
         var audio = [AudioTrack(language: "eng", title: "English")]
         var subtitles: [SubtitleTrack] = []
+        var picture = (width: 1920, height: 1080, aspectRatio: "16:9", isAnamorphic: false)
         var declinesBurnIn = false
         var intro: (start: Int, end: Int)?
         var playbackInfoAnswer: String?
@@ -439,6 +440,15 @@ public final class FakeJellyfinServer: Observable, Sendable {
             if let audio { item.audio = audio }
             item.subtitles = subtitles
         }
+        return self
+    }
+
+    /// The size `title`'s video is stored at, and the shape the server says it is shown at.
+    @discardableResult
+    public func picture(
+        of title: String, width: Int, height: Int, aspectRatio: String, isAnamorphic: Bool
+    ) -> Self {
+        mutate(title) { item in item.picture = (width, height, aspectRatio, isAnamorphic) }
         return self
     }
 
@@ -1080,7 +1090,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
         if fails { return StubHTTPTransport.Reply(status: 500) }
         if let json = item.playbackInfoAnswer { return .json(json) }
         let audioIndices = item.audio.indices.map { $0 + 1 }
-        let streams = [MediaStream(codec: "h264", height: 1080, index: 0, type: .video, width: 1920)]
+        let streams = [Self.videoStream(of: item)]
             + zip(audioIndices, item.audio).map { index, track in
                 MediaStream(channels: track.channels, codec: track.codec, displayTitle: track.title, index: index,
                             isDefault: index == 1, isExternal: false, language: track.language,

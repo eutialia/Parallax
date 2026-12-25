@@ -44,6 +44,9 @@ public struct MediaStreamInfo: Sendable, Hashable, Identifiable {
     public let bitDepth: Int?
     public let width: Int?
     public let height: Int?
+    /// The shown width over the shown height of a picture whose pixels are not square. Nil for
+    /// square ones, whose shape `width` and `height` give.
+    public let anamorphicAspectRatio: Double?
     /// "SDR" / "HDR" (Jellyfin `VideoRange`).
     public let videoRange: String?
     /// Granular HDR flavour: "HDR10" / "HLG" / "DOVI" / … (Jellyfin `VideoRangeType`).
@@ -77,6 +80,7 @@ public struct MediaStreamInfo: Sendable, Hashable, Identifiable {
         bitDepth: Int? = nil,
         width: Int? = nil,
         height: Int? = nil,
+        anamorphicAspectRatio: Double? = nil,
         videoRange: String? = nil,
         videoRangeType: String? = nil,
         colorSpace: String? = nil,
@@ -100,6 +104,7 @@ public struct MediaStreamInfo: Sendable, Hashable, Identifiable {
         self.bitDepth = bitDepth
         self.width = width
         self.height = height
+        self.anamorphicAspectRatio = anamorphicAspectRatio
         self.videoRange = videoRange
         self.videoRangeType = videoRangeType
         self.colorSpace = colorSpace
@@ -115,7 +120,8 @@ public extension MediaStreamInfo {
     var picture: PictureShape? {
         guard let width, let height, width > 0, height > 0 else { return nil }
         return PictureShape(
-            stored: CGSize(width: width, height: height), aspectRatio: Double(width) / Double(height))
+            stored: CGSize(width: width, height: height),
+            aspectRatio: anamorphicAspectRatio ?? Double(width) / Double(height))
     }
 
     /// A menu-ready PRIMARY name — just who the track is, never what it's made

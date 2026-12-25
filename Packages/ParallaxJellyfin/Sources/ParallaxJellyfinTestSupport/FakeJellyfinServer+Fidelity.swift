@@ -478,8 +478,14 @@ extension FakeJellyfinServer {
                                index: 1 + item.audio.count + offset, isTextSubtitleStream: isText,
                                language: track.language, type: .subtitle)
         }
-        return [MediaStream(codec: "h264", height: 1080, index: 0, type: .video, videoRange: .sdr, width: 1920)]
-            + audio + subtitles
+        var video = Self.videoStream(of: item)
+        video.videoRange = .sdr
+        return [video] + audio + subtitles
+    }
+
+    static func videoStream(of item: CatalogItem) -> MediaStream {
+        MediaStream(aspectRatio: item.picture.aspectRatio, codec: "h264", height: item.picture.height, index: 0,
+                    isAnamorphic: item.picture.isAnamorphic, type: .video, width: item.picture.width)
     }
 
     // MARK: - Negotiation
