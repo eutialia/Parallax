@@ -46,7 +46,6 @@ public protocol JellyfinLibraryClient: Sendable {
     /// series-wide (no season filter, so it crosses season boundaries). The
     /// neighbor source for in-player succession.
     func adjacentEpisodes(seriesID: String, episodeID: String) async throws -> [BaseItemDto]
-    /// Distinct genre names available in a scope (Jellyfin /Genres?parentId= for a
-    /// collection, /Genres?isFavorite=true for the favorites scope).
+    /// The distinct genre names of the titles in a scope, sorted.
     func genres(scope: LibraryScope) async throws -> [String]
 }

@@ -150,6 +150,7 @@ struct FavoritesScenarios {
         world.mount { await favorites.run(in: world.app) }
         try await world.until { Self.titles(favorites) == [["Arrival", "Heat"], ["Brazil", "Alien"]] }
         try await world.until { favorites.genreMenu.genres == ["Crime", "Drama", "Horror"] }
+        #expect(favorites.genreMenu.slot == .menu)
         #expect(favorites.genreMenu.selected == nil)
 
         favorites.sortDirection = .ascending
@@ -187,6 +188,53 @@ struct FavoritesScenarios {
 
         try await world.until { Self.titles(favorites) == [["Heat"], ["Alien", "Brazil"]] }
         try await world.until { favorites.availableGenres == ["Drama", "Horror"] }
+    }
+
+    @Test("a server signed into while a genre is picked joins with only its favorites of that genre")
+    func serverAddedLaterTakesThePickedGenre() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", genres: ["Crime"]).movie("Arrival", in: "Films", genres: ["Drama"])
+            .favorite("Heat").favorite("Arrival")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo", password: "pw").library("Movies")
+            .movie("Brazil", in: "Movies", genres: ["Drama"]).movie("Alien", in: "Movies", genres: ["Horror"])
+            .favorite("Alien").favorite("Brazil")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let favorites = FavoritesViewModel()
+        world.mount { await favorites.run(in: world.app) }
+        try await world.until { favorites.genreMenu.genres == ["Crime", "Drama"] }
+        favorites.selectedGenre = "Drama"
+        try await world.until { Self.titles(favorites) == [["Arrival"]] }
+
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = attic.url.absoluteString
+        login.username = "bo"
+        login.password = "pw"
+        await login.submit()
+
+        try await world.until { favorites.sections.count == 2 && favorites.sections.allSatisfy { $0.grid.state == .loaded } }
+        #expect(Self.titles(favorites) == [["Arrival"], ["Brazil"]])
+    }
+
+    @Test("unfavoriting the last title of a genre takes the genre off the menu, and a genre still picked stays until it is cleared")
+    func unfavoritingTakesItsGenre() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", genres: ["Crime"]).movie("Arrival", in: "Films", genres: ["Drama"])
+            .favorite("Heat").favorite("Arrival")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let favorites = FavoritesViewModel()
+        world.mount { await favorites.run(in: world.app) }
+        try await world.until { favorites.genreMenu.genres == ["Crime", "Drama"] }
+
+        await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: "Heat")), isFavorite: true), on: try await world.session(on: den))
+        try await world.until { favorites.genreMenu.genres == ["Drama"] }
+
+        favorites.selectedGenre = "Drama"
+        await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: "Arrival")), isFavorite: true), on: try await world.session(on: den))
+        try await world.until { favorites.sections.allSatisfy { $0.grid.availableGenres.isEmpty } }
+        #expect(favorites.genreMenu.genres == ["Drama"])
+
+        favorites.selectedGenre = nil
+        #expect(!favorites.genreMenu.isOffered)
     }
 
     @Test("unfavoriting a title on one server leaves the same title, with the same id, in the other server's section")

@@ -122,9 +122,10 @@ public final class FavoritesViewModel {
     /// Every genre offered by any server, deduplicated and sorted — a genre that exists on only one
     /// server still has to be selectable, or its titles are unreachable. Selecting one legitimately
     /// empties the sections that don't carry it; the section headers are what make that read as
-    /// "nothing here" rather than as a bug.
+    /// "nothing here" rather than as a bug. The picked genre stays listed when its last title is
+    /// unfavorited, or nothing could clear it.
     public var availableGenres: [String] {
-        Array(Set(sections.flatMap(\.grid.availableGenres))).sorted()
+        Set(sections.flatMap(\.grid.availableGenres) + filter.genres).sorted()
     }
 
     /// True only while EVERY section is still fetching its genres — the first-load skeleton
