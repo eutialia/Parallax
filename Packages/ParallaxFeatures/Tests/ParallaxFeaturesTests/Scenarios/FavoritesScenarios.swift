@@ -215,6 +215,22 @@ struct FavoritesScenarios {
         #expect(Self.titles(favorites) == [["Arrival"], ["Brazil"]])
     }
 
+    @Test("a title favorited elsewhere joins an open Favorites in its server's order, with its genre, also when it is the first")
+    func favoritedElsewhere() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", year: 1995, genres: ["Crime"]).movie("Arrival", in: "Films", year: 2016, genres: ["Drama"])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let favorites = FavoritesViewModel()
+        world.mount { await favorites.run(in: world.app) }
+        try await world.until { favorites.screen == .empty(title: "No Favorites", message: "Movies and shows you favorite will show up here.") }
+
+        await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: "Heat")), isFavorite: false), on: try await world.session(on: den))
+        try await world.until { Self.titles(favorites) == [["Heat"]] && favorites.genreMenu.genres == ["Crime"] }
+
+        await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: "Arrival")), isFavorite: false), on: try await world.session(on: den))
+        try await world.until { Self.titles(favorites) == [["Arrival", "Heat"]] && favorites.genreMenu.genres == ["Crime", "Drama"] }
+    }
+
     @Test("unfavoriting the last title of a genre takes the genre off the menu, and a genre still picked stays until it is cleared")
     func unfavoritingTakesItsGenre() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
