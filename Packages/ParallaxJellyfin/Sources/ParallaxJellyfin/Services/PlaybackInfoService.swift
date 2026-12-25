@@ -277,6 +277,7 @@ public actor PlaybackInfoService {
                 bitDepth: stream.bitDepth,
                 width: stream.width,
                 height: stream.height,
+                anamorphicAspectRatio: anamorphicAspectRatio(of: stream),
                 videoRange: stream.videoRange?.rawValue,
                 videoRangeType: stream.videoRangeType?.rawValue,
                 colorSpace: stream.colorSpace,
@@ -286,6 +287,15 @@ public actor PlaybackInfoService {
                 subtitleDeliveryMethod: stream.deliveryMethod?.rawValue
             )
         }
+    }
+
+    /// Jellyfin writes the shape as "16:9". It rounds a square-pixel film's to a common one, 1920×816
+    /// to "2.35:1", so the shape counts only where the size alone cannot give it.
+    private static func anamorphicAspectRatio(of stream: MediaStream) -> Double? {
+        guard stream.isAnamorphic == true,
+              let sides = stream.aspectRatio?.split(separator: ":").compactMap({ Double($0) }), sides.count == 2
+        else { return nil }
+        return sides[0] / sides[1]
     }
 
     /// Rounds a frame rate to 3 decimals so 23.976 / 59.94 display cleanly
