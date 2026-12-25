@@ -5,8 +5,8 @@ import Network
 /// against it and then be cut off mid-stream.
 ///
 /// It exists because a *closed* port is the wrong failure to test the diagnosis with: the
-/// connection is refused before any HTTP transaction happens, so `AVPlayerItem.accessLog()` and
-/// `errorLog()` are both empty and the item's failure carries nothing but a CoreMedia code —
+/// connection is refused before any HTTP transaction happens, so `AVPlayerItem.accessLog` and
+/// `errorLog` are both empty and the item's failure carries nothing but a CoreMedia code —
 /// which is precisely the device symptom the diagnosis was written to see past. To exercise the
 /// access/error logs at all, at least one request has to SUCCEED and a later one has to die
 /// after the connection was established. That is what `respond` encodes: a route returns bytes,

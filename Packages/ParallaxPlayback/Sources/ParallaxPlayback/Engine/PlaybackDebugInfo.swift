@@ -55,6 +55,8 @@ public struct PlaybackDebugInfo: Sendable, Equatable {
     /// redacted trailing path (query stripped — that's where the ApiKey lives),
     /// just enough to tell playlist vs init vs media segment apart.
     public var errorLogTail: [String]
+    /// `errorLogTail` without CoreMedia's comments.
+    public var failedRequests: [String]
     /// Every `AVPlayerItemAccessLogEvent`, oldest first, one entry per media request run:
     /// "path reqs=N bytes=N ibr=N start=Ns session=…". The error log says a request FAILED;
     /// this says which requests were ATTEMPTED and in what order — the only way to tell "the
@@ -83,6 +85,7 @@ public struct PlaybackDebugInfo: Sendable, Equatable {
         stallCount: Int? = nil,
         bytesTransferred: Int64? = nil,
         errorLogTail: [String] = [],
+        failedRequests: [String] = [],
         accessLogTail: [String] = []
     ) {
         self.presentationWidth = presentationWidth
@@ -102,6 +105,7 @@ public struct PlaybackDebugInfo: Sendable, Equatable {
         self.stallCount = stallCount
         self.bytesTransferred = bytesTransferred
         self.errorLogTail = errorLogTail
+        self.failedRequests = failedRequests
         self.accessLogTail = accessLogTail
     }
 
@@ -131,6 +135,12 @@ public struct PlaybackDebugInfo: Sendable, Equatable {
     /// log site must emit THIS at `.private` and the summary above at `.public`.
     public var errorLogDetail: String {
         errorLogTail.isEmpty ? "none" : errorLogTail.joined(separator: " | ")
+    }
+
+    /// The error log without the comments: like `accessLogDetail`, it carries no free text and
+    /// logs `.public`.
+    public var failedRequestDetail: String {
+        failedRequests.isEmpty ? "none" : failedRequests.joined(separator: " | ")
     }
 
     /// The access log, whole. Every field in it is either a number AVFoundation reported or a

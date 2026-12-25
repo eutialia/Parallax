@@ -32,6 +32,7 @@ struct PlaybackDebugInfoTests {
         #expect(info.loadedRanges.isEmpty)
         #expect(info.legibleOptions.isEmpty)
         #expect(info.errorLogTail.isEmpty)
+        #expect(info.failedRequests.isEmpty)
         #expect(info.accessLogTail.isEmpty)
     }
 }
