@@ -2,9 +2,7 @@ import Observation
 import ParallaxCore
 import ParallaxPlayback
 
-/// App-wide subtitle appearance, bridged from the persisted `SettingsStore` (a
-/// `ParallaxCore` actor over `UserDefaults`) into an `@Observable` the player overlay
-/// and the Settings screen both read.
+/// App-wide subtitle appearance, read by the player overlay and the Settings screen.
 ///
 /// **Client-overlay-only by design.** These values reach the client sidecar renderer
 /// (`SubtitleOverlayView` → `ParallaxSubtitles`) — never the engine-native AVKit
@@ -18,44 +16,13 @@ public final class SubtitlePreferences {
     /// `defaultValue: .standard` means a fresh install renders exactly as before.
     public static let key = SettingKey<SubtitleStyle>(name: "Parallax.subtitleStyle", defaultValue: .standard)
 
-    private let store: SettingsStore
+    private let setting: StoredSetting<SubtitleStyle>
 
-    /// The live style. Starts at `.standard` (today's look) until the persisted value
-    /// loads — a near-instant `UserDefaults` read whose default already equals
-    /// `.standard`, so there is no visible flash on launch.
-    public private(set) var style: SubtitleStyle = .standard
-
-    /// Set the instant the user makes their first edit, so the initial async `load()` — which may
-    /// still be in flight behind its actor hop — can't resume late and clobber that edit with the
-    /// stale persisted value.
-    private var didEdit = false
-
-    /// Serializes persistence: each write awaits the previous one, so rapid edits land in submission
-    /// order and the LAST edit wins. Unstructured per-call `Task`s would race to the actor and could
-    /// persist an older style, silently reverting the user's last change on the next launch.
-    private var writeChain: Task<Void, Never>?
+    public var style: SubtitleStyle { setting.value }
 
     init(store: SettingsStore) {
-        self.store = store
-        Task { await load() }
+        setting = StoredSetting(Self.key, in: store)
     }
 
-    private func load() async {
-        let persisted = await store.value(for: Self.key)
-        // A user edit during the load wins — don't overwrite it with what was on disk at launch.
-        if !didEdit { style = persisted }
-    }
-
-    /// Apply + persist. Optimistic: updates the observable immediately so the UI reflects
-    /// the change this frame, then writes through to `UserDefaults` in order off the actor.
-    public func update(_ newStyle: SubtitleStyle) {
-        guard newStyle != style else { return }
-        didEdit = true
-        style = newStyle
-        let previous = writeChain
-        writeChain = Task { [store] in
-            await previous?.value          // strict submission order → last write wins
-            try? await store.set(newStyle, for: Self.key)
-        }
-    }
+    public func update(_ newStyle: SubtitleStyle) { setting.update(newStyle) }
 }

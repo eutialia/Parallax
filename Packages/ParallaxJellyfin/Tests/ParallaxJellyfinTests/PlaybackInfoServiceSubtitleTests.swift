@@ -271,7 +271,18 @@ struct PlaybackInfoServiceSubtitleTests {
     // MARK: - Remembering a pick
 
     private static func remember(_ language: String?, on server: FakeJellyfinServer) async {
-        await service(for: server).rememberTrackSelection(.subtitles(languageCode: language))
+        await service(for: server).rememberTrackSelection(language.map { .subtitles(languageCode: $0) } ?? .subtitlesOff)
+    }
+
+    @Test("Choosing any subtitle language clears the saved one, and turns subtitles back to the server's default only for a user who had them off",
+          arguments: [(SubtitlePlaybackMode.none, .default), (.always, .always), (.smart, .smart)] as [(SubtitlePlaybackMode, SubtitlePlaybackMode)])
+    func anyLanguageClearsTheSavedOne(mode: SubtitlePlaybackMode, saved: SubtitlePlaybackMode) async {
+        let server = Self.server().subtitleSettings(language: "fra", mode: mode, for: Self.user)
+
+        await Self.service(for: server).rememberTrackSelection(.subtitles(languageCode: nil))
+
+        #expect(server.subtitleLanguage(of: Self.user) == nil)
+        #expect(server.subtitleMode(of: Self.user) == saved)
     }
 
     @Test("picking a subtitle saves its language, and turns subtitles on only for a user who had them off",

@@ -1,8 +1,13 @@
 import Foundation
 import ParallaxPlayback
 
+public nonisolated protocol SettingsOption: Identifiable where ID == String {
+    var title: String { get }
+    var isSelected: Bool { get }
+}
+
 /// One choice in the Subtitles menu, and whether the saved style is on it.
-public nonisolated struct SubtitleOption: Identifiable, Hashable, Sendable {
+public nonisolated struct SubtitleOption: SettingsOption, Hashable, Sendable {
     public let title: String
     public let isSelected: Bool
     /// The fill a colour row's swatch shows; nil for every other row.

@@ -72,6 +72,7 @@ extension AppModel {
                 return await Self.fetchSubtitle(url, over: session, clock: clock)
             },
             fileResumeStore: services.fileResumeStore,
+            trackPreferences: trackPreferences,
             shareFolder: PlayerViewModel.ShareFolder(
                 videos: { [listings = folderListings] in folder.flatMap { listings.listing(of: $0)?.media } ?? [] },
                 open: { [listings = folderListings] video in
@@ -118,6 +119,7 @@ extension AppModel {
             warmTranscode: { url, seconds in await warmer.warm(masterURL: url, at: seconds) },
             httpUserAgent: services.hlsUserAgent,
             fileResumeStore: services.fileResumeStore,
+            trackPreferences: trackPreferences,
             openLog: services.diagnosticsLog.channel(category: "PlayerOpen")
         )
     }

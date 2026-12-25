@@ -24,6 +24,9 @@ public final class AppModel {
     public let userDataActions = UserDataActions()
     /// App-wide subtitle appearance. Read by the player overlay and edited from Settings.
     public let subtitlePreferences: SubtitlePreferences
+    /// The audio and subtitle languages every video opens on. Edited from Settings, and by a track
+    /// switch in the player.
+    public let trackPreferences: TrackPreferences
     /// Home's feed across every signed-in Jellyfin server. nil while none feeds it, which in an
     /// file-server-only setup is for good.
     public internal(set) var home: HomeViewModel?
@@ -70,6 +73,11 @@ public final class AppModel {
         )
         connectivity = ConnectivityMonitor(monitor: environment.reachability)
         subtitlePreferences = SubtitlePreferences(store: services.settings)
+        trackPreferences = TrackPreferences(store: services.settings) { [services] update in
+            for session in await services.serverStore.sessions {
+                await services.playbackInfoFactory(session).rememberTrackSelection(update)
+            }
+        }
         clock = environment.clock
         now = environment.now
         hdrEligibilityChanges = environment.hdrEligibilityChanges

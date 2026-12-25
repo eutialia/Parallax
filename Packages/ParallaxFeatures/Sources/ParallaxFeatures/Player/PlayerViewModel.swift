@@ -788,6 +788,8 @@ public final class PlayerViewModel {
     /// The local resume store SMB progress beats persist into. Injectable so tests read/write
     /// an isolated suite-backed store instead of `UserDefaults.standard`.
     let fileResumeStore: FileResumeStore
+    /// The languages each video opens on, which a switch made here may change.
+    let trackPreferences: TrackPreferences
     var stateTask: Task<Void, Never>?
     /// The in-flight play/pause command — retargeted on every toggle so a tap
     /// burst coalesces to the last intent (see `togglePlayPause`).
@@ -867,9 +869,11 @@ public final class PlayerViewModel {
     func endColdStart(_ generation: Int) {
         if isNewestStart(generation) { newestStart?.isCold = false }
     }
-    /// Server language preferences were applied to this item's initial tracks —
+    /// The language settings were applied to this item's initial tracks —
     /// once per `start`, never on track-switch reloads or duplicate `.ready` beats.
     var didApplyPreferredTracks = false
+    /// The user picked a subtitle, or Off, on this item, so the settings no longer choose it.
+    var didPickSubtitle = false
     /// The intent `phase == .loading` is covering, when an engine-reusing reload put it there
     /// rather than a cold start (see `Cover.reload`). Drives the loader caption, the scrim's
     /// flavour and `acceptsPlaybackCommands`.
@@ -1027,6 +1031,7 @@ public final class PlayerViewModel {
         warmTranscode: @escaping @Sendable (URL, Double) async -> Void = { _, _ in },
         httpUserAgent: String? = nil,
         fileResumeStore: FileResumeStore,
+        trackPreferences: TrackPreferences,
         shareFolder: ShareFolder? = nil,
         openLog: DiagnosticsChannel
     ) {
@@ -1053,6 +1058,7 @@ public final class PlayerViewModel {
             await info?.transcodingDelivery(playSessionID: $0)
         })
         self.fileResumeStore = fileResumeStore
+        self.trackPreferences = trackPreferences
         // Through the session's own image pipeline: the image endpoints reject anonymous reads on
         // an auth-required server, and the pipeline carries the token. `maxWidth` is part of the
         // cache key, so the thumbnail an accent needs shares the store but no poster's entry.

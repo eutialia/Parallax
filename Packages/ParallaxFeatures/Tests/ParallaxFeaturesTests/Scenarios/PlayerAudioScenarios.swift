@@ -491,7 +491,7 @@ private final class SurfaceLog {
     }
 }
 
-private extension FakePlaybackEngine {
+extension FakePlaybackEngine {
     /// Every audio track the engine was told to switch to, in order.
     var audioSwitches: [String] { calls.filter { $0.hasPrefix("setAudioTrack(") } }
 }

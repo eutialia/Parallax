@@ -13,7 +13,7 @@ extension PlayerViewModel {
         landedSubtitle = track
         guard let pick = pendingSubtitlePick, pick.track == track else { return }
         pendingSubtitlePick = nil
-        persistTrackSelection(.subtitles(languageCode: track?.languageCode))
+        trackPreferences.switched(toSubtitles: track)
     }
 
     /// The selected sidecar didn't land (a cold embedded track the server is still extracting
@@ -89,7 +89,7 @@ extension PlayerViewModel {
             guard let engine else { return }
             await engine.setAudioTrack(track)
             selectedAudioTrack = track
-            persistTrackSelection(.audio(languageCode: track.languageCode))
+            trackPreferences.switched(toAudio: track)
         }
     }
 
@@ -148,6 +148,7 @@ extension PlayerViewModel {
         // there is real intent — it pins the `-1` sentinel the next reload must carry.
         let offIsUnpinned = track == nil && resolved?.method == .transcode && currentSubtitleStreamIndex != -1
         guard track != selectedSubtitleTrack || offIsUnpinned else { return }
+        didPickSubtitle = true
         // While a reload runs, EVERY branch below is answering about the outgoing session —
         // its `subtitleURLs`, its burned-in image, its clock. One road out: queue, and let
         // the reload's successor bring the pick up against the session it opens.
@@ -179,15 +180,8 @@ extension PlayerViewModel {
         // direct-play track carries an `.avKitOption` id the engine renders; `nil`
         // is Off.
         if let track, let stored = track.id.fileStreamIndex.flatMap({ fileSubtitles[$0] }) {
-            // The engine's own subtitle goes off first, as for any subtitle the app draws.
-            let generation = sessionGeneration
-            await engine?.setSubtitleTrack(nil)
-            guard generation == sessionGeneration else { return }
-            selectedSubtitleTrack = track
             pendingSubtitlePick = SubtitlePick(track: track)
-            subtitleBeforeFileSubtitle = landedSubtitle
-            subtitleDisplay.show(stored.lines, languageCode: track.languageCode)
-            subtitleLanded(track)
+            await activateFileSubtitle(track, stored)
         } else if let track, let index = track.id.jellyfinStreamIndex {
             // Leaving an active burn-in forces the reload-then-activate path, and must wait
             // for the fresh item before fetching: the outgoing session is still burning the
@@ -271,6 +265,18 @@ extension PlayerViewModel {
         showSubtitleDocument(of: track)
     }
 
+    /// Activate a text subtitle stored in the played file, which the app draws. The engine's own
+    /// goes off first, as for any subtitle the app draws.
+    func activateFileSubtitle(_ track: SubtitleTrack, _ stored: FileSubtitle) async {
+        let generation = sessionGeneration
+        await engine?.setSubtitleTrack(nil)
+        guard generation == sessionGeneration else { return }
+        selectedSubtitleTrack = track
+        subtitleBeforeFileSubtitle = landedSubtitle
+        subtitleDisplay.show(stored.lines, languageCode: track.languageCode)
+        subtitleLanded(track)
+    }
+
     /// Draws the document `track` names, or nothing when the session has none for it.
     func showSubtitleDocument(of track: SubtitleTrack) {
         if let document = subtitleDocument(for: track) {
@@ -308,63 +314,113 @@ extension PlayerViewModel {
         return stream.subtitleDeliveryMethod?.lowercased() == Self.burnInDeliveryMethod
     }
 
-    /// Fire-and-forget preference write-back: the service gates on the user's
-    /// Remember-Selections flags and swallows failures, so this can ride every
-    /// successful pick without touching playback.
-    func persistTrackSelection(_ update: TrackSelectionUpdate) {
-        guard let info = server?.info else { return }
-        Task { await info.rememberTrackSelection(update) }
-    }
+    // MARK: - The tracks a video opens on
 
-    // MARK: - Server language preferences (initial tracks)
-
-    /// Jellyfin folds the user's language preferences (audio/subtitle language,
-    /// subtitle mode, PlayDefaultAudioTrack) into PlaybackInfo's default stream
-    /// indices — the server is the single implementation of that logic. On the
-    /// transcode path the audio default is baked into the stream; the subtitle
-    /// default is surfaced here as the initial sidecar selection. Text subs only:
+    /// The subtitle a transcode opens on: what the Playback settings ask for, else the default
+    /// Jellyfin folded the account's own preferences into. The audio is baked into the stream
+    /// (see `openingSelection`). Text subs only:
     /// burn-in is opt-in, so a PGS/VobSub default (however the server picked it)
     /// is never auto-applied — that would silently force a re-encode (and
     /// possibly HDR→SDR) on first play with no user action. The user can still
     /// pick it explicitly from the menu.
     func applyTranscodeDefaultSubtitle(from resolved: ResolvedPlayback) async {
-        guard let index = resolved.defaultSubtitleStreamIndex,
-              let track = availableSubtitleTracks.first(where: { $0.id == .jellyfinStream(index) && !$0.isBurnedIn })
+        if trackPreferences.settings.subtitles == .off {
+            currentSubtitleStreamIndex = Self.subtitleIndex(of: nil)
+            return
+        }
+        guard let track = trackPreferences.settings.subtitleTrack(among: availableSubtitleTracks)
+                ?? availableSubtitleTracks.first(where: {
+                    $0.id == resolved.defaultSubtitleStreamIndex.map(TrackID.jellyfinStream) && !$0.isBurnedIn
+                }),
+              let index = track.id.jellyfinStreamIndex
         else { return }
         await activateSidecarSubtitle(track, index: index)
     }
 
-    /// Direct-play analog of `applyTranscodeDefaultSubtitle`: the whole file is
-    /// delivered, so the ENGINE picks initial tracks by its own rules (AVKit:
-    /// system language + accessibility) and the server's preference-derived
-    /// defaults never apply on their own. Re-point the engine when the user's
-    /// Jellyfin preference disagrees; when no track matches the preferred
-    /// language, leave the engine's pick — the graceful fallback.
-    func applyServerPreferredTracks() async {
-        guard let resolved, let engine else { return }
+    /// What to ask the server for instead of what it `offered` for a first play, or nil when the
+    /// offer already is what the Playback settings ask for. Only a transcode carries its tracks
+    /// baked in: the audio one, and an image subtitle the server would paint into the picture.
+    static func openingSelection(_ settings: TrackSettings, over offered: ResolvedPlayback) -> StreamSelection? {
+        guard offered.method == .transcode else { return nil }
+        let audio = PlayerTrackMenus.transcodeAudioTracks(streams: offered.mediaStreams, copied: [], heard: [:])
+        let subtitles = offered.mediaStreams.filter { $0.kind == .subtitle }.map(PlayerTrackMenus.subtitleTrack(from:))
+        func offers(_ index: Int?) -> (TrackID) -> Bool { { $0 == index.map(TrackID.jellyfinStream) } }
 
-        // AUDIO — match the default stream's language against the inventory.
-        if let index = resolved.defaultAudioStreamIndex,
-           let preferred = resolved.mediaStreams.first(where: { $0.kind == .audio && $0.index == index }),
-           let language = preferred.language,
-           !TrackLanguage.matches(selectedAudioTrack?.languageCode, language),
-           // A track the engine can't decode is not a candidate — auto-selecting the
-           // user's preferred language would trade the engine's working pick for silence.
-           let match = availableAudioTracks.first(where: {
-               !$0.isUnsupported && TrackLanguage.matches($0.languageCode, language)
-           }) {
-            await engine.setAudioTrack(match)
-            selectedAudioTrack = match
+        let offeredAudio = audio.first { offers(offered.defaultAudioStreamIndex)($0.id) }
+        let wantedAudio = settings.audioTrack(among: audio).flatMap {
+            TrackLanguage.matches($0.languageCode, offeredAudio?.languageCode) ? nil : $0.id.jellyfinStreamIndex
         }
+        let wantedSubtitle = settings.subtitles == .off
+            ? subtitleIndex(of: nil) : settings.subtitleTrack(among: subtitles)?.id.jellyfinStreamIndex
+        let paintsUnwanted = wantedSubtitle != nil
+            && subtitles.contains { offers(offered.defaultSubtitleStreamIndex)($0.id) && $0.isBurnedIn }
+        guard wantedAudio != nil || paintsUnwanted else { return nil }
+        return StreamSelection(
+            mediaSourceID: offered.mediaSourceID, audioStreamIndex: wantedAudio, subtitleStreamIndex: wantedSubtitle)
+    }
 
-        // SUBTITLES — only when the server's mode+language logic says one should show.
-        //
+    /// Direct-play analog of `applyTranscodeDefaultSubtitle`, and the whole of it for a file from
+    /// a share: every track is delivered, so the ENGINE picks the initial ones by its own rules
+    /// (AVKit: system language + accessibility). Re-point it when the Playback settings disagree;
+    /// where they ask for nothing, or for a language the video lacks, when the server's
+    /// preference-derived defaults do. Neither leaves the engine's pick.
+    func applyPreferredTracks() async {
+        await applyPreferredAudio()
+        guard !didPickSubtitle else { return }
+        switch trackPreferences.settings.subtitles {
+        case .automatic: await applyServerDefaultSubtitle()
+        case .off: await turnOffEngineSubtitle()
+        case .language:
+            if let track = trackPreferences.settings.subtitleTrack(among: availableSubtitleTracks) {
+                await openOnSubtitle(track)
+            } else {
+                await applyServerDefaultSubtitle()
+            }
+        }
+    }
+
+    private func applyPreferredAudio() async {
+        let served = resolved.flatMap { resolved in
+            resolved.mediaStreams.first { $0.kind == .audio && $0.index == resolved.defaultAudioStreamIndex }?.language
+        }
+        // A track the engine can't decode is not a candidate — auto-selecting the
+        // preferred language would trade the engine's working pick for silence.
+        guard let track = trackPreferences.settings.audioTrack(among: availableAudioTracks)
+                ?? availableAudioTracks.first(where: { !$0.isUnsupported && TrackLanguage.matches($0.languageCode, served) }),
+              !TrackLanguage.matches(selectedAudioTrack?.languageCode, track.languageCode)
+        else { return }
+        await engine?.setAudioTrack(track)
+        selectedAudioTrack = track
+    }
+
+    private func turnOffEngineSubtitle() async {
+        guard selectedSubtitleTrack != nil else { return }
+        await engine?.setSubtitleTrack(nil)
+        selectedSubtitleTrack = nil
+        subtitleLanded(nil)
+    }
+
+    /// Opens on `track`, unless the engine already picked a full subtitle in its language, as it
+    /// does for a viewer whose device asks for SDH.
+    private func openOnSubtitle(_ track: SubtitleTrack) async {
+        if let picked = selectedSubtitleTrack, !picked.isForced,
+           TrackLanguage.isSame(picked.languageCode, track.languageCode) { return }
+        if let stored = track.id.fileStreamIndex.flatMap({ fileSubtitles[$0] }) {
+            await activateFileSubtitle(track, stored)
+        } else if let index = track.id.jellyfinStreamIndex {
+            await activateSidecarSubtitle(track, index: index)
+        } else {
+            await activateEngineSubtitle(track)
+        }
+    }
+
+    private func applyServerDefaultSubtitle() async {
         // The preference is a STREAM index; the menu is keyed by RENDERER. Go through
         // the join the menu recorded (`subtitleRowIDsByStream`) rather than assuming
         // `.jellyfinStream(index)`: a PGS/VobSub stream the engine can draw carries the
         // ENGINE's id, and matching on the stream id alone silently dropped every such
         // default on the floor.
-        guard let index = resolved.defaultSubtitleStreamIndex,
+        guard let index = resolved?.defaultSubtitleStreamIndex,
               let rowID = subtitleRowIDsByStream[index],
               let row = availableSubtitleTracks.first(where: { $0.id == rowID })
         else { return }
