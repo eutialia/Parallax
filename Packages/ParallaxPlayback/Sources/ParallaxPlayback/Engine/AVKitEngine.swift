@@ -54,8 +54,8 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// disarmed by the first beat / `.ready` / terminal state / detach.
     private let loadWatchdog: Watchdog
     /// The diagnostics file, for what a device must keep of a failure: every field that logs
-    /// `.public`. The HLS error log and the URL stay in Console, where they can be private.
-    private static let failureLog = Log.retained(category: "Player")
+    /// `.public`. CoreMedia's comments and the URL stay in Console, where they can be private.
+    private let failureLog: DiagnosticsChannel
     /// Bounds a mid-playback stall: a network death after the first frame parks the player in
     /// `.waitingToPlayAtSpecifiedRate` (→ `.buffering`) retrying a dead socket with no AVFoundation
     /// timeout — the SMB bridge makes this eternal (it silently resets TCP on NAS loss and AVPlayer
@@ -125,12 +125,15 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     ///   frame rate). It runs on an engine's first load only, because an engine is reused
     ///   only by a track switch, which delivers the same video.
     /// - Parameter clock: Times the load and stall deadlines.
+    /// - Parameter failureLog: Keeps what a failure or an expired deadline leaves behind.
     public init(
         tuning: StartupTuning = .systemDefault,
         clock: any Clock<Duration>,
+        failureLog: DiagnosticsChannel = Log.retained(category: "Player"),
         prepareDisplay: (@MainActor (AVAsset, PlayableAsset.DisplayCriteriaHint?) async -> Void)? = nil
     ) {
         self.tuning = tuning
+        self.failureLog = failureLog
         self.prepareDisplay = prepareDisplay
         loadWatchdog = Watchdog(deadline: Self.loadDeadline, clock: clock)
         stallWatchdog = Watchdog(deadline: Self.stallDeadline, clock: clock)
@@ -368,16 +371,20 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     }
 
     /// A watchdog giving up is the one moment where "it just spun forever" becomes a report,
-    /// and the useful half is what the engine was doing when it gave up. Read SYNCHRONOUSLY,
-    /// before the `.failed` above reaches the app: that beat is what tears the engine down, so a
-    /// snapshot deferred into a `Task` was read after `currentItem` was already nil and logged
-    /// a line of dashes — empty in exactly the case it was written for. Only the
-    /// media-selection half of `debugSnapshot()` needs an await, and none of it is in here.
+    /// and the useful half is what the engine was doing when it gave up. Everything but the
+    /// request logs is read before the `.failed` above reaches the app: that beat is what tears
+    /// the engine down, and a snapshot read after it found no item and logged a line of dashes.
     private func logWatchdogExpiry(_ kind: String, of item: AVPlayerItem) {
         let snapshot = syncSnapshot(of: item)
-        Self.failureLog.error(
-            "AVKit \(kind) watchdog expired: \(snapshot.logSummary) hlsRequests=\(snapshot.accessLogDetail)")
-        Log.playback.error("AVKit \(kind, privacy: .public) watchdog hlsErrors=\(snapshot.errorLogDetail, privacy: .private)")
+        Task { [player, failureLog] in
+            let snapshot = await Self.addingRequestLogs(of: item, playedBy: player, to: snapshot)
+            failureLog.error(
+                """
+                AVKit \(kind) watchdog expired: \(snapshot.logSummary) \
+                hlsRequests=\(snapshot.accessLogDetail) hlsErrors=\(snapshot.failedRequestDetail)
+                """)
+            Log.playback.error("AVKit \(kind, privacy: .public) watchdog hlsErrors=\(snapshot.errorLogDetail, privacy: .private)")
+        }
     }
 
     public func pause() async {
@@ -589,11 +596,10 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
 
     public func debugSnapshot() async -> PlaybackDebugInfo {
         guard let item = currentItem else { return .empty }
-        var info = syncSnapshot(of: item)
-        // The one part that needs the actor: media-selection groups load asynchronously. It is
-        // the debug overlay's field, not the watchdog's, which is why the two halves are split.
-        // The engine's TRUE selection — what's actually audible/legible right now, which is what
-        // answers "I picked a subtitle but nothing renders".
+        var info = await Self.addingRequestLogs(of: item, playedBy: player, to: syncSnapshot(of: item))
+        // The media-selection groups are the debug overlay's alone, so no failure waits for them.
+        // They give the engine's TRUE selection — what's actually audible/legible right now,
+        // which is what answers "I picked a subtitle but nothing renders".
         if let asset = item.asset as? AVURLAsset {
             let audibleGroup = try? await asset.loadMediaSelectionGroup(for: .audible)
             let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible)
@@ -605,10 +611,9 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         return info
     }
 
-    /// Everything about `item` and the player that can be read without suspending: the whole of
-    /// `logSummary`. Split out of `debugSnapshot()` so a watchdog expiry can capture its
-    /// diagnosis inline, ahead of the `.failed` beat that may tear the engine down — see
-    /// `logWatchdogExpiry`.
+    /// Everything about `item` and the player that can be read without suspending. Split out of
+    /// `debugSnapshot()` so a failure can capture it inline, ahead of the `.failed` beat that may
+    /// tear the engine down — see `logWatchdogExpiry`.
     private func syncSnapshot(of item: AVPlayerItem) -> PlaybackDebugInfo {
         var info = PlaybackDebugInfo()
 
@@ -616,36 +621,6 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         if size.width > 0, size.height > 0 {
             info.presentationWidth = Int(size.width)
             info.presentationHeight = Int(size.height)
-        }
-
-        // Access log: the negative sentinel means "not yet measured".
-        if let events = item.accessLog()?.events, !events.isEmpty {
-            if let event = events.last {
-                info.indicatedBitrate = event.indicatedBitrate > 0 ? event.indicatedBitrate : nil
-                info.observedBitrate = event.observedBitrate > 0 ? event.observedBitrate : nil
-                info.droppedVideoFrames = event.numberOfDroppedVideoFrames >= 0 ? event.numberOfDroppedVideoFrames : nil
-                info.stallCount = event.numberOfStalls >= 0 ? event.numberOfStalls : nil
-                info.bytesTransferred = event.numberOfBytesTransferred > 0 ? event.numberOfBytesTransferred : nil
-            }
-            // The whole sequence, oldest first — WHICH resources the player asked for, in
-            // order. `item.error` names a code and `errorLog()` names the request that failed;
-            // only this says what was requested BEFORE it, which is the difference between
-            // "the player asked for the resume segment and the server dropped it" and "the
-            // player asked for segment 0 and the server restarted the encode underneath it".
-            // `playbackStartOffset` is where in the playlist AVFoundation actually began —
-            // not necessarily where the app seeked to.
-            info.accessLogTail = events.map { e in
-                let path = e.uri.flatMap(Self.redactedTail(of:)) ?? "—"
-                return """
-                    \(path) reqs=\(e.numberOfMediaRequests) \
-                    bytes=\(e.numberOfBytesTransferred) \
-                    ibr=\(Self.rounded(e.indicatedBitrate)) \
-                    obr=\(Self.rounded(e.observedBitrate)) \
-                    startOffset=\(Self.rounded(e.playbackStartOffset)) \
-                    watched=\(Self.rounded(e.durationWatched)) \
-                    session=\(e.playbackSessionID ?? "—")
-                    """
-            }
         }
 
         // Transport truth: the discriminator for "never plays, no error".
@@ -667,24 +642,6 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             @unknown default: return "unknown"
             }
         }()
-
-        // HLS error log: segment fetch/parse failures retry silently and never
-        // fail the item — a never-starting stream usually confesses here. The
-        // URI is reduced to its trailing path (query stripped — that's where
-        // the ApiKey lives) so the log names WHICH resource failed: playlist,
-        // init segment, or a specific media segment.
-        if let events = item.errorLog()?.events, !events.isEmpty {
-            // Whole log, not a tail: the sequence is the diagnosis. Path FIRST so an entry
-            // reads as "this request, this outcome", and stamped with the access log's
-            // `playbackSessionID` so the two logs join on more than their ordering.
-            info.errorLogTail = events.map { e in
-                let path = e.uri.flatMap(Self.redactedTail(of:)) ?? "—"
-                return """
-                    \(path) status=\(e.errorStatusCode) \(e.errorDomain) \
-                    session=\(e.playbackSessionID ?? "—"): \(e.errorComment ?? "—")
-                    """
-            }
-        }
 
         info.itemStatus = {
             switch item.status {
@@ -718,6 +675,64 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             let end = CMTimeGetSeconds(CMTimeRangeGetEnd(range))
             guard start.isFinite, end.isFinite else { return nil }
             return String(format: "%.1f–%.1f", start, end)
+        }
+
+        return info
+    }
+
+    /// `snapshot` with what `item`'s access and error logs hold. An item reads its logs through
+    /// the player: it still has them after the player lets go of it, but once the player is
+    /// released both come back nil, however long the item is held.
+    private static func addingRequestLogs(
+        of item: AVPlayerItem, playedBy player: AVPlayer, to snapshot: PlaybackDebugInfo
+    ) async -> PlaybackDebugInfo {
+        defer { withExtendedLifetime(player) {} }
+        var info = snapshot
+
+        // Access log: the negative sentinel means "not yet measured".
+        if let events = await item.accessLog?.events, !events.isEmpty {
+            if let event = events.last {
+                info.indicatedBitrate = event.indicatedBitrate > 0 ? event.indicatedBitrate : nil
+                info.observedBitrate = event.observedBitrate > 0 ? event.observedBitrate : nil
+                info.droppedVideoFrames = event.numberOfDroppedVideoFrames >= 0 ? event.numberOfDroppedVideoFrames : nil
+                info.stallCount = event.numberOfStalls >= 0 ? event.numberOfStalls : nil
+                info.bytesTransferred = event.numberOfBytesTransferred > 0 ? event.numberOfBytesTransferred : nil
+            }
+            // The whole sequence, oldest first — WHICH resources the player asked for, in
+            // order. `item.error` names a code and the error log names the request that failed;
+            // only this says what was requested BEFORE it, which is the difference between
+            // "the player asked for the resume segment and the server dropped it" and "the
+            // player asked for segment 0 and the server restarted the encode underneath it".
+            // `playbackStartOffset` is where in the playlist AVFoundation actually began —
+            // not necessarily where the app seeked to.
+            info.accessLogTail = events.map { e in
+                let path = e.uri.flatMap(Self.redactedTail(of:)) ?? "—"
+                return """
+                    \(path) reqs=\(e.numberOfMediaRequests) \
+                    bytes=\(e.numberOfBytesTransferred) \
+                    ibr=\(Self.rounded(e.indicatedBitrate)) \
+                    obr=\(Self.rounded(e.observedBitrate)) \
+                    startOffset=\(Self.rounded(e.playbackStartOffset)) \
+                    watched=\(Self.rounded(e.durationWatched)) \
+                    session=\(e.playbackSessionID ?? "—")
+                    """
+            }
+        }
+
+        // HLS error log: segment fetch/parse failures retry silently and never
+        // fail the item — a never-starting stream usually confesses here. The
+        // URI is reduced to its trailing path (query stripped — that's where
+        // the ApiKey lives) so the log names WHICH resource failed: playlist,
+        // init segment, or a specific media segment.
+        if let events = await item.errorLog?.events, !events.isEmpty {
+            // Whole log, not a tail: the sequence is the diagnosis. Path FIRST so an entry
+            // reads as "this request, this outcome", and stamped with the access log's
+            // `playbackSessionID` so the two logs join on more than their ordering.
+            info.failedRequests = events.map { e in
+                let path = e.uri.flatMap(Self.redactedTail(of:)) ?? "—"
+                return "\(path) status=\(e.errorStatusCode) \(e.errorDomain) session=\(e.playbackSessionID ?? "—")"
+            }
+            info.errorLogTail = zip(info.failedRequests, events).map { "\($0): \($1.errorComment ?? "—")" }
         }
 
         return info
@@ -780,7 +795,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
 
     /// The item never became playable. `item.error` names a CoreMedia code and nothing else —
     /// `-19602` after a transcode re-anchor says a request failed, not WHICH one — so the
-    /// engine's full synchronous diagnosis rides along: the request SEQUENCE
+    /// engine's full diagnosis rides along: the request SEQUENCE
     /// (`hlsRequests=`, the access log, oldest first) then the failures within it
     /// (`hlsErrors=`, the error log, each naming its URI's trailing path and status), plus the
     /// transport state and the playhead versus what is actually loaded. Exactly what
@@ -792,9 +807,8 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// leaves it empty and the error log holds the whole account (verified against a loopback
     /// server that serves the master and hangs up on the variant).
     ///
-    /// Read SYNCHRONOUSLY and BEFORE the `.failed` beat below, for the same reason the
-    /// watchdog's is: that beat is what tears the engine down, and a deferred read finds a
-    /// nil'd `currentItem`.
+    /// Everything but the request logs is read BEFORE the `.failed` beat below, for the same
+    /// reason the watchdog's is: that beat is what tears the engine down.
     ///
     /// The session is named because the whole question a re-anchor failure raises is which
     /// stream died — the reload's replacement, or the item it superseded, still mounted and
@@ -805,24 +819,28 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// appends CoreMedia's own free text (see `PlaybackDebugInfo.errorLogDetail`).
     private func logItemFailure(_ item: AVPlayerItem, from session: PlaybackSessionID) {
         let snapshot = syncSnapshot(of: item)
+        let live = session == self.session
         let nsError = item.error as NSError?
         let underlying = nsError?.userInfo[NSUnderlyingErrorKey] as? NSError
-        Self.failureLog.error(
-            """
-            AVPlayerItem failed: domain=\(nsError?.domain ?? "nil") code=\(nsError?.code ?? 0) \
-            desc=\(nsError?.localizedDescription ?? "nil") \
-            underlying=\(underlying.map { "\($0.domain) code=\($0.code)" } ?? "nil") \
-            session=\(session.description) live=\(session == self.session) \(snapshot.logSummary) \
-            hlsRequests=\(snapshot.accessLogDetail)
-            """
-        )
-        Log.playback.error(
-            """
-            AVPlayerItem failed: session=\(session.description, privacy: .public) \
-            hlsErrors=\(snapshot.errorLogDetail, privacy: .private) \
-            url=\((item.asset as? AVURLAsset)?.url.absoluteString ?? "<no-url>", privacy: .private(mask: .hash))
-            """
-        )
+        Task { [player, failureLog] in
+            let snapshot = await Self.addingRequestLogs(of: item, playedBy: player, to: snapshot)
+            failureLog.error(
+                """
+                AVPlayerItem failed: domain=\(nsError?.domain ?? "nil") code=\(nsError?.code ?? 0) \
+                desc=\(nsError?.localizedDescription ?? "nil") \
+                underlying=\(underlying.map { "\($0.domain) code=\($0.code)" } ?? "nil") \
+                session=\(session.description) live=\(live) \(snapshot.logSummary) \
+                hlsRequests=\(snapshot.accessLogDetail) hlsErrors=\(snapshot.failedRequestDetail)
+                """
+            )
+            Log.playback.error(
+                """
+                AVPlayerItem failed: session=\(session.description, privacy: .public) \
+                hlsErrors=\(snapshot.errorLogDetail, privacy: .private) \
+                url=\((item.asset as? AVURLAsset)?.url.absoluteString ?? "<no-url>", privacy: .private(mask: .hash))
+                """
+            )
+        }
     }
 
     /// `didPlayToEndTimeNotification`, stamped like the status KVO and for the same reason: the
