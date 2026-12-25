@@ -217,14 +217,20 @@ struct MediaDeliveryPlaybackTests {
         #expect(item.error == nil)
     }
 
-    @Test("video whose pixels are not square is shown at the shape the file gives it")
-    func anamorphicVideoKeepsItsShape() async throws {
-        let played = try await PlayedFile("anamorphic")
+    @Test("AVPlayer shows video whose pixels are not square, or that was filmed on its side, at the shape the delivery reports",
+          arguments: [
+            // 160 by 90 stored, with pixels a third wider than tall.
+            ("anamorphic", CGSize(width: 213, height: 90)), ("anamorphic.mp4", CGSize(width: 213, height: 90)),
+            ("numbered-h264-rotated-90.mp4", CGSize(width: 90, height: 160)),
+          ] as [(String, CGSize)])
+    func pictureKeepsItsShape(name: String, shown: CGSize) async throws {
+        let played = try await PlayedFile(name)
         let size = try #require(played.player.currentItem?.presentationSize)
+        let picture = try #require(played.file.delivery.picture)
         await played.stop()
 
-        // 160 by 90 stored, with pixels a third wider than tall.
-        #expect((size.width.rounded(), size.height) == (213, 90))
+        #expect(CGSize(width: size.width.rounded(), height: size.height.rounded()) == shown)
+        #expect(abs(size.height * picture.aspectRatio - size.width) < 1, "\(picture) shown at \(size)")
     }
 
     @Test("a file whose audio ends before its video plays to its last frame")

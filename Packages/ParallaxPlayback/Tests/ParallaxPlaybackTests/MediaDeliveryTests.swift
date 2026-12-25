@@ -26,6 +26,31 @@ struct MediaDeliveryTests {
         ])
     }
 
+    @Test("a file's picture is the size it is stored at and the shape it is shown at, upright, whether AVPlayer opens the file or the bridge does", .tags(.needsVideoEncoder),
+          arguments: [
+            ("numbered-h264-silent", CGSize(width: 160, height: 90), 16.0 / 9),
+            ("numbered-h264-cover.mp4", CGSize(width: 160, height: 90), 16.0 / 9),
+            ("numbered-mpeg2.mpg", CGSize(width: 160, height: 90), 16.0 / 9),
+            ("anamorphic", CGSize(width: 160, height: 90), 64.0 / 27),
+            ("anamorphic.mp4", CGSize(width: 160, height: 90), 64.0 / 27),
+            ("numbered-h264-rotated-90.mp4", CGSize(width: 90, height: 160), 9.0 / 16),
+            ("numbered-h264-rotated-180.mp4", CGSize(width: 160, height: 90), 16.0 / 9),
+            ("numbered-h264-rotated-270.mp4", CGSize(width: 90, height: 160), 9.0 / 16),
+          ] as [(String, CGSize, Double)])
+    func pictureShape(name: String, stored: CGSize, aspectRatio: Double) async throws {
+        // The bridge delivers an MP4 to a device with no H.264 decoder.
+        let noH264 = AVPlayerSupport(
+            containers: [.mp4, .mov, .hls], videoCodecs: [.hevc], audioCodecs: [.aac], decodesH264High10: false)
+        for support in [BridgeFixture.everyDecoder, noH264] {
+            let file = try await DeliveredFile.start(name, support: support)
+            let picture = try #require(file.delivery.picture)
+            await file.stop()
+
+            #expect(picture.stored == stored)
+            #expect(abs(picture.aspectRatio - aspectRatio) < 0.0001, "\(picture)")
+        }
+    }
+
     @Test("a file AVPlayer plays is served whole at the delivery's URL, typed by its container", arguments: [
         (Self.mp4(brand: "isom"), "video/mp4"), (Self.mp4(brand: "qt  "), "video/quicktime"),
         // As an encoder writes one: High profile H.264 with B-pictures, and AAC.

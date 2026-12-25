@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Authoritative per-stream track metadata from the media server, carried
@@ -110,6 +111,13 @@ public struct MediaStreamInfo: Sendable, Hashable, Identifiable {
 }
 
 public extension MediaStreamInfo {
+    /// A video stream's picture. Nil when the server gave no size.
+    var picture: PictureShape? {
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        return PictureShape(
+            stored: CGSize(width: width, height: height), aspectRatio: Double(width) / Double(height))
+    }
+
     /// A menu-ready PRIMARY name — just who the track is, never what it's made
     /// of (codec/layout live on the menus' detail line). An audio track is named
     /// as `TrackDisplay.audioName` says: its language, then its title when that

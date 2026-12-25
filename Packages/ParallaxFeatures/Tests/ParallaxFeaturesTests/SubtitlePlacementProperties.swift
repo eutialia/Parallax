@@ -1,4 +1,5 @@
 import CoreGraphics
+import ParallaxCore
 import ParallaxCoreTestSupport
 import ParallaxFeatures
 import ParallaxPlayback
@@ -23,18 +24,16 @@ struct SubtitlePlacementProperties {
         }
     }
 
-    /// Widescreen, scope, 4:3 and anamorphic storage sizes, and arbitrary ones.
-    private static func video(_ random: inout SeededGenerator) -> CGSize {
+    /// Widescreen, scope, 4:3 and DVD storage sizes, and arbitrary ones, with square pixels, or
+    /// the wide and narrow ones a DVD or an HDV tape stores.
+    private static func video(_ random: inout SeededGenerator) -> PictureShape {
         let known = [CGSize(width: 1920, height: 1080), CGSize(width: 3840, height: 1608), CGSize(width: 1440, height: 1080),
                      CGSize(width: 720, height: 480), CGSize(width: 1080, height: 1920)]
-        return Bool.random(using: &random)
+        let stored = Bool.random(using: &random)
             ? known.randomElement(using: &random)!
             : CGSize(width: Double(Int.random(in: 1...8000, using: &random)), height: Double(Int.random(in: 1...8000, using: &random)))
-    }
-
-    /// A video size no picture can be fitted to: unknown, or a dimension of zero.
-    private static func unknownVideo(_ random: inout SeededGenerator) -> CGSize? {
-        [nil, CGSize(width: 0, height: 1080), CGSize(width: 1920, height: 0), .zero].randomElement(using: &random)!
+        let pixelAspect = [1, 4.0 / 3, 64.0 / 45, 32.0 / 27, 8.0 / 9].randomElement(using: &random)!
+        return PictureShape(stored: stored, aspectRatio: stored.width * pixelAspect / stored.height)
     }
 
     private static func liftRatio(_ random: inout SeededGenerator) -> Double {
@@ -45,7 +44,7 @@ struct SubtitlePlacementProperties {
         abs(a - b) <= 1e-9 * max(1, abs(scale), abs(b))
     }
 
-    @Test("an authored track draws on the picture: centred in the surface, the video's shape, as large as fits inside it, with the video's own size as storage, and my lift never moves it")
+    @Test("an authored track draws on the picture: centred in the surface, the shape the video is shown at, as large as fits inside it, with the size the video is stored at as storage, and my lift never moves it")
     func authoredDrawsOnThePicture() {
         var random = SeededGenerator(seed: 0x5055_4354)
         for _ in 0..<Self.cases {
@@ -57,7 +56,7 @@ struct SubtitlePlacementProperties {
             let rect = placement.canvas.rect
             let scale = max(surface.width, surface.height)
 
-            #expect(placement.canvas.storage == video)
+            #expect(placement.canvas.storage == video.stored)
             #expect(placement.lift == 0)
             guard surface != .zero else {
                 #expect(rect == .zero)
@@ -65,7 +64,7 @@ struct SubtitlePlacementProperties {
             }
             #expect(Self.close(rect.midX, surface.width / 2, scale: scale) && Self.close(rect.midY, surface.height / 2, scale: scale),
                     "\(rect) in \(surface)")
-            #expect(Self.close(rect.width * video.height, rect.height * video.width, scale: rect.width * video.height),
+            #expect(Self.close(rect.width, rect.height * video.aspectRatio, scale: rect.width),
                     "\(rect) for \(video)")
             #expect(rect.minX >= -1e-9 * scale && rect.minY >= -1e-9 * scale
                     && rect.maxX <= surface.width + 1e-9 * scale && rect.maxY <= surface.height + 1e-9 * scale,
@@ -83,7 +82,7 @@ struct SubtitlePlacementProperties {
 
             let placement = SubtitlePlacement(
                 format: [.ass, .ssa, nil].randomElement(using: &random)!, surface: surface,
-                video: Self.unknownVideo(&random), liftRatio: Self.liftRatio(&random))
+                video: nil, liftRatio: Self.liftRatio(&random))
 
             #expect(placement.canvas == SubtitleDriver.Canvas(rect: CGRect(origin: .zero, size: surface), storage: nil))
             #expect(placement.lift == 0)
@@ -99,7 +98,7 @@ struct SubtitlePlacementProperties {
 
             let placement = SubtitlePlacement(
                 format: [.srt, .vtt].randomElement(using: &random)!, surface: surface,
-                video: Bool.random(using: &random) ? Self.video(&random) : Self.unknownVideo(&random), liftRatio: ratio)
+                video: Bool.random(using: &random) ? Self.video(&random) : nil, liftRatio: ratio)
 
             #expect(placement.canvas == SubtitleDriver.Canvas(rect: CGRect(origin: .zero, size: surface), storage: nil))
             #expect(Double(placement.lift) == ratio * Double(surface.height))

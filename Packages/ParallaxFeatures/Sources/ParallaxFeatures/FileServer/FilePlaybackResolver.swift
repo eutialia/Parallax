@@ -88,7 +88,7 @@ public struct FilePlaybackResolver {
             delivery: delivery.facts,
             bridgeActivity: { await delivery.bridgeActivity() },
             emptyStretches: { delivery.emptyStretches },
-            previewAspectRatio: delivery.previewAspectRatio,
+            picture: delivery.picture,
             displayHint: delivery.displayHint,
             linkQuality: linkQuality.snapshot(for: ref.id.rawValue),
             estimatedBitrateBitsPerSecond: delivery.estimatedBitrateBitsPerSecond,

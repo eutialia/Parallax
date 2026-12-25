@@ -61,8 +61,8 @@ public nonisolated struct FilePlaybackItem: Sendable {
     /// The stretches of the video the file holds no pictures for, all of them each time the
     /// delivery finds one more. Never yields for a file AVPlayer reads as stored.
     public let emptyStretches: @Sendable () -> AsyncStream<[EmptyStretch]>
-    /// Upright display aspect ratio (`width / height`) of the video, known before any scrub runs.
-    public let previewAspectRatio: Double?
+    /// Nil when the file's headers give the video no size.
+    public let picture: PictureShape?
     /// Native refresh rate and non-Dolby-Vision dynamic range for tvOS Match Content.
     public let displayHint: PlayableAsset.DisplayCriteriaHint?
     /// Live transport quality observed for this file server (used for dynamic startup buffering).
@@ -91,7 +91,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         delivery: DeliveryFacts? = nil,
         bridgeActivity: @escaping @Sendable () async -> BridgeActivity? = { nil },
         emptyStretches: @escaping @Sendable () -> AsyncStream<[EmptyStretch]> = { AsyncStream { $0.finish() } },
-        previewAspectRatio: Double? = nil,
+        picture: PictureShape? = nil,
         displayHint: PlayableAsset.DisplayCriteriaHint? = nil,
         linkQuality: LinkQuality? = nil,
         estimatedBitrateBitsPerSecond: Double? = nil,
@@ -111,7 +111,7 @@ public nonisolated struct FilePlaybackItem: Sendable {
         self.delivery = delivery
         self.bridgeActivity = bridgeActivity
         self.emptyStretches = emptyStretches
-        self.previewAspectRatio = previewAspectRatio
+        self.picture = picture
         self.displayHint = displayHint
         self.linkQuality = linkQuality
         self.estimatedBitrateBitsPerSecond = estimatedBitrateBitsPerSecond

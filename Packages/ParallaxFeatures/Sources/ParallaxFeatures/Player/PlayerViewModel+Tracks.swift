@@ -408,16 +408,10 @@ extension PlayerViewModel {
         subtitleDisplay.applyAppearance(converted: converted)
     }
 
-    /// Native video dimensions for the renderer's storage size — what authored `\pos`
-    /// coordinates and border/shadow scale are computed against. Nil (SMB, or a
-    /// server that omitted dimensions) falls back to the render canvas, which is
-    /// correct-aspect anyway.
-    public var videoStorageSize: CGSize? {
-        guard let stream = resolved?.mediaStreams.first(where: { $0.kind == .video }),
-              let width = stream.width, let height = stream.height,
-              width > 0, height > 0
-        else { return nil }
-        return CGSize(width: width, height: height)
+    /// The picture an authored subtitle is drawn on. Nil when neither the file nor the server
+    /// gives the video a size.
+    var picture: PictureShape? {
+        filePicture ?? resolved?.mediaStreams.first { $0.kind == .video }?.picture
     }
 
     /// Jellyfin's "no subtitle" sentinel for an Off pick — the wire value `-1`, distinct

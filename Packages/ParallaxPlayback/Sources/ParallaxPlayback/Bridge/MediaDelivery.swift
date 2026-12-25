@@ -10,8 +10,8 @@ public struct MediaDelivery: Sendable {
     /// The chapters the file lists, in the player's time. For a file AVPlayer opens itself this
     /// is its `chpl` list alone: a chapter track is AVPlayer's to read.
     public let chapters: [Chapter]
-    /// Upright display aspect ratio (`width / height`) of the video stream, known at open.
-    public let previewAspectRatio: Double?
+    /// Nil when the file's headers give the video no size.
+    public let picture: PictureShape?
     /// Live transport RTT and throughput observed while probing/opening this file.
     public let linkSample: LinkSample?
     /// Peak stream bitrate in bits per second when known at open (e.g. bridged files).
@@ -149,10 +149,10 @@ public struct MediaDelivery: Sendable {
         let responder: any MediaResponder
         let facts: DeliveryFacts
         let chapters: [Chapter]
-        let aspectRatio: Double?
+        let picture: PictureShape?
         let linkSample: LinkSample?
         do {
-            (responder, facts, chapters, aspectRatio, linkSample) = try routed.get()
+            (responder, facts, chapters, picture, linkSample) = try routed.get()
         } catch let reason as Unplayable {
             await cancelBound()
             throw reason
@@ -170,7 +170,7 @@ public struct MediaDelivery: Sendable {
             let url = try await server.start(using: bound)
             let bridge = responder as? BridgeSession
             return MediaDelivery(
-                url: url, facts: facts, chapters: chapters, previewAspectRatio: aspectRatio,
+                url: url, facts: facts, chapters: chapters, picture: picture,
                 linkSample: linkSample, server: server, bridge: bridge,
                 directPreview: bridge == nil ? DirectPreviewGenerator(url: url) : nil,
                 clock: clock)
@@ -212,7 +212,7 @@ public struct MediaDelivery: Sendable {
     private static func responder(
         reading file: any RandomAccessReading, fileName: String, support: AVPlayerSupport, showsHDR: Bool,
         progress: ListingProgress, clock: some Clock<Duration>
-    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter], Double?, LinkSample?) {
+    ) async throws -> (any MediaResponder, DeliveryFacts, [Chapter], PictureShape?, LinkSample?) {
         let reader = ProbedReader(file, clock: clock)
         let probe = try await MediaProbe.probe(reader)
         reader.stopKeeping()
@@ -234,7 +234,7 @@ public struct MediaDelivery: Sendable {
                     "bridge: opened in \(milliseconds) ms, \(session.keyframes.count) keyframes, "
                         + "\(session.report(of: []).bytesFetched >> 10) KB read")
                 return (session, DeliveryFacts(bridging: session.plan, because: reason), session.chapters,
-                        session.previewAspectRatio, reader.linkSample)
+                        session.picture, reader.linkSample)
             } catch let refusal as BridgeRefusal {
                 throw Unplayable.refused(refusal)
             }
@@ -245,7 +245,7 @@ public struct MediaDelivery: Sendable {
                 FileRangeResponder(
                     reader: reader, fileName: fileName,
                     contentType: container == .mov ? "video/quicktime" : "video/mp4"),
-                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0), probe.videoAspectRatio,
+                DeliveryFacts(served: probe), probe.chapterList.chapters(from: 0), probe.picture,
                 reader.linkSample)
         }
     }

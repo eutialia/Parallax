@@ -526,6 +526,22 @@ struct ScrubPreviewScenarios {
         await world.closePlayer()
     }
 
+    @Test("While the first preview frame of a share film whose pixels are not square is still loading, the placeholder has the shape the film is shown at")
+    func shareFilmPlaceholderHasItsShape() async throws {
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.playSMBFilm(named: "Heat.mkv", contents: try Self.fixture("anamorphic", "mkv"))
+        let player = try await world.openPlayer()
+        try await world.streamPlays(at: .zero, of: .seconds(2))
+        let controls = world.touchControls(for: player)
+
+        controls.scrubDragged(to: 0.5)
+
+        let placeholder = try #require(player.scrubPreview)
+        #expect(placeholder.image == nil)
+        #expect(abs(placeholder.aspectRatio - 64.0 / 27) < 0.0001)
+        await world.closePlayer()
+    }
+
     @Test("While dragging rapidly across positions, at most one fetch or decode runs at a time, intermediate targets are skipped, and a stale response never overwrites a newer position")
     func rapidDragCoalescesLatestWins() async throws {
         let tile0 = try Self.spriteSheet(cellWidth: 160, cellHeight: 90, tileWidth: 1, tileHeight: 1, colors: [Self.red])
