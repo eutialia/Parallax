@@ -883,17 +883,14 @@ extension PlayerViewModel {
         // Starting a stream supersedes any transport command still queued on the channel: a
         // pause armed before this load must not land on the engine it is about to start.
         transportTask?.cancel()
+        // A freshly-built engine starts at 1.0×. Set before `play()`, so the start itself is at the
+        // chosen speed.
+        if playbackRate != 1 { await engine.setRate(playbackRate) }
         if presentationHasSettled {
             // Stopwatch anchor: recorded at dispatch with the engine that will play, consumed by
             // this session's first `.playing` beat in `handle(_:)` — see `startupMillis`.
             diagnostics.armStartupClock()
             await engine.play()
-        }
-        // A freshly-built engine starts at 1.0×, so the chosen speed is applied again.
-        // Guarded on identity: a stop can interleave and tear this engine down while the
-        // await above was suspended, and setRate must not reach a torn-down engine.
-        if playbackRate != 1, self.engine === engine {
-            await engine.setRate(playbackRate)
         }
         // A pause issued while the `play()` above was in flight (lock screen, Now Playing,
         // the transport button) travels on its own task and has no ordering against it, so
