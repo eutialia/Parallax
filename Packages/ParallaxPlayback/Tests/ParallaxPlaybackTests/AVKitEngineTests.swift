@@ -459,8 +459,7 @@ struct AVKitSeekSettleTests {
         let log = PositionBeatLog(engine)
         await engine.seek(to: CMTime(seconds: 25, preferredTimescale: 600))   // segment 1 is 13–26 s
         await engine.play()
-        try await requireEventually({ log.beats.contains { $0.isBuffering && $0.seconds >= 25 } },
-                                    "playback never stalled on the withheld segment")
+        try await log.waitForStallMidPlayback()
         try await requireEventually({ clock.pendingSleeps == [.seconds(45)] }, "the stall deadline never armed")
 
         clock.advance(by: .seconds(10))

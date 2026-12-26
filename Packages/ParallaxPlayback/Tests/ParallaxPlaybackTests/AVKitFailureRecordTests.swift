@@ -97,8 +97,7 @@ struct AVKitFailureRecordTests {
         try await requireEventually({ !log.readyInventories.isEmpty }, "the stream never got ready")
         await engine.seek(to: .seconds(25))
         await engine.play()
-        try await requireEventually({ log.beats.contains { $0.isBuffering && $0.seconds >= 25 } },
-                                    "playback never stalled on the dropped segment")
+        try await log.waitForStallMidPlayback()
         try await requireEventually({ server.pathsRequested.contains(Stall.midPlayback.withheld) },
                                     "the segment was never asked for")
         try await clock.waitForSleep(dueIn: .seconds(45))
