@@ -191,6 +191,18 @@ struct ConvertedFileTests {
         }
     }
 
+    /// `no-blank-line.vtt` opens like `placement.vtt`, with no blank line between its three cues
+    /// and a number above the first two.
+    @Test("WebVTT cues with no blank line between them each draw their own line at their own time")
+    func webVTTWithoutBlankLines() async throws {
+        let subtitle = try await loaded("no-blank-line.vtt")
+        let separated = try await loaded("placement.vtt")
+
+        for second in [1.5, 2.5, 3.5] {
+            #expect(try await subtitle.drawing(at: second) == (try await separated.drawing(at: second)), "at \(second) s")
+        }
+    }
+
     /// `payload.vtt`, a cue a second: Hello there, <v Bob>Hello there</v>,
     /// Hello<00:00:03.500> there, <i>Hello there</i>, <ruby>漢<rt>かん</rt></ruby>, 漢かん.
     @Test("WebVTT voice, timestamp and ruby tags draw as the bare text, and <i> draws italic")
