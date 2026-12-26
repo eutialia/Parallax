@@ -1,8 +1,8 @@
 import ParallaxFeatures
 import SwiftUI
 
-/// The concrete indicator's landing journey: the constants, and the pure geometry both the
-/// live animation and its diagnostic preview resolve against.
+/// The concrete indicator's landing journey: the constants, and the geometry the live
+/// animation runs on.
 ///
 /// The model this serves: while a finger (or a tvOS swipe) previews a seek, the bar carries
 /// TWO indicators — the CONCRETE one, on the position the picture is actually showing, and a
@@ -56,15 +56,6 @@ enum ScrubTravel {
     /// long; the model has already dropped the flight by then.
     static let landingSeconds: TimeInterval = seconds + bloomFadeSeconds
 
-    /// The flare's strength at a travel `progress` — the same ramp `bloomRise` runs, as a pure
-    /// function so a static render can catch it mid-swell. Zero for the whole approach, full at
-    /// touchdown; the decay afterwards is the live animation's business, not the crossing's.
-    static func bloom(atTravel progress: Double) -> Double {
-        let p = progress.unitClamped
-        guard p > bloomOnset else { return 0 }
-        return (p - bloomOnset) / (1 - bloomOnset)
-    }
-
     /// The span the concrete indicator is parked on — drawn at A while the bar already draws B —
     /// or nil once it is free to sit at B. In flight it is the live span; after the flight ends it
     /// is the bar's retained copy, until its crossing has launched.
@@ -81,20 +72,6 @@ enum ScrubTravel {
     /// keeps owning the playhead.
     static func parkOffset(_ delta: SeekDelta, width: CGFloat) -> CGFloat {
         CGFloat(delta.from - delta.to) * width
-    }
-
-    /// The offset at a given travel `progress` (0 = still at A, 1 = arrived at B). The
-    /// preview hook's only arithmetic.
-    static func offset(_ delta: SeekDelta, width: CGFloat, progress: Double) -> CGFloat {
-        parkOffset(delta, width: width) * (1 - progress.unitClamped)
-    }
-
-    /// The ghost's opacity at a travel `progress` — the same hold-then-fade the live
-    /// animation runs, sampled so a static render can show the crossing mid-flight.
-    static func ghostOpacity(atTravel progress: Double) -> Double {
-        guard dissolveSeconds > 0 else { return 0 }
-        let elapsed = progress.unitClamped * seconds
-        return 1 - ((elapsed - dissolveDelay) / dissolveSeconds).unitClamped
     }
 
     /// The fade in and out. Also the grace the fade-out gets before the last delta is dropped.

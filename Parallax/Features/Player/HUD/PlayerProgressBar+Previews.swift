@@ -68,72 +68,7 @@ private enum ScrubAccentPreview {
     .environment(\.colorScheme, .dark)
 }
 
-// PHASE 2 — the travel. The gesture is over, so `played` IS the destination and the bar
-// would draw a settled playhead at B; the pinned state pulls the concrete indicator back
-// along the delta and part-dissolves the ghost still standing at B. The fill travels with
-// the dot, which is why the band has to split at the fill's own edge rather than pick one
-// tint for the whole span.
-//
-// Rows 1-3 — a forward jump 0.28 → 0.72 at 20% / 55% / 90% of the crossing: the ghost fades
-//   out as the dot arrives, the band goes ink-behind / lift-ahead of the moving fill edge,
-//   and the comet sits BEHIND the dot.
-// Row 4 — a backward jump 0.72 → 0.28 mid-crossing, on the mini bar's line grammar.
-#Preview("scrub indicators — travel (A→B crossing)", traits: .fixedLayout(width: 1200, height: 760)) {
-    ZStack {
-        LinearGradient(colors: [.purple, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
-            .ignoresSafeArea()
-        VStack(spacing: 70) {
-            indicatorPreviewBar(played: 0.72, delta: SeekDelta(from: 0.28, to: 0.72))
-                .environment(\.seekPulsePreview, .traveling(progress: 0.2, phase: 0.12))
-            indicatorPreviewBar(played: 0.72, delta: SeekDelta(from: 0.28, to: 0.72))
-                .environment(\.seekPulsePreview, .traveling(progress: 0.55, phase: 0.34))
-            indicatorPreviewBar(played: 0.72, delta: SeekDelta(from: 0.28, to: 0.72))
-                .environment(\.seekPulsePreview, .traveling(progress: 0.9, phase: 0.55))
-            indicatorPreviewBar(played: 0.28, delta: SeekDelta(from: 0.72, to: 0.28),
-                                mode: .scrub, playhead: .line)
-                .environment(\.seekPulsePreview, .traveling(progress: 0.5, phase: 0.4))
-        }
-        .padding(60)
-    }
-    .frame(width: 1200, height: 760)
-    .environment(\.colorScheme, .dark)
-}
-
-// PHASE 2b — the CHAINED re-scrub: a second gesture over a first seek that never landed. The
-// video has been sitting at A0 = 0.28 the whole time (the first commit only ever promised
-// B1 = 0.86), so the concrete indicator stays there through the second drag and the second
-// commit's crossing runs A0→B2 — never B1→B2, which would launch the dot from a point it has
-// never occupied.
-//
-// Row 1 — the second drag, forward. Solid dot still at A0, and NO comet: a gesture supersedes
-//   the flight it interrupts (a `.previewing` stage publishes no span), so only the drag's own
-//   soft band is left.
-// Row 2 — the same drag reversed past A0, so the ghost sits BEHIND the concrete dot.
-// Row 3 — the chained commit's crossing, forward: the dot leaves 0.28, not 0.86.
-// Row 4 — the flip. B2 = 0.08 is on the far side of A0, so the same chain yields one clean
-//   backward crossing out of A0 on the mini bar's line grammar.
-#Preview("scrub indicators — chained re-scrub (unlanded seek)", traits: .fixedLayout(width: 1200, height: 760)) {
-    ZStack {
-        LinearGradient(colors: [.purple, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
-            .ignoresSafeArea()
-        VStack(spacing: 70) {
-            indicatorPreviewBar(played: 0.60, concrete: 0.28, mode: .scrub, bubble: "1:16:00")
-                .environment(\.seekPulsePreview, .dragging)
-            indicatorPreviewBar(played: 0.08, concrete: 0.28, mode: .scrub, bubble: "0:10:05")
-                .environment(\.seekPulsePreview, .dragging)
-            indicatorPreviewBar(played: 0.60, delta: SeekDelta(from: 0.28, to: 0.60))
-                .environment(\.seekPulsePreview, .traveling(progress: 0.35, phase: 0.22))
-            indicatorPreviewBar(played: 0.08, delta: SeekDelta(from: 0.28, to: 0.08),
-                                mode: .scrub, playhead: .line)
-                .environment(\.seekPulsePreview, .traveling(progress: 0.45, phase: 0.38))
-        }
-        .padding(60)
-    }
-    .frame(width: 1200, height: 760)
-    .environment(\.colorScheme, .dark)
-}
-
-// PHASE 3 — the comet outliving the crossing: the dot has arrived at B and the trail is still
+// PHASE 2 — the comet outliving the crossing: the dot has arrived at B and the trail is still
 // sweeping out behind it, frozen mid-sweep (`seekPulsePreview`)
 // so a static render can show it at all: the live sweep is a `TimelineView`, and a one-frame
 // snapshot catches it at phase 0 with the comet entirely off the segment. `played` equals
@@ -165,7 +100,7 @@ private enum ScrubAccentPreview {
 }
 
 // ── The accent previews ─────────────────────────────────────────────────────────────────────
-// The four above pin the GEOMETRY of each state in the monochrome fallback; these three pin the
+// The two above pin the GEOMETRY of each state in the monochrome fallback; these two pin the
 // LOOK of the same states once an artwork accent is in play. Each renders one state across the
 // warm hue, the cool hue, and white — so a single render answers both "does the hue read over
 // video" and "is the white fallback still the bar we shipped". Since the indicators are FLAT,
@@ -196,50 +131,6 @@ private enum ScrubAccentPreview {
     }
     .frame(width: 1200, height: 1160)
     .environment(\.colorScheme, .dark)
-}
-
-// ACCENT · the crossing and the landing, over TWO backdrops. Rows come in pairs per accent:
-// mid-flight at 55% (the bloom is still dark — `ScrubTravel.bloomOnset` holds it off until the
-// last 30%) and at touchdown, where the flare is at full and the ghost has dissolved into the
-// bead. The two rows of a pair must differ ONLY by the pool of light under the head and the
-// ghost's absence.
-//
-// The two COLUMNS are the point of the second backdrop: the bloom is `.plusLighter`, and the
-// finding this preview settles is that additive light must not blend against the movie frame. The
-// left column is the darkest frame a seek can land on, the right one the brightest. The flare has
-// to read the SAME in both — if the bright column washes it out or the black column blows it up,
-// the `compositingGroup()` under the handle is not doing its job.
-#Preview("scrub accent — travel + arrival bloom", traits: .fixedLayout(width: 2400, height: 1180)) {
-    HStack(spacing: 0) {
-        travelBloomColumn(backdrop: .black, caption: "black frame")
-        travelBloomColumn(backdrop: Color(white: 0.94), caption: "bright frame")
-    }
-    .frame(width: 2400, height: 1180)
-    .environment(\.colorScheme, .dark)
-}
-
-/// One backdrop's worth of the travel/bloom pairs. A function rather than two copies so the two
-/// columns can only ever differ by the colour behind them.
-private func travelBloomColumn(backdrop: Color, caption: String) -> some View {
-    ZStack {
-        backdrop.ignoresSafeArea()
-        VStack(spacing: 62) {
-            Text(caption)
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(backdrop == .black ? .white : .black)
-            ForEach(ScrubAccentPreview.all, id: \.0) { _, accent in
-                Group {
-                    indicatorPreviewBar(played: 0.72, delta: SeekDelta(from: 0.28, to: 0.72))
-                        .environment(\.seekPulsePreview, .traveling(progress: 0.55, phase: 0.34))
-                    indicatorPreviewBar(played: 0.72, delta: SeekDelta(from: 0.28, to: 0.72))
-                        .environment(\.seekPulsePreview, .traveling(progress: 1.0, phase: 0.62))
-                }
-                .environment(\.scrubAccent, accent)
-            }
-        }
-        .padding(60)
-    }
-    .frame(width: 1200, height: 1180)
 }
 
 // ACCENT · the settle loop, frozen mid-sweep. Per accent: a forward delta (the span lies INSIDE

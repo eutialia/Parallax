@@ -68,7 +68,7 @@ struct ScrubIndicators<Content: View>: View {
     var body: some View {
         ZStack(alignment: .leading) {
             content(ScrubIndicatorState(travelOffset: travelOffset, ghostOpacity: ghostOpacity,
-                                        ghostFade: ghostFade, bloom: bloomOpacity))
+                                        ghostFade: ghostFade, bloom: blooming == nil ? 0 : 1))
         }
         .onChange(of: flight, initial: true) { _, flight in if let flight { retained = flight } }
         .task(id: flight?.id) { await land() }
@@ -118,9 +118,6 @@ struct ScrubIndicators<Content: View>: View {
     /// showing rather than stranding part-way to a target it never reached. It takes lifting
     /// and re-pressing inside half a second to see it at all.
     private var travelOffset: CGFloat {
-        if case .traveling(let progress, _) = preview, let flight {
-            return ScrubTravel.offset(flight.delta, width: width, progress: progress)
-        }
         guard preview == nil, concrete == nil, let parked else { return 0 }
         return ScrubTravel.parkOffset(parked.delta, width: width)
     }
@@ -137,7 +134,6 @@ struct ScrubIndicators<Content: View>: View {
     private var ghostOpacity: Double {
         switch preview {
         case .dragging: return 1
-        case .traveling(let progress, _): return ScrubTravel.ghostOpacity(atTravel: progress)
         case .sweeping, .reducedMotion: return 0
         case nil:
             if concrete != nil { return 1 }
@@ -149,16 +145,5 @@ struct ScrubIndicators<Content: View>: View {
     private var ghostFade: Animation? {
         guard preview == nil, !reduceMotion, ghostOpacity == 0 else { return nil }
         return ScrubTravel.dissolve
-    }
-
-    /// The flare's strength. A pinned preview samples the same ramp the live rise animates, so
-    /// the render and the device agree on what "mid-crossing" looks like; the live path can't
-    /// use the ramp directly because it has no per-frame progress to feed it.
-    private var bloomOpacity: Double {
-        switch preview {
-        case .traveling(let progress, _): return ScrubTravel.bloom(atTravel: progress)
-        case .dragging, .sweeping, .reducedMotion: return 0
-        case nil: return blooming == nil ? 0 : 1
-        }
     }
 }
