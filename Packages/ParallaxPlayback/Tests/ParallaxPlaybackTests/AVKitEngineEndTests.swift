@@ -33,6 +33,15 @@ enum Stall: String, CaseIterable, CustomTestStringConvertible {
     }
 }
 
+extension PositionBeatLog {
+    /// Returns once playback has run into `Stall.midPlayback`'s segment, which starts at 26 s. A slow
+    /// machine also waits at 25 s, where these tests start playing, and then plays on.
+    func waitForStallMidPlayback(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        try await requireEventually({ beats.contains { $0.isBuffering && $0.seconds > 25.5 } },
+                                    "playback never stalled on the withheld segment", sourceLocation: sourceLocation)
+    }
+}
+
 @Suite("AVKitEngine — playing what the app plays", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct AVKitEngineEndTests {
@@ -70,8 +79,7 @@ struct AVKitEngineEndTests {
             try await requireEventually({ !log.readyInventories.isEmpty }, "the stream never got ready")
             await engine.seek(to: .seconds(25))
             await engine.play()
-            try await requireEventually({ log.beats.contains { $0.isBuffering && $0.seconds >= 25 } },
-                                        "playback never stalled on the withheld segment")
+            try await log.waitForStallMidPlayback()
             // The load deadline `play()` armed ends with the first beat; until then it would fire first.
             try await pollUntil { clock.pendingSleeps == [deadline] }
             #expect(clock.pendingSleeps == [deadline])
@@ -145,8 +153,7 @@ struct AVKitEngineEndTests {
             try await requireEventually({ !log.readyInventories.isEmpty }, "the stream never got ready")
             await engine.seek(to: .seconds(25))
             await engine.play()
-            try await requireEventually({ log.beats.contains { $0.isBuffering && $0.seconds >= 25 } },
-                                        "playback never stalled on the withheld segment")
+            try await log.waitForStallMidPlayback()
         }
         try await pollUntil { clock.pendingSleeps == [deadline] }
         clock.advance(by: deadline)
@@ -195,8 +202,7 @@ struct AVKitEngineEndTests {
         try await requireEventually({ !log.readyInventories.isEmpty }, "the stream never got ready")
         await engine.seek(to: .seconds(24))
         await engine.play()
-        try await requireEventually({ log.beats.contains { $0.isBuffering && $0.seconds >= 25 } },
-                                    "playback never stalled on the withheld segment")
+        try await log.waitForStallMidPlayback()
         try await pollUntil { clock.pendingSleeps == [.seconds(45)] }
         clock.advance(by: .seconds(30))
 
