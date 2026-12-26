@@ -4,7 +4,7 @@ Reads the compiler's index (libIndexStore, from the selected Xcode), so a match 
 symbol, never a name: `controls.visible` in a view and `controls.visible` in a scenario count only
 if both resolve to `PlayerTouchControls.visible`.
 
-    python3 scripts/view_reads.py <repo root> <baseline> <index store>... [--all] [--write-baseline]
+    python3 scripts/view_reads.py <repo root> <baseline> <index store>... [--all]
 
 The stores come from `scripts/view-reads.sh`, which builds them. A store's units name their source
 files, so one store may hold both sides; the app's references are the ones in `Parallax/` outside
@@ -231,11 +231,6 @@ def main():
     rows.sort(key=lambda r: (bool(r[5]), key(r)))
     untested = [r for r in rows if not r[5]]
     print(f"{len(rows)} package values and methods the app reads or calls; {len(rows) - len(untested)} reached by a test, {len(untested)} not.")
-
-    if "--write-baseline" in sys.argv:
-        baseline_path.write_text("".join(f"{key(r)}\n" for r in untested))
-        print(f"Wrote {len(untested)} to {baseline_path}.")
-        return 0
 
     known = {line for line in baseline_path.read_text().splitlines() if line and not line.startswith("#")} if baseline_path.exists() else set()
     new = [r for r in untested if key(r) not in known]
