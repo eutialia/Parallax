@@ -24,7 +24,7 @@ public enum SubtitleSourceFormat: Sendable {
 public enum SubtitleError: Error, Sendable, Equatable {
     /// libass could not be initialised — the engine is unusable for this session.
     case engineUnavailable
-    /// A converted sidecar is in no encoding the renderer reads: UTF-8, GBK, Big5,
+    /// A converted sidecar is in no encoding the renderer reads: UTF-8, UTF-16, GBK, Big5,
     /// Shift_JIS, EUC-KR, or Windows-1252 that reads as a western European language.
     case undecodableText
     /// The source parsed, but carried no displayable cue.

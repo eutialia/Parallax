@@ -56,6 +56,16 @@ enum ASSTextEncoding {
         )
     }
 
+    /// The text of `data`, or nil when it is in no encoding read here.
+    static func text(of data: Data) -> String? {
+        // UTF-16 only by its byte order mark. English in UTF-16 is nearly valid UTF-8, so it has
+        // to be asked first.
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16)
+        }
+        return utf8(data) ?? decoded(data)
+    }
+
     /// UTF-8 first, and forgivingly: one corrupt byte in a megabyte of UTF-8 is
     /// a damaged file, not a legacy one, and sending it to the sniffer would
     /// mangle the whole script into confident nonsense. A lossy decode is
