@@ -54,6 +54,8 @@ public final class FakeWebDAVServer: Sendable {
         var replays: [String: Data] = [:]
         var upgradesPlainHTTP = false
         var redirectTarget: URL?
+        /// The port the next request is sent on to, nil inside for none written.
+        var redirectPort: Int??
         var challenge = #"Basic realm="WebDAV""#
         var failure: StubHTTPTransport.Reply?
         var getCount = 0
@@ -147,6 +149,11 @@ public final class FakeWebDAVServer: Sendable {
         state.withLock { $0.upgradesPlainHTTP = true }
     }
 
+    /// Answers the next request with a 302 to the same address with `port` written in it, or none.
+    public func redirectOnce(toPort port: Int?) {
+        state.withLock { $0.redirectPort = .some(port) }
+    }
+
     /// Answers every request with a 302 to the same path on `other`.
     public func redirectEverything(to other: FakeWebDAVServer) {
         state.withLock { $0.redirectTarget = other.address }
@@ -206,6 +213,12 @@ public final class FakeWebDAVServer: Sendable {
             moved.host = target.host()
             moved.port = target.port
             return StubHTTPTransport.Reply(status: 302, headers: ["Location": moved.string ?? ""], body: Data())
+        }
+        if let port = state.redirectPort {
+            state.redirectPort = nil
+            var moved = URLComponents(url: exchange.url, resolvingAgainstBaseURL: false)
+            moved?.port = port
+            return StubHTTPTransport.Reply(status: 302, headers: ["Location": moved?.string ?? ""], body: Data())
         }
         if state.upgradesPlainHTTP, exchange.url.scheme == "http",
            var https = URLComponents(url: exchange.url, resolvingAgainstBaseURL: false) {

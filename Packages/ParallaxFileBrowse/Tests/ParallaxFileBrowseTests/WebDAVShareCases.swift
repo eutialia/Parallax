@@ -242,6 +242,18 @@ struct WebDAVShareCases {
         let overHTTP = WebDAVAccount(address: try #require(plain.url), username: "viewer", password: "viewer-pass")
         #expect(try await connections.share(overHTTP, folder: "Movies").list("").map(\.name) == ["Heat.mkv"])
 
+        // The same server, once with its default port written out and once without.
+        for (scheme, typed, answered) in [("https", nil, 443), ("https", 443, nil), ("http", nil, 80)] as [(String, Int?, Int?)] {
+            let server = FakeWebDAVServer()
+            server.addFile("Movies/Heat.mkv", contents: Self.bytes(10))
+            server.redirectOnce(toPort: answered)
+            var address = try #require(URLComponents(url: server.address, resolvingAgainstBaseURL: false))
+            address.scheme = scheme
+            address.port = typed
+            let account = WebDAVAccount(address: try #require(address.url), username: "viewer", password: "viewer-pass")
+            #expect(try await connections.share(account, folder: "Movies").list("").map(\.name) == ["Heat.mkv"])
+        }
+
         let elsewhere = FakeWebDAVServer()
         elsewhere.addFolder("Movies")
         let moving = FakeWebDAVServer()
