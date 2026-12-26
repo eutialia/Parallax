@@ -330,4 +330,17 @@ struct ServerStoreSMBTests {
         let jfToken: String? = try await keychain.read(tokenKey(for: jfSession.id))
         #expect(jfToken == jfSession.accessToken)
     }
+
+    @Test("A host added again in other letter case is the same server: its row keeps its id and takes the new shares and password")
+    func hostCaseDoesNotMakeASecondServer() async throws {
+        let (store, _, keychain) = freshStore()
+        let first = try await store.addFileServer(.smb(smbData(host: "NAS.local")), password: "old")
+
+        let again = try await store.addFileServer(.smb(smbData(host: "nas.local", shares: ["Films"])), password: "new")
+
+        #expect(again == first)
+        #expect(await store.servers.map(\.id) == [first])
+        #expect(await store.servers.first?.kind.fileServer?.shares == ["Films"])
+        #expect(try await keychain.read(tokenKey(for: first)) == "new")
+    }
 }

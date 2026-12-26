@@ -412,6 +412,13 @@ public actor ServerStore {
         ServerID(rawValue: "smb-\(host)")
     }
 
+    /// The saved server at `host`, whatever case it was typed in. Its id keeps that case.
+    private func savedID(ofSMBHost host: String) -> ServerID? {
+        persistedServers.first { server in
+            if case .smb(let saved) = server.kind.fileServer { saved.host.lowercased() == host.lowercased() } else { false }
+        }?.id
+    }
+
     /// A WebDAV server's id: `"webdav-\(address)"`, stable across re-adds in the same way.
     public static func webDAVServerID(address: URL) -> ServerID {
         ServerID(rawValue: "webdav-\(address.absoluteString)")
@@ -428,7 +435,7 @@ public actor ServerStore {
     @discardableResult
     public func addFileServer(_ data: FileServerData, password: String) async throws -> ServerID {
         let id = switch data {
-        case .smb(let smb): Self.smbServerID(host: smb.host)
+        case .smb(let smb): savedID(ofSMBHost: smb.host) ?? Self.smbServerID(host: smb.host)
         case .webdav(let webdav): Self.webDAVServerID(address: webdav.address)
         }
         let key = Self.secretKey(for: id)
