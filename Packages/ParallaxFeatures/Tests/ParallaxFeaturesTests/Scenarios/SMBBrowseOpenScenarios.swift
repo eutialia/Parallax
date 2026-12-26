@@ -41,7 +41,6 @@ struct SMBBrowseOpenScenarios {
         recovery.password = "changed-pass"
         recovery.submit()
         try await world.until { !recovery.isVerifying }
-        await level.reopenAfterPasswordRecovery()
         try await world.until { level.folders.map(\.name) == ["Movies"] }
         let signIns = world.nas.signIns
         world.keychainUnlocks()

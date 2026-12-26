@@ -226,7 +226,6 @@ struct WebDAVScenarios {
         recovery.submit()
         try await world.until { !recovery.isVerifying }
         #expect(recovered)
-        await level.reopenAfterPasswordRecovery()
         try await world.until { level.folders.map(\.name) == ["Noir"] }
     }
 

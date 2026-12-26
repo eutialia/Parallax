@@ -323,7 +323,7 @@ public final class FileBrowseViewModel {
     /// — the current lister was built with the OLD password (it's baked into the credentials the
     /// pool keys connections by), so re-listing through it would just be refused again. An open
     /// still in flight holds the old password, so it is cancelled and replaced.
-    public func reopenAfterPasswordRecovery() async {
+    func reopenAfterPasswordRecovery() async {
         openTask?.cancel()
         openTask = nil
         loadTask?.cancel()

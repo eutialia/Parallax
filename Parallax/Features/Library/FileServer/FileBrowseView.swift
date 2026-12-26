@@ -93,7 +93,6 @@ private struct FileBrowseLevelView: View {
         .navigationDestination(isPresented: $isEnteringPassword) {
             FilePasswordRecoveryView(app: app, id: path.ref.id, data: path.ref.data) {
                 isEnteringPassword = false
-                Task { await model.reopenAfterPasswordRecovery() }
             }
             .tvHidesTabSidebar()
         }
