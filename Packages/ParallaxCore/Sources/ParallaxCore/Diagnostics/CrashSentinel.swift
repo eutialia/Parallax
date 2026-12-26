@@ -182,23 +182,15 @@ public enum CrashSentinel {
     static func imageManifest() -> String {
         var lines: [String] = ["images:"]
         for index in 0..<_dyld_image_count() {
-            guard let namePointer = _dyld_get_image_name(index) else { continue }
+            guard let namePointer = _dyld_get_image_name(index), let header = _dyld_get_image_header(index) else { continue }
             let path = String(cString: namePointer)
             // App binary + embedded frameworks live under the bundle; everything else is the OS.
             guard path.contains(".app/") else { continue }
-            let slide = _dyld_get_image_vmaddr_slide(index)
             let name = (path as NSString).lastPathComponent
             let uuid = machOUUID(atImageIndex: index).map { " uuid=\($0)" } ?? ""
-            lines.append("  \(name) load=0x\(String(UInt(bitPattern: slide) &+ loadAddress(atImageIndex: index), radix: 16))\(uuid)")
+            lines.append("  \(name) load=0x\(String(UInt(bitPattern: header), radix: 16))\(uuid)")
         }
         return lines.joined(separator: "\n")
-    }
-
-    /// The image's `__TEXT` virtual address before sliding — added to the ASLR slide to get the load
-    /// address `atos -l` wants.
-    private static func loadAddress(atImageIndex index: UInt32) -> UInt {
-        guard let header = _dyld_get_image_header(index) else { return 0 }
-        return UInt(bitPattern: header)
     }
 
     /// The image's LC_UUID as the canonical dashed hex string, or nil if the load command is absent.

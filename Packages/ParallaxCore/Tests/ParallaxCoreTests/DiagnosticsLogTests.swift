@@ -38,6 +38,24 @@ struct DiagnosticsLogTests {
         }
     }
 
+    /// `atos -l` turns a crash's raw addresses into functions and lines only from the address the
+    /// image really sits at.
+    @Test("A run lists each of the app's images at the address it is loaded at")
+    func imagesAreListedWhereTheyAre() throws {
+        try withStartedLog { log, _ in
+            let images = try thisRun(of: log).split(separator: "\n").filter { $0.contains(" load=0x") }
+            #expect(!images.isEmpty)
+            for image in images {
+                let fields = image.split(separator: " load=0x")
+                let address = try #require(UInt(fields[1].prefix { $0 != " " }, radix: 16))
+                var found = Dl_info()
+                try #require(dladdr(UnsafeRawPointer(bitPattern: address), &found) != 0, "nothing is loaded at \(image)")
+                #expect(UInt(bitPattern: found.dli_fbase) == address)
+                #expect(URL(filePath: String(cString: found.dli_fname)).lastPathComponent == fields[0].drop { $0 == " " })
+            }
+        }
+    }
+
     /// A jetsam kill leaves no crash record, so a run that ends on a mark whose headroom had
     /// collapsed is the only way to recognise one afterwards.
     @Test("A mark carries the wall-clock time and the memory headroom")
