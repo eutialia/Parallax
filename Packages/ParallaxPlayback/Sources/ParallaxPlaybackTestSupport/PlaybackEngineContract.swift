@@ -35,6 +35,8 @@ public protocol PlaybackEngineStage {
 public enum PlaybackEngineClause: String, CaseIterable, Sendable, CustomTestStringConvertible {
     case loadStates
     case seekWhilePlaying
+    case seekWhilePaused
+    case seekBeforeLoad
     case loadThrows
     case subtitleNumbering
     case debugSnapshot
@@ -83,6 +85,8 @@ public enum PlaybackEngineContract {
         switch clause {
         case .loadStates: try await loadStates(staging())
         case .seekWhilePlaying: try await seekWhilePlaying(staging())
+        case .seekWhilePaused: try await seekWhilePaused(staging())
+        case .seekBeforeLoad: try await seekBeforeLoad(staging())
         case .loadThrows:
             try await unplayableFailsOnTheStream(staging())
             try await supersededLoadIsCancelled(staging(), by: .teardown)
@@ -135,6 +139,51 @@ public enum PlaybackEngineContract {
         let afterSeek = record.positions(of: opened, from: mark)
         let firstObserved = try #require(afterSeek.first { $0.provenance == .observed })
         #expect(firstObserved.seconds >= target, "the seek landed at \(firstObserved.seconds): \(afterSeek)")
+        record.stop()
+        await stage.tearDown()
+    }
+
+    /// A paused engine publishes one observed beat for a seek, paused at its target.
+    private static func seekWhilePaused(_ stage: some PlaybackEngineStage) async throws {
+        let record = BeatRecord(stage.engine)
+        let asset = try await stage.subtitledStream()
+        let opened = try await stage.engine.load(asset)
+        await stage.engine.play()
+        try await stage.mediaActs(on: asset)
+        try await requireEventually({ record.positions(of: opened).contains { $0.provenance == .observed && !$0.isBuffering } },
+                                    "the stream never played", timeout: .seconds(15))
+        await stage.engine.pause()
+
+        let target = 5.0
+        await stage.engine.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        func landings() -> [Double] {
+            record.states(of: opened).compactMap { state in
+                guard case .paused(let position, _, _, .observed) = state, position.seconds >= 4 else { return nil }
+                return position.seconds
+            }
+        }
+        try await requireEventually({ !landings().isEmpty }, "the paused seek published no landing", timeout: .seconds(15))
+
+        #expect(landings().allSatisfy { abs($0 - target) < 0.05 }, "\(landings())")
+        record.stop()
+        await stage.tearDown()
+    }
+
+    /// With nothing loaded a seek says nothing, and the stream loaded after it starts at its start.
+    private static func seekBeforeLoad(_ stage: some PlaybackEngineStage) async throws {
+        let record = BeatRecord(stage.engine)
+        await stage.engine.seek(to: CMTime(seconds: 5, preferredTimescale: 600))
+        let asset = try await stage.subtitledStream()
+        let opened = try await stage.engine.load(asset)
+        await stage.engine.play()
+        try await stage.mediaActs(on: asset)
+        try await requireEventually({ record.positions(of: opened).contains { $0.provenance == .observed && !$0.isBuffering } },
+                                    "the stream never played", timeout: .seconds(15))
+
+        let before = record.beats.filter { $0.session != opened }.compactMap { PositionBeat($0.state) }
+        #expect(before.isEmpty, "\(before)")
+        let first = try #require(record.positions(of: opened).first { $0.provenance == .observed })
+        #expect(first.seconds < 1, "it started at \(first.seconds)")
         record.stop()
         await stage.tearDown()
     }
