@@ -583,6 +583,18 @@ public actor ServerStore {
         invalidations[id] = nil
     }
 
+    /// Caches what a server returned, for the next launch to open on. Only while it is signed in: an
+    /// answer can come after its server is gone, and would put back what removing it purged.
+    public func cache(_ feed: HomeFeedSnapshot, for id: ServerID) async {
+        guard loadedSessions.contains(where: { $0.id == id }) else { return }
+        await snapshots.setHomeFeed(feed, forServerID: id.rawValue)
+    }
+
+    public func cache(_ libraries: [MediaCollection], for id: ServerID) async {
+        guard loadedSessions.contains(where: { $0.id == id }) else { return }
+        await snapshots.setLibraries(libraries, forServerID: id.rawValue)
+    }
+
     private func persistActiveID() async throws {
         do {
             try await settings.set(activeID?.rawValue, for: Self.activeServerIDKey)

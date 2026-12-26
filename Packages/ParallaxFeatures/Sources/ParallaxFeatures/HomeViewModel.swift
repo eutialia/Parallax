@@ -149,9 +149,10 @@ public final class HomeViewModel {
 
     private let feeds: [Feed]
     private let userDataActions: UserDataActions
-    /// The stale-while-revalidate cache: hydrated from at launch, written back after every
-    /// successful pull.
+    /// The stale-while-revalidate cache, hydrated from at launch. Every successful pull is written
+    /// back through `serverStore`.
     private let snapshots: SnapshotStore
+    private let serverStore: ServerStore
     private var changesTask: Task<Void, Never>?
 
     /// The sessions this model aggregates, in order. `feeds` is fixed at init, so a change here
@@ -160,10 +161,11 @@ public final class HomeViewModel {
     /// second server left the first model in place, so Home stayed single-server until relaunch).
     var sources: [LibrarySource] { feeds.map(\.source) }
 
-    init(feeds: [Feed], userDataActions: UserDataActions, snapshots: SnapshotStore) {
+    init(feeds: [Feed], userDataActions: UserDataActions, snapshots: SnapshotStore, serverStore: ServerStore) {
         self.feeds = feeds
         self.userDataActions = userDataActions
         self.snapshots = snapshots
+        self.serverStore = serverStore
         // Own the iterating Task; cancelled in `isolated deinit` (needed to touch this
         // MainActor-isolated property). Self-notification is expected — this VM's own
         // toggleFavorite also lands here, re-applying the same server data it already set
@@ -361,10 +363,7 @@ public final class HomeViewModel {
         for feed in feeds where !failedSourceIDs.contains(feed.source.sourceID) {
             let slice = onScreenSlice(for: feed.source.sourceID)
             guard !slice.isEmpty else { continue }
-            await snapshots.setHomeFeed(
-                slice.snapshot,
-                forServerID: feed.source.sourceID.serverID.rawValue
-            )
+            await serverStore.cache(slice.snapshot, for: feed.source.sourceID.serverID)
         }
     }
 

@@ -119,7 +119,7 @@ extension AppModel {
         }
         let outcome = await sources.resolve(
             retaining: libraries.groups,
-            snapshots: services.snapshots,
+            serverStore: services.serverStore,
             jellyfinRepo: services.jellyfinLibraryRepoFactory
         )
         guard isCurrent(token) else { return }
@@ -179,7 +179,8 @@ extension AppModel {
         // moved for an unrelated reason (a visible-libraries edit, a share re-selection),
         // which would otherwise flash the skeleton for no new content.
         if home?.sources != feeds.map(\.source) {
-            let model = HomeViewModel(feeds: feeds, userDataActions: userDataActions, snapshots: services.snapshots)
+            let model = HomeViewModel(
+                feeds: feeds, userDataActions: userDataActions, snapshots: services.snapshots, serverStore: services.serverStore)
             home = model
             // Stale-while-revalidate: the last feed these servers returned is on disk, so put it up
             // as loaded content and release the launch hold on it — the reveal then opens onto real
