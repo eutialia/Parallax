@@ -119,6 +119,8 @@ struct LiveTouchPlayerScrubber: View {
             .onChange(of: displayScale) { _, scale in
                 vm.previewTargetPixelHeight = Int(ceil(metrics.scrubPreviewHeight * scale))
             }
+            // Inside the element: an element at opacity 0 leaves the accessibility tree.
+            .opacity(barOpacity(burst: burst, at: context.date))
             .accessibilityElement()
             .accessibilityLabel("Playback position")
             .accessibilityValue(Text(positionValue))
@@ -127,7 +129,6 @@ struct LiveTouchPlayerScrubber: View {
                 controls.adjustScrubBar(direction == .increment ? .forward : .backward)
             }
             .padding(.horizontal, metrics.scrubberInsetX)
-            .opacity(barOpacity(burst: burst, at: context.date))
         }
     }
 
