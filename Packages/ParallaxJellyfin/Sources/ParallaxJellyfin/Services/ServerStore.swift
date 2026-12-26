@@ -371,6 +371,7 @@ public actor ServerStore {
         let previousActive = activeID
         loadedSessions.removeAll(where: { $0.id == id })
         persistedServers.removeAll(where: { $0.id == id })
+        if activeID == id { activeID = loadedSessions.first?.id }
 
         do {
             try await settings.set(persistedServers, for: Self.persistedServersKey)
@@ -381,8 +382,7 @@ public actor ServerStore {
             throw ServerStoreError.persistenceFailed(underlying: String(describing: error))
         }
 
-        if activeID == id {
-            activeID = loadedSessions.first?.id
+        if activeID != previousActive {
             do {
                 try await persistActiveID()
             } catch {
@@ -551,8 +551,10 @@ public actor ServerStore {
         let id = rejected.id
         guard loadedSessions.first(where: { $0.id == id })?.accessToken == rejected.accessToken else { return false }
         loadedSessions.removeAll { $0.id == id }
+        let wasActive = activeID == id
+        if wasActive { activeID = loadedSessions.first?.id }
 
-        let cleanup = Task { await self.finishInvalidation(of: id) }
+        let cleanup = Task { await self.finishInvalidation(of: id, wasActive: wasActive) }
         invalidations[id] = cleanup
         await cleanup.value
 
@@ -560,15 +562,14 @@ public actor ServerStore {
         return true
     }
 
-    private func finishInvalidation(of id: ServerID) async {
+    private func finishInvalidation(of id: ServerID, wasActive: Bool) async {
         do {
             try await keychain.delete(Self.secretKey(for: id))
         } catch {
             Log.persistence.error("ServerStore.invalidateSession: Keychain delete failed for \(id.rawValue) — the dead token will be re-rejected next launch. \(error.localizedDescription)")
         }
 
-        if activeID == id {
-            activeID = loadedSessions.first?.id
+        if wasActive {
             do {
                 try await persistActiveID()
             } catch {
