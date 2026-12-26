@@ -49,9 +49,10 @@ struct FocusRootView: View {
         .onChange(of: app.isContentReady) { _, _ in jumpToRequestedLibraryTab() }
         .onChange(of: groups) { _, _ in jumpToRequestedLibraryTab() }
         #endif
-        // If the selected library tab's backing entry just vanished, snap to Home so the tab host
+        // A selected library, Favorites or Search that just vanished snaps to Home, so the tab host
         // isn't left on a gone tab (shared with RootTabView via `snappedIfStale`).
-        .onChange(of: groups) { _, groups in selectedTab = selectedTab.snappedIfStale(against: groups.allEntries) }
+        .onChange(of: groups) { selectedTab = selectedTab.snappedIfStale(against: groups.allEntries, tabs: tabs) }
+        .onChange(of: tabs) { selectedTab = selectedTab.snappedIfStale(against: groups.allEntries, tabs: tabs) }
     }
 
     #if DEBUG

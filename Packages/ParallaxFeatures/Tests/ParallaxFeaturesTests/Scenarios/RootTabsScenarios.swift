@@ -46,7 +46,7 @@ struct RootTabsScenarios {
         await picker.load()
         await picker.toggle(try #require(picker.rows.last).collection)
         try await world.until { world.sidebar == [AppWorld.SidebarSection(title: "Libraries", libraries: ["Films"])] }
-        selection.snapIfStale(against: world.app.libraries.groups.allEntries)
+        selection.snapIfStale(against: world.app.libraries.groups.allEntries, tabs: world.app.rootTabs(layout: .sidebar))
         #expect(selection.selected == .home)
 
         selection.select(films)
@@ -64,6 +64,26 @@ struct RootTabsScenarios {
         selection.select(.favorites)
         selection.crossLayout(toSidebar: false)
         #expect(selection.selected == .favorites)
+    }
+
+    @Test("signing out of the last Jellyfin server beside a file server takes me from Favorites or Search to Home", arguments: [AppTab.favorites, .search])
+    func lastJellyfinSignOutLeavesItsTabs(tab: AppTab) async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")], savedSMB: [(AppWorld.smbServer, "hunter2")])
+        try await world.openHome()
+        var selection = RootTabSelection()
+        selection.select(tab)
+        let before = world.app.rootTabs(layout: .sidebar)
+        selection.snapIfStale(against: world.app.libraries.groups.allEntries, tabs: before)
+        #expect(selection.selected == tab)
+
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+        await settings.signOut(try #require(settings.sessions.first))
+        try await world.until { !world.app.rootTabs(layout: .sidebar).showsFavorites && !world.app.rootTabs(layout: .sidebar).showsSearch }
+        selection.snapIfStale(against: world.app.libraries.groups.allEntries, tabs: world.app.rootTabs(layout: .sidebar))
+
+        #expect(selection.selected == .home)
     }
 
     @Test("a Settings request on Apple TV is taken once, as a switch to the Settings tab")

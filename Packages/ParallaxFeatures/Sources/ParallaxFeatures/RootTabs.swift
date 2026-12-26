@@ -13,10 +13,16 @@ public nonisolated enum AppTab: Hashable, Sendable {
         }
     }
 
-    /// Home, if this tab is a library collection no longer in `entries`, so a root never sits on a gone tab.
-    public func snappedIfStale(against entries: [LibraryEntry]) -> AppTab {
-        if case .collection(let ref) = self, !entries.contains(where: { $0.id == ref }) { return .home }
-        return self
+    /// Home, if this tab is a library no longer in `entries`, or Favorites or Search once `tabs` has
+    /// none, so a root never sits on a gone tab.
+    public func snappedIfStale(against entries: [LibraryEntry], tabs: RootTabs) -> AppTab {
+        let isGone = switch self {
+        case .collection(let ref): !entries.contains { $0.id == ref }
+        case .favorites: !tabs.showsFavorites
+        case .search: !tabs.showsSearch
+        case .home, .library, .settings: false
+        }
+        return isGone ? .home : self
     }
 
     /// The tab to keep when the root crosses between the sidebar and the compact tab bar. Library and
@@ -82,8 +88,8 @@ public nonisolated struct RootTabSelection: Equatable, Sendable {
         if tab.isLibrary { lastVisitedLibrary = tab }
     }
 
-    public mutating func snapIfStale(against entries: [LibraryEntry]) {
-        selected = selected.snappedIfStale(against: entries)
+    public mutating func snapIfStale(against entries: [LibraryEntry], tabs: RootTabs) {
+        selected = selected.snappedIfStale(against: entries, tabs: tabs)
     }
 
     public mutating func crossLayout(toSidebar isSidebar: Bool) {
