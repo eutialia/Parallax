@@ -87,7 +87,15 @@ enum WebVTTToASSConverter {
             band = percent < 33 ? 2 : (percent < 67 ? 1 : 0)
             y = percent / 100 * Double(ASSScriptBuilder.playResY)
         case .number(let number):
-            band = number < 0 ? 0 : 2
+            let row = number < 0 ? number + rowCount : number
+            band = row < rowCount / 2 ? 2 : 0
+            // The first and last rows, and any beyond them, are where an unplaced cue sits, so they
+            // stay in the flow libass stacks.
+            if row > 0, row < rowCount - 1 {
+                y = band == 2
+                    ? Double(ASSScriptBuilder.marginVertical + row * ASSScriptBuilder.fontSize)
+                    : Double(ASSScriptBuilder.playResY - ASSScriptBuilder.marginVertical - (rowCount - 1 - row) * ASSScriptBuilder.fontSize)
+            }
         case nil:
             band = 0
         }
@@ -102,6 +110,9 @@ enum WebVTTToASSConverter {
 
         return block + "}"
     }
+
+    /// How many lines of text fit between the margins: the rows a `line:` number counts.
+    private static let rowCount = (ASSScriptBuilder.playResY - 2 * ASSScriptBuilder.marginVertical) / ASSScriptBuilder.fontSize
 
     private static func defaultX(forHorizontal horizontal: Int) -> Double {
         switch horizontal {

@@ -143,6 +143,23 @@ struct WebVTTConversionProperties {
         }
     }
 
+    /// 13 rows of 48 units between margins of 36: the upper six are laid from the top, the others
+    /// from the bottom, so the 24 units left over fall between them.
+    @Test("a cue placed by row number is laid on that row, counted from the bottom when negative, and one on or past the first or last row stacks with unplaced cues")
+    func rowNumbersLandOnTheirRow() {
+        for number in -30...30 {
+            let row = min(max(number < 0 ? 13 + number : number, 0), 12)
+            let expected = switch row {
+            case 0: #"{\an8}"#
+            case 12: #"{\an2}"#
+            case ..<6: #"{\an8\pos(640,\#(36 + 48 * row))}"#
+            default: #"{\an2\pos(640,\#(684 - 48 * (12 - row)))}"#
+            }
+
+            #expect(WebVTTToASSConverter.override(for: WebVTTToASSConverter.settings(from: "line:\(number)")) == expected, "line:\(number)")
+        }
+    }
+
     @Test("a line or position setting that is not a number, a percentage outside 0 to 100, or a position without its percent sign places nothing")
     func unreadableSettingsPlaceNothing() {
         var random = SeededGenerator(seed: 0x62_6164)
