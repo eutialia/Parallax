@@ -108,7 +108,8 @@ final class WebDAVTransport: Sendable {
     static func keepsCredentials(from: URL, to: URL) -> Bool {
         guard let host = from.host()?.lowercased(), host == to.host()?.lowercased() else { return false }
         switch (from.scheme?.lowercased(), to.scheme?.lowercased()) {
-        case ("https", "https"), ("http", "http"): return from.port == to.port
+        case ("https", "https"): return (from.port ?? 443) == (to.port ?? 443)
+        case ("http", "http"): return (from.port ?? 80) == (to.port ?? 80)
         case ("http", "https"): return true
         default: return false
         }
