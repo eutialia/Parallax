@@ -63,6 +63,9 @@ def run(repo: pathlib.Path, command: list[str]) -> tuple[str, str]:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
         return "TIMEOUT", ""
+    except BaseException:
+        os.killpg(process.pid, signal.SIGKILL)
+        raise
     output = re.sub(r"\x1b\[[0-9;]*m", "", stdout)
     failed = sorted(set(re.findall(r'✘ Test (?!run with)"?([^"\n]{0,80})', output)))
     if failed:
