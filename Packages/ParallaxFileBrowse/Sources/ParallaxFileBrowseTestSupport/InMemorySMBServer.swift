@@ -38,7 +38,7 @@ public final class InMemorySMBServer: SMBServer, Sendable {
         case fails(any Error)
     }
 
-    /// What listing the server's shares does.
+    /// What listing the server's shares does. A share whose name ends in `$` is hidden, and never listed.
     public enum ShareListOutcome: Sendable {
         case shares([OfferedShare])
         case fails(any Error)
@@ -234,7 +234,7 @@ public final class InMemorySMBServer: SMBServer, Sendable {
 
     func shares() throws -> [OfferedShare] {
         switch state.withLock({ $0.shareListOutcome }) {
-        case .shares(let shares): return shares
+        case .shares(let shares): return shares.filter { !$0.name.hasSuffix("$") }
         case .fails(let error): throw error
         }
     }
