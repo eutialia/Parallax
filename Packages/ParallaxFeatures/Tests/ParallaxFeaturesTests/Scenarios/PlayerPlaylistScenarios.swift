@@ -138,7 +138,7 @@ struct PlayerPlaylistScenarios {
         await world.closePlayer()
     }
 
-    @Test("a switch chosen while another is still loading replaces it, and only the last one plays")
+    @Test("a switch chosen while a slow share is still answering for another replaces it at once, and only the last one plays")
     func laterSwitchWins() async throws {
         let (world, folder) = try await Self.folderByName(["Alpha.mp4", "Beta.mp4", "Gamma.mp4"])
         let (beta, gamma) = (folder.media[1], folder.media[2])
@@ -146,13 +146,15 @@ struct PlayerPlaylistScenarios {
         let player = try await world.openPlayer()
         try await world.streamPlays(at: .seconds(1), of: .seconds(12))
 
-        let gate = world.nas.operationGate
+        let gate = world.nas.fileGate
         let held = await gate.arrivalCount
         await gate.close()
         let toBeta = Task { await player.play(.video(beta)) }
         await gate.awaitArrivals(held + 1)
-        let toGamma = Task { await player.play(.video(gamma)) }
-        try await world.until { player.title.isEmpty || player.title == "Alpha" }
+        // Immediate, so Gamma is chosen while Beta is still held.
+        let toGamma = Task.immediate { await player.play(.video(gamma)) }
+        // Gamma's file is opened while Beta's reads are still unanswered.
+        try await world.until { () async in world.nas.openedPaths.contains { $0.hasSuffix("Gamma.mp4") } }
         await gate.open()
         await toBeta.value
         await toGamma.value
@@ -186,6 +188,24 @@ struct PlayerPlaylistScenarios {
         let open = try #require(await player.debugPanel().sections.first { $0.title == "Open" })
         #expect(open.rows.last?.value == "the next episode")
         await world.closePlayer()
+    }
+
+    @Test("the player closes at once while a slow share is still answering the film's opening read")
+    func closesDuringASlowOpen() async throws {
+        let (world, folder) = try await Self.folderByName(["Alpha.mp4"])
+        let gate = world.nas.fileGate
+        let held = await gate.arrivalCount
+        await gate.close()
+        folder.play(folder.media[0])
+        let opening = Task { try? await world.openPlayer() }
+        await gate.awaitArrivals(held + 1)
+
+        let closing = world.dismissPlayer()
+        opening.cancel()
+        try await world.ends(closing)
+
+        #expect(world.engines.count == 0)
+        await gate.open()
     }
 
     @Test("a share film that plays to its end starts the next video in the folder, and the last one closes the player")

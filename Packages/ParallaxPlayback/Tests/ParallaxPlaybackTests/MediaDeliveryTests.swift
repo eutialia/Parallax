@@ -270,6 +270,39 @@ struct MediaDeliveryTests {
         }
     }
 
+    @Test("an open cancelled while a read of the share hangs ends at once, as cancelled, and leaves no deadline running")
+    func cancelledOpenEndsAtOnce() async throws {
+        let clock = TestClock()
+        let start = Task {
+            try await MediaDelivery.start(
+                reading: HangingReader(), fileName: "clip.mp4", support: .baseline, clock: clock)
+        }
+        try await clock.waitForSleep(dueIn: .seconds(4))
+        start.cancel()
+
+        await #expect(throws: CancellationError.self) { _ = try await start.value }
+        try await requireEventually({ clock.pendingSleeps.isEmpty }, "a deadline still runs")
+    }
+
+    @Test("an open cancelled while its keyframes are listed stops the listing, and ends as cancelled")
+    func cancelledListingStops() async throws {
+        var (reader, middle) = try Self.recordingListedByReadingItAll()
+        reader.wedgeReads(startingIn: middle)
+        let start = Task { [reader] in
+            try await MediaDelivery.start(
+                reading: reader, fileName: "clip.ts", support: .baseline, clock: TestClock())
+        }
+        await reader.awaitWedgedRead()
+        start.cancel()
+
+        await #expect(throws: CancellationError.self) { _ = try await start.value }
+        reader.release()
+        // The listing has ended once nothing but this case holds the recording.
+        while !isKnownUniquelyReferenced(&reader) { try await Task.sleep(for: .milliseconds(5)) }
+        let listed = reader.requests.map(\.asked).filter { middle.contains($0.lowerBound) }
+        #expect(listed.allSatisfy { $0.upperBound < middle.upperBound }, "\(listed)")
+    }
+
     /// A transport stream stretched to 24 MB. It has no index, so its keyframes are listed by a read
     /// of all of it, and only that listing reads `middle`: the streams are described from the start
     /// of the file and its length is taken from the end.

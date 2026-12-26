@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import ParallaxCore
-import Synchronization
 
 /// A file on its way to AVPlayer: the URL to load, and the server behind it.
 public struct MediaDelivery: Sendable {
@@ -118,8 +117,9 @@ public struct MediaDelivery: Sendable {
     /// where it does not.
     ///
     /// Throws the `Unplayable` reason when the file cannot reach AVPlayer, a `ProbeFailure`
-    /// when reading gave no verdict, or the server's own error when it cannot bind. The
-    /// reader stays the caller's on every path: this never disconnects it.
+    /// when reading gave no verdict, or the server's own error when it cannot bind. Cancelled, it
+    /// throws `CancellationError` at once, whatever the read is waiting on. The reader stays the
+    /// caller's on every path: this never disconnects it.
     public static func start(
         reading reader: any RandomAccessReading,
         fileName: String,
@@ -156,6 +156,9 @@ public struct MediaDelivery: Sendable {
         } catch let reason as Unplayable {
             await cancelBound()
             throw reason
+        } catch let cancelled as CancellationError {
+            await cancelBound()
+            throw cancelled
         } catch {
             await cancelBound()
             throw ProbeFailure.unreadable(error)
@@ -265,8 +268,8 @@ public struct MediaDelivery: Sendable {
         BridgeReport.log.notice("\(report)")
     }
 
-    /// Races `work` against `deadline`, abandoning the work if the deadline wins. Nil on
-    /// timeout. A deadline that passes with `listing` further on than when it started starts
+    /// Races `work` against `deadline` and the caller's cancellation, abandoning the work if either
+    /// wins. Nil on timeout. A deadline that passes with `listing` further on than when it started starts
     /// again.
     ///
     /// Unstructured on purpose: a task group would await the child even after `cancelAll()`,
@@ -276,46 +279,29 @@ public struct MediaDelivery: Sendable {
         against deadline: Duration, on clock: any Clock<Duration>, restartedBy listing: ListingProgress? = nil,
         _ work: @escaping @Sendable () async throws -> Value
     ) async -> Result<Value, any Error>? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Result<Value, any Error>?, Never>) in
-            let latch = OneShotLatch(continuation)
-            let working = Task { () -> Result<Value, any Error> in
-                do { return .success(try await work()) } catch { return .failure(error) }
-            }
-            let timer = Task {
-                var seen = listing?.packetsRead
-                while (try? await clock.sleep(for: deadline)) != nil {
-                    let read = listing?.packetsRead
-                    guard let read, read != seen else {
-                        working.cancel()          // cooperative only: a wedged read ignores it
-                        latch.resume(nil)
-                        return
-                    }
-                    seen = read
+        let working = Task { () -> Result<Value, any Error> in
+            do { return .success(try await work()) } catch { return .failure(error) }
+        }
+        let (ended, end) = AsyncStream<Result<Value, any Error>?>.makeStream()
+        let timer = Task {
+            var seen = listing?.packetsRead
+            while (try? await clock.sleep(for: deadline)) != nil {
+                let read = listing?.packetsRead
+                guard let read, read != seen else {
+                    working.cancel()          // cooperative only: a wedged read ignores it
+                    end.yield(nil)
+                    return
                 }
-            }
-            Task {
-                let result = await working.value
-                timer.cancel()
-                latch.resume(result)
+                seen = read
             }
         }
-    }
-}
-
-/// Resumes a `CheckedContinuation` exactly once. The work and the deadline can each try to
-/// complete it, and a double resume traps.
-private final class OneShotLatch<Value: Sendable>: Sendable {
-    private let box: Mutex<CheckedContinuation<Value?, Never>?>
-
-    init(_ continuation: CheckedContinuation<Value?, Never>) {
-        box = Mutex(continuation)
-    }
-
-    func resume(_ value: Value?) {
-        let continuation = box.withLock { stored -> CheckedContinuation<Value?, Never>? in
-            defer { stored = nil }
-            return stored
+        defer { timer.cancel() }
+        Task { end.yield(await working.value) }
+        return await withTaskCancellationHandler {
+            for await result in ended { return result }
+            return .failure(CancellationError())
+        } onCancel: {
+            working.cancel()
         }
-        continuation?.resume(returning: value)
     }
 }
