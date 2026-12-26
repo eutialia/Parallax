@@ -100,15 +100,15 @@ enum SubtitleScript {
         character.unicodeScalars.first.flatMap { classify($0, routing: routing) }
     }
 
-    /// Symbols and punctuation — the categories whose glyph is the same whoever
+    /// Symbols, punctuation and numerals such as Ⅱ and ① — the categories whose glyph is the same whoever
     /// draws it, so borrowing a face for one changes nothing but whether it
-    /// appears. Letters, digits, marks and separators are deliberately excluded.
+    /// appears. Letters, decimal digits, marks and separators are deliberately excluded.
     private static func isRoutableSymbol(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
         case .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol,
              .dashPunctuation, .openPunctuation, .closePunctuation,
              .initialPunctuation, .finalPunctuation, .connectorPunctuation,
-             .otherPunctuation:
+             .otherPunctuation, .letterNumber, .otherNumber:
             return true
         default:
             return false
