@@ -36,6 +36,16 @@ struct EncodingTests {
         #expect(try await Self.drawings(of: "legacy/\(name).\(format)") == twin)
     }
 
+    /// 쫒 is a common misspelling EUC-KR has no room for, and 裏 is missing from Big5; Windows'
+    /// code pages hold both.
+    @Test("a Korean or Traditional Chinese SRT with a character only Windows' code page has draws the same as its UTF-8 twin", arguments: ["cp949", "cp950"])
+    func windowsCodePagesDrawLikeTheirTwins(name: String) async throws {
+        let twin = try await Self.drawings(of: "legacy/\(name).utf8.srt")
+        try #require(twin.allSatisfy { $0.isBlank == false })
+
+        #expect(try await Self.drawings(of: "legacy/\(name).srt") == twin)
+    }
+
     /// The damaged byte sits in a comment line of the header.
     @Test("a UTF-8 authored file with one damaged byte draws the same as the clean file")
     func oneDamagedByteDrawsLikeTheCleanFile() async throws {
