@@ -33,6 +33,7 @@ struct LoginView: View {
             #endif
         }
         .task { await vm.discoverServers() }
+        .onDisappear { vm.cancel() }
     }
 
     @ViewBuilder
@@ -68,8 +69,8 @@ struct LoginView: View {
         SettingsGroup(footer: quickConnectFooter) {
             // Needs a server and a username. Jellyfin accounts can have no password, so an empty one
             // does not hold the button back.
-            FormButton(title: "Connect", isWorking: vm.isWorking) { Task { await vm.submit() } }
-                .disabled(!vm.canConnect)
+            FormButton(title: vm.primaryTitle, isWorking: vm.isWorking) { Task { await vm.primaryAction() } }
+                .disabled(!vm.isPrimaryEnabled)
             FormButton(title: "Use Quick Connect", systemImage: "bolt.fill", strength: .quiet) {
                 withAnimation(reduceMotion ? nil : .organicSettle) { vm.switchToQuickConnect() }
             }
