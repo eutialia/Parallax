@@ -50,6 +50,8 @@ extension FakeJellyfinServer {
         case trickplay
         /// The next episode to watch (`/Shows/NextUp`).
         case nextUp
+        /// The genres of a library (`/Genres`) or of the favorites (`/Items?fields=Genres`).
+        case genres
         /// One season's episodes, as a series page asks for them (`/Items?parentId=<season>`).
         case episodes(season: Int)
 
@@ -67,6 +69,7 @@ extension FakeJellyfinServer {
             case .hlsVariant: path.hasSuffix("/main.m3u8")
             case .trickplay: path.contains("/Trickplay/")
             case .nextUp: path == "/Shows/NextUp"
+            case .genres: path == "/Genres" || path == "/Items" && exchange.query("ids") == nil && exchange.queryValues("fields").contains("Genres")
             case .episodes(let season): path == "/Items" && exchange.query("parentId")?.hasSuffix("-season-\(season)") == true
             }
         }

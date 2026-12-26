@@ -272,6 +272,45 @@ struct FavoritesScenarios {
         return (world, den, try #require(favorites.visibleSections.first).grid)
     }
 
+    @Test("a genre request that fails after a favorite changes leaves the genre menu as it was")
+    func failedGenresKeepTheMenu() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", genres: ["Crime"]).movie("Arrival", in: "Films", genres: ["Drama"])
+            .favorite("Heat").favorite("Arrival")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let favorites = FavoritesViewModel()
+        world.mount { await favorites.run(in: world.app) }
+        try await world.until { favorites.genreMenu.genres == ["Crime", "Drama"] }
+        let genreRequests = { den.requests.count { $0.values("fields") == ["Genres"] } }
+        let asked = genreRequests()
+
+        den.fail(.genres, status: 500)
+        await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: "Heat")), isFavorite: true), on: try await world.session(on: den))
+        try await world.until { () async in genreRequests() > asked }
+        // A later request's answer is handled after the failure.
+        await world.app.perform(.togglePlayed(ItemID(rawValue: den.itemID(of: "Arrival")), played: false), on: try await world.session(on: den))
+        try await world.until { favorites.visibleSections.first?.grid.items.first?.userData.played == true }
+
+        #expect(Self.titles(favorites) == [["Arrival"]])
+        #expect(favorites.genreMenu.genres == ["Crime", "Drama"])
+    }
+
+    @Test("the genre menu of a Favorites whose genres failed to load comes back by itself when the network does")
+    func failedGenresComeBack() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", genres: ["Crime"]).favorite("Heat")
+        den.fail(.genres, status: 500)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let favorites = FavoritesViewModel()
+        world.mount { await favorites.run(in: world.app) }
+        try await world.until { Self.titles(favorites) == [["Heat"]] && favorites.genreMenu.slot == .none }
+        den.stopFailing()
+
+        try await world.goOffline()
+        try await world.comeOnline()
+
+        try await world.until { favorites.genreMenu.genres == ["Crime"] }
+    }
+
     @Test("unfavoriting the last title of a genre takes the genre off the menu, and a genre still picked stays until it is cleared")
     func unfavoritingTakesItsGenre() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")

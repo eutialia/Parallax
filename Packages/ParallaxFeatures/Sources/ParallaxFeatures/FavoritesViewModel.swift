@@ -137,15 +137,10 @@ public final class FavoritesViewModel {
 
     /// Sections with something to draw. An empty section renders as a bare header over nothing,
     /// which reads as breakage; a server with no favorites simply isn't mentioned. A section that
-    /// FAILED is kept (see `failedSections`) so the user learns which server is unreachable rather
-    /// than silently seeing fewer favorites than they have.
+    /// FAILED is kept, with a message under its header, so the user learns which server is
+    /// unreachable rather than silently seeing fewer favorites than they have.
     public var visibleSections: [Section] {
         sections.filter { !$0.grid.items.isEmpty || $0.grid.isStalled }
-    }
-
-    /// Sections whose fetch failed outright. Rendered with an inline message under their header.
-    public var failedSections: [Section] {
-        sections.filter(\.grid.isStalled)
     }
 
     /// The servers this wall currently answers for, in order — the rebuild test, mirroring
@@ -169,7 +164,7 @@ public final class FavoritesViewModel {
     /// edit, a share re-selection). Rebuilding then would throw away every section's
     /// loaded items, pagination, and the user's scroll position to refetch identical content.
     private func load(from app: AppModel) async {
-        app.recoverableScreens.track(self, isStalled: { !$0.failedSections.isEmpty }, recover: { await $0.reloadFailedSections() })
+        app.recoverableScreens.track(self, isStalled: { $0.sections.contains(where: \.grid.needsRecovery) }, recover: { await $0.recover() })
         let sessions = await app.services.serverStore.sessions
         guard sourceIDs != sessions.map(\.id) else {
             // Same servers — but a section may never have settled, because the pass that was
@@ -222,12 +217,11 @@ public final class FavoritesViewModel {
         }
     }
 
-    /// Re-run the failed sections only. Offline recovery calls it, so a reconnect repairs the
-    /// unreachable server without re-pulling the ones already on screen.
-    public func reloadFailedSections() async {
+    /// What an offline→online recovery runs. The servers already on screen are not asked again.
+    private func recover() async {
         await withTaskGroup(of: Void.self) { group in
-            for grid in sections.map(\.grid) where grid.isStalled {
-                group.addTask { await grid.load() }
+            for grid in sections.map(\.grid) where grid.needsRecovery {
+                group.addTask { await grid.recover() }
             }
         }
     }
