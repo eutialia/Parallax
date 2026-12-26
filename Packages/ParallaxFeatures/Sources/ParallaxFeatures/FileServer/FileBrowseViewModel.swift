@@ -251,12 +251,7 @@ public final class FileBrowseViewModel {
             prefetchedThrough = -1
         }
         prefetchSink = .appearance(epoch, sink)
-        let (artworkProvider, ref) = (artworkProvider, path.ref)
-        await withDiscardingTaskGroup { group in
-            for await window in windows {
-                group.addTask { await artworkProvider.prefetch(window.items, ref: ref, sidecars: window.sidecars) }
-            }
-        }
+        await artworkProvider.prefetch(windows, ref: path.ref)
         guard case .appearance(epoch, _) = prefetchSink else { return }
         prefetchSink = .buffering([])
         prefetchedThrough = -1
@@ -481,7 +476,7 @@ public final class FileBrowseViewModel {
 }
 
 /// Items a level hands its thumbnail prefetch, with the sidecar matches from the same listing.
-private struct PrefetchWindow: Sendable {
+struct PrefetchWindow: Sendable {
     let items: [Item]
     let sidecars: [ItemID: FileEntry]
 }
