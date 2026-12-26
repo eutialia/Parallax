@@ -115,9 +115,14 @@ public enum HomeHeroFeedBuilder {
         return .newEpisodeAvailable
     }
 
+    /// Specials, season 0, come after every numbered season.
+    private static func seasonOrder(_ episode: Episode) -> Int {
+        episode.parentIndexNumber == 0 ? Int.max - 1 : episode.parentIndexNumber ?? Int.max
+    }
+
     private static func compareEpisodeOrder(_ a: Episode, _ b: Episode) -> Bool {
-        let seasonA = a.parentIndexNumber ?? Int.max
-        let seasonB = b.parentIndexNumber ?? Int.max
+        let seasonA = seasonOrder(a)
+        let seasonB = seasonOrder(b)
         if seasonA != seasonB { return seasonA < seasonB }
         return (a.indexNumber ?? Int.max) < (b.indexNumber ?? Int.max)
     }

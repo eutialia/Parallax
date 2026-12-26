@@ -36,7 +36,7 @@ struct HomeHeroFeedProperties {
     }
 
     /// What a series' pitch may read and play: its first episode when newly added, the fetched one
-    /// if the batch was cut short, else the lowest season and number in the batch; its newest
+    /// if the batch was cut short, else the lowest season and number in the batch, specials last; its newest
     /// episode when it is a new episode. Episodes that tie are each a valid pick.
     private static func pitch(for series: Series, in feed: Gen.HeroFeed) -> (eyebrow: HeroEyebrow, targets: [Episode]) {
         let episodes = feed.episodes(of: series.id)
@@ -45,7 +45,10 @@ struct HomeHeroFeedProperties {
             return (.newEpisodeAvailable, episodes.filter { ($0.dateAdded ?? .distantPast) == newest })
         }
         if let first = feed.firstEpisodes[series.id.rawValue] { return (.newlyAdded, [first]) }
-        let order = { (episode: Episode) in [episode.parentIndexNumber ?? .max, episode.indexNumber ?? .max] }
+        let order = { (episode: Episode) in
+            let season = episode.parentIndexNumber ?? .max
+            return [season == 0 ? .max - 1 : season, episode.indexNumber ?? .max]
+        }
         let lowest = episodes.map(order).min { $0.lexicographicallyPrecedes($1) }
         return (.newlyAdded, episodes.filter { order($0) == lowest })
     }
