@@ -12,7 +12,7 @@ public final class LoginViewModel {
     public var serverURLInput: String
     public var username: String = ""
     public var password: String = ""
-    public private(set) var isWorking: Bool = false
+    public var isWorking: Bool { signInTask != nil }
     public private(set) var errorMessage: String?
     public private(set) var mode: Mode = .password
 
@@ -21,6 +21,8 @@ public final class LoginViewModel {
     /// Settings' add-server flow passes a closure to refresh + pop. Nil on the logged-out Connect
     /// path, where the model drives the router itself.
     private let onSignedIn: (() -> Void)?
+    /// The sign-in under way, held so Cancel or leaving the form can stop it.
+    private var signInTask: Task<Void, Never>?
 
     /// - Parameter prefilledServerURL: Seeds the server field when re-authenticating a server
     ///   Parallax already knows. Set, it also suppresses LAN autofill: a discovered server is a
@@ -41,8 +43,17 @@ public final class LoginViewModel {
         hasServerURL && !trimmedUsername.isEmpty
     }
 
-    /// The Connect button: off while signing in, and until the form can be submitted.
+    /// Whether Connect would sign in: not while one is under way, nor until the form is complete.
     public var canConnect: Bool { !isWorking && canSubmitPassword }
+
+    /// The form's one button: Connect, or Cancel while signing in.
+    public var primaryTitle: String { isWorking ? "Cancel" : "Connect" }
+    /// Never off while signing in, where it is the way out.
+    public var isPrimaryEnabled: Bool { isWorking || canConnect }
+
+    public func primaryAction() async {
+        if isWorking { cancel() } else { await submit() }
+    }
 
     /// The return key on the last field signs in only when Connect would: the keyboard bypasses the
     /// disabled button, and a double submit would sign in twice.
@@ -112,7 +123,18 @@ public final class LoginViewModel {
 
     /// Signs in with the typed credentials, then runs the success path.
     public func submit() async {
-        if await signIn() { await completeSignIn() }
+        let task = Task {
+            if await signIn() { await completeSignIn() }
+        }
+        signInTask = task
+        await task.value
+        if signInTask == task { signInTask = nil }
+    }
+
+    /// Stops the sign-in under way: nothing is saved, and the app stays where it is.
+    public func cancel() {
+        signInTask?.cancel()
+        signInTask = nil
     }
 
     /// The success path both sign-in modes share: the add-server caller refreshes and pops, or on the
@@ -120,7 +142,7 @@ public final class LoginViewModel {
     /// AND activeServerID together; the per-source tasks (Home/Library/Search/RootTabView) are gated
     /// on the router's source state, so setting only `destination` would strand every tab on its
     /// loading skeleton.
-    public func completeSignIn() async {
+    private func completeSignIn() async {
         if let onSignedIn {
             onSignedIn()
         } else {
@@ -139,24 +161,21 @@ public final class LoginViewModel {
             errorMessage = "Enter your username."
             return false
         }
-        isWorking = true
-        defer { isWorking = false }
 
         do {
             _ = try await app.services.sessionManager.signIn(server: url, username: account, password: password)
             return true
-        } catch let error as AppError {
-            Log.auth.error("LoginView signIn failed: \(error.userMessage)")
-            errorMessage = error.userMessage
-            return false
         } catch {
-            Log.auth.error("LoginView signIn unexpected: \(String(describing: type(of: error)))")
-            errorMessage = "Couldn’t sign in. Try again."
+            guard !Task.isCancelled else { return false }
+            Log.auth.error("LoginView signIn failed: \(error.networkDiagnostic)")
+            errorMessage = (error as? AppError)?.userMessage ?? "Couldn’t sign in. Try again."
             return false
         }
     }
 
+    /// Leaves a password sign-in still under way behind.
     public func switchToQuickConnect() {
+        cancel()
         mode = .quickConnect
     }
 

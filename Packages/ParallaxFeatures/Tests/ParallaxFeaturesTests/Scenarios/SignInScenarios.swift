@@ -104,7 +104,9 @@ struct SignInScenarios {
         #expect(await world.serverRows() == [AppWorld.ServerRow(name: "Den", signedIn: true)])
     }
 
-    @Test("Connect shows it is working and turns off while the server checks the password, and on again if it refuses")
+    // Changed: Connect was off while the server checked, so a server that never answered could not
+    // be given up on.
+    @Test("Connect turns into Cancel while the server checks the password, and back if it refuses")
     func connectWorksWhileTheServerChecks() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
         let world = try await AppWorld.launch()
@@ -113,17 +115,112 @@ struct SignInScenarios {
         login.username = "ana"
         login.password = "hunter3"
         #expect(!login.isWorking)
+        #expect(login.primaryTitle == "Connect" && login.isPrimaryEnabled)
         den.holdResponses()
 
-        let signIn = Task { await login.submit() }
+        let signIn = Task { await login.primaryAction() }
         try await world.until { login.isWorking }
         #expect(!login.canConnect)
+        #expect(login.primaryTitle == "Cancel" && login.isPrimaryEnabled)
         den.releaseResponses()
         await signIn.value
 
         #expect(!login.isWorking)
-        #expect(login.canConnect)
+        #expect(login.primaryTitle == "Connect" && login.isPrimaryEnabled)
         #expect(login.errorMessage == "Incorrect username or password.")
+    }
+
+    @Test("Cancelling a sign-in the server is slow to answer saves nothing and stays on login without an error, and the next try signs in")
+    func cancelledSignInSavesNothing() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter2"
+        den.holdResponses()
+        let signIn = Task { await login.primaryAction() }
+        try await world.until { login.isWorking && den.heldResponseCount == 1 }
+        // The server knows the app; its answer to the password is the one that comes too late.
+        den.answerHeldResponses()
+        try await world.until { den.heldResponseCount == 1 }
+
+        await login.primaryAction()
+        den.releaseResponses()
+        await signIn.value
+
+        #expect(!login.isWorking)
+        #expect(login.errorMessage == nil)
+        #expect(world.app.router.destination == .login)
+        #expect(await world.serverRows() == [])
+
+        await login.primaryAction()
+        #expect(world.app.router.destination == .home)
+        #expect(await world.serverRows() == [AppWorld.ServerRow(name: "Den", signedIn: true)])
+    }
+
+    @Test("Connect pressed again right after Cancel is a sign-in of its own: the button offers Cancel until it is done")
+    func retryRightAfterCancel() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter2"
+        den.holdResponses()
+        let first = Task { await login.primaryAction() }
+        try await world.until { login.isWorking }
+
+        await login.primaryAction()
+        let second = Task { await login.primaryAction() }
+        try await world.until { login.isWorking }
+        await first.value
+
+        #expect(login.primaryTitle == "Cancel")
+        den.releaseResponses()
+        await second.value
+        #expect(world.app.router.destination == .home)
+    }
+
+    @Test("Leaving the sign-in form while the server is slow to answer stops that sign-in")
+    func leavingTheFormStopsTheSignIn() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter2"
+        den.holdResponses()
+        let signIn = Task { await login.primaryAction() }
+        try await world.until { login.isWorking && den.heldResponseCount == 1 }
+
+        login.cancel()
+        den.releaseResponses()
+        await signIn.value
+
+        #expect(world.app.router.destination == .login)
+        #expect(await world.serverRows() == [])
+    }
+
+    @Test("Going to Quick Connect while the server is slow to answer the password stops that sign-in")
+    func quickConnectStopsThePasswordSignIn() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        let world = try await AppWorld.launch()
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter2"
+        den.holdResponses()
+        let signIn = Task { await login.primaryAction() }
+        try await world.until { login.isWorking && den.heldResponseCount == 1 }
+
+        login.switchToQuickConnect()
+        den.releaseResponses()
+        await signIn.value
+
+        #expect(login.mode == .quickConnect)
+        #expect(world.app.router.destination == .login)
+        #expect(await world.serverRows() == [])
     }
 
     @Test("Quick Connect on a server that has it turned off says so, not that the password is wrong")
