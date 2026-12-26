@@ -674,7 +674,7 @@ extension PlayerViewModel {
             let sourceID = resolved.mediaSourceID
             let sets = item.trickplay[sourceID] ?? []
             scrubPreviews.configureJellyfin(itemID: itemID, mediaSourceID: sourceID, sets: sets) { width, index in
-                await server.images.trickplayTileData(
+                try await server.images.trickplayTileData(
                     itemID: itemID, mediaSourceID: sourceID, width: width, index: index, session: server.session
                 )
             }

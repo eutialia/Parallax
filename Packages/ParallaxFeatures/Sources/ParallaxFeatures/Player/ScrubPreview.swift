@@ -74,7 +74,7 @@ final class ScrubPreviewLoader {
             itemID: ItemID,
             mediaSourceID: String,
             sets: [TrickplayInfo],
-            fetchTile: @Sendable (_ width: Int, _ index: Int) async -> Data?
+            fetchTile: @Sendable (_ width: Int, _ index: Int) async throws -> Data?
         )
         case file(
             aspectRatio: Double,
@@ -165,7 +165,7 @@ final class ScrubPreviewLoader {
         itemID: ItemID,
         mediaSourceID: String,
         sets: [TrickplayInfo],
-        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async -> Data?
+        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async throws -> Data?
     ) {
         if case .jellyfin(let existingItem, let existingSource, let existingSets, _) = source,
            existingItem == itemID, existingSource == mediaSourceID, existingSets == sets {
@@ -489,7 +489,7 @@ final class ScrubPreviewLoader {
 
     private func loadSheet(
         for key: TileKey,
-        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async -> Data?,
+        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async throws -> Data?,
         startedSession: UInt64
     ) async -> CGImage? {
         if let activeSheet, activeSheet.key == key {
@@ -520,7 +520,7 @@ final class ScrubPreviewLoader {
 
     private func startSheetLoad(
         for key: TileKey,
-        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async -> Data?,
+        fetchTile: @escaping @Sendable (_ width: Int, _ index: Int) async throws -> Data?,
         startedSession: UInt64
     ) -> InFlightSheet {
         let entry = InFlightSheet()
@@ -535,14 +535,20 @@ final class ScrubPreviewLoader {
 
     private func fetchAndDecodeSheet(
         for key: TileKey,
-        fetchTile: @Sendable (_ width: Int, _ index: Int) async -> Data?,
+        fetchTile: @Sendable (_ width: Int, _ index: Int) async throws -> Data?,
         startedSession: UInt64
     ) async -> CGImage? {
         let data: Data
         if let cachedData = jellyfinTileData.get(key) {
             data = cachedData
         } else {
-            let fetched = await fetchTile(key.width, key.tileIndex)
+            let fetched: Data?
+            do {
+                fetched = try await fetchTile(key.width, key.tileIndex)
+            } catch {
+                // The connection failed, so the server may still have it: the next look asks again.
+                return nil
+            }
             guard !Task.isCancelled, sessionID == startedSession else { return nil }
             guard let fetched else {
                 failedTiles.insert(key)
