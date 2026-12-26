@@ -249,7 +249,7 @@ struct PlayerScenarios {
         den.releaseResponses()
         try await world.until { den.playbackReports.contains(FakeJellyfinServer.PlaybackReport(.stopped, "Severance S1E1", at: 49 * 60)) }
         // A request sent after the stop report was answered comes back after the player has heard that answer.
-        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: try await world.session(on: den)).load()
+        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: try await world.session(on: den)).appeared()
 
         #expect(world.nowPlaying.clearCount == cleared)
         #expect(player.title == "2. Severance S1E2")

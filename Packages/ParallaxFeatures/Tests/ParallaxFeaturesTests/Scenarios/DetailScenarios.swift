@@ -14,7 +14,7 @@ struct DetailScenarios {
         let session = try await world.session(on: den)
         let arrival = ItemID(rawValue: den.itemID(of: "Arrival"))
         let detail = await world.app.movieDetail(arrival, on: session)
-        await detail.load()
+        await detail.appeared()
 
         #expect(detail.playButtonTitle == "Resume")
         detail.play()
@@ -44,7 +44,7 @@ struct DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let arrival = ItemID(rawValue: den.itemID(of: "Arrival"))
         let detail = await world.app.movieDetail(arrival, on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
 
         #expect(detail.playButtonTitle == "Play")
     }
@@ -55,7 +55,7 @@ struct DetailScenarios {
             .movie("Arrival", in: "Films", minutes: 116).watch("Arrival", minutes: 30)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         #expect(detail.playButtonTitle == "Resume")
         detail.play()
         try await world.openPlayer()
@@ -81,7 +81,7 @@ struct DetailScenarios {
             .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         #expect(detail.playAction.title == "Resume S1 E2")
         detail.play()
         try await world.openPlayer()
@@ -106,8 +106,8 @@ struct DetailScenarios {
         let session = try await world.session(on: den)
         let movie = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: session)
         let series = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
-        await movie.load()
-        await series.load()
+        await movie.appeared()
+        await series.appeared()
         let moviePage = movie.phase
         let episodes = series.populatedSeasons.flatMap { series.episodes(for: $0.id) }
         #expect(episodes.count == 3)
@@ -138,7 +138,7 @@ struct DetailScenarios {
             .series("Severance", in: "Shows", episodes: [2, 1]).finish("Severance S1E1")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         detail.play()
         try await world.openPlayer()
 
@@ -159,7 +159,7 @@ struct DetailScenarios {
             .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         detail.play()
         try await world.openPlayer()
 
@@ -177,7 +177,7 @@ struct DetailScenarios {
             .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
 
         #expect(detail.playAction.title == "Resume S1 E2")
         detail.play()
@@ -194,7 +194,7 @@ struct DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let session = try await world.session(on: den)
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
-        await detail.load()
+        await detail.appeared()
         let series = try #require(detail.phase.header?.item)
         let season = try #require(detail.populatedSeasons.first)
         let second = try #require(detail.episodes(for: season.id).first { $0.name == "Severance S1E2" })
@@ -216,7 +216,7 @@ struct DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Lost Tapes")), on: try await world.session(on: den))
         den.holdResponses(to: .episodes)
-        let load = Task { await detail.load() }
+        let load = Task { await detail.appeared() }
         try await world.until { den.heldResponseCount == 1 }
         #expect(holds("Resume S1 E100", within: detail.playReserveTitle))
 
@@ -233,7 +233,7 @@ struct DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
         den.holdResponses(to: .episodes)
-        let load = Task { await detail.load() }
+        let load = Task { await detail.appeared() }
         try await world.until { den.heldResponseCount == 1 }
 
         #expect(detail.phase.title == "Severance")
@@ -249,6 +249,63 @@ struct DetailScenarios {
         #expect(detail.playAction.target == ItemID(rawValue: den.itemID(of: "Severance S1E1")))
     }
 
+    @Test("a movie or series page left while it loads is still loading, not failed, and loads when I come back to it")
+    func pageLeftWhileLoading() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").library("Shows", of: .shows)
+            .movie("Arrival", in: "Films").series("Severance", in: "Shows", episodes: [3])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let session = try await world.session(on: den)
+        let movie = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: session)
+        let series = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
+        den.holdResponses()
+        let opening = [Task { await movie.appeared() }, Task { await series.appeared() }]
+        try await world.until { den.heldResponseCount >= 2 }
+
+        for page in opening {
+            page.cancel()
+            await page.value
+        }
+        #expect(movie.phase == .loading)
+        #expect(series.phase == .loading)
+
+        den.releaseResponses()
+        await movie.appeared()
+        await series.appeared()
+        #expect(movie.phase.title == "Arrival")
+        #expect(series.phase.title == "Severance")
+
+        den.holdResponses()
+        await movie.appeared()
+        await series.appeared()
+        #expect(den.heldResponseCount == 0, "a loaded page asks again")
+    }
+
+    @Test("a series page left while its episodes load keeps its header, and gets its shelves when I come back to it")
+    func seriesPageLeftBeforeItsEpisodes() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [3])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
+        den.holdResponses(to: .episodes)
+        let opening = Task { await detail.appeared() }
+        try await world.until { den.heldResponseCount == 1 }
+        opening.cancel()
+        await opening.value
+        #expect(detail.phase.title == "Severance")
+        #expect(detail.populatedSeasons.isEmpty)
+
+        den.releaseResponses()
+        den.holdResponses(to: .itemDetail)
+        let returning = Task { await detail.appeared() }
+        try await world.until { den.heldResponseCount == 1 && detail.episodesLoading }
+        #expect(detail.phase.title == "Severance")
+        den.releaseResponses()
+        await returning.value
+
+        #expect(detail.populatedSeasons.map(\.name) == ["Season 1"])
+        #expect(detail.playAction.isReady)
+    }
+
     @Test("a series with no episodes settles on a dimmed Play that says there is nothing to play")
     func seriesWithNoEpisodes() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
@@ -256,7 +313,7 @@ struct DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Pilot Only")), on: try await world.session(on: den))
 
-        await detail.load()
+        await detail.appeared()
 
         #expect(detail.playAction.title == "Play" && detail.playAction.availability == .unavailable)
         #expect(detail.playAction.accessibilityHint == "No episodes available")
@@ -268,7 +325,7 @@ struct DetailScenarios {
             .series("Severance", in: "Shows", episodes: [3]).finish("Severance S1E1")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         let season = try #require(detail.populatedSeasons.first)
         let third = try #require(detail.episodes(for: season.id).last)
 
@@ -283,7 +340,7 @@ struct DetailScenarios {
             .series("Severance", in: "Shows", episodes: [3])
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         #expect([detail.favoriteToggle.accessibilityLabel, detail.favoriteToggle.systemImage] == ["Add to Favorites", "heart"])
         #expect(!detail.favoriteToggle.isSelected)
 
@@ -309,8 +366,8 @@ struct DetailScenarios {
         let session = try await world.session(on: den)
         let rated = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
         let bare = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Pilot Only")), on: session)
-        await rated.load()
-        await bare.load()
+        await rated.appeared()
+        await bare.appeared()
 
         #expect(rated.phase.header?.metadata?.textParts == ["★ 8.7", "TV-MA"])
         #expect(bare.phase.title == "Pilot Only" && bare.phase.header?.metadata == nil)
@@ -324,8 +381,8 @@ struct DetailScenarios {
         let heat = ItemID(rawValue: den.itemID(of: "Heat"))
         let page = await world.app.movieDetail(heat, on: session)
         let other = await world.app.movieDetail(heat, on: session)
-        await page.load()
-        await other.load()
+        await page.appeared()
+        await other.appeared()
         den.holdResponses(to: .favorites)
 
         let first = Task { await page.toggleFavorite() }
@@ -346,7 +403,7 @@ struct DetailScenarios {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let session = try await world.session(on: den)
         let page = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session)
-        await page.load()
+        await page.appeared()
         den.holdResponses(to: .favorites)
         let favoriting = Task { await page.toggleFavorite() }
         try await world.until { den.heldResponseCount == 1 }
@@ -370,8 +427,8 @@ struct DetailScenarios {
         await grid.load()
         let heat = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session)
         let arrival = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: session)
-        await heat.load()
-        await arrival.load()
+        await heat.appeared()
+        await arrival.appeared()
 
         den.goOffline()
         await heat.toggleFavorite()
@@ -391,7 +448,7 @@ extension DetailScenarios {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Arrival", in: "Films", year: 2016, minutes: 116)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         #expect(detail.phase.header?.metadata?.textParts == ["2016", "116 min"])
         #expect([detail.playedToggle.accessibilityLabel, detail.playedToggle.systemImage] == ["Mark Watched", "checkmark"])
         #expect(!detail.playedToggle.isSelected)
@@ -412,7 +469,7 @@ extension DetailScenarios {
             .finish("Severance S1E1").watch("Severance S1E2", minutes: 20)
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
 
         #expect(detail.populatedSeasons.map(\.name) == ["Season 1", "Season 3"])
         let tiles = detail.populatedSeasons.flatMap { detail.episodes(for: $0.id) }.map(detail.tile(for:))
@@ -437,8 +494,8 @@ extension DetailScenarios {
         let session = try await world.session(on: den)
         let arrival = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: session)
         let heat = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session)
-        await arrival.load()
-        await heat.load()
+        await arrival.appeared()
+        await heat.appeared()
 
         let wide = try #require(arrival.info?.overviewColumn(compact: false))
         #expect(wide.overview == nil)

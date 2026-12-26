@@ -62,11 +62,11 @@ private extension AppWorld {
         switch navigation {
         case .movie(let id, .jellyfin(let session)):
             let page = await app.movieDetail(id, on: session)
-            await page.load()
+            await page.appeared()
             return page.phase.title
         case .series(let id, .jellyfin(let session)):
             let page = await app.seriesDetail(id, on: session)
-            await page.load()
+            await page.appeared()
             return page.phase.title
         case .movie(_, .fileServer), .series(_, .fileServer):
             return nil

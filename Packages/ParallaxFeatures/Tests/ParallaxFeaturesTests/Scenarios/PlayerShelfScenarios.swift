@@ -152,7 +152,7 @@ struct PlayerShelfScenarios {
         controls.choose(.episodes)
         let episodes = try await loadedEpisodes(player, world)
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         let tiles = episodes.map(player.tile(for:))
         let elsewhere = episodes.map(detail.tile(for:))
         #expect(tiles.dropFirst() == elsewhere.dropFirst())

@@ -15,7 +15,7 @@ struct DetailLoadScenarios {
         #expect(detail.phase == .loading)
 
         den.holdResponses()
-        let load = Task { await detail.load() }
+        let load = Task { await detail.appeared() }
         try await world.until { den.heldResponseCount > 0 }
         #expect(detail.phase == .loading)
 
@@ -33,7 +33,7 @@ struct DetailLoadScenarios {
         #expect(detail.phase == .loading)
 
         den.holdResponses()
-        let load = Task { await detail.load() }
+        let load = Task { await detail.appeared() }
         try await world.until { den.heldResponseCount > 0 }
         #expect(detail.phase == .loading)
 
@@ -52,8 +52,8 @@ struct DetailLoadScenarios {
         let session = try await world.session(on: den)
         let movie = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: session)
         let series = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
-        await movie.load()
-        await series.load()
+        await movie.appeared()
+        await series.appeared()
 
         let reason = "Couldn’t find your server. Check the URL, or make sure it’s online."
         #expect(movie.phase == .failed(title: "Couldn’t Load This Title", message: reason))

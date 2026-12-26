@@ -29,10 +29,8 @@ struct MovieDetailView: View {
             if let info = movie?.info { DetailMetadataSection(info: info) }
         }
         .task {
-            guard movie == nil else { return }
-            let opened = await app.movieDetail(itemID, on: session)
-            movie = opened
-            await opened.load()
+            if movie == nil { movie = await app.movieDetail(itemID, on: session) }
+            await movie?.appeared()
         }
     }
 }

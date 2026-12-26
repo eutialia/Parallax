@@ -70,7 +70,7 @@ struct RecoveryScenarios {
         await settings.signOut(session)
         den.releaseResponses()
         // A request sent after the release answers after it, so the reload has settled by then.
-        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session).load()
+        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session).appeared()
 
         #expect(world.app.router.destination == .login)
         #expect(world.app.libraries.isResolving)
@@ -106,7 +106,7 @@ struct RecoveryScenarios {
         world.background()
         world.foreground()
         // A request sent after the return answers after a repair the return started would have.
-        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session).load()
+        await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session).appeared()
 
         #expect(world.app.home?.state == .failed("Parallax couldn’t reach your servers."))
 

@@ -113,7 +113,14 @@ public final class MovieDetailViewModel {
         playback.play(.movie(md), in: session)
     }
 
-    public func load() async {
+    /// The page came on screen, for the first time or again. Loads it unless it is loaded or has
+    /// failed: leaving the page cancels its load.
+    public func appeared() async {
+        guard case .loading = state else { return }
+        await load()
+    }
+
+    func load() async {
         state = .loading
         do {
             let detail = try await repo.detail(for: itemID)
@@ -124,6 +131,8 @@ public final class MovieDetailViewModel {
             state = .loaded(md)
             isFavorite = md.movie.userData.isFavorite
             isPlayed = md.movie.userData.played
+        } catch is CancellationError {
+            // The page was left; `appeared()` loads it when it is back.
         } catch let error as AppError {
             Log.ui.error("MovieDetail load failed: \(error.userMessage)")
             state = .failed(error.userMessage)
