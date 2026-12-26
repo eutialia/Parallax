@@ -3,12 +3,10 @@ import ParallaxFeatures
 
 extension EnvironmentValues {
     /// Pins the scrub indicators into one renderable state, bypassing the pulse's arming
-    /// delay, its live sweep, and the travel/dissolve animations. Nil (the default)
-    /// everywhere in the app — this is the render hook, and it exists because none of the
-    /// states the diagnostic previews need is otherwise reachable from a snapshot: a
-    /// one-frame render of the live sweep catches phase 0 (comet entirely off the segment),
-    /// the travel is over before a second frame exists, and `accessibilityReduceMotion` is a
-    /// read-only environment value.
+    /// delay and its live sweep. Nil (the default) everywhere in the app — this is the render
+    /// hook, and it exists because none of the states the diagnostic previews need is otherwise
+    /// reachable from a snapshot: a one-frame render of the live sweep catches phase 0 (comet
+    /// entirely off the segment), and `accessibilityReduceMotion` is a read-only environment value.
     @Entry var seekPulsePreview: ScrubDeltaPulse.PreviewState? = nil
 
     /// The artwork hue the scrub bar's PROVISIONAL elements are painted in — the ghost handle,
@@ -130,9 +128,6 @@ struct ScrubDeltaPulse: View {
         case reducedMotion
         /// Mid-drag: the virtual ghost fully up beside the concrete indicator.
         case dragging
-        /// Mid-travel: the concrete indicator `progress` of the way from A to B with the
-        /// ghost part-dissolved, and the comet frozen at `phase` behind it.
-        case traveling(progress: Double, phase: Double)
     }
 
     /// The live flight, or nil once the engine has landed. Nil doesn't unmount anything — it
@@ -227,7 +222,7 @@ struct ScrubDeltaPulse: View {
     @ViewBuilder
     private func glintLayer(_ delta: SeekDelta, span: CGFloat) -> some View {
         switch preview {
-        case .sweeping(let phase), .traveling(_, let phase):
+        case .sweeping(let phase):
             sweep(delta, span: span, phase: phase)
         case .reducedMotion, .dragging:
             EmptyView()

@@ -15,9 +15,6 @@ struct ScrubIndicatorProperties {
     /// Every jump between two of those fractions, both ways, and no jump at all.
     private static let deltas = fractions.flatMap { from in fractions.map { SeekDelta(from: from, to: $0) } }
 
-    /// Travel progress past both ends, as a pinned preview can ask for, and fine steps inside.
-    private static let progresses = [-4, -0.01, 0, 1, 1.01, 9] + stride(from: 0.0, through: 1.0, by: 0.01).map { $0 }
-
     // MARK: The comet's sweep
 
     @Test("the sweep phase runs from 0 toward 1 once per sweep, from any anchor, before it as well as after")
@@ -55,48 +52,13 @@ struct ScrubIndicatorProperties {
 
     // MARK: The crossing
 
-    @Test("the concrete indicator starts the crossing on A, ends it on B, moves only between them, and clamps outside")
-    func crossingRunsFromAToB() {
+    @Test("the parked concrete indicator stands on A while the bar draws B")
+    func parkedIndicatorStandsOnA() {
         let width: CGFloat = 1_000
         for delta in Self.deltas {
             let a = CGFloat(delta.from) * width, b = CGFloat(delta.to) * width
-            var previous = a
-            for progress in Self.progresses.sorted() {
-                let drawn = b + ScrubTravel.offset(delta, width: width, progress: progress)
-                #expect(drawn >= min(a, b) - 1e-9 && drawn <= max(a, b) + 1e-9, "\(delta) at \(progress)")
-                #expect(abs(drawn - a) >= abs(previous - a) - 1e-9, "\(delta) at \(progress) turned back")
-                previous = drawn
-                if progress <= 0 { #expect(abs(drawn - a) < 1e-9, "\(delta) at \(progress)") }
-                if progress >= 1 { #expect(drawn == b, "\(delta) at \(progress)") }
-            }
-            #expect(abs(b + ScrubTravel.parkOffset(delta, width: width) - a) < 1e-9, "\(delta) parked")
+            #expect(abs(b + ScrubTravel.parkOffset(delta, width: width) - a) < 1e-9, "\(delta)")
         }
-    }
-
-    /// The ghost is the destination marker: legible for the first half of the crossing, gone at
-    /// touchdown, and never brightening again on the way.
-    @Test("the ghost holds through the first half of the crossing, only fades, and is gone on arrival")
-    func ghostDissolvesOnArrival() {
-        let opacities = Self.progresses.sorted().map { ($0, ScrubTravel.ghostOpacity(atTravel: $0)) }
-        for (progress, opacity) in opacities {
-            #expect(opacity >= 0 && opacity <= 1, "\(progress)")
-            if progress <= 0.5 { #expect(opacity == 1, "\(progress)") }
-            if progress >= 1 { #expect(opacity == 0, "\(progress)") }
-        }
-        #expect(zip(opacities, opacities.dropFirst()).allSatisfy { $0.1 >= $1.1 })
-    }
-
-    /// The flare is the landing, so it is dark for the approach and full at touchdown, and it
-    /// only swells: a dip mid-rise would read as two landings.
-    @Test("the arrival flare stays dark until late in the crossing, only swells, and is full on arrival")
-    func bloomLightsOnArrival() {
-        let blooms = Self.progresses.sorted().map { ($0, ScrubTravel.bloom(atTravel: $0)) }
-        for (progress, bloom) in blooms {
-            #expect(bloom >= 0 && bloom <= 1, "\(progress)")
-            if progress <= ScrubTravel.bloomOnset { #expect(bloom == 0, "\(progress)") }
-            if progress >= 1 { #expect(bloom == 1, "\(progress)") }
-        }
-        #expect(zip(blooms, blooms.dropFirst()).allSatisfy { $0.1 <= $1.1 })
     }
 
     /// The comet is the crossing's trail, so the dot arrives while it is still sweeping; the
