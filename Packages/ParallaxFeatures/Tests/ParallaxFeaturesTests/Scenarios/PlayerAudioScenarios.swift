@@ -249,6 +249,27 @@ struct PlayerAudioScenarios {
         #expect(player.selectedAudioTrack?.id == english71.id)
     }
 
+    @Test("the channels heard of one episode's converted track say nothing of the next episode's")
+    func nextEpisodeStartsUnheard() async throws {
+        let audio = [Served(language: "eng", title: "English", codec: "truehd", channels: 8)]
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2])
+            .streams("Severance S1E1", by: .transcode, audio: audio)
+            .streams("Severance S1E2", by: .transcode, audio: audio)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        try await world.play("Severance S1E1", on: den)
+        let player = try await world.openPlayer()
+        try await world.streamIsReady(
+            duration: .seconds(3000), tracks: TrackInventory(audio: [], subtitles: [], playingAudioChannels: 6))
+        #expect(badges(player) == [["→ AAC 5.1"]])
+        try await world.until { player.nextEpisode != nil }
+
+        await player.playNext()
+        try await world.until { world.engines.count == 2 && world.engine.calls.contains("play") }
+
+        #expect(badges(player) == [["→ AAC"]])
+    }
+
     @Test("the channel count of a 7.1 track the stream copies says nothing of what the server converts a 7.1 track to")
     func copiedTrackTeachesNothing() async throws {
         let (_, world, player) = try await openDune()

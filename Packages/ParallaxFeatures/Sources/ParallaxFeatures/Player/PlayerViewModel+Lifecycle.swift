@@ -235,6 +235,7 @@ extension PlayerViewModel {
         selectedSubtitleTrack = nil
         trackSwitchFailure = nil
         subtitleDisplay.endSession()
+        transcodeChannelsHeard = [:]
         subtitleURLs = [:]
         fileSubtitles = [:]
         landedSubtitle = nil
