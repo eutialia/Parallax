@@ -106,6 +106,28 @@ struct FileShareContractCases {
         }
     }
 
+    @Test("When I connect with a correct account, I see the server's shares, without the hidden ones whose names end in $",
+          arguments: SMBKind.allCases)
+    func sharesAreListedWithoutHiddenOnes(_ kind: SMBKind) async throws {
+        let listed: [OfferedShare]
+        switch kind {
+        case .inMemory:
+            let server = InMemorySMBServer(clock: TestClock())
+            server.setShareListOutcome(.shares(["Backup", "Locked", "Media", "Vault$"].map { OfferedShare(name: $0, comment: "") }))
+            listed = try await server.connections().shares(
+                SMBCredentials(host: "nas.test", username: "viewer", password: "right", domain: ""))
+        case .samba:
+            let server = try await SambaServer.shared
+            let relay = try await SMBRelay.start(upstreamPort: server.port)
+            listed = try await SMBConnections.live(clock: TestClock()).shares(
+                SMBCredentials(host: relay.host, username: SambaServer.viewer.username,
+                               password: SambaServer.viewer.password, domain: "WORKGROUP"))
+            withExtendedLifetime(relay) {}
+        }
+
+        #expect(listed.map(\.name).sorted() == ["Backup", "Locked", "Media"])
+    }
+
     @Test("A listing returns the folder's entries with their names, kinds and sizes", arguments: Kind.allCases)
     func listingReturnsEntries(_ kind: Kind) async throws {
         let shelf = try await Self.shelf(kind)

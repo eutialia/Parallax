@@ -48,13 +48,6 @@ struct SMBShareCases {
         Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) })
     }
 
-    @Test("When I connect with a correct account, I see the server's shares, without the hidden ones whose names end in $")
-    func sharesAreListedWithoutHiddenOnes() async throws {
-        let world = try await World()
-        let shares = try await world.shares().map(\.name).sorted()
-        #expect(shares == ["Backup", "Locked", "Media"])
-    }
-
     @Test("A wrong password fails as a sign-in error, and a folder or a share that is gone fails as not found")
     func signInAndMissingFolderAreToldApart() async throws {
         let world = try await World()
