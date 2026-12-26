@@ -616,6 +616,26 @@ struct PlayerRemoteControlsScenarios {
         await retrying.value
     }
 
+    @Test("after a stream that fails before a seek lands, Try Again's film plays on a floor with no bar left over it")
+    func failedSeekLeavesNoBar() async throws {
+        let (world, player, controls) = try await openOnTheFloor(at: .seconds(10))
+        world.engine.hold(.seek)
+        controls.send(.click(.right))
+        try await world.clock.waitForSleep(dueIn: SeekCommitCoalescer.interval)
+        world.clock.advance(by: SeekCommitCoalescer.interval)
+        try await world.until { self.seeks(world) == ["seek(20.0)"] && controls.landingLingers }
+        let failed = world.engine
+        world.streamFailsToDecode()
+        try await world.until { if case .failed = player.phase { true } else { false } }
+        failed.release(.seek)
+
+        await player.retry()
+        try await world.streamPlays(at: .seconds(10), of: Self.runtime)
+
+        try await world.until { controls.state == .floor }
+        #expect(!controls.showsFloorScrubBar)
+    }
+
     // MARK: - The segment button
 
     /// Heat 30 s in, inside its intro, with the Skip button over the clean floor.
