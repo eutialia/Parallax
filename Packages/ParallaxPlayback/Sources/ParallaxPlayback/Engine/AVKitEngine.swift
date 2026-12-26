@@ -60,8 +60,8 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     /// `.waitingToPlayAtSpecifiedRate` (→ `.buffering`) retrying a dead socket with no AVFoundation
     /// timeout — the SMB bridge makes this eternal (it silently resets TCP on NAS loss and AVPlayer
     /// retries the live listener forever). Armed on entering `.waitingToPlayAtSpecifiedRate`,
-    /// disarmed by any transport beat / terminal state / detach; expiry yields
-    /// `.failed(.networkStalled)`.
+    /// disarmed by any playing or paused beat / terminal state / detach; expiry yields
+    /// `.failed(.networkStalled)`. A tick during the wait leaves it running, and a seek starts it over.
     private let stallWatchdog: Watchdog
     /// Bounds an out-of-buffer `seek(to:)`. A paused player fetches the target's segment without
     /// entering `.waitingToPlayAtSpecifiedRate`, so `stallWatchdog` never arms, and the seek stays
@@ -87,7 +87,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
     }
 
     private func armStallWatchdog(for session: PlaybackSessionID) {
-        stallWatchdog.arm { [weak self] in self?.handleStallTimeout(from: session) }
+        stallWatchdog.armIfIdle { [weak self] in self?.handleStallTimeout(from: session) }
     }
 
     /// Loads the media-selection inventory off the actor. Held so `teardown()`
@@ -462,6 +462,11 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         // Opened BEFORE the echo below: that beat carries the target, not an observed
         // clock, so it is the first `.projected` beat of this seek's window. See `SeekWindows`.
         let seek = seeks.opening()
+        // The viewer asked again during a stall, so the wait starts over.
+        if player.timeControlStatus == .waitingToPlayAtSpecifiedRate, currentItem?.status == .readyToPlay {
+            stallWatchdog.disarm()
+            armStallWatchdog(for: session)
+        }
         // A seek OUTSIDE the buffered range is a real media fetch, but a PAUSED
         // player performs it without ever entering .waitingToPlayAtSpecifiedRate
         // — and the drag-scrub flow always pauses before seeking, so on a
@@ -869,7 +874,7 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
             yield(.paused(position: time, duration: item.duration,
                           buffered: buffered, provenance: clockProvenance), from: session)
         case .waitingToPlayAtSpecifiedRate:
-            armStallWatchdog(for: session)   // periodic tick caught a stall the KVO edge didn't (re-arm resets the clock)
+            armStallWatchdog(for: session)   // periodic tick caught a stall the KVO edge didn't
             yield(.buffering(position: time, duration: item.duration,
                              buffered: buffered, provenance: clockProvenance), from: session)
         case .playing:
