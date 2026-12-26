@@ -133,7 +133,7 @@ struct PlayerTouchControlsScenarios {
 
         controls.seek(to: try #require(player.chapterCards.last))
         try await world.until { world.engine.calls.contains("seek(3600.0)") }
-        #expect(!world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval))
+        try await world.until { () async in !world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval) }
         world.clock.advance(by: SeekCommitCoalescer.interval)
         try await world.engine.settle()
 
