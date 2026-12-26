@@ -30,6 +30,7 @@ Prints one row per break: CAUGHT with the failing cases, SURVIVED, BUILD ERROR, 
 when the filter matches none, which xcodebuild calls a success. Exits 1 when any break survived or
 ran no tests.
 """
+import contextlib
 import json
 import os
 import pathlib
@@ -40,11 +41,12 @@ import sys
 
 TIMEOUT_SECONDS = 900
 APP_TESTS = "ParallaxTests"
+SIMULATOR = "iPhone 18 Pro"
 
 
 def test_command(target: str, test_filter: str | None) -> list[str]:
     scheme, destination, bundle = (
-        ("Parallax", "platform=iOS Simulator,name=iPhone 18 Pro", APP_TESTS) if target == APP_TESTS
+        ("Parallax", f"platform=iOS Simulator,name={SIMULATOR}", APP_TESTS) if target == APP_TESTS
         else (target, "platform=macOS,arch=arm64", f"{target}Tests"))
     return (["xcodebuild", "test", "-scheme", scheme, "-destination", destination,
              "-xcconfig", "Config/CompilationCache.xcconfig", "-derivedDataPath", ".build/dd"]
@@ -84,6 +86,17 @@ def edits(item: dict) -> list[dict]:
     return item.get("edits") or [{key: item[key] for key in ("file", "old", "new")}]
 
 
+@contextlib.contextmanager
+def booted_simulator():
+    """xcodebuild boots a simulator that is shut down, and shuts it down again, on every break."""
+    booted = subprocess.run(["xcrun", "simctl", "boot", SIMULATOR], stderr=subprocess.DEVNULL).returncode == 0
+    try:
+        yield
+    finally:
+        if booted:
+            subprocess.run(["xcrun", "simctl", "shutdown", SIMULATOR], check=True)
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -104,28 +117,29 @@ def main() -> int:
 
     survived = False
     rows = []
-    for item in breaks:
-        originals = {package_dir / edit["file"]: None for edit in edits(item)}
-        originals = {path: path.read_text() for path in originals}
+    with booted_simulator() if sys.argv[1] == APP_TESTS else contextlib.nullcontext():
+        for item in breaks:
+            originals = {package_dir / edit["file"]: None for edit in edits(item)}
+            originals = {path: path.read_text() for path in originals}
 
-        def restore(signum=None, frame=None, originals=originals):
-            for path, original in originals.items():
-                path.write_text(original)
-            if signum is not None:
-                sys.exit(130)
+            def restore(signum=None, frame=None, originals=originals):
+                for path, original in originals.items():
+                    path.write_text(original)
+                if signum is not None:
+                    sys.exit(130)
 
-        signal.signal(signal.SIGINT, restore)
-        signal.signal(signal.SIGTERM, restore)
-        for edit in edits(item):
-            path = package_dir / edit["file"]
-            path.write_text(path.read_text().replace(edit["old"], edit["new"]))
-        try:
-            verdict, detail = run(repo, test_command(sys.argv[1], item.get("filter")))
-        finally:
-            restore()
-        survived |= verdict in ("SURVIVED", "NO TESTS")
-        rows.append((verdict, item["name"], detail))
-        print(f"{verdict:<12} {item['name']}" + (f"  [{detail}]" if detail else ""), flush=True)
+            signal.signal(signal.SIGINT, restore)
+            signal.signal(signal.SIGTERM, restore)
+            for edit in edits(item):
+                path = package_dir / edit["file"]
+                path.write_text(path.read_text().replace(edit["old"], edit["new"]))
+            try:
+                verdict, detail = run(repo, test_command(sys.argv[1], item.get("filter")))
+            finally:
+                restore()
+            survived |= verdict in ("SURVIVED", "NO TESTS")
+            rows.append((verdict, item["name"], detail))
+            print(f"{verdict:<12} {item['name']}" + (f"  [{detail}]" if detail else ""), flush=True)
 
     print()
     for verdict in ("CAUGHT", "SURVIVED", "BUILD ERROR", "TIMEOUT", "NO TESTS"):
