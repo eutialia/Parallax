@@ -50,6 +50,8 @@ enum DisplayCriteriaMatcher {
             log.notice("display: no criteria")
             return
         }
+        // The load finishes even when the player closed under it, and nothing would clear this then.
+        guard !Task.isCancelled else { return }
         let clock = ContinuousClock()
         let applied = clock.now
         manager.preferredDisplayCriteria = criteria
