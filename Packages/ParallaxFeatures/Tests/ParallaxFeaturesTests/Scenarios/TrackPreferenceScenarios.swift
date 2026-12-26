@@ -344,7 +344,42 @@ struct TrackPreferenceScenarios {
         #expect(player.selectedSubtitleTrack == (turnedOff ? nil : french))
     }
 
+    @Test("Subtitles turned Off while the film is still opening stay off, over the language set and over one the engine turns on, and Off is remembered")
+    func offWhileOpeningStands() async throws {
+        let world = try await launch(Self.settings(subtitles: .language("en")))
+        try await world.playSMBFilm(beside: ["Heat.en.srt": Data(Self.line.utf8)])
+        let player = try await world.openPlayer()
+        try await world.until { !player.availableSubtitleTracks.isEmpty }
+
+        await player.selectSubtitleTrack(nil)
+        let calls = world.engine.calls.count
+        try await engineFinds([Self.english], [Self.sdhEnglish], showing: Self.sdhEnglish, in: world)
+
+        #expect(player.selectedSubtitleTrack == nil)
+        #expect(world.engine.calls.dropFirst(calls).last { $0.hasPrefix("setSubtitleTrack(") } == "setSubtitleTrack(nil)")
+        #expect(world.app.trackPreferences.settings.subtitles == .off)
+    }
+
     // MARK: - On a transcode
+
+    @Test("Subtitles turned Off while the server prepares a resumed film's stream stay off")
+    func offWhileTheServerPreparesStands() async throws {
+        let den = Self.den(by: .transcode, subtitles: [ServedSubtitle(language: "eng", title: "English", .srt(Self.line))])
+            .watch("Ran", minutes: 5)
+        let world = try await launch(Self.settings(subtitles: .language("en")), signedIn: [(den, "ana")])
+        den.holdResponses(to: .hlsPlaylists)
+        try await world.play("Ran", on: den)
+        let opening = Task { try await world.openPlayer() }
+        try await world.until { world.player?.selectedSubtitleTrack != nil }
+
+        await world.player?.selectSubtitleTrack(nil)
+        den.releaseResponses()
+        let player = try await opening.value
+        try await world.streamPlays(at: .seconds(300), of: Self.runtime)
+
+        #expect(player.selectedSubtitleTrack == nil)
+        #expect(player.subtitleRenderer == nil)
+    }
 
     private func openRanByTranscode(
         _ settings: TrackSettings, subtitles: [FakeJellyfinServer.SubtitleTrack] = []
