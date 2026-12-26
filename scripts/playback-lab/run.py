@@ -149,14 +149,13 @@ def find_device_by_name(name: str) -> tuple[str | None, str | None]:
 
 def ensure_simulator_booted(sim_name: str) -> tuple[str, bool]:
     """Returns the device and whether this run booted it, so only that one is shut down."""
-    udid = booted_device_udid()
-    if udid:
-        return udid, False
     udid, state = find_device_by_name(sim_name)
     if udid is None:
         sys.exit(f"no simulator named {sim_name!r} found (see: xcrun simctl list devices)")
     booted_here = state != "Booted"
     if booted_here:
+        if other := booted_device_udid():
+            sys.exit(f"simulator {other} is booted, not {sim_name!r}: shut it down, or name it with --sim")
         subprocess.run(["xcrun", "simctl", "boot", udid], check=True)
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True)
     return udid, booted_here
