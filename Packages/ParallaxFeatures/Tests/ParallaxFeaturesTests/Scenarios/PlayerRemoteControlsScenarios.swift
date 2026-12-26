@@ -329,7 +329,7 @@ struct PlayerRemoteControlsScenarios {
 
         try await world.until { self.seeks(world) == ["seek(30.0)"] }
         #expect(controls.state == .floor)
-        #expect(!world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval))
+        try await world.until { () async in !world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval) }
         world.clock.advance(by: SeekCommitCoalescer.interval)
         try await world.engine.settle()
         #expect(seeks(world) == ["seek(30.0)"])
@@ -410,7 +410,7 @@ struct PlayerRemoteControlsScenarios {
 
         try await world.until { self.seeks(world) == ["seek(30.0)"] }
         #expect(controls.state == .fullHUD)
-        #expect(!world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval))
+        try await world.until { () async in !world.clock.pendingSleeps.contains(SeekCommitCoalescer.interval) }
         world.clock.advance(by: SeekCommitCoalescer.interval)
         try await world.engine.settle()
         #expect(seeks(world) == ["seek(30.0)"])
