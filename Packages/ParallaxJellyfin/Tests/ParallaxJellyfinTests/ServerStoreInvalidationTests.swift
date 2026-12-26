@@ -3,6 +3,7 @@ import Testing
 import ParallaxCore
 import ParallaxCoreTestSupport
 import ParallaxJellyfin
+import Synchronization
 
 /// `invalidateSession(_:)` — the runtime path for a token the SERVER rejected (HTTP 401), as
 /// opposed to `remove(_:)`, which is a deliberate sign-out. The distinction is the whole point:
@@ -88,6 +89,41 @@ struct ServerStoreInvalidationTests {
         #expect(await store.servers.count == 2)
     }
 
+    /// The router reads the store while the dead token is still being deleted. No active server there
+    /// would send the user to the sign-in screen.
+    @Test("While a rejected server's secret is still being deleted, another signed-in server is already the active one")
+    func survivorIsActiveDuringTheCleanup() async throws {
+        let (settings, _) = JellyfinFixtures.settingsStore()
+        let keychain = HeldStoreKeychain()
+        let store = ServerStore(settings: settings, keychain: keychain, snapshots: JellyfinFixtures.scratchSnapshots())
+        let dead = session(id: "s1", token: "dead")
+        try await store.add(dead)
+        try await store.add(session(id: "s2", token: "t2"))
+        await keychain.holdNextDelete()
+
+        let cleanup = Task { await store.invalidateSession(dead) }
+        await keychain.waitUntilHeld()
+        #expect(await store.sourceSnapshot.activeSessionID == ServerID(rawValue: "s2"))
+        await keychain.release()
+        _ = await cleanup.value
+    }
+
+    @Test("While a removed server is still being taken off the saved list, another signed-in server is already the active one")
+    func survivorIsActiveDuringTheRemoval() async throws {
+        nonisolated(unsafe) let defaults = HeldDefaults()
+        let store = ServerStore(
+            settings: SettingsStore(defaults: defaults), keychain: FakeKeychain(), snapshots: JellyfinFixtures.scratchSnapshots())
+        try await store.add(session(id: "s1", token: "t1"))
+        try await store.add(session(id: "s2", token: "t2"))
+        defaults.holdNextWrite()
+
+        let removal = Task { try await store.remove(ServerID(rawValue: "s1")) }
+        await untilSettled { defaults.isHolding }
+        #expect(await store.sourceSnapshot.activeSessionID == ServerID(rawValue: "s2"))
+        defaults.release()
+        try await removal.value
+    }
+
     /// A rejection names the token a request carried. Signing the server in again replaces that
     /// token, and a 401 still in flight for the old one must not sign the new one out.
     @Test("A rejection of a replaced token leaves the session that replaced it alone")
@@ -155,6 +191,29 @@ struct ServerStoreInvalidationTests {
         #expect(stored == "new")
         #expect(await store.sessions == [renewed])
         #expect(await store.active == renewed)
+    }
+}
+
+/// Blocks the next write until released.
+private final class HeldDefaults: InMemoryDefaults, @unchecked Sendable {
+    private enum Hold { case none, armed, holding }
+
+    private let hold = Mutex(Hold.none)
+    private let gate = DispatchSemaphore(value: 0)
+
+    var isHolding: Bool { hold.withLock { $0 == .holding } }
+
+    func holdNextWrite() { hold.withLock { $0 = .armed } }
+    func release() { gate.signal() }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        let waits = hold.withLock { hold in
+            guard hold == .armed else { return false }
+            hold = .holding
+            return true
+        }
+        if waits { gate.wait() }
+        super.set(value, forKey: defaultName)
     }
 }
 
