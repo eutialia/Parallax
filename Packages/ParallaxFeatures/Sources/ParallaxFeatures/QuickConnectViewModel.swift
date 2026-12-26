@@ -40,9 +40,9 @@ public final class QuickConnectViewModel {
     private let sessionManager: SessionManager
     /// Runs once the server has approved this device and the session is saved: the same success
     /// path a password sign-in takes.
-    private let onSignedIn: () async -> Void
+    private let onSignedIn: (Session) async -> Void
 
-    init(sessionManager: SessionManager, onSignedIn: @escaping () async -> Void) {
+    init(sessionManager: SessionManager, onSignedIn: @escaping (Session) async -> Void) {
         self.sessionManager = sessionManager
         self.onSignedIn = onSignedIn
     }
@@ -58,7 +58,7 @@ public final class QuickConnectViewModel {
         uiState = .starting
         for await status in await sessionManager.signInWithQuickConnect(server: url) {
             apply(status)
-            if case .signedIn = status { await onSignedIn() }
+            if case .signedIn(let session) = status { await onSignedIn(session) }
         }
     }
 

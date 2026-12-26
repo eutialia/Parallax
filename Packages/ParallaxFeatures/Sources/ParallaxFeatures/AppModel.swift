@@ -73,11 +73,11 @@ public final class AppModel {
         )
         connectivity = ConnectivityMonitor(monitor: environment.reachability)
         subtitlePreferences = SubtitlePreferences(store: services.settings)
-        trackPreferences = TrackPreferences(store: services.settings) { [services] update in
-            for session in await services.serverStore.sessions {
-                await services.playbackInfoFactory(session).rememberTrackSelection(update)
-            }
-        }
+        trackPreferences = TrackPreferences(
+            store: services.settings,
+            accounts: { [services] in await services.serverStore.sessions },
+            saveToAccount: { [services] in await services.playbackInfoFactory($1).rememberTrackSelection($0) }
+        )
         clock = environment.clock
         now = environment.now
         hdrEligibilityChanges = environment.hdrEligibilityChanges

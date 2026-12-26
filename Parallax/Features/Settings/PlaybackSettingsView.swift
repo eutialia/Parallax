@@ -48,7 +48,10 @@ struct TrackLanguageView: View {
 
 #if DEBUG
 private struct PlaybackSettingsPreview: View {
-    @State private var preferences = TrackPreferences(store: SettingsStore(defaults: UserDefaults(suiteName: "PlaybackSettingsPreview")!)) { _ in }
+    @State private var preferences = TrackPreferences(
+        store: SettingsStore(defaults: UserDefaults(suiteName: "PlaybackSettingsPreview")!),
+        accounts: { [] }, saveToAccount: { _, _ in }
+    )
     var setting: TrackLanguageSetting?
 
     var body: some View {
