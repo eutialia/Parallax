@@ -430,9 +430,9 @@ public final class AVKitEngine: NSObject, PlaybackEngine, AVPlayerHosting {
         desiredRate = rate
         // defaultRate is the rate play() resumes at; rate is the live rate.
         player.defaultRate = rate
-        // Only push the live rate when already playing — setting `rate` while
-        // paused would start playback unexpectedly.
-        if player.timeControlStatus == .playing {
+        // A paused player starts when its rate is set. A waiting one keeps the rate it was asked
+        // to play at, and starts at that, whatever `defaultRate` says by then.
+        if player.timeControlStatus != .paused {
             player.rate = rate
         }
     }

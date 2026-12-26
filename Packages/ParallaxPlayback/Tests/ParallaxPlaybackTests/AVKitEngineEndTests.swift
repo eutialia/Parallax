@@ -213,6 +213,54 @@ struct AVKitEngineEndTests {
         await engine.teardown()
     }
 
+    @Test("a speed set while the stream waits for a segment is the speed it plays at once the segment comes")
+    func speedSetInAStallHolds() async throws {
+        let gate = ResponseGate()
+        let server = try HLSLoopbackServer.serving(
+            directory: AVKitFixtures.longGOPStream, withholding: [Stall.midPlayback.withheld], until: gate)
+        defer {
+            gate.open()
+            server.stop()
+        }
+        let engine = AVKitEngine(clock: TestClock())
+        let log = PositionBeatLog(engine)
+        try await engine.load(.fixture(url: try await server.baseURL().appending(path: "main.m3u8")))
+        try await requireEventually({ !log.readyInventories.isEmpty }, "the stream never got ready")
+        await engine.seek(to: .seconds(25))
+        await engine.play()
+        try await requireEventually({ engine.avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate },
+                                    "the stream never waited")
+
+        await engine.setRate(1.5)
+        gate.open()
+
+        try await requireEventually({ engine.avPlayer.timeControlStatus == .playing }, "the stream never played",
+                                    timeout: .seconds(15))
+        #expect(engine.avPlayer.rate == 1.5)
+        log.stop()
+        await engine.teardown()
+    }
+
+    @Test("a speed set while paused does not start playback, and one set while it plays is the speed at once")
+    func speedSetWhilePausedOrPlaying() async throws {
+        let engine = AVKitEngine(clock: TestClock())
+        let log = PositionBeatLog(engine)
+        try await engine.load(.fixture(url: AVKitFixtures.tiny))
+        try await requireEventually({ !log.readyInventories.isEmpty }, "the film never got ready")
+
+        await engine.setRate(1.5)
+
+        #expect(engine.avPlayer.rate == 0)
+        await engine.play()
+        #expect(engine.avPlayer.rate == 1.5)
+
+        try await requireEventually({ engine.avPlayer.timeControlStatus == .playing }, "the film never played")
+        await engine.setRate(0.5)
+        #expect(engine.avPlayer.rate == 0.5)
+        log.stop()
+        await engine.teardown()
+    }
+
     @Test("a load after a failure publishes again")
     func loadAfterAFailurePublishes() async throws {
         let engine = AVKitEngine(clock: TestClock())
