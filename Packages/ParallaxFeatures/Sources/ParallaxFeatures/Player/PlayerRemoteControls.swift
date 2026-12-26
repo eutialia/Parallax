@@ -93,7 +93,10 @@ public final class PlayerRemoteControls {
             defer { last = watch }
             if last.failed, !watch.failed { apply(mutateHUD { $0.surfaceAppeared() }) }
             // A failed player's surface is down: nothing on it follows the player until it is back.
-            guard !watch.failed else { continue }
+            guard !watch.failed else {
+                landingLingers = false
+                continue
+            }
             if watch.accepts != last.accepts { apply(mutateHUD { $0.acceptanceChanged(to: watch.accepts) }) }
             if watch.playing != last.playing, hud.state == .fullHUD {
                 if watch.playing { restartIdleTimer() } else { idleTimer?.cancel() }
