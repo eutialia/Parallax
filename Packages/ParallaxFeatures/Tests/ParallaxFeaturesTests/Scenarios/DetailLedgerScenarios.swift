@@ -16,7 +16,7 @@ struct DetailLedgerScenarios {
             .credits(of: "Arrival", directors: ["Denis Villeneuve"], cast: ["Denis Villeneuve"] + cast, studios: ["21 Laps", "FilmNation"])
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Arrival")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
 
         let info = try #require(detail.info)
         #expect(info.hasContent)
@@ -33,7 +33,7 @@ struct DetailLedgerScenarios {
             .movie("Heat", in: "Films").overview("\n", of: "Heat").tagline(of: "Heat", "A Los Angeles crime saga")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
 
         let info = try #require(detail.info)
         #expect(info.hasContent)
@@ -56,8 +56,8 @@ struct DetailLedgerScenarios {
         let session = try await world.session(on: den)
         let severance = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
         let bare = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Pilot Only")), on: session)
-        await severance.load()
-        await bare.load()
+        await severance.appeared()
+        await bare.appeared()
 
         let info = try #require(severance.info)
         #expect(info.title == "Severance")

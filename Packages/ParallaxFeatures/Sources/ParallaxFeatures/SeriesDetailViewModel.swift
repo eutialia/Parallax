@@ -25,7 +25,8 @@ public final class SeriesDetailViewModel {
     /// re-`load()`. Offline recovery acts on it.
     public var isStalled: Bool { if case .failed = state { true } else { false } }
     public private(set) var episodesLoading = false
-    /// True once `load()` has RETURNED — successfully, failed, or with an empty series. Not
+    /// True once `load()` has RETURNED — successfully, failed, or with an empty series — unless it
+    /// was cancelled. Not
     /// `!episodesLoading`, which is also true before the fetch starts. It's the only thing that
     /// separates "the episodes haven't arrived" from "there are none" for the hero's play pill
     /// (`SeriesPlayAction.Availability`), so it must be set on every exit path.
@@ -139,13 +140,26 @@ public final class SeriesDetailViewModel {
         }
     }
 
-    public func load() async {
-        state = .loading
+    /// The page came on screen, for the first time or again. Loads it unless it has settled: leaving
+    /// the page cancels its load, episodes included.
+    public func appeared() async {
+        guard !episodesSettled else { return }
+        await load()
+    }
+
+    func load() async {
+        // A page whose header is up keeps it while the rest is asked for again.
+        if case .loaded = state {} else { state = .loading }
         // Cleared for THIS run (an offline recovery re-loads) and set on the way out of every
         // branch below — including the two failures, which are exactly when the pill has to
-        // stop claiming the episodes are still coming.
+        // stop claiming the episodes are still coming. A load cut short by leaving the page has
+        // settled nothing.
         episodesSettled = false
-        defer { episodesSettled = true }
+        episodesLoading = true
+        defer {
+            episodesLoading = false
+            episodesSettled = !Task.isCancelled
+        }
         do {
             async let detailTask = repo.detail(for: itemID)
             async let seasonsTask = repo.seasons(of: itemID)
@@ -165,6 +179,8 @@ public final class SeriesDetailViewModel {
             }
             // resumeTask already ran concurrently; awaiting it here adds no latency.
             resumeEpisode = try? await resumeTask
+        } catch is CancellationError {
+            // The page was left; `appeared()` loads it when it is back.
         } catch let error as AppError {
             Log.ui.error("SeriesDetail load failed: \(error.userMessage)")
             state = .failed(error.userMessage)
@@ -338,7 +354,6 @@ public final class SeriesDetailViewModel {
     }
 
     private func loadEpisodes(for seasons: [Season]) async {
-        episodesLoading = true
         episodesBySeasonID = await fetchEpisodes(for: seasons)
         episodesLoading = false
     }

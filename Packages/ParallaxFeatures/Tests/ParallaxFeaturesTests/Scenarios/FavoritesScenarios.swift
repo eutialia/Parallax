@@ -67,7 +67,7 @@ struct FavoritesScenarios {
         try await world.until { favorites.visibleSections.first?.grid.items.count == 2 }
         let heat = try #require(favorites.visibleSections.first?.grid.items.first { $0.displayTitle == "Heat" })
         let detail = await world.app.movieDetail(heat.id, on: session)
-        await detail.load()
+        await detail.appeared()
         #expect([detail.favoriteToggle.accessibilityLabel, detail.favoriteToggle.systemImage] == ["Remove from Favorites", "heart.fill"])
         #expect(detail.favoriteToggle.isSelected)
 

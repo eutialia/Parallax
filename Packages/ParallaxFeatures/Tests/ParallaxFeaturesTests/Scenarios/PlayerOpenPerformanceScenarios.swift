@@ -264,7 +264,7 @@ struct PlayerOpenPerformanceScenarios {
 
         // Playing an episode directly from a season shelf also overlaps detail and PlaybackInfo.
         let series = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Severance")), on: session)
-        await series.load()
+        await series.appeared()
         let firstSeason = try #require(series.populatedSeasons.first)
         let episode = try #require(series.episodes(for: firstSeason.id).first)
         den.holdResponses(to: .itemDetailOrPlaybackInfo)

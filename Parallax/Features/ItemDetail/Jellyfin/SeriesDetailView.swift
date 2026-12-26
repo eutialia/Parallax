@@ -40,10 +40,8 @@ struct SeriesDetailView: View {
             }
         }
         .task {
-            guard series == nil else { return }
-            let opened = await app.seriesDetail(itemID, on: session)
-            series = opened
-            await opened.load()
+            if series == nil { series = await app.seriesDetail(itemID, on: session) }
+            await series?.appeared()
         }
     }
 

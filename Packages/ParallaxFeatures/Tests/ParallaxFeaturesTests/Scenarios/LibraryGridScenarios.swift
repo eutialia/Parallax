@@ -324,7 +324,7 @@ struct LibraryGridScenarios {
         await grid.load()
         let heat = try #require(grid.items.first)
         let detail = await world.app.movieDetail(heat.id, on: session)
-        await detail.load()
+        await detail.appeared()
 
         await detail.toggleFavorite()
 

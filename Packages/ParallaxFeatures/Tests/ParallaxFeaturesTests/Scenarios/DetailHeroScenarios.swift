@@ -35,7 +35,7 @@ struct DetailHeroScenarios {
     private static func heroOf(_ title: String, on den: FakeJellyfinServer) async throws -> DetailMetadata? {
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.movieDetail(ItemID(rawValue: den.itemID(of: title)), on: try await world.session(on: den))
-        await detail.load()
+        await detail.appeared()
         return detail.phase.header?.metadata
     }
 }
