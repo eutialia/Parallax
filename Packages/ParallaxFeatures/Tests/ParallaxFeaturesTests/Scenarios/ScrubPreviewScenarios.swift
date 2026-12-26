@@ -339,6 +339,34 @@ struct ScrubPreviewScenarios {
         await world.closePlayer()
     }
 
+    @Test("When the connection drops as a trickplay tile is asked for, scrubbing there once it is back asks again and shows the thumbnail")
+    func droppedTileIsAskedForAgain() async throws {
+        let tile = try Self.spriteSheet(
+            cellWidth: 160, cellHeight: 90, tileWidth: 2, tileHeight: 2,
+            colors: [Self.red, Self.green, Self.blue, Self.yellow]
+        )
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+            .movie("Heat", in: "Films", minutes: 1)
+            .trickplay(of: "Heat", [
+                .init(width: 160, height: 90, tileWidth: 2, tileHeight: 2,
+                      thumbnailCount: 4, intervalMilliseconds: 10_000, tiles: [0: tile]),
+            ])
+        let (world, player, controls) = try await openJellyfinMovie(den, duration: .seconds(40))
+        den.holdResponses(to: .trickplay)
+        controls.scrubDragged(to: 5.0 / 40.0)
+        try await world.until { den.heldResponseCount == 1 }
+        den.goOffline(failingWith: .networkConnectionLost)
+        den.releaseResponses()
+        try await world.until { den.heldResponseCount == 0 }
+        try await Task.sleep(for: .milliseconds(30))
+        den.comeBackOnline()
+
+        controls.scrubDragged(to: 25.0 / 40.0)
+        try await world.until { player.scrubPreview?.image != nil }
+        try Self.expectColor(try #require(player.scrubPreview?.image), closeTo: Self.blue)
+        await world.closePlayer()
+    }
+
     @Test("Switching audio or subtitle tracks keeps trickplay working for the same item")
     func jellyfinTrackReloadKeepsTrickplay() async throws {
         let tile0 = try Self.spriteSheet(

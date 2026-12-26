@@ -94,14 +94,14 @@ public actor ImagePipelineFactory {
     /// Raw JPEG bytes for one trickplay sprite-sheet tile, through the session's own pipeline so
     /// it shares auth headers and in-flight request coalescing without evicting posters/backdrops
     /// from the shared image disk or memory cache (the scrub preview loader owns a bounded
-    /// session LRU).
+    /// session LRU). Nil when the server has no such tile; throws when the request never got an answer.
     public func trickplayTileData(
         itemID: ItemID,
         mediaSourceID: String,
         width: Int,
         index: Int,
         session: Session
-    ) async -> Data? {
+    ) async throws -> Data? {
         guard let url = ImageURLBuilder.trickplayTileURL(
             serverURL: session.serverURL,
             itemID: itemID,
@@ -110,7 +110,11 @@ public actor ImagePipelineFactory {
             index: index
         ) else { return nil }
         let request = ImageRequest(url: url, options: [.disableMemoryCache, .disableDiskCache])
-        return try? await pipeline(for: session).data(for: request).0
+        do {
+            return try await pipeline(for: session).data(for: request).0
+        } catch ImagePipeline.Error.dataLoadingFailed(let error) where error is DataLoader.Error {
+            return nil
+        }
     }
 
     private func resolveIdentity() async -> DeviceIdentity {
