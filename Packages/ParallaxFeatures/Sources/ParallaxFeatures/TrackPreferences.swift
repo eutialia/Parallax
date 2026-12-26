@@ -50,16 +50,29 @@ public final class TrackPreferences {
     public static let key = SettingKey<TrackSettings>(name: "Parallax.trackSettings", defaultValue: TrackSettings())
 
     private let setting: StoredSetting<TrackSettings>
-    private let saveToAccounts: @Sendable (TrackSelectionUpdate) async -> Void
+    private let accounts: @Sendable () async -> [Session]
+    private let saveToAccount: @Sendable (TrackSelectionUpdate, Session) async -> Void
+    private var handover: Task<Void, Never>?
     /// Each save reads an account's settings and writes them back whole, so two at once would lose
-    /// one.
-    private var saves: Task<Void, Never>?
+    /// one. One line per server: a server that is down holds back only its own.
+    private var saves: [ServerID: Task<Void, Never>] = [:]
 
     public var settings: TrackSettings { setting.value }
 
-    public init(store: SettingsStore, saveToAccounts: @escaping @Sendable (TrackSelectionUpdate) async -> Void) {
+    public init(
+        store: SettingsStore,
+        accounts: @escaping @Sendable () async -> [Session],
+        saveToAccount: @escaping @Sendable (TrackSelectionUpdate, Session) async -> Void
+    ) {
         setting = StoredSetting(Self.key, in: store)
-        self.saveToAccounts = saveToAccounts
+        self.accounts = accounts
+        self.saveToAccount = saveToAccount
+    }
+
+    /// The languages picked before this account signed in are handed to it.
+    func signedIn(to account: Session) {
+        guard settings.savesToJellyfin else { return }
+        for update in Self.picked(in: settings) { save(update, to: account) }
     }
 
     /// The audio track switched to in the player is playing.
@@ -87,26 +100,40 @@ public final class TrackPreferences {
         edit(&new)
         setting.update(new)
         guard new.savesToJellyfin else { return }
-        // Turning the switch on hands over the languages picked so far. Automatic is not one: an
-        // account's own language is only cleared by a change to Automatic.
-        let turnedOn = !old.savesToJellyfin
-        if new.audio != old.audio || turnedOn && new.audio != nil {
-            save(.audio(languageCode: new.audio))
-        }
-        if new.subtitles != old.subtitles || turnedOn && new.subtitles != .automatic {
-            switch new.subtitles {
-            case .automatic: save(.subtitles(languageCode: nil))
-            case .off: save(.subtitlesOff)
-            case .language(let language): save(.subtitles(languageCode: language))
-            }
+        guard old.savesToJellyfin else { return Self.picked(in: new).forEach(saveToAll) }
+        if new.audio != old.audio { saveToAll(.audio(languageCode: new.audio)) }
+        if new.subtitles != old.subtitles { saveToAll(Self.update(to: new.subtitles)) }
+    }
+
+    /// The languages picked so far. Automatic is not one: an account's own language is only cleared
+    /// by a change to Automatic.
+    private static func picked(in settings: TrackSettings) -> [TrackSelectionUpdate] {
+        let audio = settings.audio.map { TrackSelectionUpdate.audio(languageCode: $0) }
+        let subtitles = settings.subtitles == .automatic ? nil : update(to: settings.subtitles)
+        return [audio, subtitles].compactMap(\.self)
+    }
+
+    private static func update(to subtitles: TrackSettings.Subtitles) -> TrackSelectionUpdate {
+        switch subtitles {
+        case .automatic: .subtitles(languageCode: nil)
+        case .off: .subtitlesOff
+        case .language(let language): .subtitles(languageCode: language)
         }
     }
 
-    private func save(_ update: TrackSelectionUpdate) {
-        let previous = saves
-        saves = Task { [saveToAccounts] in
+    private func saveToAll(_ update: TrackSelectionUpdate) {
+        let previous = handover
+        handover = Task {
             await previous?.value
-            await saveToAccounts(update)
+            for account in await accounts() { save(update, to: account) }
+        }
+    }
+
+    private func save(_ update: TrackSelectionUpdate, to account: Session) {
+        let previous = saves[account.id]
+        saves[account.id] = Task { [saveToAccount] in
+            await previous?.value
+            await saveToAccount(update, account)
         }
     }
 }

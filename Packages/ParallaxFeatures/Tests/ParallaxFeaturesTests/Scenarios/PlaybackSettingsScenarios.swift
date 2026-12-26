@@ -121,18 +121,23 @@ struct PlaybackSettingsScenarios {
 
         try Self.pick(japanese, for: .audio, on: prefs)
         try Self.pick(try #require(TrackDisplay.languageName("zh-Hans")), for: .subtitles, on: prefs)
-        try await world.until { () async in attic.subtitleLanguage(of: "bo") == "zh-Hans" }
+        try await world.until { () async in
+            [den.subtitleLanguage(of: "ana"), attic.subtitleLanguage(of: "bo")] == ["zh-Hans", "zh-Hans"]
+        }
         #expect([den.audioLanguage(of: "ana"), attic.audioLanguage(of: "bo")] == ["jpn", "jpn"])
-        #expect(den.subtitleLanguage(of: "ana") == "zh-Hans")
 
         try Self.pick("Off", for: .subtitles, on: prefs)
         try Self.pick("Automatic", for: .audio, on: prefs)
-        try await world.until { () async in attic.subtitleMode(of: "bo")?.rawValue == "None" && attic.audioLanguage(of: "bo") == nil }
-        #expect(den.subtitleMode(of: "ana")?.rawValue == "None")
+        try await world.until { () async in
+            [den.subtitleMode(of: "ana")?.rawValue, attic.subtitleMode(of: "bo")?.rawValue] == ["None", "None"]
+                && [den.audioLanguage(of: "ana"), attic.audioLanguage(of: "bo")] == [nil, nil]
+        }
 
         try Self.pick("Automatic", for: .subtitles, on: prefs)
-        try await world.until { () async in attic.subtitleMode(of: "bo")?.rawValue == "Default" }
-        #expect(attic.subtitleLanguage(of: "bo") == nil)
+        try await world.until { () async in
+            [den.subtitleMode(of: "ana")?.rawValue, attic.subtitleMode(of: "bo")?.rawValue] == ["Default", "Default"]
+        }
+        #expect([den.subtitleLanguage(of: "ana"), attic.subtitleLanguage(of: "bo")] == [nil, nil])
     }
 
     @Test("Turning on saving to Jellyfin hands over subtitles set to Off, and leaves the account's audio language alone while audio is on Automatic")
@@ -167,5 +172,60 @@ struct PlaybackSettingsScenarios {
         try await Task.sleep(for: .seconds(0.3))
         #expect(den.configurationWrites == 1)
         #expect(den.subtitleLanguage(of: "ana") == "eng")
+    }
+
+    @Test("An account signed in to later gets the languages picked before, by password or by Quick Connect, and one signed in with saving off gets nothing", arguments: [true, false])
+    func laterSignInGetsTheLanguages(saves: Bool) async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana", password: "hunter2")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo")
+        var picked = TrackSettings()
+        (picked.audio, picked.subtitles, picked.savesToJellyfin) = ("ja", .off, saves)
+        let world = try await AppWorld.launch(savedSettings: [TrackPreferences.key.name: try JSONEncoder().encode(picked)])
+        try await world.until { world.app.trackPreferences.settings == picked }
+
+        let login = LoginViewModel(app: world.app)
+        login.serverURLInput = den.url.absoluteString
+        login.username = "ana"
+        login.password = "hunter2"
+        await login.submit()
+        let quickConnect = login.makeQuickConnectModel()
+        let pairing = Task { await quickConnect.consume(serverURLInput: attic.url.absoluteString) }
+        try await world.until { quickConnect.uiState == .showingCode("100001") }
+        try await world.clock.waitForSleep(dueIn: .seconds(5))
+        attic.approveQuickConnect(code: "100001", as: "bo")
+        world.clock.advance(by: .seconds(5))
+        await pairing.value
+
+        guard saves else {
+            // A write sent anyway would be a beat behind.
+            try await Task.sleep(for: .seconds(0.3))
+            #expect(den.configurationReads == 0)
+            #expect(attic.configurationReads == 0)
+            return
+        }
+        try await world.until { () async in
+            [den.subtitleMode(of: "ana")?.rawValue, attic.subtitleMode(of: "bo")?.rawValue] == ["None", "None"]
+        }
+        #expect([den.audioLanguage(of: "ana"), attic.audioLanguage(of: "bo")] == ["jpn", "jpn"])
+    }
+
+    @Test("A server that does not answer holds up only its own account: the others get every language picked meanwhile")
+    func silentServerHoldsUpOnlyItself() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
+        let prefs = world.app.trackPreferences
+        den.holdResponses()
+
+        try Self.pick(try #require(TrackDisplay.languageName("ja")), for: .audio, on: prefs)
+        try Self.pick("Off", for: .subtitles, on: prefs)
+
+        try await world.until { () async in attic.subtitleMode(of: "bo")?.rawValue == "None" }
+        #expect(attic.audioLanguage(of: "bo") == "jpn")
+        #expect(den.audioLanguage(of: "ana") == nil)
+
+        den.releaseResponses()
+        try await world.until { () async in den.subtitleMode(of: "ana")?.rawValue == "None" }
+        #expect(den.audioLanguage(of: "ana") == "jpn")
     }
 }

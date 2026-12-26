@@ -124,7 +124,8 @@ public final class LoginViewModel {
     /// Signs in with the typed credentials, then runs the success path.
     public func submit() async {
         let task = Task {
-            if await signIn() { await completeSignIn() }
+            guard let session = await signIn() else { return }
+            await completeSignIn(session)
         }
         signInTask = task
         await task.value
@@ -142,7 +143,8 @@ public final class LoginViewModel {
     /// AND activeServerID together; the per-source tasks (Home/Library/Search/RootTabView) are gated
     /// on the router's source state, so setting only `destination` would strand every tab on its
     /// loading skeleton.
-    private func completeSignIn() async {
+    private func completeSignIn(_ session: Session) async {
+        app.trackPreferences.signedIn(to: session)
         if let onSignedIn {
             onSignedIn()
         } else {
@@ -150,26 +152,25 @@ public final class LoginViewModel {
         }
     }
 
-    private func signIn() async -> Bool {
+    private func signIn() async -> Session? {
         errorMessage = nil
         guard let url = Self.normalize(serverURLInput) else {
             errorMessage = "That server URL doesn’t look right. Check it and try again."
-            return false
+            return nil
         }
         let account = trimmedUsername
         guard !account.isEmpty else {
             errorMessage = "Enter your username."
-            return false
+            return nil
         }
 
         do {
-            _ = try await app.services.sessionManager.signIn(server: url, username: account, password: password)
-            return true
+            return try await app.services.sessionManager.signIn(server: url, username: account, password: password)
         } catch {
-            guard !Task.isCancelled else { return false }
+            guard !Task.isCancelled else { return nil }
             Log.auth.error("LoginView signIn failed: \(error.networkDiagnostic)")
             errorMessage = (error as? AppError)?.userMessage ?? "Couldn’t sign in. Try again."
-            return false
+            return nil
         }
     }
 
@@ -186,7 +187,7 @@ public final class LoginViewModel {
     public func makeQuickConnectModel() -> QuickConnectViewModel {
         QuickConnectViewModel(
             sessionManager: app.services.sessionManager,
-            onSignedIn: { [weak self] in await self?.completeSignIn() }
+            onSignedIn: { [weak self] in await self?.completeSignIn($0) }
         )
     }
 
