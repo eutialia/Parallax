@@ -762,7 +762,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
         (route(Paths.getResumeItems()), true, { server, _, _ in server.resumeItems() }),
         (route(Paths.getNextUp()), true, { server, exchange, _ in server.nextUp(exchange) }),
         (route(Paths.getLatestMedia()), true, { _, _, _ in .encoded([BaseItemDto]()) }),
-        (route(Paths.getSeasons(seriesID: pathID)), true, { server, _, seriesID in server.seasons(of: seriesID) }),
+        (route(Paths.getSeasons(seriesID: pathID)), true, { server, exchange, seriesID in server.seasons(of: seriesID, exchange) }),
         (route(Paths.getGenres()), true, { server, exchange, _ in server.genres(exchange) }),
         (route(Paths.markFavoriteItem(itemID: pathID)), true, { server, _, itemID in server.setUserData(itemID) { $0.isFavorite = true } }),
         (route(Paths.unmarkFavoriteItem(itemID: pathID)), true, { server, _, itemID in server.setUserData(itemID) { $0.isFavorite = false } }),
@@ -1004,10 +1004,13 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return .encoded(BaseItemDtoQueryResult(items: candidates.map { dto($0.next) }, totalRecordCount: candidates.count))
     }
 
-    private func seasons(of seriesID: String) -> StubHTTPTransport.Reply {
+    /// A season carries its episode count only on a request that asks for it.
+    private func seasons(of seriesID: String, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
         let catalog = state.withLock { $0.catalog }
+        let countsEpisodes = Self.requestedFields(exchange).contains(ItemFields.childCount.rawValue)
         let seasons = catalog.filter { $0.kind == .season && $0.seriesID == seriesID }.map { season in
             var dto = dto(season)
+            guard countsEpisodes else { return dto }
             dto.childCount = catalog.count { $0.kind == .episode && $0.seasonID == season.id }
             return dto
         }
