@@ -92,9 +92,35 @@ struct SMBBrowseScenarios {
         recovery.submit()
         try await world.until { !recovery.isVerifying }
         #expect(recovered)
-        await root.reopenAfterPasswordRecovery()
         try await world.until { root.folders.map(\.name) == ["Movies"] }
         #expect(root.setup == .open)
+    }
+
+    @Test("entering a server's new password brings back every open folder of that server, the ones under the folder on screen too, and leaves another server's alone")
+    func newPasswordReopensEveryFolder() async throws {
+        let backup = SMBServerData(host: "backup.local", username: "ana", domain: "WORKGROUP", shares: ["Vault"])
+        let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2"), (backup, "hunter2")])
+        world.nas.acceptOnly(password: "hunter2")
+        world.nas.setFolder([Self.folder("Movies")], share: "Media")
+        world.nas.setFolder([Self.folder("Noir")], share: "Media", path: "Movies")
+        world.nas.setFolder([Self.folder("2025")], share: "Vault")
+        let vault = await world.openFileFolder(makeSMBRef(backup), share: "Vault")
+        let root = await world.openFileFolder(AppWorld.smbRef, share: "Media")
+        let movies = await world.openFileFolder(root.path.child(named: "Movies"))
+        try await world.until { root.folders.count == 1 && movies.folders.count == 1 && vault.listing == .listed }
+
+        world.nas.acceptOnly(password: "hunter3")
+        await world.app.services.flushSMBConnections()
+        [root, movies].forEach { $0.load() }
+        try await world.until { [root, movies].allSatisfy { if case .failed = $0.listing { true } else { false } } }
+
+        let recovery = world.app.makePasswordRecovery(id: AppWorld.smbRef.id, data: AppWorld.smbRef.data) {}
+        recovery.password = "hunter3"
+        recovery.submit()
+
+        try await world.until { [root, movies].allSatisfy { $0.listing == .listed } }
+        #expect(root.folders.map(\.name) == ["Movies"] && movies.folders.map(\.name) == ["Noir"])
+        #expect(vault.listing == .listed)
     }
 
     @Test("a folder whose first appearance was cancelled before it opened lists on the next appearance")

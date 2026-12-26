@@ -196,7 +196,10 @@ public final class AppModel {
             offered: services.fileShares.offered,
             serverStore: services.serverStore,
             clock: clock,
-            onRecovered: onRecovered
+            onRecovered: { [weak self] in
+                self?.reopenFileLevels(of: id)
+                onRecovered()
+            }
         )
     }
 

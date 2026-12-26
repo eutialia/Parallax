@@ -1,5 +1,6 @@
 import Observation
 import ParallaxCore
+import ParallaxJellyfin
 
 /// The screens that repair themselves, held weakly: a screen's view model lives exactly as long as
 /// its view stays mounted, and a popped screen has nothing left to repair.
@@ -131,6 +132,14 @@ extension AppModel {
             let healthy = onScreen.filter { $0.setup == .open && !$0.isStalled && !$0.isLoading }
             await services.flushSMBConnections()
             healthy.forEach { $0.refresh() }
+        }
+    }
+
+    /// Every open folder of a server whose password was entered again. Each holds the old password
+    /// in its share, the ones under the folder on screen too.
+    func reopenFileLevels(of server: ServerID) {
+        for level in fileLevels.compactMap(\.level) where level.path.ref.id == server {
+            Task { await level.reopenAfterPasswordRecovery() }
         }
     }
 
