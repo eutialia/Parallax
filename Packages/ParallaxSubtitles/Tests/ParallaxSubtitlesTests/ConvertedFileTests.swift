@@ -173,6 +173,8 @@ struct ConvertedFileTests {
         (17, "position:nan%", .unplaced),
         (18, "line:1e999%", .unplaced),
         (19, "align:left", .anchored(horizontal: .start, x: 40, vertical: .end, y: 684)),
+        (20, "position:99999999999999999999%", .unplaced),
+        (21, "line:1e20%", .unplaced),
     ])
     func webVTTPlacement(second: Int, settings: String, placement: Placement) async throws {
         let drawn = try await drawing(of: "placement.vtt", at: Double(second) + 0.5)

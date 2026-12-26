@@ -57,7 +57,7 @@ enum WebVTTToASSConverter {
     }
 
     private static func percentage(_ value: some StringProtocol) -> Double? {
-        guard value.hasSuffix("%"), let parsed = Double(value.dropLast()), parsed.isFinite else { return nil }
+        guard value.hasSuffix("%"), let parsed = Double(value.dropLast()), (0...100).contains(parsed) else { return nil }
         return parsed
     }
 

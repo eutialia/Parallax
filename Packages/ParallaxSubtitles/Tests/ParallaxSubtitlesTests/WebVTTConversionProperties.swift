@@ -20,7 +20,7 @@ struct WebVTTConversionProperties {
 
     private static let settingTokens = [
         "align:start", "align:end", "align:left", "align:right", "align:center", "align:",
-        "position:25%", "position:80%", "position:nan%", "line:5%", "line:50%", "line:90%",
+        "position:25%", "position:80%", "position:nan%", "position:1e20%", "line:5%", "line:50%", "line:90%",
         "line:90%,end", "line:0", "line:-1", "line:,end", "line:1e999%", "vertical:rl", "size:50%",
     ]
 
@@ -131,10 +131,10 @@ struct WebVTTConversionProperties {
         }
     }
 
-    @Test("a line or position setting that is not a number, or a position without its percent sign, places nothing")
+    @Test("a line or position setting that is not a number, a percentage outside 0 to 100, or a position without its percent sign places nothing")
     func unreadableSettingsPlaceNothing() {
         var random = SeededGenerator(seed: 0x62_6164)
-        let unreadable = ["", "%", "abc%", "nan%", "inf%", "-inf%", "1e999%", "50%%", "%50", "fifty"]
+        let unreadable = ["", "%", "abc%", "nan%", "inf%", "-inf%", "1e999%", "1e20%", "100.5%", "-1%", "50%%", "%50", "fifty"]
         for run in 0..<Self.cases {
             let position = "position:" + (unreadable + ["50"]).randomElement(using: &random)!
             let line = "line:" + unreadable.randomElement(using: &random)!
