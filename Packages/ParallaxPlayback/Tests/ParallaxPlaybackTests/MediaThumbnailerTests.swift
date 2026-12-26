@@ -71,6 +71,15 @@ struct MediaThumbnailerTests {
         #expect(lit.allSatisfy { (184...192).contains($0) }, "\(lit)")
     }
 
+    /// The files hold one flat colour, stored as the same three numbers, with no color tag. Read as
+    /// BT.601 its green is 191, and read as BT.709 it is 165.
+    @Test("a video that names no color standard gets the one the player assumes for its size: BT.601 for a small picture, BT.709 for a wide or a tall one",
+          arguments: [("untagged-704x576.mp4", 191), ("untagged-720x480.mp4", 165), ("untagged-576x720.mp4", 165)])
+    func untaggedColorFollowsTheSize(file: String, green: Int) async throws {
+        let picture = try TilePixels(await Self.thumbnail(file))
+        #expect(abs(picture.colour(x: 100, y: 100).1 - green) <= 4, "\(picture.colour(x: 100, y: 100))")
+    }
+
     /// The cover is 300 by 450 in one flat colour, and the video 160 by 90.
     @Test("an MP4 or an MKV with cover art gets that picture as its thumbnail, not a frame, and says it is a cover",
           arguments: ["numbered-h264-cover.mp4", "numbered-h264-cover.mkv"])
