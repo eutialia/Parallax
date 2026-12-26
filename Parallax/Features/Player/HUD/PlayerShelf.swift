@@ -280,6 +280,7 @@ struct PlayerChapterPicture: View {
 
     @Environment(\.displayScale) private var displayScale
     @State private var frameImage: CGImage?
+    @State private var hasNoFrame = false
 
     private var height: CGFloat { metrics.shelfCardWidth / MediaImage.landscape }
 
@@ -298,7 +299,11 @@ struct PlayerChapterPicture: View {
         .task(id: card.id) {
             guard card.picture == .frame else { return }
             let image = await frame(card, Int((height * displayScale).rounded(.up)))
-            withAnimation(.artworkReveal) { frameImage = image }
+            guard !Task.isCancelled else { return }
+            withAnimation(.artworkReveal) {
+                frameImage = image
+                hasNoFrame = image == nil
+            }
         }
     }
 
@@ -318,11 +323,17 @@ struct PlayerChapterPicture: View {
                     .frame(width: metrics.shelfCardWidth, height: height)
                     .clipped()
                     .transition(.opacity)
+            } else if hasNoFrame {
+                number
             }
         case nil:
-            Text(card.number)
-                .font(metrics.shelfNumberFont)
-                .foregroundStyle(Color.playerSecondary)
+            number
         }
+    }
+
+    private var number: some View {
+        Text(card.number)
+            .font(metrics.shelfNumberFont)
+            .foregroundStyle(Color.playerSecondary)
     }
 }
