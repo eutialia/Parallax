@@ -19,7 +19,7 @@ perl -pe 's/\n/\r\n/' "$OUT/lf-reordered.ass" > "$OUT/crlf-reordered.ass"
 
 # A one-glyph TrueType font whose "A" is a solid square, attached the way ASS attaches fonts:
 # 6-bit groups offset by 33, 80 characters a line.
-python3 -I - "$OUT/embedded-font.ass" <<'PY'
+python3 -I - "$OUT/embedded-font.undecodable.ass" <<'PY'
 import struct, sys
 
 FAMILY = "ParallaxEmbeddedProbe"
@@ -108,7 +108,8 @@ fontname: {FAMILY}_0.ttf
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:01.00,0:00:01.90,Default,,0,0,0,,A
+Dialogue: 0,0:00:01.00,0:00:01.90,Default,,0,0,0,,AAA\x81, AAA\x81, AAA
 """
-open(sys.argv[1], "w", newline="").write(script)
+# 0x81 before a comma is a byte pair no encoding the app tries can read.
+open(sys.argv[1], "w", newline="", encoding="latin-1").write(script)
 PY
