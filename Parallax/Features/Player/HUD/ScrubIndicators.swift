@@ -93,7 +93,8 @@ struct ScrubIndicators<Content: View>: View {
 
         // Reduce Motion gets the positional change with no glide and no flare: there is no
         // travel to arrive from, so a light here would be a light with no motion to explain it.
-        guard !reduceMotion else { launched = retained.id; return }
+        // Neither does a flight a new gesture took over before it landed.
+        guard !reduceMotion, concrete == nil else { launched = retained.id; return }
         withAnimation(ScrubTravel.curve) { launched = retained.id }
         withAnimation(ScrubTravel.bloomRise) { blooming = retained.id }
         try? await Task.sleep(for: .seconds(ScrubTravel.seconds))
