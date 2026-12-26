@@ -234,6 +234,14 @@ enum SubtitleMatcher {
             let parts = languages + flags
             return parts.isEmpty ? nil : parts.joined(separator: ".")
         }
+
+        /// Whether the name is `video`'s followed by a dot and more.
+        func extends(_ video: NameModel) -> Bool { stem.hasPrefix(video.stem + ".") }
+
+        /// How many words the two names begin with in common.
+        func sharedWords(with other: NameModel) -> Int {
+            zip(words, other.words).prefix { $0.0 == $0.1 }.count
+        }
     }
 
     // MARK: - Match entry point
