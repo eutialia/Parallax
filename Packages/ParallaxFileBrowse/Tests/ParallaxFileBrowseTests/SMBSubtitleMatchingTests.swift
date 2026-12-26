@@ -123,6 +123,17 @@ struct SMBSubtitleMatchingTests {
         #expect(try await attached(pair, beside: ["Decoy.mkv"]) == expected(pair))
     }
 
+    @Test("a sequel's subtitle goes with the sequel only, when the folder has both films and their names have no year",
+          arguments: ["Toy.Story.2.mkv", "Toy.Story.2.1080p.mkv"], ["Toy.Story.2.srt", "Toy.Story.2.en.srt"])
+    func sequelSubtitleStaysWithTheSequel(film: String, subtitle: String) async throws {
+        let first = Pair("Toy.Story.mkv", subtitle, nil)
+        let sequel = Pair(film, subtitle, subtitle.contains(".en.") ? "en" : "Default")
+
+        #expect(try await attached(first, beside: [sequel.video]) == [:])
+        #expect(try await attached(sequel, beside: [first.video]) == expected(sequel))
+        #expect(try await attached(Pair("Toy.Story.mkv", "Toy.Story.en.srt", "en"), beside: [sequel.video]) == ["Toy.Story.en.srt": "en"])
+    }
+
     static let oneVideo: [Pair] = [
         .init("It.Follows.2014.1080p.mkv", "It.Follows.2014.WEB.srt", "Default"),
         .init("[OnlyVid] Standalone Film [BD_1080p].mkv", "random_subtitle_dump.ass", "Default"),

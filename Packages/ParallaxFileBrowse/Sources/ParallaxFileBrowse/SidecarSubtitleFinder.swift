@@ -61,7 +61,8 @@ public struct SidecarSubtitleFinder: Sendable {
         // A many-video season folder disables the fallback so it can't cross-attach. Counted per raw
         // entry (a listing never repeats a name) — no case-folding, so two case-distinct videos read
         // as two, keeping the guard-suspending fallback off.
-        let lonelyVideo = allEntries.lazy.filter(FileSource.isMediaFile).count == 1
+        let videos = allEntries.filter(FileSource.isMediaFile).map { SubtitleMatcher.NameModel(filename: $0.name) }
+        let lonelyVideo = videos.count == 1
 
         var matches: [SidecarSubtitle] = []
         for entry in allEntries {
@@ -70,6 +71,8 @@ public struct SidecarSubtitleFinder: Sendable {
             guard Self.subtitleExtensions.contains(ext) else { continue }
 
             let sub = SubtitleMatcher.NameModel(filename: entry.name)
+            // "Toy.Story.2.en.srt" begins with "Toy.Story" too, but belongs to "Toy.Story.2.1080p.mkv".
+            if sub.extends(video), videos.contains(where: { $0.sharedWords(with: sub) > video.words.count }) { continue }
             guard let label = SubtitleMatcher.label(forSub: sub, video: video, lonelyVideo: lonelyVideo) else { continue }
 
             matches.append(SidecarSubtitle(label: label, path: folder.isEmpty ? entry.name : "\(folder)/\(entry.name)"))
