@@ -25,8 +25,8 @@ struct ScriptAndRegionFontTests {
     }
 
     /// `scripts.srt` holds one glyph a cue, two or more per script the bundle serves, its
-    /// symbols, and last the missing-glyph box.
-    @Test("every script the bundle serves draws its letters, not the missing-glyph box, in Sans and in Serif")
+    /// symbols and numerals, and last the missing-glyph box.
+    @Test("every script the bundle serves draws its letters, and symbols and numerals such as Ⅱ and ① draw, not the missing-glyph box, in Sans and in Serif")
     func everyScriptDraws() async throws {
         let glyphs = try #require(String(data: try fixture("scripts.srt"), encoding: .utf8))
             .components(separatedBy: "\n\n").filter { !$0.isEmpty }
