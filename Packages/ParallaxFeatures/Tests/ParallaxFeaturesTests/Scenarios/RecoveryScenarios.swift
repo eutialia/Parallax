@@ -67,7 +67,10 @@ struct RecoveryScenarios {
         await settings.refresh()
         let session = try #require(settings.sessions.first)
 
+        // The sign-out never reaches the server, so it still answers the reload.
+        den.goOffline()
         await settings.signOut(session)
+        den.comeBackOnline()
         den.releaseResponses()
         // A request sent after the release answers after it, so the reload has settled by then.
         await world.app.movieDetail(ItemID(rawValue: den.itemID(of: "Heat")), on: session).load()
@@ -75,6 +78,7 @@ struct RecoveryScenarios {
         #expect(world.app.router.destination == .login)
         #expect(world.app.libraries.isResolving)
         #expect(world.app.libraries.failedSourceNames.isEmpty)
+        #expect(await world.app.services.snapshots.libraries(forServerID: den.id) == nil)
     }
 
     @Test("a Home that failed because its server was down reloads when the user returns to the app")

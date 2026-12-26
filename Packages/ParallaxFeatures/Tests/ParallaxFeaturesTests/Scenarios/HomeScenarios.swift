@@ -405,6 +405,30 @@ struct HomeScenarios {
         try await world.until { world.continueWatching == ["Arrival", "Heat"] }
         #expect(world.minutesWatched("Arrival") == 55)
     }
+
+    @Test("a server I sign out of while Home still waits for another one leaves nothing of its feed for the next launch")
+    func signedOutServerLeavesNoFeedBehind() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films").watch("Heat", minutes: 40)
+        let attic = FakeJellyfinServer(name: "Attic").user("bo").library("Films").movie("Ran", in: "Films").watch("Ran", minutes: 10)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo")])
+        try await world.openHome()
+        let home = try #require(world.app.home)
+        attic.holdResponses()
+        let heat = ItemID(rawValue: den.itemID(of: "Heat"))
+        world.app.playback.play(heat, in: try await world.session(on: den))
+        try await world.openPlayer()
+        await world.closePlayer()
+        try await world.until { home.isRefreshing && attic.heldResponseCount > 0 }
+
+        let settings = SettingsViewModel(app: world.app)
+        await settings.refresh()
+        await settings.signOut(try #require(settings.sessions.first { $0.serverName == "Den" }))
+        attic.releaseResponses()
+        try await world.until { !home.isRefreshing }
+
+        #expect(await world.app.services.snapshots.homeFeed(forServerID: den.id) == nil)
+        #expect(await world.app.services.snapshots.homeFeed(forServerID: attic.id) != nil)
+    }
 }
 
 private extension AppWorld {

@@ -78,7 +78,7 @@ enum MergedLibrary {
         /// `MergedLibrary.resolve` over this read.
         func resolve(
             retaining previous: [LibraryGroup],
-            snapshots: SnapshotStore,
+            serverStore: ServerStore,
             jellyfinRepo: @escaping @Sendable (Session) async -> LibraryRepository
         ) async -> Outcome {
             await MergedLibrary.resolve(
@@ -86,7 +86,7 @@ enum MergedLibrary {
                 servers: servers,
                 hiddenCollectionIDs: hiddenCollectionIDs,
                 retaining: previous,
-                snapshots: snapshots,
+                serverStore: serverStore,
                 jellyfinRepo: jellyfinRepo
             )
         }
@@ -121,13 +121,13 @@ enum MergedLibrary {
     ///   its group from here instead of disappearing — the sidebar must not lose libraries the
     ///   user is looking at just because a revalidation couldn't reach the server. Its id still
     ///   lands in `failedSourceIDs`, so recovery re-pulls it.
-    /// - Parameter snapshots: where a successful listing is cached for the next launch.
+    /// - Parameter serverStore: caches a successful listing for the next launch.
     static func resolve(
         sessions: [Session],
         servers: [PersistedServer],
         hiddenCollectionIDs: [ServerID: Set<String>],
         retaining previous: [LibraryGroup],
-        snapshots: SnapshotStore,
+        serverStore: ServerStore,
         jellyfinRepo: @escaping @Sendable (Session) async -> LibraryRepository
     ) async -> Outcome {
         // Resolve every source concurrently, tagged with its index, then reassemble in `servers`
@@ -145,7 +145,7 @@ enum MergedLibrary {
                                 session: session,
                                 index: index,
                                 hiddenCollectionIDs: hidden,
-                                snapshots: snapshots,
+                                serverStore: serverStore,
                                 jellyfinRepo: jellyfinRepo
                             )
                         }
@@ -230,7 +230,7 @@ enum MergedLibrary {
         session: Session,
         index: Int,
         hiddenCollectionIDs: Set<String>,
-        snapshots: SnapshotStore,
+        serverStore: ServerStore,
         jellyfinRepo: @escaping @Sendable (Session) async -> LibraryRepository
     ) async -> (Int, LibraryGroup?, MediaSourceID?) {
         let source: LibrarySource = .jellyfin(session)
@@ -239,7 +239,7 @@ enum MergedLibrary {
             // Cached RAW, before the filters below: they're local, cheap, and user-editable, so
             // baking them in would make a "Visible Libraries" change need a network round trip to
             // take effect on the cached list.
-            await snapshots.setLibraries(collections, forServerID: session.id.rawValue)
+            await serverStore.cache(collections, for: session.id)
             return (index, group(from: collections, source: source, hiddenCollectionIDs: hiddenCollectionIDs), nil)
         } catch {
             // Offline / server down: contribute no group, but flag the source so the roots
