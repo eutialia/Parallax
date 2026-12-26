@@ -16,28 +16,20 @@ import ParallaxPlayback
 /// - `teardown()` finishes the stream so async `for await` loops terminate.
 /// - Call `finish()` to close the stream without recording "teardown".
 ///
-/// Thread-safety: this is a test double, called from the generic executor (the
-/// protocol's `async` methods) while `@MainActor` tests poll its recording fields —
-/// two different isolation domains touching the same state. `calls`, `loadedAssets`,
-/// `selectedAudioTrackID`, and `selectedSubtitleTrackID` are guarded by a `Mutex`
-/// (`recordedState`) so a real reactive-fallback-style engine swap (a background hop
-/// writing while the test reads) can't race; the public properties below are
-/// computed reads through the lock, so the call-site surface is unchanged. Reads are
-/// safe from any context; PROVING an ordering (e.g. "the retry engine's `play` landed
-/// after the teardown") still needs `settle()`/`waitUntil` — the lock only rules out
-/// a torn read, it doesn't sequence calls for you.
+/// On the main actor, as `AVKitEngine` is: commands sent from separate tasks run in the order
+/// they were sent. Off it, a teardown can overtake the pause sent before it.
+@MainActor
+@Observable
 public final class FakePlaybackEngine: PlaybackEngine {
 
-    public nonisolated let state: AsyncStream<PlaybackBeat>
+    @ObservationIgnored public nonisolated let state: AsyncStream<PlaybackBeat>
 
     public nonisolated var currentTime: CMTime { .zero }
 
     /// The session `load()` last opened, stamped onto every `push`. Mirrors the real engine:
     /// a fake is reloadable in place too, and a test that reloads it gets the same boundary the
-    /// app relies on. `Mutex`-free because it is only written from `load()` and read from
-    /// `push`, both on the generic executor in every existing suite; `nonisolated(unsafe)` is
-    /// the same bargain the rest of this double's knobs make.
-    public nonisolated(unsafe) private(set) var session: PlaybackSessionID = .none
+    /// app relies on.
+    @ObservationIgnored public private(set) var session: PlaybackSessionID = .none
 
     private struct RecordedState {
         var loadedAssets: [PlayableAsset] = []
@@ -52,48 +44,25 @@ public final class FakePlaybackEngine: PlaybackEngine {
         var duration: CMTime?
         var debugInfo = PlaybackDebugInfo.empty
     }
-    private let recordedState = ObservedRecord()
+    private var recordedState = RecordedState()
 
-    /// The recording behind a lock, observable: every write tells `Observations` to re-read, so
-    /// a scenario can wait on the calls instead of polling them.
-    ///
-    /// Writers run off the main actor and the observers on it. `Observations` installs its
-    /// tracking after its read returns, so a mutation announced in that gap is lost and the wait
-    /// hangs on a condition that already holds. Announcing on the main actor serializes it after
-    /// any read in flight.
-    private final class ObservedRecord: Observable, Sendable {
-        private let state = Mutex(RecordedState())
-        private let registrar = ObservationRegistrar()
-        private var revision: Int { 0 }
-
-        func read<T: Sendable>(_ body: (RecordedState) -> T) -> T {
-            registrar.access(self, keyPath: \.revision)
-            return state.withLock { body($0) }
-        }
-
-        func withLock(_ body: (inout RecordedState) -> Void) {
-            state.withLock { body(&$0) }
-            Task { @MainActor in registrar.withMutation(of: self, keyPath: \.revision) {} }
-        }
-    }
-
-    public var loadedAssets: [PlayableAsset] { recordedState.read { $0.loadedAssets } }
-    public var calls: [String] { recordedState.read { $0.calls } }
-    public var selectedAudioTrackID: TrackID? { recordedState.read { $0.selectedAudioTrackID } }
-    public var selectedSubtitleTrackID: TrackID? { recordedState.read { $0.selectedSubtitleTrackID } }
+    public var loadedAssets: [PlayableAsset] { recordedState.loadedAssets }
+    public var calls: [String] { recordedState.calls }
+    public var selectedAudioTrackID: TrackID? { recordedState.selectedAudioTrackID }
+    public var selectedSubtitleTrackID: TrackID? { recordedState.selectedSubtitleTrackID }
     /// The engine's transport as STATE, not as the tail of `calls`. `calls` answers "which
     /// commands were issued, in which order"; this answers "where did the transport end up",
     /// which is the invariant a caller that commands the engine from several places actually
     /// owes (`engine.isPlayingNow == vm.desiredPlaying` at quiescence). A test that asserts on
     /// the last logged string instead is order-sensitive to whichever unstructured task happened
     /// to finish last.
-    public var isPlayingNow: Bool { recordedState.read { $0.isPlayingNow } }
+    public var isPlayingNow: Bool { recordedState.isPlayingNow }
     /// The rate `setRate` last set, 1 until then.
-    public var rate: Float { recordedState.read { $0.rate } }
+    public var rate: Float { recordedState.rate }
 
     /// Lands every seek at once, as a fast engine does. Off by default, which is a slow engine the
     /// contract also allows: suites that script a seek's settle beat by beat need it silent.
-    public nonisolated(unsafe) var landsSeeks = false
+    @ObservationIgnored public var landsSeeks = false
 
     private let continuation: AsyncStream<PlaybackBeat>.Continuation
     /// The hand-off ledger `settle()` reads — see `DrainBarrier`.
@@ -146,7 +115,7 @@ public final class FakePlaybackEngine: PlaybackEngine {
         // counted either — otherwise it would be a debt `settle()` could never clear.
         guard barrier.notePush() else { return }
         if session == self.session, let duration = state.reportedDuration {
-            recordedState.withLock { $0.duration = duration }
+            recordedState.duration = duration
         }
         continuation.yield(PlaybackBeat(session: session, state: state))
     }
@@ -194,48 +163,42 @@ public final class FakePlaybackEngine: PlaybackEngine {
     /// fails on `state`, which is the test's to push.
     @discardableResult
     public func load(_ asset: PlayableAsset) async throws -> PlaybackSessionID {
-        recordedState.withLock {
-            $0.loadedAssets.append(asset)
-            $0.calls.append("load")
-            $0.duration = nil
-        }
+        recordedState.loadedAssets.append(asset)
+        recordedState.calls.append("load")
+        recordedState.duration = nil
         let opened = session.next()
         session = opened
         push(.loading, from: opened)
         await gates[.load]!.park()
-        guard session == opened, !recordedState.read({ $0.isTornDown }) else { throw CancellationError() }
-        recordedState.withLock { $0.hasLoaded = true }
+        guard session == opened, !recordedState.isTornDown else { throw CancellationError() }
+        recordedState.hasLoaded = true
         return opened
     }
 
     public func play() async {
-        guard recordedState.read({ $0.hasLoaded }) else {
+        guard recordedState.hasLoaded else {
             Issue.record("play() before load(): the engine protocol gives it no meaning")
             return
         }
-        recordedState.withLock {
-            $0.calls.append("play")
-            $0.isPlayingNow = true
-        }
+        recordedState.calls.append("play")
+        recordedState.isPlayingNow = true
     }
 
     public func pause() async {
-        recordedState.withLock {
-            $0.calls.append("pause")
-            $0.isPlayingNow = false
-        }
+        recordedState.calls.append("pause")
+        recordedState.isPlayingNow = false
         await gates[.pause]!.park()
     }
 
     /// A no-op before `load()`, as the protocol says. With `landsSeeks`, a seek on a loaded stream
     /// publishes an `.observed` beat at `time` once it passes the `.seek` gate.
     public func seek(to time: CMTime) async {
-        guard recordedState.read({ $0.hasLoaded }) else { return }
+        guard recordedState.hasLoaded else { return }
         let seconds = CMTimeGetSeconds(time)
         let formatted = String(format: "%.1f", seconds)
-        recordedState.withLock { $0.calls.append("seek(\(formatted))") }
+        recordedState.calls.append("seek(\(formatted))")
         await gates[.seek]!.park()
-        let (duration, playing) = recordedState.read { ($0.duration, $0.isPlayingNow) }
+        let (duration, playing) = (recordedState.duration, recordedState.isPlayingNow)
         guard landsSeeks, let duration else { return }
         push(playing
             ? .playing(position: time, duration: duration, buffered: nil, provenance: .observed)
@@ -300,40 +263,34 @@ public final class FakePlaybackEngine: PlaybackEngine {
     /// Records the times, each to a tenth of a second. A scenario pushes the beat itself.
     public func beat(at times: [CMTime]) async {
         let formatted = times.map { String(format: "%.1f", CMTimeGetSeconds($0)) }.joined(separator: ", ")
-        recordedState.withLock { $0.calls.append("beat(at: [\(formatted)])") }
+        recordedState.calls.append("beat(at: [\(formatted)])")
     }
 
     public func setAudioTrack(_ track: AudioTrack) async {
-        recordedState.withLock {
-            $0.selectedAudioTrackID = track.id
-            $0.calls.append("setAudioTrack(\(track.id))")
-        }
+        recordedState.selectedAudioTrackID = track.id
+        recordedState.calls.append("setAudioTrack(\(track.id))")
     }
 
     public func setSubtitleTrack(_ track: SubtitleTrack?) async {
-        recordedState.withLock {
-            $0.selectedSubtitleTrackID = track?.id
-            $0.calls.append(track.map { "setSubtitleTrack(\($0.id))" } ?? "setSubtitleTrack(nil)")
-        }
+        recordedState.selectedSubtitleTrackID = track?.id
+        recordedState.calls.append(track.map { "setSubtitleTrack(\($0.id))" } ?? "setSubtitleTrack(nil)")
         await gates[.subtitleTrack]!.park()
     }
 
-    public func debugSnapshot() async -> PlaybackDebugInfo { recordedState.read { $0.debugInfo } }
+    public func debugSnapshot() async -> PlaybackDebugInfo { recordedState.debugInfo }
 
     /// What the engine says of itself from now on, as AVPlayer's logs and item would.
     public func reports(_ info: PlaybackDebugInfo) {
-        recordedState.withLock { $0.debugInfo = info }
+        recordedState.debugInfo = info
     }
 
     public func setRate(_ rate: Float) async {
-        recordedState.withLock { $0.rate = rate }
+        recordedState.rate = rate
     }
 
     public func teardown() async {
-        recordedState.withLock {
-            $0.calls.append("teardown")
-            $0.isTornDown = true
-        }
+        recordedState.calls.append("teardown")
+        recordedState.isTornDown = true
         await gates[.teardown]!.park()
         finish()
     }
