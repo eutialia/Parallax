@@ -96,7 +96,7 @@ private struct LoadedDetailPage<Buttons: View, Details: View>: View {
             .staleWhileRevalidate(isRefreshing: isRefreshing)
         }
         .scrollClipDisabled(true)
-        .heroScrollChannel(scroll)
+        .heroScrollChannel(scroll, regularWidth: idiom.usesLandscapeHeroBand)
         .heroBackdrop(scroll: scroll, artwork: picture)
         .heroTopScrollEdgeEffect(scroll: scroll)
         #if !os(tvOS)

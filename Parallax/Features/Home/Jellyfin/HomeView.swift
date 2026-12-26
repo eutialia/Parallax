@@ -34,7 +34,7 @@ struct HomeView: View {
         }
         // Feed the hero band its stretch + parallax scroll channel (shared with the detail
         // headers — see `heroScrollChannel` for the geometry math).
-        .heroScrollChannel(heroScroll)
+        .heroScrollChannel(heroScroll, regularWidth: idiom.usesLandscapeHeroBand)
         .scrollClipDisabled(true)
         // Start at the very top so the full-bleed tvOS hero opens at full height, not mid-scroll
         // (the focus engine otherwise leaves the launch position low until a focus change re-runs

@@ -36,6 +36,19 @@ struct AppLayoutProperties {
         }
     }
 
+    @Test("the hero art follows the page until its band has scrolled off, then stays off")
+    func heroLeavesWithItsBand() {
+        for width: CGFloat in [320, 393, 600, 1024, 1920] {
+            for regularWidth in [false, true] {
+                let height = HeroMetrics.bandHeight(forWidth: width, regularWidth: regularWidth)
+                for offset in Self.adjustments {
+                    let bottom = height + HeroMetrics.scrollAdjustment(contentOffset: offset, bandHeight: height)
+                    #expect(bottom == max(0, height - offset), "\(offset) at \(width)")
+                }
+            }
+        }
+    }
+
     @Test("a pull-down grows the hero art to fill the gap it opens; anything else, or a band with no height, leaves it at 1×")
     func stretchFillsThePullDown() {
         for height in Self.bandHeights {

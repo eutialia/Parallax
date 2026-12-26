@@ -503,11 +503,16 @@ extension View {
     /// view's top into `state`. Positive is a pull-down, which stretches the picture; negative is
     /// scrolled into the content, which parallaxes it. A top inset the scroll view picks up counts
     /// as a pull, so the picture still ends where the band does. The negative side is floored at
-    /// one viewport: past that the hero is off screen, and pinning the value stops the per-frame
-    /// writes.
-    func heroScrollChannel(_ state: HeroScrollState) -> some View {
+    /// the band's height: past that the hero is off screen, and pinning the value stops the
+    /// per-frame writes.
+    func heroScrollChannel(_ state: HeroScrollState, regularWidth: Bool) -> some View {
         onScrollGeometryChange(for: CGFloat.self) { geo in
-            max(-geo.contentOffset.y, -geo.containerSize.height)
+            HeroMetrics.scrollAdjustment(
+                contentOffset: geo.contentOffset.y,
+                bandHeight: HeroMetrics.bandHeight(
+                    forWidth: geo.containerSize.width, regularWidth: regularWidth
+                )
+            )
         } action: { _, newValue in
             state.update(adjustment: newValue)
         }

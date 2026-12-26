@@ -22,14 +22,19 @@ enum HeroMetrics {
         }
     }
     /// Band aspect ratio (width ÷ height): 2:3 poster on iPhone, 16:9 landscape on iPad.
-    static func bandAspectRatio(regularWidth: Bool) -> CGFloat {
+    nonisolated static func bandAspectRatio(regularWidth: Bool) -> CGFloat {
         regularWidth ? MediaImage.landscape : MediaImage.poster
     }
     /// The band's resting height for a given width — the SAME number `heroBandFrame`'s aspect ratio
     /// produces for the in-scroll spacer. One formula so the fixed backdrop and the spacer that
     /// reserves room for it can never disagree by a point.
-    static func bandHeight(forWidth width: CGFloat, regularWidth: Bool) -> CGFloat {
+    nonisolated static func bandHeight(forWidth width: CGFloat, regularWidth: Bool) -> CGFloat {
         width / bandAspectRatio(regularWidth: regularWidth)
+    }
+    /// How far the band's top sits below the scroll view's top, down to where the whole band has
+    /// scrolled off. `nonisolated`: called from the scroll view's `@Sendable` geometry closure.
+    nonisolated static func scrollAdjustment(contentOffset: CGFloat, bandHeight: CGFloat) -> CGFloat {
+        max(-contentOffset, -bandHeight)
     }
     /// Half-speed parallax lag for a signed scroll adjustment (positive = pull-down
     /// rubber-band, negative = scrolled into the feed). Only the scrolled-down side
