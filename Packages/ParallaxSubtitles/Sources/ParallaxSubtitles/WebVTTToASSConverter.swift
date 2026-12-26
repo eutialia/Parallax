@@ -147,25 +147,35 @@ enum WebVTTToASSConverter {
             // contain anything, including an arrow.
             if blockKeywords.contains(where: { first == $0 || first.hasPrefix($0 + " ") }) { continue }
 
-            guard let timingIndex = lines.firstIndex(where: { CueMarkup.timing(fromLine: $0) != nil }),
-                  let timing = CueMarkup.timing(fromLine: lines[timingIndex]) else {
-                continue
-            }
-
-            // Anything above the timing line is the optional cue identifier, or —
+            // Anything above the first timing line is the optional cue identifier, or —
             // in the first block — the WEBVTT signature and its headers. That
             // includes X-TIMESTAMP-MAP, whose MPEGTS offset must not be applied:
             // Jellyfin's cue times are already absolute.
-            let body = lines[lines.index(after: timingIndex)...]
-                .joined(separator: "\n")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !body.isEmpty else { continue }
+            //
+            // A block holds a second timing line when the file leaves out the blank line
+            // between two cues.
+            let timings = lines.indices.compactMap { index in
+                CueMarkup.timing(fromLine: lines[index]).map { (index: index, timing: $0) }
+            }
+            for (number, cue) in timings.enumerated() {
+                let next = number + 1 < timings.count ? timings[number + 1].index : nil
+                var bodyLines = lines[(cue.index + 1)..<(next ?? lines.endIndex)]
+                // Without the blank line, a number right above the next timing is that cue's
+                // identifier.
+                if next != nil, let last = bodyLines.last, Int(last) != nil {
+                    bodyLines.removeLast()
+                }
+                let body = bodyLines
+                    .joined(separator: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !body.isEmpty else { continue }
 
-            let tokens = CueMarkup.tokenize(body, options: .init(decodesEntities: true, classColors: classColors))
-            let placement = override(for: settings(from: timing.settings)) ?? ""
-            events.append(
-                ASSEvent(start: timing.start, end: timing.end, text: placement + CueMarkup.assText(tokens))
-            )
+                let tokens = CueMarkup.tokenize(body, options: .init(decodesEntities: true, classColors: classColors))
+                let placement = override(for: settings(from: cue.timing.settings)) ?? ""
+                events.append(
+                    ASSEvent(start: cue.timing.start, end: cue.timing.end, text: placement + CueMarkup.assText(tokens))
+                )
+            }
         }
 
         return events

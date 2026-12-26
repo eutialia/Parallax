@@ -5,7 +5,7 @@ import Testing
 
 /// WebVTT files with everything a cue can sit among: a titled signature, an X-TIMESTAMP-MAP
 /// header, cue identifiers, NOTE, STYLE and REGION blocks, cue settings, and cues timed past
-/// the hundred hours a timestamp may name.
+/// the hundred hours a timestamp may name, and blank lines left out between cues.
 @Suite("WebVTT conversion", .timeLimit(.minutes(1)))
 struct WebVTTConversionProperties {
 
@@ -16,6 +16,13 @@ struct WebVTTConversionProperties {
         /// Nil for a block that is no cue, or a cue the converter must leave out.
         let cue: GeneratedCue?
         let settings: String
+
+        /// Whether the blank line before `next` can be left out: two cues, `next` with nothing but
+        /// a number above its timing, and this one not ending in a number, which would read as that.
+        func mayRunInto(_ next: Block) -> Bool {
+            guard let cue, next.cue != nil else { return false }
+            return (next.lines[0].contains("-->") || Int(next.lines[0]) != nil) && !cue.endsInANumber
+        }
     }
 
     private static let settingTokens = [
@@ -39,7 +46,8 @@ struct WebVTTConversionProperties {
         let timing = GeneratedCue.timestamp(start, mark: GeneratedFile.mark(&random), short: short) + " --> "
             + GeneratedCue.timestamp(end, mark: GeneratedFile.mark(&random), short: short)
             + (settings.isEmpty ? "" : " " + settings)
-        let identifier = Int.random(in: 0..<3, using: &random) == 0 ? ["cue-\(Int.random(in: 0...999, using: &random))"] : []
+        let number = Int.random(in: 0...999, using: &random)
+        let identifier = [[], [], ["cue-\(number)"], ["\(number)"]].randomElement(using: &random)!
         return Block(lines: identifier + [timing] + cue.lines, cue: pastTheLimit <= 1 ? nil : cue, settings: settings)
     }
 
@@ -66,7 +74,11 @@ struct WebVTTConversionProperties {
             + (startsWithACue && Bool.random(using: &random) ? ending : blank(&random))
         for (number, block) in blocks.enumerated() {
             text += block.lines.joined(separator: ending)
-            text += number == blocks.count - 1 ? (Bool.random(using: &random) ? ending : "") : blank(&random)
+            if number == blocks.count - 1 {
+                text += Bool.random(using: &random) ? ending : ""
+            } else {
+                text += block.mayRunInto(blocks[number + 1]) && Bool.random(using: &random) ? ending : blank(&random)
+            }
         }
         return (text, blocks)
     }
