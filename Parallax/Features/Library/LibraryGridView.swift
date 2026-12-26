@@ -66,7 +66,7 @@ struct LibraryGridView: View {
                 VStack(spacing: 0) {
                     if idiom == .tv {
                         LibrarySortControls(grid: grid)
-                        refreshError(in: grid)
+                        GridRefreshNotice(grid: grid)
                     }
                     if awaitingFirstPage {
                         placeholder.skeletonShimmer()
@@ -85,7 +85,7 @@ struct LibraryGridView: View {
         .scrollEdgeEffectStyle(grid?.refreshErrorMessage == nil ? nil : .hard, for: .top)
         .safeAreaBar(edge: .top, spacing: 0) {
             if idiom != .tv, let grid {
-                refreshError(in: grid)
+                GridRefreshNotice(grid: grid)
                     .padding(.horizontal, AppLayout.contentHMargin(idiom: idiom))
             }
         }
@@ -93,17 +93,6 @@ struct LibraryGridView: View {
 
     private var placeholder: some View {
         TileGridPlaceholder(rows: StubCount.gridRows, columns: AppLayout.posterGridColumns(idiom: idiom))
-    }
-
-    /// The tiles stay up, so what failed is a line above them.
-    @ViewBuilder
-    private func refreshError(in grid: LibraryGridViewModel) -> some View {
-        if let message = grid.refreshErrorMessage {
-            RetryNotice(message: message) { Task { await grid.retryRefresh() } }
-                .padding(.top, Space.s8)
-                // A focused poster grows into whatever is above it.
-                .padding(.bottom, idiom == .tv ? AppLayout.chipRowBottomClearance : Space.s8)
-        }
     }
 }
 

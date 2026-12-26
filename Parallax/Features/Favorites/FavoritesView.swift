@@ -89,7 +89,10 @@ private struct FavoritesSection: View {
             if let message = section.failureMessage {
                 RetryNotice(message: message) { Task { await section.grid.load() } }
             } else {
-                PosterGrid(grid: section.grid, session: section.session)
+                VStack(spacing: 0) {
+                    GridRefreshNotice(grid: section.grid)
+                    PosterGrid(grid: section.grid, session: section.session)
+                }
             }
         }
     }

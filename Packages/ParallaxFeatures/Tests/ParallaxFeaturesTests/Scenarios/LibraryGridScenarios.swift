@@ -233,6 +233,55 @@ struct LibraryGridScenarios {
         #expect(films.items.map(\.displayTitle) == ["Arrival", "Heat"])
     }
 
+    @Test("marking a title watched while a re-sort is loading keeps its check when the re-sort fails")
+    func watchedDuringAFailedResort() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films")
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let grid = try await world.openLibrary("Films", on: den)
+        await grid.load()
+        den.holdResponses(to: .libraryPages)
+        grid.sortField = .title
+        try await world.until { den.heldResponseCount == 1 }
+
+        await world.app.perform(.togglePlayed(ItemID(rawValue: den.itemID(of: "Heat")), played: false), on: try await world.session(on: den))
+        try await world.until { grid.items.first?.userData.played == true }
+        den.timeOutHeldResponses()
+        try await world.until { grid.refreshErrorMessage != nil }
+
+        #expect(grid.items.first?.userData.played == true)
+    }
+
+    @Test("while a re-sort loads and after it fails, scrolling to the end adds nothing, the error stays up, and Try Again lists every title once in the new order")
+    func pagingWaitsForTheResort() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
+        let titles = (1 ... 60).map { "Movie \($0 + 100)" }
+        for (year, title) in titles.enumerated() { den.movie(title, in: "Films", year: 1900 + year) }
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let grid = try await world.openLibrary("Films", on: den)
+        await grid.load()
+        let newestFirst = Array(titles.reversed().prefix(50))
+        #expect(grid.items.map(\.displayTitle) == newestFirst)
+        den.holdResponses(to: .libraryPages)
+        grid.sortField = .title
+        try await world.until { den.heldResponseCount == 1 }
+        let scrolled = Task { await grid.tileAppeared(try #require(grid.items.last)) }
+        await mainActorCatchesUp()
+        #expect(!grid.isLoadingMore)
+        den.timeOutHeldResponses()
+        try await scrolled.value
+        try await world.until { grid.refreshErrorMessage != nil }
+        den.releaseResponses()
+
+        await grid.tileAppeared(try #require(grid.items.last))
+        #expect(grid.items.map(\.displayTitle) == newestFirst)
+        #expect(grid.refreshErrorMessage != nil)
+
+        await grid.retryRefresh()
+        await grid.tileAppeared(try #require(grid.items.last))
+        #expect(grid.items.map(\.displayTitle) == titles)
+        #expect(grid.refreshErrorMessage == nil)
+    }
+
     @Test("favoriting a title from its page fills the heart on its tile in the library, and keeps the tile's progress")
     func favoritingUpdatesTheTile() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
