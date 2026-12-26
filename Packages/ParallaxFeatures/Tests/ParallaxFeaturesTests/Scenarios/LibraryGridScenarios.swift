@@ -282,6 +282,38 @@ struct LibraryGridScenarios {
         #expect(grid.refreshErrorMessage == nil)
     }
 
+    @Test("genres that failed to load come back with the next sort, or by themselves when the network does, and are not asked for again after that")
+    func failedGenresComeBack() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", genres: ["Crime"])
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let sorted = try await world.openLibrary("Films", on: den)
+        let left = try await world.openLibrary("Films", on: den)
+        den.fail(.genres, status: 500)
+        for grid in [sorted, left] {
+            await grid.load()
+            try await world.until { grid.genreMenu.slot == .none }
+            #expect(grid.items.map(\.displayTitle) == ["Heat"])
+        }
+        den.stopFailing()
+
+        sorted.sortField = .title
+        try await world.until { sorted.genreMenu.genres == ["Crime"] && !sorted.isRefreshing }
+        #expect(left.genreMenu.genres.isEmpty)
+
+        // The genre menu's requests, then the title pages'.
+        let asked = { [den.requests.count { $0.path == "/Genres" }, den.requests.count { !$0.values("startIndex").isEmpty }] }
+        let before = asked()
+        try await world.goOffline()
+        try await world.comeOnline()
+        try await world.until { left.genreMenu.genres == ["Crime"] }
+        #expect(asked() == [before[0] + 1, before[1]])
+
+        left.sortField = .title
+        // `isRefreshing` first: the request count alone wakes no observation.
+        try await world.until { !left.isRefreshing && asked()[1] > before[1] }
+        #expect(asked() == [before[0] + 1, before[1] + 1])
+    }
+
     @Test("favoriting a title from its page fills the heart on its tile in the library, and keeps the tile's progress")
     func favoritingUpdatesTheTile() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")

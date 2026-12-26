@@ -219,7 +219,7 @@ extension AppModel {
             scope: .collection(collection.id),
             userDataActions: userDataActions
         )
-        recoverableScreens.track(grid, isStalled: { $0.isStalled }, recover: { await $0.load() })
+        recoverableScreens.track(grid, isStalled: { $0.needsRecovery }, recover: { await $0.recover() })
         return grid
     }
 

@@ -143,6 +143,8 @@ public final class LibraryGridViewModel {
     private var cursor: PageCursor?
     private var inFlight: Task<Void, Never>?
     private var genreTask: Task<Void, Never>?
+    /// The last genre request failed, so what `availableGenres` says is out of date.
+    private var genresFailed = false
     /// Monotonic token so only the latest reset fetch may mutate refresh UI state.
     private var fetchGeneration: UInt = 0
     private let repo: LibraryRepository
@@ -250,12 +252,27 @@ public final class LibraryGridViewModel {
 
     private func loadGenres() {
         genreTask?.cancel()
+        genresFailed = false
         genreTask = Task {
-            let genres = (try? await repo.genres(in: scope)) ?? []
+            let genres: [String]?
+            do {
+                genres = try await repo.genres(in: scope)
+            } catch {
+                Log.ui.error("LibraryGrid genres failed: \(error.networkDiagnostic)")
+                genres = nil
+            }
             guard !Task.isCancelled else { return }
-            availableGenres = genres
+            if let genres { availableGenres = genres } else { genresFailed = true }
             isLoadingGenres = false
         }
+    }
+
+    var needsRecovery: Bool { isStalled || genresFailed }
+
+    /// What an offline→online recovery runs: the grid again when it never loaded, or only the
+    /// genres when those alone failed.
+    func recover() async {
+        if isStalled { await load() } else if genresFailed { loadGenres() }
     }
 
     /// A tile came on screen. The last one fetches the next page, so the grid pages as it scrolls.
@@ -292,6 +309,7 @@ public final class LibraryGridViewModel {
         } else {
             refresh = .reloading
         }
+        if genresFailed { loadGenres() }
         await fetchPage(reset: true, generation: generation, atLeast: keepingLength ? items.count + 1 : 0)
     }
 

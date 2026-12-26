@@ -301,7 +301,7 @@ public final class HomeViewModel {
     /// Re-pull ONLY the servers that failed the last `load()`, keeping everything already on
     /// screen. Offline recovery uses it for the PARTIAL-failure case, which `load()` can't
     /// serve: it would drop back to `.loading` and flash the skeleton over content that never
-    /// stopped working. Mirrors `FavoritesViewModel.reloadFailedSections`.
+    /// stopped working. Mirrors `FavoritesViewModel.recover`.
     func reloadFailedFeeds() async {
         let failed = feeds.filter { failedSourceIDs.contains($0.source.sourceID) }
         guard !failed.isEmpty else { return }
