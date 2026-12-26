@@ -99,12 +99,12 @@ public nonisolated struct Acknowledgement: Identifiable, Hashable, Sendable {
         Acknowledgement(
             name: "FFmpeg",
             // Prebuilt dynamic frameworks from FFmpegBuild, which also carries its patches
-            // and the build script that reproduces them. dav1d (BSD-2-Clause) and libzvbi's
-            // teletext decoder (MIT) are embedded because FFmpeg loads them. Their texts
-            // ship in the upstream repository linked from CREDITS.md.
+            // and the build script that reproduces them. dav1d (BSD-2-Clause), libzvbi's
+            // teletext decoder (LGPL-2.1, two files MIT) and zimg (WTFPL) are embedded because
+            // FFmpeg loads them. Their texts ship in the upstream repository linked from CREDITS.md.
             packageIdentities: ["ffmpegbuild"],
-            role: "Reads media containers so files AVPlayer cannot open reach it as HLS, with dav1d and libzvbi",
-            licenseName: "LGPL-2.1 (+ BSD-2-Clause / MIT components)",
+            role: "Reads media containers so files AVPlayer cannot open reach it as HLS, with dav1d, libzvbi and zimg",
+            licenseName: "LGPL-2.1 (+ BSD-2-Clause / MIT / WTFPL components)",
             license: .lgpl21,
             url: "ffmpeg.org"
         ),
@@ -140,7 +140,7 @@ public nonisolated struct Acknowledgement: Identifiable, Hashable, Sendable {
             // One entry and one license text: every Noto release is under the same
             // OFL, and the covered families are named inside that text.
             packageIdentities: [],
-            role: "Subtitle typefaces: Noto Sans/Serif, Noto Sans/Serif CJK (© Adobe), and per-script faces for 16 more writing systems",
+            role: "Subtitle typefaces: Noto Sans/Serif, Noto Sans/Serif CJK (© Adobe), and one face each for other writing systems",
             licenseName: "SIL OFL 1.1",
             license: .oflNoto,
             url: "notofonts.github.io"
