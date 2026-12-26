@@ -5,18 +5,21 @@ extension PrimitiveButtonStyle where Self == ProminentActionStyle {
     static var prominentAction: ProminentActionStyle { ProminentActionStyle() }
 }
 
-/// The system's prominent glass button. On iPhone and iPad it draws its label white, and the app's
-/// tint is white in dark mode, so the label's color is set here. Apple TV has no tint and inverts
-/// the label itself.
+/// The system's prominent button: flat and tinted on iPhone and iPad, gray while disabled. It draws
+/// its label white, and the app's tint is white in dark mode, so the label's color is set here.
+/// Apple TV has no tint and inverts the label itself.
 struct ProminentActionStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         #if os(tvOS)
         Button(configuration).buttonStyle(.glassProminent)
         #else
         Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label.foregroundStyle(Color.buttonLabel)
+            configuration.label.foregroundStyle(isEnabled ? Color.buttonLabel : Color.tertiaryLabel)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
         #endif
     }
 }
