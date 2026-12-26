@@ -19,7 +19,7 @@ struct RootTabsProperties {
 
     private static let fixedTabs: [AppTab] = [.home, .library, .search, .settings, .favorites]
 
-    @Test("a library tab whose library left the list lands on Home, and every other tab stays where it is")
+    @Test("a library whose tab left the list, Favorites and Search with no Jellyfin server land on Home, and every other tab stays where it is")
     func staleLibraryTabLandsOnHome() {
         var random = SeededGenerator(seed: 0x7461_6273)
         for _ in 0..<Self.cases {
@@ -28,14 +28,18 @@ struct RootTabsProperties {
                 ? AppTab.collection(Self.libraries.randomElement(using: &random)!.id)
                 : Self.fixedTabs.randomElement(using: &random)!
 
-            let snapped = tab.snappedIfStale(against: entries)
-
-            if case .collection(let ref) = tab, !entries.contains(where: { $0.id == ref }) {
-                #expect(snapped == .home, "\(tab) against \(entries.map(\.id))")
-            } else {
-                #expect(snapped == tab, "\(tab) against \(entries.map(\.id))")
+            let tabs = RootTabs(layout: .tv, hasSearchableSource: Bool.random(using: &random), hasJellyfinSource: Bool.random(using: &random))
+            let isGone = switch tab {
+            case .collection(let ref): !entries.contains { $0.id == ref }
+            case .favorites: !tabs.showsFavorites
+            case .search: !tabs.showsSearch
+            default: false
             }
-            #expect(snapped.snappedIfStale(against: entries) == snapped)
+
+            let snapped = tab.snappedIfStale(against: entries, tabs: tabs)
+
+            #expect(snapped == (isGone ? .home : tab), "\(tab) against \(entries.map(\.id)) and \(tabs)")
+            #expect(snapped.snappedIfStale(against: entries, tabs: tabs) == snapped)
         }
     }
 }

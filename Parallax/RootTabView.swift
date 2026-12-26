@@ -22,9 +22,10 @@ struct RootTabView: View {
         // tear down and rebuild `TabView` and `HomeView` mid-boot, while a real server switch or
         // sign-out bumps it and remounts the tabs against the new server.
         .id(router.tabRemountGeneration)
-        // If the selected library tab's backing entry just vanished, snap to Home so the detail
+        // A selected library, Favorites or Search that just vanished snaps to Home, so the detail
         // pane isn't left on a gone tab (shared with FocusRootView via `snappedIfStale`).
-        .onChange(of: groups) { _, groups in selection.snapIfStale(against: groups.allEntries) }
+        .onChange(of: groups) { selection.snapIfStale(against: groups.allEntries, tabs: tabs) }
+        .onChange(of: tabs) { selection.snapIfStale(against: groups.allEntries, tabs: tabs) }
         // Tabs that exist at only one layout — Library + Settings are compact-only (sidebar
         // layouts browse libraries from the sidebar and host Settings in its footer), the
         // per-library tabs are sidebar-only. Crossing the layout boundary (iPad Split View /
