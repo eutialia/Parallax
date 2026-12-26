@@ -32,8 +32,8 @@ public nonisolated struct MediaArtwork: Sendable, Equatable {
 /// **Coalescing scheduler.** Every key maps to at most one provider-owned generation `Task`
 /// (`pending`). A second request for the same key — a re-appearing tile, or a prefetch that a tile
 /// then visibly demands — joins that shared task rather than starting a duplicate. Each request
-/// holds a CLAIM on it for as long as it awaits (`hold`): a tile while it is on screen, a folder
-/// level's prefetch while the level is. The generation lives while any claim does and is cancelled
+/// holds a CLAIM on it: a tile while it is on screen (`hold`), a folder level's prefetch while the
+/// level is. The generation lives while any claim does and is cancelled
 /// when the last one goes, so leaving a folder withdraws its work while scrolling within it does
 /// not — the level still claims every key a tile of it asked for, and a scrolled-off tile only
 /// withdraws its VISIBLE claim (`gate.demote`).
@@ -172,7 +172,7 @@ public actor MediaArtworkProvider {
         if await isNegativelyCached(key) { return .none }
 
         let generation = claim(key: key, item: item, ref: ref, sidecar: sidecar)
-        return await hold(generation, key: key, visible: true)
+        return await hold(generation, key: key)
     }
 
     /// The picture of `item` where it was stopped `position` seconds in, when one was kept for
@@ -197,7 +197,7 @@ public actor MediaArtworkProvider {
     ) async -> ThumbnailKind? {
         guard !Task.isCancelled, await !isNegativelyCached(key) else { return nil }
         let generation = claim(key: key, item: item, ref: ref, sidecar: sidecar, replacingUnknownKind: true)
-        _ = await hold(generation, key: key, visible: true)
+        _ = await hold(generation, key: key)
         return await cache.kind(key)
     }
 
@@ -217,37 +217,39 @@ public actor MediaArtworkProvider {
         await cache.storeResumeFrame(heic, at: position, for: key)
     }
 
-    /// Warms a viewport-ahead SLICE of a browsed folder — the view hands over ~a dozen rows past the
-    /// tile that just appeared, NOT the whole listing (explicit user policy, perception over
+    /// Warms the viewport-ahead slices a browsed folder hands over as it scrolls — ~a dozen rows past
+    /// the tile that just appeared, NOT the whole listing (explicit user policy, perception over
     /// completeness: scroll landings stay warm while a huge directory never fetches wall-to-wall).
-    /// Joins generation for the items not already cached or negatively cached — with no visible
-    /// claim, so they queue in the prefetch band behind the tiles on screen — and holds each until
-    /// it finishes. Runs on every link class.
+    /// Claims the items not already cached or negatively cached — with no visible claim, so they
+    /// queue in the prefetch band behind the tiles on screen. Runs on every link class.
     ///
-    /// The caller is the folder level on screen. Cancelling it releases every claim it holds, which
-    /// cancels each generation nothing else still claims: leaving the folder withdraws its work.
-    func prefetch(_ items: [Item], ref: FileServerRef, sidecars: [ItemID: FileEntry]) async {
-        // Classify the host BEFORE scheduling: every generation bakes its link class at schedule
-        // time, so without this an entire first-of-session batch reads nil — conservatively
-        // WAN-serialised — and a LAN wall never sees its 3-permit concurrency until the batch
-        // after. One probe checkout measures the class AND leaves a warm connection the first
-        // fetch then reuses. Best-effort: a probe failure just leaves the batch conservative.
-        await classifyHostIfNeeded(items: items, ref: ref)
-        await withDiscardingTaskGroup { group in
-            for item in items where !Task.isCancelled {
+    /// The caller is the folder level on screen, and cancelling it withdraws its work: every claim is
+    /// released in one turn of this actor, so no queued generation takes the permit a withdrawn one
+    /// frees. A claim on a generation that has finished is inert, so none is released before that.
+    func prefetch(_ windows: AsyncStream<PrefetchWindow>, ref: FileServerRef) async {
+        var claims: [(key: FileThumbnailKey, generation: Task<MediaArtwork, Never>)] = []
+        for await window in windows {
+            // Classify the host BEFORE scheduling: every generation bakes its link class at schedule
+            // time, so without this an entire first-of-session batch reads nil — conservatively
+            // WAN-serialised — and a LAN wall never sees its 3-permit concurrency until the batch
+            // after. One probe checkout measures the class AND leaves a warm connection the first
+            // fetch then reuses. Best-effort: a probe failure just leaves the batch conservative.
+            await classifyHostIfNeeded(items: window.items, ref: ref)
+            for item in window.items where !Task.isCancelled {
                 guard let key = thumbnailKey(for: item, ref: ref) else { continue }
                 if pending[key] == nil {
                     if await cache.existing(for: key) != nil { continue }
                     if await isNegativelyCached(key) { continue }
                 }
-                let generation = claim(key: key, item: item, ref: ref, sidecar: sidecars[item.id])
-                group.addTask { _ = await self.hold(generation, key: key, visible: false) }
+                claims.append((key, claim(key: key, item: item, ref: ref, sidecar: window.sidecars[item.id])))
             }
         }
+        for (key, generation) in claims { release(key, from: generation) }
     }
 
     /// Joins `key`'s pending generation, or starts one, and counts one more claim on it. Synchronous,
-    /// so a generation never exists without a claim. Every claim is released by exactly one `hold`.
+    /// so a generation never exists without a claim. Every claim is released once: a tile's by its
+    /// `hold`, a level's by its `prefetch`.
     private func claim(
         key: FileThumbnailKey, item: Item, ref: FileServerRef, sidecar: FileEntry?, replacingUnknownKind: Bool = false
     ) -> Task<MediaArtwork, Never> {
@@ -263,8 +265,8 @@ public actor MediaArtworkProvider {
         return generation
     }
 
-    /// Awaits a claimed generation and releases the claim when the await ends: on the caller's
-    /// cancellation, or when the generation finishes. A VISIBLE hold also keeps a visible claim on
+    /// Awaits a tile's claimed generation and releases the claim when the await ends: on the caller's
+    /// cancellation, or when the generation finishes. It also keeps a visible claim on
     /// `key` in the gate for the same span (`promote` opens it, `demote` closes it), so a tile that
     /// scrolls off moves its queued waiter behind the tiles still on screen.
     ///
@@ -274,10 +276,8 @@ public actor MediaArtworkProvider {
     /// concurrent awaiter of the same key holds. Whichever path wins the lock closes; the loser is a
     /// no-op. The gate's visible claims are COUNTED, so a stale demote landing after a re-appearing
     /// tile's promote closes only its own claim.
-    private func hold(
-        _ generation: Task<MediaArtwork, Never>, key: FileThumbnailKey, visible: Bool
-    ) async -> MediaArtwork {
-        if visible { await gate.promote(key) }
+    private func hold(_ generation: Task<MediaArtwork, Never>, key: FileThumbnailKey) async -> MediaArtwork {
+        await gate.promote(key)
         let gate = gate
         let closed = OSAllocatedUnfairLock(initialState: false)
         @Sendable func close() async {
@@ -286,7 +286,7 @@ public actor MediaArtworkProvider {
                 return !alreadyClosed
             }
             guard firstClose else { return }
-            if visible { await gate.demote(key) }
+            await gate.demote(key)
             await self.release(key, from: generation)
         }
         let value = await withTaskCancellationHandler {
