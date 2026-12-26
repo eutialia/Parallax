@@ -106,6 +106,16 @@ struct SMBSubtitleMatchingTests {
         .init("Man.on.Fire.2004.1080p.mkv", "Man.on.Fire.2004.srt", "Default"),
         .init("The.So-So.Years.2019.1080p.mkv", "The.So-So.Years.2019.srt", "Default"),
         .init("The.So-So.Years.2019.1080p.mkv", "The.So-So.Years.2019.en.srt", "en"),
+        .init("La.Casa.De.Papel.S01E01.1080p.mkv", "La.Casa.De.Papel.S01E01.es.srt", "es"),
+        .init("La.Casa.De.Papel.S01E01.1080p.mkv", "La.Casa.De.Papel.S01E01.NF.srt", "ep1"),
+        .init("La.Casa.De.Papel.S01E01.1080p.mkv", "La.Casa.De.Papel.S01E01.de.srt", "de"),
+        .init("La.Casa.De.Papel.S01E01.1080p.mkv", "S01E01.de.srt", "de"),
+        .init("La Casa De Papel - 01 [1080p].mkv", "[Fansub] La Casa De Papel - 01 [es].srt", "es"),
+        .init("It.Follows.2014.1080p.mkv", "It.Follows.2014.WEB.srt", "Default"),
+        .init("It.Follows.2014.1080p.mkv", "It.Follows.2014.WEB.en.forced.srt", "en.forced"),
+        .init("It.Follows.2014.1080p.mkv", "It.Follows.2014.WEB.it.srt", "it"),
+        .init("Perfetti.Sconosciuti.2016.ITA.ENG.1080p.mkv", "Perfetti.Sconosciuti.2016.ITA.srt", "ita"),
+        .init("Das.Boot.1981.GER.1080p.mkv", "Das.Boot.1981.GER.srt", "ger"),
     ]
 
     @Test("a title word that is also a language code stays part of the title", arguments: titleWords)
@@ -114,6 +124,7 @@ struct SMBSubtitleMatchingTests {
     }
 
     static let oneVideo: [Pair] = [
+        .init("It.Follows.2014.1080p.mkv", "It.Follows.2014.WEB.srt", "Default"),
         .init("[OnlyVid] Standalone Film [BD_1080p].mkv", "random_subtitle_dump.ass", "Default"),
         .init("TheOnlyMovieHere.1080p.x265.mkv", "english_subs_final.srt", "english"),
         .init("Random.Fansub.Episode.Name.mkv", "different-translator-release.srt", "Default"),

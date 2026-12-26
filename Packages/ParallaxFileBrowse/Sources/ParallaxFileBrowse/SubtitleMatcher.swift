@@ -117,8 +117,10 @@ enum SubtitleMatcher {
         let year: Int?
         let part: Int?
         let specialFlags: Set<String>
-        /// Recovered language(+flag) label, e.g. `jptc`, `en.forced`, `sc.jp`. Lowercased.
-        let language: String?
+        /// The name's words in order, a hyphenated one whole.
+        let words: [String]
+        /// Those of the title, up to the first episode, year or quality marker.
+        let titleWords: [String]
         /// Leading `[...]` group — the release group; used only to distinguish drifted-release subs.
         let groupTag: String?
 
@@ -194,34 +196,43 @@ enum SubtitleMatcher {
             // N5 — multi-part.
             self.part = SubtitleMatcher.firstInt(SubtitleMatcher.partRegex, in: s, group: 1)
 
-            // N7 — language label: recognised language tokens (in source order) then flags, dot-joined.
-            // Hyphenated components are BCP-47 units ("en-gb", "zh-Hant") that must resolve WHOLE
-            // before any hyphen-splitting — the same invariant `SubtitleLabelInfo` documents on its
-            // own separator set. Tokenise without "-" first (`wideTokens`); a component containing
-            // "-" is kept verbatim when `SubtitleLabelInfo.bcp47Tag` recognises it whole (preserving
-            // region/script instead of losing them to a naive split — "en-gb" degrading through
-            // split tokens "en"/"gb" is exactly what mislabelled "gb" as Chinese, Simplified). Only a
-            // hyphenated component that does NOT resolve whole falls through to splitting on "-", so
-            // a group/title hyphen ("Movie-EN") still recovers its language token.
-            var langs: [String] = []
+            // N7 — every word, and those before the first episode, year or quality marker.
+            self.words = SubtitleMatcher.words(of: s)
+            let markers = [
+                SubtitleMatcher.seasonEpRegex, SubtitleMatcher.seasonXRegex, SubtitleMatcher.dashEpRegex,
+                SubtitleMatcher.explicitEpRegex, SubtitleMatcher.yearRegex,
+            ]
+            let titleEnd = markers.compactMap { s.firstMatch(of: $0)?.range.lowerBound }.min() ?? s.endIndex
+            let title = String(s[..<titleEnd]).replacing(SubtitleMatcher.bracketRegex, with: " ")
+            self.titleWords = Array(SubtitleMatcher.words(of: title).prefix { word in
+                SubtitleMatcher.noiseTokens.isDisjoint(with: word.components(separatedBy: SubtitleMatcher.hyphenSeparator))
+            })
+        }
+
+        /// The label the name's language words and flags make, languages first, e.g. `jptc`,
+        /// `en.forced`, `sc.jp`. A word of the video's title is not one of them ("La Casa De Papel",
+        /// "It Follows"), but the same word after the title is.
+        func language(besides video: NameModel) -> String? {
+            let rest = words.replacing(video.titleWords, with: [], maxReplacements: 1)
+            var languages: [String] = []
             var flags: [String] = []
-            let wideTokens = s.components(separatedBy: SubtitleMatcher.separatorsKeepHyphen).filter { !$0.isEmpty }
-            for wideToken in wideTokens {
-                if wideToken.contains("-"), SubtitleLabelInfo.bcp47Tag(wideToken) != nil {
-                    if !langs.contains(wideToken) { langs.append(wideToken) }
+            for word in rest {
+                // A hyphenated word may be one BCP-47 tag ("en-gb", "zh-Hant"), whose region or script
+                // a split would lose. Only one that isn't is split ("Movie-EN").
+                if word.contains("-"), SubtitleLabelInfo.bcp47Tag(word) != nil {
+                    if !languages.contains(word) { languages.append(word) }
                     continue
                 }
-                let subtokens = wideToken.components(separatedBy: SubtitleMatcher.hyphenSeparator).filter { !$0.isEmpty }
-                for token in subtokens {
+                for token in word.components(separatedBy: SubtitleMatcher.hyphenSeparator) {
                     if SubtitleMatcher.languageTokens.contains(token) || SubtitleMatcher.combinationLanguage(token) != nil {
-                        if !langs.contains(token) { langs.append(token) }
+                        if !languages.contains(token) { languages.append(token) }
                     } else if SubtitleMatcher.subtitleFlagTokens.contains(token), !flags.contains(token) {
                         flags.append(token)
                     }
                 }
             }
-            let combined = langs + flags  // combos (jptc/jpsc/big5gb) are kept verbatim
-            self.language = combined.isEmpty ? nil : combined.joined(separator: ".")
+            let parts = languages + flags
+            return parts.isEmpty ? nil : parts.joined(separator: ".")
         }
     }
 
@@ -232,6 +243,8 @@ enum SubtitleMatcher {
     /// - Parameter lonelyVideo: `true` when the directory holds exactly one video file. Enables the
     ///   T5 fallback and suspends the cross-attach guards (one video can't be cross-attached).
     static func label(forSub sub: NameModel, video: NameModel, lonelyVideo: Bool) -> String? {
+        let language = sub.language(besides: video)
+
         // T1 — exact stem.
         if sub.stem == video.stem { return "Default" }
 
@@ -241,11 +254,11 @@ enum SubtitleMatcher {
             let suffix = String(sub.stem.dropFirst(dotted.count))
             if !suffix.isEmpty { return suffix }
             // Trailing-dot-only ("Movie..srt"): malformed sidecar. Attach only in a lonely folder.
-            return lonelyVideo ? (sub.language ?? "Default") : nil
+            return lonelyVideo ? (language ?? "Default") : nil
         }
 
         // T5 — lonely video: attach anything (cross-attach is structurally impossible).
-        if lonelyVideo { return sub.language ?? "Default" }
+        if lonelyVideo { return language ?? "Default" }
 
         // ---- Multi-video folder: loose tiers behind the hard-reject guards. ----
 
@@ -268,13 +281,13 @@ enum SubtitleMatcher {
         if video.episode != nil {
             // T3 — same episode+season (conflicts already excluded), drifted tags. Title must agree.
             guard titleAgrees(video.titleTokens, sub.titleTokens, episodeAnchored: true) else { return nil }
-            if let lang = sub.language { return lang }
+            if let language { return language }
             if let group = sub.groupTag, group != video.groupTag { return group }
             return "ep\(video.episode!)"
         } else {
             // T4 — no episode either side. Title must agree (year conflict already excluded).
             guard titleAgrees(video.titleTokens, sub.titleTokens, episodeAnchored: false) else { return nil }
-            return sub.language ?? "Default"
+            return language ?? "Default"
         }
     }
 
@@ -344,6 +357,10 @@ enum SubtitleMatcher {
     }
 
     // MARK: - Helpers
+
+    private static func words(of name: String) -> [String] {
+        name.components(separatedBy: separatorsKeepHyphen).filter { !$0.isEmpty }
+    }
 
     /// First capture-group integer of `regex` in `s`, if any.
     private static func firstInt(_ regex: Regex<AnyRegexOutput>, in s: String, group: Int) -> Int? {
