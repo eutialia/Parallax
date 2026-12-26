@@ -5,7 +5,7 @@ import ParallaxFileBrowse
 import ParallaxPlayback
 import OSLog
 
-private let logger = Logger(subsystem: "Parallax", category: "FilePlaybackResolver")
+private let logger = Log.custom(category: "FilePlaybackResolver")
 
 /// Turns a browsed file-server `Item` into a ready-to-play `FilePlaybackItem`: decodes the `ItemID` back
 /// into a share path, reads the password from the Keychain, matches sidecar subtitles and
