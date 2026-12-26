@@ -42,12 +42,15 @@ struct HeroPlayButton: View {
             }
             #if os(tvOS)
             .padding(.horizontal, Space.s30)
+            #else
+            .foregroundStyle(Color.buttonLabel)
             #endif
         }
         #if os(tvOS)
         .buttonStyle(HeroFocusStyle(outline: .capsule))
         #else
-        .buttonStyle(.prominentAction)
+        // Glass, like the round buttons beside it.
+        .buttonStyle(.glassProminent)
         .tint(Color.platter)
         #endif
         .tvPrefersDefaultFocus(in: row)
