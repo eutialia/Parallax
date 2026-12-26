@@ -170,6 +170,20 @@ struct LANServerDiscoveryTests {
         #expect(discovery.discovered.map(\.id) == ["abc", "def"])
     }
 
+    @Test("A server that answers from a new address keeps its place in the list with that address")
+    func movedServerTakesItsNewAddress() async {
+        let attic = Self.payload(address: "http://192.168.1.11:8096", id: "def", name: "Attic")
+        let moved = Self.payload(address: "http://192.168.1.20:8096")
+        let (discovery, _) = discovery([[payload, attic], [moved]])
+        discovery.start()
+        await untilFinished(discovery)
+
+        discovery.start()
+        await untilFinished(discovery)
+
+        #expect(discovery.discovered.map(\.address.absoluteString) == ["http://192.168.1.20:8096", "http://192.168.1.11:8096"])
+    }
+
     @Test("stop() ends the run's wait and lets a later run start")
     func stopEndsTheRun() async throws {
         let clock = TestClock()
@@ -185,9 +199,8 @@ struct LANServerDiscoveryTests {
         await untilSettled { scripted.calls == 2 }
     }
 
-    /// A stopped run is mid-broadcast when the next one starts, and its pass returns after. Its
-    /// answers still land, and its exit must not end the run that replaced it.
-    @Test("A stopped run finishing late leaves the run that replaced it discovering")
+    // Changed: a stopped run's answers no longer land; it may have ended because the screen closed.
+    @Test("A stopped run finishing late lists nothing it heard, and leaves the run that replaced it discovering")
     func staleRunFinishLeavesNewRun() async throws {
         let clock = TestClock()
         let held = HeldBroadcaster(firstAnswer: payload)
@@ -197,11 +210,14 @@ struct LANServerDiscoveryTests {
         await untilSettled { held.isHolding }
 
         discovery.stop()
-        discovery.start(retries: 1)
+        discovery.start(retries: 2)
         try await clock.waitForSleep(dueIn: .seconds(2))
         held.release()
-        await untilSettled { await discovery.discovered.map(\.id) == ["abc"] }
+        // A whole pass of the new run, so the old one has had time to finish.
+        clock.advance(by: .seconds(2))
+        try await clock.waitForSleep(dueIn: .seconds(2))
 
+        #expect(discovery.discovered.isEmpty)
         #expect(discovery.isDiscovering)
     }
 }

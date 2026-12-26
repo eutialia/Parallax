@@ -223,6 +223,25 @@ struct SignInScenarios {
         #expect(await world.serverRows() == [])
     }
 
+    @Test("a server that left the network since my last visit to the sign-in form is no longer listed there")
+    func nextVisitListsWhatIsThereNow() async throws {
+        let den = FakeJellyfinServer(name: "Den")
+        let attic = FakeJellyfinServer(name: "Attic")
+        let world = try await AppWorld.launch(discovering: [den])
+        let first = LoginViewModel(app: world.app)
+        let visit = Task { await first.discoverServers() }
+        try await world.until { first.discoveredServers.map(\.name) == ["Den"] }
+        visit.cancel()
+        await visit.value
+
+        try world.lanServersAreNow([attic])
+        let second = LoginViewModel(app: world.app)
+        world.mount { await second.discoverServers() }
+        try await world.until { second.serverURLInput == attic.url.absoluteString }
+
+        #expect(second.discoveredServers.map(\.name) == ["Attic"])
+    }
+
     @Test("Quick Connect on a server that has it turned off says so, not that the password is wrong")
     func quickConnectTurnedOff() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana")

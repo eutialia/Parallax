@@ -20,7 +20,6 @@ public final class LANServerDiscovery {
     public private(set) var discovered: [DiscoveredServer] = []
     public var isDiscovering: Bool { run != nil }
 
-    private var seenIDs: Set<String> = []
     private var run: Task<Void, Never>?
 
     /// One UDP broadcast pass and the replies it heard: the network edge, `broadcast(timeout:)`
@@ -57,7 +56,7 @@ public final class LANServerDiscovery {
                 // detach it to a utility thread so the wait never occupies the
                 // actor's executor (or, in tests, the cooperative pool).
                 let responses = await Task.detached(priority: .utility) { broadcaster(timeout) }.value
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.ingest(responses)
                 // Stop as soon as we've found a server, or once retries are spent.
                 if !self.discovered.isEmpty || attempt >= retries { break }
@@ -74,17 +73,22 @@ public final class LANServerDiscovery {
         }
     }
 
+    /// Ends the run and forgets what it found: a server may have moved or gone by the next visit.
     public func stop() {
         run?.cancel()
         run = nil
+        discovered = []
     }
 
     private func ingest(_ responses: [Data]) {
         let before = discovered.count
         for data in responses {
-            guard let server = Self.parseResponse(data),
-                  seenIDs.insert(server.id).inserted else { continue }
-            discovered.append(server)
+            guard let server = Self.parseResponse(data) else { continue }
+            if let known = discovered.firstIndex(where: { $0.id == server.id }) {
+                discovered[known] = server
+            } else {
+                discovered.append(server)
+            }
         }
         let added = discovered.count - before
         Log.network.info("LAN discovery pass: \(responses.count) response(s), \(added) new server(s)")
