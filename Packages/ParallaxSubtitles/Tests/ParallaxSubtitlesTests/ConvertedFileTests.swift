@@ -152,7 +152,7 @@ struct ConvertedFileTests {
 
     /// `placement.vtt` holds one "Hi" cue a second, one per settings string, in this order. A
     /// converted script is 1280x720, the size of the canvas here, with 40-unit side and
-    /// 36-unit vertical margins.
+    /// 36-unit vertical margins, and its rows are 48 units, 13 of them.
     @Test("a WebVTT cue draws where its line, position and align settings put it, and a malformed setting leaves it at the bottom center", arguments: [
         (1, "", Placement.unplaced),
         (2, "align:start", .anchored(horizontal: .start, x: 40, vertical: .end, y: 684)),
@@ -175,6 +175,10 @@ struct ConvertedFileTests {
         (19, "align:left", .anchored(horizontal: .start, x: 40, vertical: .end, y: 684)),
         (20, "position:99999999999999999999%", .unplaced),
         (21, "line:1e20%", .unplaced),
+        (22, "line:3", .anchored(horizontal: .middle, x: 640, vertical: .start, y: 180)),
+        (23, "line:-4", .anchored(horizontal: .middle, x: 640, vertical: .end, y: 540)),
+        (24, "line:14", .unplaced),
+        (25, "line:-14", .anchored(horizontal: .middle, x: 640, vertical: .start, y: 36)),
     ])
     func webVTTPlacement(second: Int, settings: String, placement: Placement) async throws {
         let drawn = try await drawing(of: "placement.vtt", at: Double(second) + 0.5)
