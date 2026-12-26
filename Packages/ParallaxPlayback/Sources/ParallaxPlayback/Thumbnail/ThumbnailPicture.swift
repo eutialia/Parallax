@@ -104,7 +104,8 @@ enum TilePicture {
         case AVCOL_TRC_ARIB_STD_B67: CGColorSpace.itur_2100_HLG
         default: nil
         }
-        let matrix = frame.pointee.colorspace == AVCOL_SPC_UNSPECIFIED ? source.color_space : frame.pointee.colorspace
+        let named = frame.pointee.colorspace == AVCOL_SPC_UNSPECIFIED ? source.color_space : frame.pointee.colorspace
+        let matrix = named == AVCOL_SPC_UNSPECIFIED ? assumedMatrix(of: frame) : named
         let range = frame.pointee.color_range == AVCOL_RANGE_UNSPECIFIED ? source.color_range : frame.pointee.color_range
         let pixels = try rgb(
             of: frame, size: size, sixteenBit: hdr != nil, matrix: matrix, fullRange: range == AVCOL_RANGE_JPEG)
@@ -117,6 +118,12 @@ enum TilePicture {
         }
         guard hdr != nil || turns != 0 else { return image }
         return try drawnUpright(image, size: size, turns: turns)
+    }
+
+    /// The matrix AVFoundation decodes a picture with when the file names none, measured on macOS 27:
+    /// BT.601 up to 704 by 576, BT.709 for anything wider or taller.
+    private static func assumedMatrix(of frame: UnsafePointer<AVFrame>) -> AVColorSpace {
+        frame.pointee.width <= 704 && frame.pointee.height <= 576 ? AVCOL_SPC_SMPTE170M : AVCOL_SPC_BT709
     }
 
     /// The picture's shape from the stream parameters alone, before decoding any frame.

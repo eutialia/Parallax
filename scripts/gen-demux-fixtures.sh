@@ -572,6 +572,12 @@ numbered() {
 }
 # A minute, for a seek past what a player buffered.
 numbered numbered-av1.mkv 60 -c:v libsvtav1 -preset 10 -g 48 -svtav1-params "lp=1:keyint=48:scd=0" -pix_fmt yuv420p10le 2>/dev/null
+# One flat colour with no color tag, on either side of the size where AVFoundation's assumption
+# changes from BT.601 to BT.709.
+for size in 704x576 720x480 576x720; do
+    ffmpeg -v error -y -f lavfi -i "color=black:size=$size:rate=24,format=yuv420p,geq=lum=120:cb=90:cr=60" -t 1 \
+        -c:v libx264 -preset veryfast -bitexact -fflags +bitexact "$OUT/untagged-$size.mp4"
+done
 # MPEG-2 as its encoder writes it: every group of pictures open, so the two pictures shown
 # before each keyframe are stored after it and need the group before to decode.
 numbered numbered-mpeg2-open-gop.ts 60 -c:v mpeg2video -bf 2 -g 48 -sc_threshold 0 -b:v 60k -pix_fmt yuv420p -muxrate 0 -f mpegts
