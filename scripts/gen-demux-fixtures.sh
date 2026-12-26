@@ -40,7 +40,7 @@ packet_list() {
 import json, sys
 packets = json.load(sys.stdin)["packets"]
 # An AVI gives a packet only the time it is decoded.
-rows = [[p["stream_index"], round(float(p.get("pts_time", p["dts_time"])) * 1e6) // 1000, int(p["size"]), "K" in p["flags"], p["data_hash"].split(":")[1]]
+rows = [[p["stream_index"], round(float(p.get("pts_time") or p["dts_time"]) * 1e6) // 1000, int(p["size"]), "K" in p["flags"], p["data_hash"].split(":")[1]]
         for p in packets]
 json.dump(rows, sys.stdout, separators=(",", ":"))
 ' > "$OUT/$1.packets.json"
@@ -627,7 +627,7 @@ late_part() {
     fi
     ffmpeg -v error -y \
         -f lavfi -i "color=black:size=160x90:rate=24,format=gray,geq=lum='if(mod(floor((N+$((start * 24)))/pow(2\,floor(X/10)))\,2)\,235\,16)',format=yuv420p" \
-        -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=$audio" "${extra[@]}" \
+        -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=$audio" ${extra[@]+"${extra[@]}"} \
         -t "$seconds" "${maps[@]}" -c:v libx264 -preset veryfast -bf 2 -g 48 -keyint_min 48 -sc_threshold 0 -pix_fmt yuv420p \
         -b:v 100k -minrate 100k -maxrate 100k -bufsize 50k -x264-params nal-hrd=cbr -c:a ac3 -b:a 64k -ac 2 \
         -output_ts_offset "$offset" -f vob -bitexact -fflags +bitexact "$file"
@@ -1108,6 +1108,16 @@ subtitled_hls() {
 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Unknown",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI="subtitles-eng.m3u8"
 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Unknown",LANGUAGE="fr",DEFAULT=NO,AUTOSELECT=YES,FORCED=YES,URI="subtitles-fra.m3u8"
 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Unknown",LANGUAGE="de",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI="subtitles-deu.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS="avc1.64000a",RESOLUTION=160x90,SUBTITLES="subs"
+video.m3u8
+PLAYLIST
+    # The same presentation from a server that names its tracks, one of them for the hard of hearing.
+    cat > "$dir/hard-of-hearing.m3u8" <<'PLAYLIST'
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,CHARACTERISTICS="public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound",URI="subtitles-eng.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="German",LANGUAGE="de",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI="subtitles-deu.m3u8"
 #EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS="avc1.64000a",RESOLUTION=160x90,SUBTITLES="subs"
 video.m3u8
 PLAYLIST
