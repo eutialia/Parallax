@@ -178,7 +178,13 @@ public final class SeriesDetailViewModel {
                 await loadEpisodes(for: seasons)
             }
             // resumeTask already ran concurrently; awaiting it here adds no latency.
-            resumeEpisode = try? await resumeTask
+            do {
+                resumeEpisode = try await resumeTask
+            } catch {
+                Log.ui.error("SeriesDetail resume load failed: \(error.networkDiagnostic)")
+                // The episodes know how far the series is watched too.
+                resumeEpisode = episodesInOrder.first { $0.userData.isInProgress } ?? episodesInOrder.first { !$0.userData.played }
+            }
         } catch is CancellationError {
             // The page was left; `appeared()` loads it when it is back.
         } catch let error as AppError {
@@ -287,14 +293,14 @@ public final class SeriesDetailViewModel {
     /// that survives a fully-watched series: Jellyfin's /Shows/NextUp returns
     /// nothing once everything is played (and treats an empty series as
     /// watched), which used to take the Play button down with it.
-    public var firstEpisode: Episode? {
-        guard case .loaded(_, let seasons) = state else { return nil }
+    public var firstEpisode: Episode? { episodesInOrder.first }
+
+    /// The episodes from the first regular season on, or the Specials of a series with no other.
+    private var episodesInOrder: [Episode] {
+        guard case .loaded(_, let seasons) = state else { return [] }
         let ordered = seasons.sorted { ($0.indexNumber ?? Int.max) < ($1.indexNumber ?? Int.max) }
         let regular = ordered.filter { ($0.indexNumber ?? 0) > 0 }
-        for season in (regular.isEmpty ? ordered : regular) {
-            if let first = episodesBySeasonID[season.id]?.first { return first }
-        }
-        return nil
+        return (regular.isEmpty ? ordered : regular).flatMap { episodes(for: $0.id) }
     }
 
     /// The overview and ledger above the season shelves, or nil when the series has nothing to put there.

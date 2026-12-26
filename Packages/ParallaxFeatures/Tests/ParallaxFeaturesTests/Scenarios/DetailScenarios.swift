@@ -306,17 +306,39 @@ struct DetailScenarios {
         #expect(detail.playAction.isReady)
     }
 
+    @Test("a series whose next episode the server fails to name works it out from its episodes: the one under way, else the first unwatched")
+    func resumeWithoutNextUp() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
+            .series("Severance", in: "Shows", episodes: [2, 2]).finish("Severance S1E1").watch("Severance S2E1", minutes: 20)
+            .series("Andor", in: "Shows", episodes: [2, 2]).finish("Andor S1E1")
+            .series("Bluey", in: "Shows", episodes: [2]).finish("Bluey S1E1").finish("Bluey S1E2")
+        den.fail(.nextUp, status: 500)
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let session = try await world.session(on: den)
+        var titles: [String] = []
+        for name in ["Severance", "Andor", "Bluey"] {
+            let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: name)), on: session)
+            await detail.appeared()
+            titles.append(detail.playAction.title)
+        }
+
+        #expect(titles == ["Resume S2 E1", "Resume S1 E2", "Play"])
+    }
+
     @Test("a series with no episodes settles on a dimmed Play that says there is nothing to play")
     func seriesWithNoEpisodes() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Shows", of: .shows)
-            .series("Pilot Only", in: "Shows", episodes: [0])
+            .series("Empty Season", in: "Shows", episodes: [0]).series("No Seasons", in: "Shows", episodes: [])
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
-        let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Pilot Only")), on: try await world.session(on: den))
+        for name in ["Empty Season", "No Seasons"] {
+            let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: name)), on: try await world.session(on: den))
 
-        await detail.appeared()
+            await detail.appeared()
 
-        #expect(detail.playAction.title == "Play" && detail.playAction.availability == .unavailable)
-        #expect(detail.playAction.accessibilityHint == "No episodes available")
+            #expect(!detail.episodesLoading)
+            #expect(detail.playAction.title == "Play" && detail.playAction.availability == .unavailable)
+            #expect(detail.playAction.accessibilityHint == "No episodes available")
+        }
     }
 
     @Test("tapping an episode on its season shelf plays that episode, not the one the series would resume")
