@@ -123,7 +123,7 @@ public final class DefaultJellyfinLibraryClient: JellyfinLibraryClient, Sendable
     public func getSeasons(seriesID: String) async throws -> [BaseItemDto] {
         var params = Paths.GetSeasonsParameters()
         params.userID = userID
-        params.fields = [.primaryImageAspectRatio]
+        params.fields = [.primaryImageAspectRatio, .childCount]
         let request = Paths.getSeasons(seriesID: seriesID, parameters: params)
         let response = try await client.send(request)
         return response.value.items ?? []

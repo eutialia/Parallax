@@ -215,8 +215,13 @@ struct DetailScenarios {
             .series("Lost Tapes", in: "Shows", episodes: [100]).finish("Lost Tapes S1E99")
         let world = try await AppWorld.launch(signedIn: [(den, "ana")])
         let detail = await world.app.seriesDetail(ItemID(rawValue: den.itemID(of: "Lost Tapes")), on: try await world.session(on: den))
-        await detail.load()
+        den.holdResponses(to: .episodes)
+        let load = Task { await detail.load() }
+        try await world.until { den.heldResponseCount == 1 }
+        #expect(holds("Resume S1 E100", within: detail.playReserveTitle))
 
+        den.releaseResponses()
+        await load.value
         #expect(detail.playAction.title == "Resume S1 E100")
         #expect(holds(detail.playAction.title, within: detail.playReserveTitle))
     }

@@ -223,6 +223,30 @@ struct JellyfinContractCases {
         #expect(titles == ["arrival", "The Bell", "An Eel", "A Fog", "Heat", ContractShow.title])
     }
 
+    @Test("A show's season says how many episodes it has", arguments: backings)
+    func seasonEpisodeCount(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let library = await stack.library(try await Self.signIn(server, stack))
+
+        let seasons = try await library.seasons(of: library.item(ContractShow.title, in: "Shows").id)
+
+        #expect(seasons.map(\.episodeCount) == [ContractShow.episodes])
+    }
+
+    @Test("A season's episode count comes only when it is asked for", arguments: backings)
+    func childCountField(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let show = try await stack.library(session).item(ContractShow.title, in: "Shows").id
+
+        let plain = try await server.ask("/Shows/\(show.rawValue)/Seasons?userId=\(session.user.id)",
+                                         "MediaBrowser Token=\"\(session.accessToken)\"")
+
+        #expect(try Self.items(in: plain.body).map { $0["ChildCount"] as? Int } == [nil])
+    }
+
     @Test("Favorites list the genres of the starred films and shows, and a genre narrows them to the titles that carry it", arguments: backings)
     func favoriteGenres(backing: Backing) async throws {
         let server = try await Self.server(backing)

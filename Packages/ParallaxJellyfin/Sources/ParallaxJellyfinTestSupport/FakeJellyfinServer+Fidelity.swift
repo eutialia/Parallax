@@ -419,10 +419,14 @@ extension FakeJellyfinServer {
         return dto
     }
 
+    static func requestedFields(_ exchange: StubHTTPTransport.Exchange) -> Set<String> {
+        Set(exchange.queryValues("fields").flatMap { $0.split(separator: ",").map(String.init) })
+    }
+
     /// The date added, chapters, taglines, credits and media streams ride only on the requests whose `fields`
     /// ask for them.
     func withRequestedFields(_ dto: BaseItemDto, of item: CatalogItem, _ exchange: StubHTTPTransport.Exchange) -> BaseItemDto {
-        let fields = Set(exchange.queryValues("fields").flatMap { $0.split(separator: ",").map(String.init) })
+        let fields = Self.requestedFields(exchange)
         var dto = dto
         if fields.contains(ItemFields.genres.rawValue) {
             dto.genres = item.genres
