@@ -27,7 +27,9 @@ let package = Package(
             name: "CSubtitleBlend",
             dependencies: [
                 .product(name: "libass", package: "libass-build"),
-            ]
+            ],
+            // HarfBuzz's module map names a cairo header the archive leaves out.
+            cSettings: [ .unsafeFlags(["-fno-modules"]) ]
         ),
         .target(
             name: "ParallaxSubtitles",

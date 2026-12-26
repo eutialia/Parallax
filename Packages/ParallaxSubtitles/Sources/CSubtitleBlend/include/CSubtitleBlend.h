@@ -13,6 +13,8 @@
 
 #include <Libass/ass/ass.h>
 
+#include "FontFacts.h"
+
 /*
  * The blended frame.
  *

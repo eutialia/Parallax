@@ -6,50 +6,21 @@ import Testing
 
 @Suite("Subtitle performance properties")
 struct SubtitlePerformanceProperties {
-    @Test("Lazy per-file SFNT metrics and cmap coverage agree with full face parsing for every routed family and stay order-independent")
-    func lazyFontParsingMatchesFullParse() throws {
-        // Unlisted sibling faces inside pan-CJK TTCs must deterministically return nil/false
-        // both before and after any routed CJK family loads.
-        #expect(SubtitleFontBundle.metrics(forFamily: "Noto Sans CJK HK") == nil)
-        #expect(!SubtitleFontBundle.covers(0x4E2D, family: "Noto Sans CJK HK"))
-
-        let allFaces = SubtitleFontBundle.fileURLs.flatMap(SFNTFace.faces(of:))
-        let byName = Dictionary(uniqueKeysWithValues: allFaces.map { ($0.familyName, $0) })
-        let routedFamilies = SubtitleFontBundle.fileNameByFamily.keys.sorted()
-        #expect(!routedFamilies.isEmpty)
-
-        // Check metrics for every routed family, plus unknown family returning nil.
-        for family in routedFamilies {
-            let full = try #require(byName[family], "Missing shipped face for \(family)")
-            let lazyMetrics = SubtitleFontBundle.metrics(forFamily: family)
-            #expect(lazyMetrics == full.metrics, "Metrics mismatch for \(family)")
-        }
-        #expect(SubtitleFontBundle.metrics(forFamily: "Nonexistent Font Family") == nil)
-        #expect(SubtitleFontBundle.metrics(forFamily: "Noto Sans CJK HK") == nil)
-
-        // Check cmap coverage across Latin, Serif Cue, Arabic, Thai, and all 4 CJK regions (JP/KR/SC/TC).
-        let sampleScalars: [UInt32] = [0x0041, 0x00E9, 0x0416, 0x0627, 0x0E01, 0x4E2D, 0x3042, 0xAC00, 0x266A]
-        let sampleFamilies = [
-            SubtitleFontBundle.sansFamily,
-            SubtitleFontBundle.serifCueFamily,
-            "Noto Naskh Arabic",
-            "Noto Sans Thai",
-            "Noto Sans CJK JP",
-            "Noto Sans CJK KR",
-            "Noto Sans CJK SC",
-            "Noto Sans CJK TC",
-        ]
-        for family in sampleFamilies {
-            let full = try #require(byName[family])
-            for scalar in sampleScalars {
-                #expect(
-                    SubtitleFontBundle.covers(scalar, family: family) == full.coverage.contains(scalar),
-                    "Coverage mismatch for \(family) U+\(String(scalar, radix: 16))"
-                )
+    @Test("every routed family has the em box and the coverage CoreText reads from its face, and any other family has neither")
+    func fontFactsMatchCoreText() throws {
+        let faces = Dictionary(uniqueKeysWithValues: SubtitleFontBundle.fileURLs.flatMap(ShippedFace.faces(of:)).map { ($0.familyName, $0) })
+        for family in SubtitleFontBundle.fileNameByFamily.keys {
+            let face = try #require(faces[family], "no shipped face for \(family)")
+            #expect(SubtitleFontBundle.emBox(forFamily: family) == face.emBox, "\(family)")
+            for scalar in "AéЖاก中あ가♪𠀋😀".unicodeScalars {
+                #expect(SubtitleFontBundle.covers(scalar.value, family: family) == face.covers(scalar), "\(family) \(scalar)")
             }
         }
-        #expect(!SubtitleFontBundle.covers(0x0041, family: "Nonexistent Font Family"))
-        #expect(!SubtitleFontBundle.covers(0x4E2D, family: "Noto Sans CJK HK"))
+        // The first is a face inside a shipped file that nothing routes to.
+        for family in ["Noto Sans CJK HK", "Nonexistent Font Family"] {
+            #expect(SubtitleFontBundle.emBox(forFamily: family) == nil)
+            #expect(!SubtitleFontBundle.covers(0x4E2D, family: family))
+        }
     }
 
     @Test("ASSScriptBuilder.timecode matches zero-padded H:MM:SS.cc formatting across edge and sampled values")

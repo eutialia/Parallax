@@ -10,10 +10,9 @@ struct FontFilesProperties {
 
     private static let cases = 300
 
-    private static let familiesByFile: [String: Set<String>] = Dictionary(
-        uniqueKeysWithValues: SubtitleFontBundle.fileURLs.map {
-            ($0.lastPathComponent, Set(SFNTFace.faces(of: $0).map(\.familyName)))
-        })
+    private static let familiesByFile = Dictionary(
+        grouping: SubtitleFontBundle.fileURLs.flatMap(ShippedFace.faces(of:)), by: \.fileName
+    ).mapValues { Set($0.map(\.familyName)) }
     /// The families the routing can name.
     private static let shipped = Set(SubtitleFontBundle.table.values.flatMap { [$0.sans, $0.serif] } + [SubtitleFontBundle.serifCueFamily]).sorted()
     private static let strangers = ["Arial", "Comic Sans MS", "PingFang SC", "", "Noto Sans Klingon"]
