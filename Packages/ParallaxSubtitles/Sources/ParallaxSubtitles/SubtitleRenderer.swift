@@ -100,7 +100,7 @@ public actor SubtitleRenderer {
         let bytes: [UInt8]
         if format.needsConversion {
             // A converted file has no raw fallback: the converters read text, not bytes.
-            guard let text = ASSTextEncoding.utf8(data) ?? ASSTextEncoding.decoded(data) else {
+            guard let text = ASSTextEncoding.text(of: data) else {
                 throw SubtitleError.undecodableText
             }
             var events = switch format {
@@ -121,7 +121,7 @@ public actor SubtitleRenderer {
                 )
             }
             bytes = Array(ASSScriptBuilder.script(events: events, fontFamily: defaultFontFamily).utf8)
-        } else if let script = ASSTextEncoding.utf8(data) ?? ASSTextEncoding.decoded(data) {
+        } else if let script = ASSTextEncoding.text(of: data) {
             // Legacy fansub encodings (GBK/Big5/Shift_JIS/EUC-KR) are decoded
             // and re-emitted as UTF-8 rather than handed to libass' iconv path:
             // raw, the substitution pre-pass cannot parse them, so every style

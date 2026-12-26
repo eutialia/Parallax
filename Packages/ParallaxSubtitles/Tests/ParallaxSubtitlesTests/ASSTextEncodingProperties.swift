@@ -3,7 +3,7 @@ import ParallaxCoreTestSupport
 import Testing
 @testable import ParallaxSubtitles
 
-@Suite("UTF-8 reading", .timeLimit(.minutes(1)))
+@Suite("Unicode reading", .timeLimit(.minutes(1)))
 struct ASSTextEncodingProperties {
 
     private static let cases = 500
@@ -20,6 +20,21 @@ struct ASSTextEncodingProperties {
             let text = Self.scalars(&random, count: 1...200).joined()
 
             #expect(ASSTextEncoding.utf8(Data(text.utf8)) == text, "run \(run)")
+        }
+    }
+
+    /// Long English text, whose UTF-16 bytes are valid UTF-8 but for the mark.
+    @Test("UTF-16 text with a byte order mark reads back as written, however long and in whatever script")
+    func utf16ReadsBack() {
+        var random = SeededGenerator(seed: 0x75_3136)
+        for run in 0..<Self.cases {
+            let text = Bool.random(using: &random)
+                ? String(repeating: "Hello there.\n", count: Int.random(in: 1...400, using: &random))
+                : Self.scalars(&random, count: 1...200).joined()
+            let little = Bool.random(using: &random)
+            let units = text.utf16.flatMap { little ? [UInt8($0 & 0xFF), UInt8($0 >> 8)] : [UInt8($0 >> 8), UInt8($0 & 0xFF)] }
+
+            #expect(ASSTextEncoding.text(of: Data((little ? [0xFF, 0xFE] : [0xFE, 0xFF]) + units)) == text, "run \(run)")
         }
     }
 
