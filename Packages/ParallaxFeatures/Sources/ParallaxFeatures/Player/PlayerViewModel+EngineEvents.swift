@@ -238,7 +238,9 @@ extension PlayerViewModel {
                     // a raw adoption would flash "SubRip" while the menu reads
                     // "English"), and only a row that exists can be ticked.
                     if let row = availableSubtitleTracks.first(where: { $0.id == engineID }) {
-                        if selectedSubtitleTrack == nil {
+                        if selectedSubtitleTrack == nil, didPickSubtitle {
+                            await engine?.setSubtitleTrack(nil)
+                        } else if selectedSubtitleTrack == nil {
                             selectedSubtitleTrack = row
                             subtitleLanded(row)
                         }

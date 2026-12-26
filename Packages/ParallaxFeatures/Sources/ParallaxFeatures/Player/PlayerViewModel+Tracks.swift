@@ -136,8 +136,9 @@ extension PlayerViewModel {
         // Same cold-start-only rule as `selectAudioTrack`. Mid-reload picks are queued
         // instead: `resolved` still points at the outgoing session, so every branch that
         // would otherwise act NOW — a sidecar fetch, a bare Off — has to wait for the
-        // session the reload is bringing up, which is what `pendingReload` buys.
-        guard !isStartingPlayback else { return }
+        // session the reload is bringing up, which is what `pendingReload` buys. Off goes
+        // through: it asks nothing of the stream being opened.
+        guard !isStartingPlayback || track == nil else { return }
         // Re-picking the row already checked is a no-op on every road below — a re-resolve
         // and reload for a stream already playing, or a re-fetch of the overlay already up.
         // Above the mid-reload road, not inside it: a re-tap during a reload used to spend a
@@ -145,8 +146,10 @@ extension PlayerViewModel {
         // `selectedSubtitleTrack` to the fallback first, so the scrim's retry still passes.)
         // Off is the one pick whose checkmark can lie: a transcode resolved with NO subtitle
         // index shows Off checked while the server was left to choose, so an explicit Off
-        // there is real intent — it pins the `-1` sentinel the next reload must carry.
-        let offIsUnpinned = track == nil && resolved?.method == .transcode && currentSubtitleStreamIndex != -1
+        // there is real intent — it pins the `-1` sentinel the next reload must carry. A film
+        // played as the file shows it checked until its tracks are known and the settings choose.
+        let offIsUnpinned = track == nil
+            && (resolved?.method == .transcode ? currentSubtitleStreamIndex != -1 : !didApplyPreferredTracks)
         guard track != selectedSubtitleTrack || offIsUnpinned else { return }
         didPickSubtitle = true
         // While a reload runs, EVERY branch below is answering about the outgoing session —
