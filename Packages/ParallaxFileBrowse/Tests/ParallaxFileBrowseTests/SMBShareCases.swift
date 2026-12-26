@@ -217,6 +217,24 @@ struct SMBShareCases {
         #expect(world.relay.traffic.connections == 2)
     }
 
+    @Test("A film opens on a new connection when the server closed the unused one from the folder before it")
+    func closedUnusedConnectionIsNotHandedOut() async throws {
+        let world = try await World()
+        let folder = try world.server.makeMediaFolder()
+        let content = Self.bytes(5000)
+        try content.write(to: folder.url.appending(path: "Film.mkv"))
+        _ = try await world.source().browse(in: folder.path)
+
+        world.relay.resetConnections()
+        // The connection's own thread hears the close a moment later.
+        try await Task.sleep(for: .seconds(0.3))
+        let film = world.reader("\(folder.path)/Film.mkv")
+
+        #expect(try await film.read(offset: 0, length: 5000) == content)
+        await film.close()
+        #expect(world.relay.traffic.connections == 2)
+    }
+
     @Test("After I change a server's password, the next request signs in with the new one")
     func changedPasswordSignsInAgain() async throws {
         let world = try await World()

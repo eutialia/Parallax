@@ -78,9 +78,13 @@ actor SMBConnectionPool {
         let key = target.key
         if requireFresh {
             for entry in idle.removeValue(forKey: key) ?? [] { entry.connection.close() }
-        } else if var entries = idle[key], let newest = entries.popLast() {
-            idle[key] = entries.isEmpty ? nil : entries
-            return Borrowed(connection: newest.connection, isWarm: true, key: key, epoch: flushEpoch)
+        }
+        while let newest = idle[key]?.popLast()?.connection {
+            guard newest.isOpen else {
+                newest.close()
+                continue
+            }
+            return Borrowed(connection: newest, isWarm: true, key: key, epoch: flushEpoch)
         }
 
         let start = uptime()
