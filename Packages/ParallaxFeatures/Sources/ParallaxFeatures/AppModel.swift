@@ -243,10 +243,11 @@ public final class AppModel {
     ///   becoming active leaves it playing.
     public func routeToSources() async {
         let reading = await services.serverStore.sourceReading
+        let signedInAgain = sources.map(reading.hasNewSession(since:)) ?? false
         sources = reading
         let before = router.destination
         let activeBefore = router.activeServerID
-        router.updateForSources(reading.snapshot)
+        router.updateForSources(reading.snapshot, signedInAgain: signedInAgain)
         switch (before, router.destination) {
         case (_, .login):
             launchGate.finish()

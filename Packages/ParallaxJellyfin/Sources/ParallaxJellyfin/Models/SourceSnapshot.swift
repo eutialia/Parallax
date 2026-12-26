@@ -62,4 +62,11 @@ public struct SourceReading: Sendable {
             return !sessions.contains { $0.id == server.id }
         }
     }
+
+    /// Whether a server `earlier` already listed has a session it did not have then.
+    public func hasNewSession(since earlier: SourceReading) -> Bool {
+        sessions.contains { session in
+            !earlier.sessions.contains(session) && earlier.servers.contains { $0.id == session.id }
+        }
+    }
 }

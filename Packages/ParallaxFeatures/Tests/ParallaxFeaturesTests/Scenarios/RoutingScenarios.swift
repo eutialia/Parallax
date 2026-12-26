@@ -178,10 +178,10 @@ struct RoutingScenarios {
         #expect(!world.app.router.presentingSettings)
     }
 
-    @Test("cold launch keeps the tab host mounted across bootstrap, while switching or signing out the active server remounts it")
-    func tabHostRemountsOnlyOnActiveServerChangeAfterBootstrap() async throws {
-        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
-        let attic = FakeJellyfinServer(name: "Attic").user("bo").library("Movies")
+    @Test("cold launch keeps the tab host mounted across bootstrap, while switching or signing out the active server, or signing in again to any listed one, restarts it")
+    func tabHostRestarts() async throws {
+        let den = FakeJellyfinServer(name: "Den").user("ana").user("eve").library("Films")
+        let attic = FakeJellyfinServer(name: "Attic").user("bo").user("dee").library("Movies")
         let cellar = FakeJellyfinServer(name: "Cellar").user("cy").library("Shows")
         let world = try await AppWorld.launch(signedIn: [(den, "ana"), (attic, "bo"), (cellar, "cy")])
         try await world.openHome()
@@ -201,5 +201,14 @@ struct RoutingScenarios {
         await settings.signOut(try #require(settings.sessions.first { $0.serverName == "Den" }))
         #expect(world.app.router.activeServerID == ServerID(rawValue: attic.id))
         #expect(world.app.router.tabRemountGeneration == 1)
+
+        // A server that was not listed opens no page anew; one that was has pages open on its old account.
+        try await world.app.signIn(server: den.url, username: "ana", password: "")
+        #expect(world.app.router.tabRemountGeneration == 1)
+        try await world.app.signIn(server: den.url, username: "eve", password: "")
+        #expect(world.app.router.activeServerID == ServerID(rawValue: attic.id))
+        #expect(world.app.router.tabRemountGeneration == 2)
+        try await world.app.signIn(server: attic.url, username: "dee", password: "")
+        #expect(world.app.router.tabRemountGeneration == 3)
     }
 }

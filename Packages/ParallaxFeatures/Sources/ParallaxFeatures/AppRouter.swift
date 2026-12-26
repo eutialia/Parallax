@@ -22,8 +22,9 @@ public final class AppRouter {
     public private(set) var activeServerID: ServerID?
 
     /// Monotonic token `RootTabView` and `FocusRootView` key their per-server `.id` remount on.
-    /// Increments only when the active Jellyfin server changes while already on `.home` (server
-    /// switch, signing out to SMB-only, or adding a first Jellyfin server over SMB-only). The
+    /// Increments while already on `.home` when the active Jellyfin server changes (server switch,
+    /// signing out to SMB-only, or adding a first Jellyfin server over SMB-only), and when a listed
+    /// server is signed in to again: every open page holds the session it was opened with. The
     /// initial `.bootstrapping → .home` hydration leaves it untouched so cold launch doesn't tear
     /// down and recreate `TabView` and `HomeView` mid-boot.
     public private(set) var tabRemountGeneration = 0
@@ -109,14 +110,14 @@ public final class AppRouter {
     /// signature made source-set changes depend on each mutation site also remembering to call
     /// `bumpLibraryRevision()`, and two of them didn't — which is how a newly added second Jellyfin
     /// server stayed missing from the sidebar until relaunch.
-    func updateForSources(_ snapshot: SourceSnapshot) {
+    func updateForSources(_ snapshot: SourceSnapshot, signedInAgain: Bool) {
         let previousDestination = destination
         let previousActiveServerID = activeServerID
         activeServerID = snapshot.activeSessionID
         hasAuxiliarySources = snapshot.hasAuxiliarySources
         sourceSetIdentity = snapshot.setIdentity
         destination = hasAnySource ? .home : .login
-        if previousDestination == .home, destination == .home, activeServerID != previousActiveServerID {
+        if previousDestination == .home, destination == .home, signedInAgain || activeServerID != previousActiveServerID {
             tabRemountGeneration += 1
         }
         // Signed out of the last source → the panel has nothing to manage and would
