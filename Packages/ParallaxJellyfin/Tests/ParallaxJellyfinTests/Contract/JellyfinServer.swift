@@ -7,8 +7,8 @@ import Synchronization
 /// the fake to.
 ///
 /// Set up as a new install is: the startup wizard with a throwaway administrator, a `viewer`
-/// account, a film library over a clip written at launch, and a show library over a show with no
-/// episodes. The server reaches no metadata provider, so the titles, years and genres are the ones
+/// account, a film library over a clip written at launch, and a show library over a show with one short
+/// season and shows with none. The server reaches no metadata provider, so the titles, years and genres are the ones
 /// their files give.
 final class JellyfinServer: Sendable {
     static let image = "jellyfin/jellyfin:12.4.20261026-211555"
@@ -80,6 +80,17 @@ final class JellyfinServer: Sendable {
         try FileManager.default.createDirectory(at: show, withIntermediateDirectories: true)
         try nfo("tvshow", title: ContractShow.title, year: ContractShow.year, genres: ContractShow.genres)
             .write(to: show.appending(path: "tvshow.nfo"), atomically: true, encoding: .utf8)
+        let season = show.appending(path: "Season 01")
+        try FileManager.default.createDirectory(at: season, withIntermediateDirectories: true)
+        let episode = season.appending(path: "Episode S01E01.mp4")
+        try await ContractFilm.write(to: episode, minutes: ContractShow.minutes, chapters: [("Opening", 0)])
+        try FileManager.default.copyItem(at: episode, to: season.appending(path: "Episode S01E02.mp4"))
+        for title in ContractShow.others {
+            let folder = media.appending(path: "shows/\(title)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try nfo("tvshow", title: title, year: ContractShow.year, genres: [])
+                .write(to: folder.appending(path: "tvshow.nfo"), atomically: true, encoding: .utf8)
+        }
 
         let container = "parallax-jellyfin-contract-\(ProcessInfo.processInfo.processIdentifier)"
         // The container ends itself after half an hour, so a test process that dies leaves none.
@@ -142,32 +153,41 @@ final class JellyfinServer: Sendable {
         try await send("POST", "/Users/New", at: url, token: token, json: [
             "Name": viewer.username, "Password": viewer.password,
         ])
-        let noProviders: [String: Any] = ["Type": "Movie", "MetadataFetchers": [String](), "ImageFetchers": [String]()]
+        func noProviders(for type: String) -> [String: Any] {
+            ["Type": type, "MetadataFetchers": [String](), "ImageFetchers": [String]()]
+        }
         try await send("POST", "/Library/VirtualFolders?name=Films&collectionType=movies&paths=%2Fmedia%2Fmovies&refreshLibrary=false",
                        at: url, token: token, json: [
                            "LibraryOptions": [
                                "EnableInternetProviders": false,
                                "MetadataSavers": [String](),
-                               "TypeOptions": [noProviders],
+                               "TypeOptions": [noProviders(for: "Movie")],
                                "EnableChapterImageExtraction": true,
                                "ExtractChapterImagesDuringLibraryScan": true,
                            ] as [String: Any],
                        ])
         try await send("POST", "/Library/VirtualFolders?name=Shows&collectionType=tvshows&paths=%2Fmedia%2Fshows&refreshLibrary=false",
                        at: url, token: token, json: [
-                           "LibraryOptions": ["EnableInternetProviders": false, "MetadataSavers": [String]()] as [String: Any],
+                           "LibraryOptions": [
+                               "EnableInternetProviders": false,
+                               "MetadataSavers": [String](),
+                               "TypeOptions": ["Series", "Season", "Episode"].map(noProviders),
+                           ] as [String: Any],
                        ])
         try await send("POST", "/Library/Refresh", at: url, token: token)
         return token
     }
 
     /// The scan is done once the film is listed with the runtime its file gives it and its
-    /// chapter pictures extracted, and the genres of both titles, which the server lists last.
+    /// chapter pictures extracted, every show and the runtime of each episode, and the genres of the
+    /// film and the show, which the server lists last.
     private static func waitUntilScanned(_ url: URL, token: String) async throws {
         for _ in 0 ..< 240 {
             let (body, status) = try await send("GET", "/Items?recursive=true&includeItemTypes=Movie&fields=Chapters", at: url, token: token)
             let items = listed(in: body)
             let genres = try await listed(in: send("GET", "/Genres", at: url, token: token).0)
+            let shows = try await listed(in: send("GET", "/Items?recursive=true&includeItemTypes=Series", at: url, token: token).0)
+            let episodes = try await listed(in: send("GET", "/Items?recursive=true&includeItemTypes=Episode", at: url, token: token).0)
             if status == 200,
                let film = items?.first,
                film["RunTimeTicks"] != nil,
@@ -175,12 +195,14 @@ final class JellyfinServer: Sendable {
                let chapters = film["Chapters"] as? [[String: Any]],
                chapters.count == ContractFilm.chapters.count,
                chapters.allSatisfy({ ($0["ImageTag"] as? String)?.isEmpty == false }),
+               shows?.count == ContractShow.others.count + 1,
+               episodes?.filter({ $0["RunTimeTicks"] != nil }).count == ContractShow.episodes,
                genres?.count == Set(ContractFilm.genres + ContractShow.genres).count {
                 return
             }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw Unavailable(description: "Jellyfin at \(url) never listed \(ContractFilm.title) with chapter images and its genres")
+        throw Unavailable(description: "Jellyfin at \(url) never listed \(ContractFilm.title) with chapter images and its genres, and every show")
     }
 
     private static func listed(in body: Data) -> [[String: Any]]? {
@@ -255,11 +277,18 @@ final class JellyfinServer: Sendable {
     }
 }
 
-/// The one show of the contract library.
+/// The show of the contract library with episodes, each four minutes long: too short for Jellyfin
+/// to keep a resume point in.
 enum ContractShow {
     static let title = "Parallax Contract Show"
     static let year = 2002
     static let genres = ["Western"]
+    static let episodes = 2
+    static let minutes = 4
+
+    /// Shows with no episodes, listed in the order their titles sort as text. Jellyfin sorts them
+    /// in another.
+    static let others = ["A Fog", "An Eel", "Heat", "The Bell", "arrival"]
 }
 
 /// The one film of the contract library: ten minutes of gray H.264, long enough that a position
@@ -278,7 +307,9 @@ enum ContractFilm {
 
     struct WriteFailed: Error {}
 
-    static func write(to url: URL) async throws {
+    static func write(
+        to url: URL, minutes: Int = minutes, chapters: [(name: String, seconds: Int)] = chapters
+    ) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,

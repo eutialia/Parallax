@@ -196,12 +196,12 @@ struct PlaybackCases {
         clock.advance(by: .seconds(1))
         await service.reportProgress(Self.beat(2, of: resolved))
         clock.advance(by: .seconds(1))
-        await service.reportProgress(Self.beat(600, of: resolved))
+        await service.reportProgress(Self.beat(1800, of: resolved))
         clock.advance(by: .seconds(1))
-        await service.reportProgress(Self.beat(120, of: resolved))
+        await service.reportProgress(Self.beat(600, of: resolved))
 
-        #expect(den.playbackReports.map(\.seconds) == [0, 1, 600, 120])
-        #expect(den.resumeSeconds(of: "Heat") == 120)
+        #expect(den.playbackReports.map(\.seconds) == [0, 1, 1800, 600])
+        #expect(den.resumeSeconds(of: "Heat") == 600)
     }
 
     @Test("A second play on the same service reports its first beat at once")

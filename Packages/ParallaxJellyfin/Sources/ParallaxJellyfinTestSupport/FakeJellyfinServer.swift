@@ -385,9 +385,9 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return self
     }
 
-    /// A series with `episodes[n]` episodes in season n + 1, each 50 minutes long.
+    /// A series with `episodes[n]` episodes in season n + 1, each `minutes` long.
     @discardableResult
-    public func series(_ title: String, in library: String, genres: [String] = [], episodes: [Int]) -> Self {
+    public func series(_ title: String, in library: String, genres: [String] = [], episodes: [Int], minutes: Int = 50) -> Self {
         state.withLock { state in
             let seriesID = Self.itemID(title)
             state.catalog.append(CatalogItem(
@@ -405,7 +405,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
                     state.catalog.append(CatalogItem(
                         id: Self.itemID(name), kind: .episode, name: name,
                         seriesID: seriesID, seriesName: title, seasonID: seasonID,
-                        seasonNumber: season, episodeNumber: episode, minutes: 50
+                        seasonNumber: season, episodeNumber: episode, minutes: minutes
                     ))
                 }
             }
@@ -960,7 +960,7 @@ public final class FakeJellyfinServer: Observable, Sendable {
     static func sorted(_ items: [CatalogItem], by field: String, descending: Bool) -> [CatalogItem] {
         let ascending: [CatalogItem] = switch field {
         case ItemSortBy.sortName.rawValue:
-            items.sorted { $0.name < $1.name }
+            items.sorted { sortName($0) < sortName($1) }
         case ItemSortBy.premiereDate.rawValue:
             items.sorted { ($0.year ?? 0, $0.name) < ($1.year ?? 0, $1.name) }
         case ItemSortBy.indexNumber.rawValue:
@@ -969,6 +969,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
             extendedSorted(items, by: field) ?? items
         }
         return descending ? ascending.reversed() : ascending
+    }
+
+    /// Jellyfin sorts a title in lower case and without its leading article.
+    private static func sortName(_ item: CatalogItem) -> String {
+        let name = item.name.lowercased()
+        return ["the ", "a ", "an "].first(where: name.hasPrefix).map { String(name.dropFirst($0.count)) } ?? name
     }
 
     private func resumeItems() -> StubHTTPTransport.Reply {
@@ -1139,7 +1145,9 @@ public final class FakeJellyfinServer: Observable, Sendable {
         return .encoded(PlaybackInfoResponse(mediaSources: [source], playSessionID: playSessionID))
     }
 
-    /// A report moves the item's saved position, as Jellyfin's session tracking does.
+    /// A report moves the item's saved position, as Jellyfin's session tracking does: it keeps none
+    /// in the first 5 %, and past 90 %, or anywhere else in a title under five minutes, it keeps none
+    /// and marks the title watched.
     private func report(_ kind: PlaybackReport.Kind, _ exchange: StubHTTPTransport.Exchange) -> StubHTTPTransport.Reply {
         guard let info = try? exchange.decodedBody(PlaybackStateInfo.self), let itemID = info.itemID else {
             return StubHTTPTransport.Reply(status: 400)
@@ -1159,6 +1167,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
         state.withLock { state in
             guard let index = state.catalog.firstIndex(where: { $0.id == itemID }) else { return }
             state.catalog[index].positionTicks = positionTicks
+            if let minutes = state.catalog[index].minutes {
+                let share = Double(positionTicks) / Double(minutes * 60 * 10_000_000)
+                let isWatched = share > 0.9 || (share >= 0.05 && minutes < 5)
+                if isWatched { state.catalog[index].played = true }
+                if isWatched || share < 0.05 { state.catalog[index].positionTicks = 0 }
+            }
             state.catalog[index].lastPlayed = Self.nextPlayDate()
             state.playbackReports.append(PlaybackReport(
                 kind, state.catalog[index].name, at: positionTicks / 10_000_000
