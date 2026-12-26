@@ -74,9 +74,9 @@ final class SambaServer: Sendable {
         // The container ends itself after half an hour, so a test process that dies leaves none.
         try await run(["docker", "run", "-d", "--rm", "--name", container, "-p", "127.0.0.1:0:445"] + mounts
             + [image, "timeout", "1800", "smbd", "--foreground", "--no-process-group", "--debug-stdout"])
-        containerToRemove.withLock { $0 = container }
+        leftovers.withLock { $0 = (container, shares) }
         atexit {
-            guard let name = SambaServer.containerToRemove.withLock({ $0 }) else { return }
+            guard let (name, shares) = SambaServer.leftovers.withLock({ $0 }) else { return }
             let remove = Process()
             remove.executableURL = URL(filePath: "/usr/bin/env")
             remove.arguments = ["docker", "rm", "-f", name]
@@ -84,6 +84,7 @@ final class SambaServer: Sendable {
             remove.standardError = FileHandle.nullDevice
             try? remove.run()
             remove.waitUntilExit()
+            try? FileManager.default.removeItem(at: shares)
         }
         let mapping = try await run("docker", "port", container, "445/tcp")
         guard let port = mapping.split(separator: "\n").first?.split(separator: ":").last.flatMap({ Int($0) }) else {
@@ -93,7 +94,8 @@ final class SambaServer: Sendable {
         return SambaServer(port: port, shares: shares, container: container)
     }
 
-    private static let containerToRemove = Mutex<String?>(nil)
+    /// What this process made that outlives it.
+    private static let leftovers = Mutex<(container: String, shares: URL)?>(nil)
 
     /// Samba is up once it answers a share listing. The port is mapped before smbd listens.
     private static func waitUntilListening(port: Int, container: String) async throws {
