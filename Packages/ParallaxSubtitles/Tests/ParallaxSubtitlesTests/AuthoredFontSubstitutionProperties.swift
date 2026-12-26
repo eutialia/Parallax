@@ -80,7 +80,7 @@ struct AuthoredFontSubstitutionProperties {
             .split(separator: ",", maxSplits: column, omittingEmptySubsequences: false).map { String(String.UnicodeScalarView($0)) }
     }
 
-    private static let shipped = Set(SubtitleFontBundle.fileURLs.flatMap(SFNTFace.headers(of:)).map(\.familyName))
+    private static let shipped = Set(SubtitleFontBundle.fileURLs.flatMap(ShippedFace.faces(of:)).map(\.familyName))
 
     private static func unmarked(_ name: String) -> String {
         name.hasPrefix("@") ? String(name.dropFirst()) : name
