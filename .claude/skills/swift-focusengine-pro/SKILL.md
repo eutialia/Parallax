@@ -1,6 +1,6 @@
 ---
 name: swift-focusengine-pro
-description: Reviews, writes, and fixes focus management code for all Apple platforms (tvOS, iOS/iPadOS, watchOS, visionOS, macOS), covering SwiftUI, UIKit, AppKit, and RealityKit. Use when reading, writing, or reviewing apps that handle focus, hover, key view loops, or Digital Crown navigation.
+description: Reviews, writes, and fixes focus management code on tvOS and iOS/iPadOS, covering SwiftUI and UIKit. Use when reading, writing, or reviewing apps that handle focus, hover, key view loops, or Digital Crown navigation.
 version: 1.7.1
 author: Michael Haviv
 tags:
@@ -10,18 +10,14 @@ tags:
   - tvos
   - ios
   - ipados
-  - visionos
-  - watchos
-  - macos
   - focus-engine
   - focus-management
-  - realitykit
   - accessibility
   - apple
   - agent-skill
 ---
 
-Review focus management code for correctness, modern API usage, and adherence to Apple's focus engine rules. Covers all Apple platforms. Report only genuine problems — do not nitpick or invent issues.
+Review focus management code for correctness, modern API usage, and adherence to Apple's focus engine rules. Covers tvOS and iOS/iPadOS. Report only genuine problems — do not nitpick or invent issues.
 
 Review process:
 
@@ -29,9 +25,6 @@ Review process:
 2. Determine the target platform and load the appropriate references:
    - **tvOS**: `references/swiftui-focus.md` and `references/uikit-focus.md`.
    - **iOS/iPadOS**: `references/ios-focus.md` (focus groups, halo, keyboard nav).
-   - **watchOS**: `references/watchos-focus.md` (Digital Crown, sequential focus).
-   - **visionOS**: `references/visionos-focus.md` (gaze, hover effects) and `references/realitykit-focus.md` (RealityKit entities, gestures, volumes).
-   - **macOS**: `references/macos-focus.md` (key view loop, focus ring, NSView focus, focusedValue for menus, Mac Catalyst).
    - For cross-platform: load all relevant references.
 3. Check focus styling and visual feedback using `references/focus-styling.md`.
 4. Verify focus restoration and data reload handling using `references/focus-restoration.md`.
@@ -61,29 +54,6 @@ If doing a partial review, load only the relevant reference files.
 - Use `UIFocusHaloEffect` to customize the system focus ring — NOT available on tvOS.
 - Set `allowsFocus = true` and `selectionFollowsFocus = true` on collection/table views for keyboard navigation.
 - Your app must work perfectly without keyboard focus — always test with touch only.
-
-### watchOS
-- Focus routes **Digital Crown input** to the correct view — shown by a green border.
-- Focus is sequential (layout order), NOT spatial/directional.
-- `.focusSection()` is NOT available on watchOS.
-- `.focusable()` MUST come BEFORE `.digitalCrownRotation()` — reversing silently breaks crown input.
-- Do NOT add `.focusable()` to system controls (Picker, Stepper, Toggle) — they already handle it.
-
-### visionOS
-- Eye gaze = hover targeting, NOT focus. `onHover(perform:)` does NOT fire from gaze — only from pointer devices.
-- Use `.hoverEffect()` for gaze visual feedback. System controls get it automatically; custom views need it explicitly.
-- `@FocusState` only activates with keyboard (Magic Keyboard), VoiceOver, or Switch Control.
-- RealityKit entities need `InputTargetComponent` + `CollisionComponent` + `HoverEffectComponent` for gaze interaction.
-- `.focusEffectDisabled()` hides keyboard focus ring; `.hoverEffectDisabled()` disables gaze hover — they are different.
-
-### macOS
-- macOS uses a key view loop — Tab/Shift-Tab moves between views in a defined sequence. This is NOT spatial like tvOS.
-- Custom NSView subclasses must override `acceptsFirstResponder` to return `true` — the default is `false`, making the view invisible to Tab navigation.
-- `recalculatesKeyViewLoop = true` on NSWindow overwrites all manual `nextKeyView` connections. Pick one approach.
-- Focus ring customization: override `focusRingType`, `focusRingMaskBounds`, and `drawFocusRingMask()` on NSView.
-- `focusedValue` / `focusedSceneValue` are critical on macOS for making menu bar commands respond to the current selection.
-- Mac Catalyst: inherits iPad `UIFocusSystem`. If the iPad app doesn't support keyboard focus, the Catalyst app won't either.
-- Full Keyboard Access is OFF by default — most users only Tab between text fields and lists, not all controls.
 
 ### All Platforms
 - Never add `.focusable()` to Buttons or NavigationLinks — they are already focusable. Adding it creates a double-focus wrapper.
@@ -150,10 +120,6 @@ End of example.
 - `references/focus-restoration.md` — Handling focus after data reloads, navigation, and async updates.
 - `references/layout-patterns.md` — Common tvOS layouts: table-of-collections, sidebar+content, tab bar, horizontal shelves.
 - `references/ios-focus.md` — iOS/iPadOS-specific: focus groups, focusGroupIdentifier, UIFocusHaloEffect, keyboard navigation, allowsFocus, selectionFollowsFocus.
-- `references/watchos-focus.md` — watchOS-specific: Digital Crown routing, sequential focus, digitalCrownRotation, focusable ordering.
-- `references/visionos-focus.md` — visionOS-specific: gaze vs focus vs hover, HoverEffect, HoverEffectGroup, RealityKit HoverEffectComponent, spatial input.
-- `references/macos-focus.md` — macOS-specific: key view loop, NSView focus (acceptsFirstResponder, canBecomeKeyView), focus ring customization, focusedValue for menus, Mac Catalyst, Full Keyboard Access.
-- `references/realitykit-focus.md` — RealityKit entity hover: HoverEffectComponent, collision shapes, gestures, shader effects, mixed SwiftUI+RealityKit hierarchies.
 - `references/async-focus.md` — Async focus patterns: @MainActor coordination, focus after data load, NavigationStack pop, Task cancellation, debouncing.
 - `references/accessibility-focus.md` — Accessibility integration: @AccessibilityFocusState, VoiceOver + focus, Full Keyboard Access, Switch Control, Reduce Motion.
 - `references/debugging.md` — UIFocusDebugger, _whyIsThisViewNotFocusable, launch arguments, Quick Look, macOS first responder debugging.
