@@ -3,9 +3,8 @@
 # compiler's index, and fails on one not in scripts/view-reads-baseline.txt or a listed one a test
 # now reaches. Builds the app (iOS and tvOS, with its tests) and every package's tests with an
 # index first, so run it through scripts/heavy.sh.
-#   scripts/view-reads.sh                    check against the baseline
-#   scripts/view-reads.sh --all              also print every read and the tests that reach it
-#   scripts/view-reads.sh --write-baseline   accept today's list (only after closing what you can)
+#   scripts/view-reads.sh         check against the baseline
+#   scripts/view-reads.sh --all   also print every read and the tests that reach it
 set -euo pipefail
 
 if ! ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null); then
