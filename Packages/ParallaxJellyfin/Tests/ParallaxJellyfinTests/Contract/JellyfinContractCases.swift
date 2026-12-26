@@ -42,9 +42,11 @@ struct JellyfinContractCases {
                 .picture(of: ContractFilm.title, width: ContractFilm.width, height: ContractFilm.height,
                          aspectRatio: ContractFilm.aspectRatio, isAnamorphic: true)
                 .library("Shows", of: .shows)
-                .series(ContractShow.title, in: "Shows", genres: ContractShow.genres, episodes: [])
+                .series(ContractShow.title, in: "Shows", genres: ContractShow.genres,
+                        episodes: [ContractShow.episodes], minutes: ContractShow.minutes)
                 .chapters(of: ContractFilm.title, ContractFilm.chapters.map { ($0.name, $0.seconds) })
                 .chapterImages(of: ContractFilm.title, ContractFilm.chapters.indices.map { "chapter-\($0)" })
+            for title in ContractShow.others { fake.series(title, in: "Shows", episodes: []) }
             return Server(
                 url: fake.url,
                 stack: { JellyfinStack() },
@@ -208,6 +210,17 @@ struct JellyfinContractCases {
         #expect(film.year == ContractFilm.year)
         #expect(film.runtime.map { Int($0.components.seconds / 60) } == ContractFilm.minutes)
         #expect(film.hasSubtitles == false)
+    }
+
+    @Test("A library by title ignores case and a leading \"The\", \"A\" or \"An\"", arguments: backings)
+    func titleOrder(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let library = await stack.library(try await Self.signIn(server, stack))
+
+        let titles = try await library.titles(in: library.collection(named: "Shows"))
+
+        #expect(titles == ["arrival", "The Bell", "An Eel", "A Fog", "Heat", ContractShow.title])
     }
 
     @Test("Favorites list the genres of the starred films and shows, and a genre narrows them to the titles that carry it", arguments: backings)
@@ -438,6 +451,48 @@ struct JellyfinContractCases {
 
         let resumed = try await library.continueWatching().first { $0.displayTitle == ContractFilm.title }
         #expect(resumed?.userData.playbackPositionTicks == Int64(300 * PlaybackInfoService.ticksPerSecond))
+    }
+
+    /// Where a report leaves a title: what it resumes at, and whether it counts as watched.
+    struct Mark: Equatable, CustomStringConvertible {
+        let seconds: Int64
+        let watched: Bool
+        var description: String { "\(seconds) s\(watched ? ", watched" : "")" }
+    }
+
+    @Test("A film keeps no resume point in its first 5% or past 90%, where it counts as watched. A title under five minutes keeps none anywhere, and counts as watched past 5%",
+          arguments: backings)
+    func resumeLimits(backing: Backing) async throws {
+        let server = try await Self.server(backing)
+        let stack = server.stack()
+        let session = try await Self.signIn(server, stack)
+        let library = await stack.library(session)
+        let player = await stack.player(session)
+        let film = try await Self.film(library)
+        let season = try #require(try await library.seasons(of: library.item(ContractShow.title, in: "Shows").id).first)
+        let episode = try #require(try await library.episodes(of: season.id).first).id
+
+        func mark(_ item: ItemID, reportedAt seconds: Int) async throws -> Mark {
+            _ = try await library.setPlayed(itemID: item, isPlayed: false)
+            let resolved = try await player.resolve(item: item, capabilities: .phone, startTime: nil)
+            await player.reportStart(Self.beat(0, of: resolved))
+            await player.reportStopped(Self.beat(seconds, of: resolved))
+            let data = switch try await library.detail(for: item) {
+            case .movie(let detail): detail.movie.userData
+            case .episode(let detail): detail.episode.userData
+            case .series, .season: throw MissingFixture(description: "\(item) is no film or episode")
+            }
+            return Mark(seconds: data.playbackPositionTicks / Int64(PlaybackInfoService.ticksPerSecond), watched: data.played)
+        }
+
+        var ofTheFilm: [Mark] = []
+        for seconds in [29, 31, 539, 541] { ofTheFilm.append(try await mark(film, reportedAt: seconds)) }
+        var ofTheEpisode: [Mark] = []
+        for seconds in [11, 13, 120] { ofTheEpisode.append(try await mark(episode, reportedAt: seconds)) }
+
+        #expect(ofTheFilm == [Mark(seconds: 0, watched: false), Mark(seconds: 31, watched: false),
+                              Mark(seconds: 539, watched: false), Mark(seconds: 0, watched: true)])
+        #expect(ofTheEpisode == [Mark(seconds: 0, watched: false), Mark(seconds: 0, watched: true), Mark(seconds: 0, watched: true)])
     }
 
     private static func beat(_ seconds: Int, of resolved: ResolvedPlayback) -> ProgressBeat {
