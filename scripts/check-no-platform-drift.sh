@@ -19,12 +19,10 @@ if [ ! -d "$PACKAGES_DIR" ]; then
     exit 1
 fi
 
-# Catches every form of platform-conditional compilation banned in packages:
-#   #if os(iOS)          / #if !os(macOS)        — direct platform branch
-#   #if canImport(UIKit) / #if canImport(AppKit) — import-based branch
-#   #if targetEnvironment(simulator)             — simulator-only code
+# os(…), canImport(…) or targetEnvironment(…) anywhere in an #if or #elseif, so negated,
+# parenthesised and compound conditions count too.
 # Tested with both ripgrep and POSIX grep -E.
-PATTERN='^[[:space:]]*#if[[:space:]]+(!?os\(|canImport\(|targetEnvironment\()'
+PATTERN='^[[:space:]]*#(if|elseif)[^/]*[^[:alnum:]_](os|canImport|targetEnvironment)\('
 
 if command -v rg > /dev/null 2>&1; then
     MATCHES=$(rg -n --pcre2 "$PATTERN" "$PACKAGES_DIR" --type swift || true)

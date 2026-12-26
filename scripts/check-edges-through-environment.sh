@@ -21,7 +21,7 @@ import pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 
 DIRECT = re.compile(
-    r"\bDate\(\)|\bDate\.now\b|\bDate\.init\b|\bContinuousClock\(\)|\bSuspendingClock\(\)"
+    r"\bDate\(\)|\bDate\.now\b|\bDate\.init\b|\bDate\(timeIntervalSinceNow:|\b(Continuous|Suspending)Clock(\(\)|\.now\b)|\.(continuous|suspending)\b"
     r"|\bUserDefaults\.standard\b|\bUserDefaults\s*=\s*\.standard\b|\bdefaults:\s*\.standard\b"
     r"|\bURLSession\.shared\b|\bTask\.sleep\b|\bNWPathMonitor\(|\bProcessInfo\.processInfo\b"
     r"|\bBundle\.main\b|\bLocale\.current\b|\bTimeZone\.current\b|\bCalendar\.current\b"
@@ -36,6 +36,8 @@ ALLOWED = {
         "the session header's bundle and OS facts, written only to the diagnostics file",
     "ParallaxCore/Sources/ParallaxCore/Models/TrackDisplay.swift":
         "language names follow the device's language; a test sees the host's",
+    "ParallaxJellyfin/Sources/ParallaxJellyfin/Services/LANServerDiscovery.swift":
+        "the live LAN broadcast AppEnvironment.live() hands in, timed by its own socket wait",
     "ParallaxPlayback/Sources/ParallaxPlayback/Engine/AVKitTrackNaming.swift":
         "AVFoundation names an undetermined track in the device's language",
 }
@@ -56,6 +58,10 @@ for path in sorted((root / "Packages").glob("*/Sources/**/*.swift")):
         stripped = line.strip()
         if stripped.startswith("#if"):
             ifs.append(bool(re.match(r"#if\s+DEBUG\b", stripped)))
+            continue
+        if stripped.startswith(("#else", "#elseif")):
+            if ifs:
+                ifs[-1] = False
             continue
         if stripped.startswith("#endif"):
             if ifs:
