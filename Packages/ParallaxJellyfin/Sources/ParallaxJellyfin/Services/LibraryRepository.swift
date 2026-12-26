@@ -20,11 +20,13 @@ public actor LibraryRepository {
         }
     }
 
+    /// One page from `cursor`, longer than usual when `count` asks for more.
     public func items(
         in scope: LibraryScope,
         filter: ParallaxCore.ItemFilter,
         sort: ItemSort,
-        cursor: PageCursor?
+        cursor: PageCursor?,
+        atLeast count: Int = 0
     ) async throws -> Page<Item> {
         let startIndex = cursor?.startIndex ?? 0
         let response: (items: [BaseItemDto], total: Int)
@@ -34,7 +36,7 @@ public actor LibraryRepository {
                 filter: filter,
                 sort: sort,
                 startIndex: startIndex,
-                limit: Self.pageSize
+                limit: max(Self.pageSize, count)
             )
         } catch {
             throw ErrorMapping.thrown(from: error)

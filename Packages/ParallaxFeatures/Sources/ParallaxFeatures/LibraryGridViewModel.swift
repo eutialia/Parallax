@@ -205,9 +205,13 @@ public final class LibraryGridViewModel {
         guard change.source == source else { return }
         if case .favorites = scope, change.operation == .favorite {
             if change.unfavorited {
-                items.removeAll { $0.id == change.itemID }
+                if let index = items.firstIndex(where: { $0.id == change.itemID }) {
+                    items.remove(at: index)
+                    // The server counts pages over what is left, so the next one starts a title sooner.
+                    cursor = cursor.map { .startIndex($0.startIndex - 1) }
+                }
             } else {
-                Task { await reload() }
+                Task { await reload(keepingLength: true) }
             }
             loadGenres()
             return
@@ -269,7 +273,9 @@ public final class LibraryGridViewModel {
         isLoadingMore = false
     }
 
-    private func reload() async {
+    /// - Parameter keepingLength: fetches as many titles as are on screen instead of the first page,
+    ///   so a grid scrolled past it stays where it was.
+    private func reload(keepingLength: Bool = false) async {
         // Drive fetchPage directly rather than going through load(): a
         // sort/filter change can land while the first load is still in
         // flight (state == .loading). load()'s `guard state != .loading`
@@ -286,7 +292,7 @@ public final class LibraryGridViewModel {
         } else {
             refresh = .reloading
         }
-        await fetchPage(reset: true, generation: generation)
+        await fetchPage(reset: true, generation: generation, atLeast: keepingLength ? items.count + 1 : 0)
     }
 
     private func beginResetFetch() -> UInt {
@@ -298,7 +304,7 @@ public final class LibraryGridViewModel {
         generation == fetchGeneration
     }
 
-    private func fetchPage(reset: Bool, generation: UInt? = nil) async {
+    private func fetchPage(reset: Bool, generation: UInt? = nil, atLeast count: Int = 0) async {
         let snapshotSort = sort
         let snapshotFilter = filter
         let snapshotCursor = reset ? nil : cursor
@@ -308,7 +314,8 @@ public final class LibraryGridViewModel {
                     in: scope,
                     filter: snapshotFilter,
                     sort: snapshotSort,
-                    cursor: snapshotCursor
+                    cursor: snapshotCursor,
+                    atLeast: count
                 )
                 guard !Task.isCancelled else { return }
                 if let generation, !isCurrentResetFetch(generation) { return }

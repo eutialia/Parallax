@@ -231,6 +231,47 @@ struct FavoritesScenarios {
         try await world.until { Self.titles(favorites) == [["Arrival", "Heat"]] && favorites.genreMenu.genres == ["Crime", "Drama"] }
     }
 
+    @Test("unfavoriting titles of a long section leaves none of the others out when the next page loads")
+    func unfavoritingKeepsThePagesWhole() async throws {
+        let (world, den, grid) = try await longSection()
+
+        // The section has not loaded Movie 101 yet.
+        for title in ["Movie 101", "Movie 160", "Movie 150", "Movie 140"] {
+            await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: title)), isFavorite: true), on: try await world.session(on: den))
+        }
+        try await world.until { grid.items.count == 47 }
+        await grid.tileAppeared(try #require(grid.items.last))
+
+        let left = (102 ... 160).reversed().filter { ![160, 150, 140].contains($0) }.map { "Movie \($0)" }
+        #expect(grid.items.map(\.displayTitle) == left)
+    }
+
+    @Test("a title favorited elsewhere joins a section scrolled past its first page without cutting it short")
+    func favoritingKeepsTheLength() async throws {
+        let (world, den, grid) = try await longSection()
+        await grid.tileAppeared(try #require(grid.items.last))
+        #expect(grid.items.count == 60)
+
+        await world.app.perform(.toggleFavorite(ItemID(rawValue: den.itemID(of: "Heat")), isFavorite: false), on: try await world.session(on: den))
+
+        try await world.until { grid.items.contains { $0.displayTitle == "Heat" } }
+        #expect(grid.items.count == 61)
+    }
+
+    /// Sixty favorites, newest first from Movie 160, with the first fifty loaded, and a film from
+    /// before all of them that is not one.
+    private func longSection() async throws -> (AppWorld, FakeJellyfinServer, LibraryGridViewModel) {
+        let den = FakeJellyfinServer(name: "Den").user("ana").library("Films").movie("Heat", in: "Films", year: 1995)
+        for number in 101 ... 160 {
+            den.movie("Movie \(number)", in: "Films", year: 1900 + number).favorite("Movie \(number)")
+        }
+        let world = try await AppWorld.launch(signedIn: [(den, "ana")])
+        let favorites = FavoritesViewModel()
+        world.mount { await favorites.run(in: world.app) }
+        try await world.until { favorites.visibleSections.first?.grid.items.count == 50 }
+        return (world, den, try #require(favorites.visibleSections.first).grid)
+    }
+
     @Test("unfavoriting the last title of a genre takes the genre off the menu, and a genre still picked stays until it is cleared")
     func unfavoritingTakesItsGenre() async throws {
         let den = FakeJellyfinServer(name: "Den").user("ana").library("Films")
