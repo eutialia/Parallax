@@ -228,7 +228,7 @@ extension Gen {
         let episodes = (0..<Int.random(in: 0...12, using: &random)).map { number in
             heroEpisode(
                 id: "e\(number)", seriesID: pick(seriesIDs, &random),
-                season: maybe(pick([1, 2, 3], &random), &random, nilOneIn: 6),
+                season: maybe(pick([0, 1, 2, 3], &random), &random, nilOneIn: 6),
                 index: maybe(Int.random(in: 1...12, using: &random), &random, nilOneIn: 6),
                 date: maybe(heroDate(&random), &random, nilOneIn: 8), &random
             )
