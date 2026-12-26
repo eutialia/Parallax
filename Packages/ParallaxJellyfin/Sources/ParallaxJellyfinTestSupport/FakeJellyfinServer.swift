@@ -585,6 +585,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
     /// Which requests `holdResponses(to:)` leaves unanswered.
     public enum HeldRequests: Sendable {
         case all
+        /// All but the playback reports, so a player still closes.
+        case allButPlaybackReports
         /// Only the library list (`/UserViews`).
         case libraryList
         /// Only the PlaybackStopped reports.
@@ -625,6 +627,9 @@ public final class FakeJellyfinServer: Observable, Sendable {
         switch held {
         case .all:
             transport.holdReplies()
+        case .allButPlaybackReports:
+            let reports = Self.path(of: Paths.reportPlaybackStart())
+            transport.holdReplies { !$0.hasPrefix(reports) }
         case .libraryList:
             transport.holdReplies { $0 == Self.path(of: Paths.getUserViews()) }
         case .playbackStops:
