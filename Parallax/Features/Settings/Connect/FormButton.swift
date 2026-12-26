@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A form's action, as wide as the form. iPhone and iPad draw a glass button in a row of its own;
-/// on Apple TV the row is the button.
+/// A form's action, as wide as the form. iPhone and iPad draw a flat button in a row of its
+/// own: glass grows under a finger, and the row cuts off its ends. On Apple TV the row is the button.
 struct FormButton: View {
     enum Strength {
         /// What the form is for.
@@ -25,9 +25,10 @@ struct FormButton: View {
         Group {
             switch strength {
             case .prominent: button.buttonStyle(.prominentAction)
-            case .quiet: button.buttonStyle(.glass)
+            case .quiet: button.buttonStyle(.bordered)
             }
         }
+        .buttonBorderShape(.capsule)
         .controlSize(.formButton)
         .buttonSizing(.flexible)
         .listRowBackground(Color.clear)
