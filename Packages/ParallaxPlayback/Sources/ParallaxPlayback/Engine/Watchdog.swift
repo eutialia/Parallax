@@ -5,7 +5,7 @@ import Foundation
 /// that never turns ready stays `.unknown`, and a stalled one retries a dead socket in
 /// `.waitingToPlayAtSpecifiedRate` for as long as it is left to.
 ///
-/// Arming again replaces the pending deadline, so only the latest one fires.
+/// `arm` replaces a pending deadline, so only the latest one fires; `armIfIdle` leaves it running.
 @MainActor
 final class Watchdog {
     private let deadline: Duration
@@ -24,6 +24,11 @@ final class Watchdog {
             guard !Task.isCancelled else { return }
             onExpiry()
         }
+    }
+
+    func armIfIdle(onExpiry: @escaping @MainActor () -> Void) {
+        guard task == nil else { return }
+        arm(onExpiry: onExpiry)
     }
 
     func disarm() {
