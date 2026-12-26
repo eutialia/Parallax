@@ -11,18 +11,11 @@ public final class LibraryGridViewModel {
         case idle, loading, loaded, failed(String)
     }
 
-    private struct ReloadSnapshot {
-        let items: [Item]
-        let cursor: PageCursor?
-        let state: LoadState
-    }
-
     /// A sort/filter refetch over items already on screen.
     private enum Refresh {
         case idle
-        /// In flight with the stale items still shown. `restoring` is what a failed or cancelled
-        /// refetch puts back; nil once a full `load()` has taken over.
-        case reloading(restoring: ReloadSnapshot?)
+        /// In flight with the stale items still shown.
+        case reloading
         /// The refetch failed with stale items still visible: a non-blocking error.
         case failed(String)
     }
@@ -238,7 +231,7 @@ public final class LibraryGridViewModel {
             await inFlight?.value
             return
         }
-        dropRestorePoint()
+        refresh = .idle
         state = .loading
         let generation = beginResetFetch()
         isLoadingGenres = true
@@ -267,8 +260,10 @@ public final class LibraryGridViewModel {
         await loadMore()
     }
 
+    /// Not after a failed refetch: the next page would come in the order just picked, under titles
+    /// still in the old one. Try Again comes first.
     private func loadMore() async {
-        guard !isLoadingMore, !isRefreshing, cursor != nil, state == .loaded else { return }
+        guard !isLoadingMore, case .idle = refresh, cursor != nil, state == .loaded else { return }
         isLoadingMore = true
         await fetchPage(reset: false)
         isLoadingMore = false
@@ -283,35 +278,20 @@ public final class LibraryGridViewModel {
         inFlight?.cancel()
         let generation = beginResetFetch()
 
+        // Titles on screen stay as they are, cursor included, until the refetch lands: a watched
+        // or favorite change made meanwhile is kept if it fails.
         if items.isEmpty {
-            dropRestorePoint()
+            refresh = .idle
             state = .loading
         } else {
-            refresh = .reloading(restoring: ReloadSnapshot(items: items, cursor: cursor, state: state))
+            refresh = .reloading
         }
-        cursor = nil
         await fetchPage(reset: true, generation: generation)
     }
 
     private func beginResetFetch() -> UInt {
         fetchGeneration &+= 1
         return fetchGeneration
-    }
-
-    /// A full load takes over a refetch: nothing is left to put back.
-    private func dropRestorePoint() {
-        refresh = isRefreshing ? .reloading(restoring: nil) : .idle
-    }
-
-    /// Ends an in-flight refetch that did not land, putting back the items it was showing.
-    private func abandonRefresh() {
-        guard case .reloading(let snapshot) = refresh else { return }
-        if let snapshot {
-            items = snapshot.items
-            cursor = snapshot.cursor
-            state = snapshot.state
-        }
-        refresh = .idle
     }
 
     private func isCurrentResetFetch(_ generation: UInt) -> Bool {
@@ -321,7 +301,7 @@ public final class LibraryGridViewModel {
     private func fetchPage(reset: Bool, generation: UInt? = nil) async {
         let snapshotSort = sort
         let snapshotFilter = filter
-        let snapshotCursor = cursor
+        let snapshotCursor = reset ? nil : cursor
         inFlight = Task {
             do {
                 let page = try await repo.items(
@@ -346,10 +326,6 @@ public final class LibraryGridViewModel {
                 if !Task.isCancelled {
                     handleFetchFailure(error.userMessage, reset: reset, generation: generation)
                 }
-            } catch is CancellationError {
-                if let generation, isCurrentResetFetch(generation) {
-                    abandonRefresh()
-                }
             } catch {
                 if !Task.isCancelled {
                     Log.ui.error("LibraryGrid load unexpected: \(String(describing: type(of: error)))")
@@ -366,8 +342,8 @@ public final class LibraryGridViewModel {
         Log.ui.error("LibraryGrid load failed: \(message)")
 
         if reset {
-            abandonRefresh()
             if items.isEmpty {
+                refresh = .idle
                 state = .failed(message)
             } else {
                 refresh = .failed(message)

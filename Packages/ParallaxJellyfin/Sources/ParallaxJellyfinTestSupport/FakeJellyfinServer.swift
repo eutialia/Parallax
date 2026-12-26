@@ -607,6 +607,8 @@ public final class FakeJellyfinServer: Observable, Sendable {
         case favorites
         /// Only the search queries (`/Items?searchTerm=`).
         case search
+        /// Only the pages of a library or of the favorites (`/Items?startIndex=`).
+        case libraryPages
         /// Only the HLS master and variant playlists (`.m3u8`).
         case hlsPlaylists
         /// Only the HLS media segments (`/hls1/`).
@@ -656,6 +658,12 @@ public final class FakeJellyfinServer: Observable, Sendable {
             transport.holdReplies(toURLs: { url in
                 url.path == items
                     && (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).contains { $0.name == "searchTerm" }
+            })
+        case .libraryPages:
+            let items = Self.path(of: Paths.getItems())
+            transport.holdReplies(toURLs: { url in
+                url.path == items
+                    && (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).contains { $0.name == "startIndex" }
             })
         case .hlsPlaylists:
             transport.holdReplies { $0.hasSuffix(".m3u8") }
