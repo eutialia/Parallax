@@ -12,17 +12,24 @@ jobs:
     steps:
       - name: Label from the conventional-commit title prefix
         # The release-notes generator groups by label (.github/release.yml),
-        # so every PR gets one from its title. Title goes through env, never
-        # inline interpolation — PR titles are untrusted input.
+        # so every PR gets one from its title, and a new title takes back the
+        # label the old one gave. Titles go through env, never inline
+        # interpolation — PR titles are untrusted input.
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ github.event.pull_request.title }}
+          OLD_TITLE: ${{ github.event.changes.title.from }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          case "$TITLE" in
-            "chore(release)"*) LABEL=release ;;
-            feat*)             LABEL=feature ;;
-            fix*)              LABEL=bugfix ;;
-            *)                 LABEL=housekeeping ;;
-          esac
-          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "$LABEL"
+          label() {
+            case "$1" in
+              "chore(release)"*) echo release ;;
+              feat*)             echo feature ;;
+              fix*)              echo bugfix ;;
+              *)                 echo housekeeping ;;
+            esac
+          }
+          if [ -n "$OLD_TITLE" ] && [ "$(label "$OLD_TITLE")" != "$(label "$TITLE")" ]; then
+            gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$(label "$OLD_TITLE")"
+          fi
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "$(label "$TITLE")"
