@@ -574,6 +574,11 @@ final class AppWorld {
         try lan.comeUp(server)
     }
 
+    /// Exactly these servers answer a LAN discovery broadcast from now on.
+    func lanServersAreNow(_ servers: [FakeJellyfinServer]) throws {
+        try lan.become(servers)
+    }
+
     /// Bonjour now sees exactly these SMB services on the network.
     func advertiseSMB(_ serviceNames: [String]) {
         bonjour.advertise(serviceNames)
@@ -798,6 +803,11 @@ private final class ScriptedLAN: Sendable {
 
     func broadcast() -> [Data] {
         replies.withLock { $0 }
+    }
+
+    func become(_ servers: [FakeJellyfinServer]) throws {
+        let answers = try servers.map(Self.reply)
+        replies.withLock { $0 = answers }
     }
 
     func comeUp(_ server: FakeJellyfinServer) throws {
