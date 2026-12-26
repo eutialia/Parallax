@@ -271,27 +271,12 @@ extension PlayerViewModel {
         guard let start = currentStart else {
             return Log.playback.error("retry() had no item or id to replay")
         }
-        await replay(origin: .retry) { await self.begin(start) }
-    }
-
-    /// Tears the session down and starts a fresh one on this view model, as one task `close()`
-    /// can cancel and join, so no replay outlives the player. A replay already in flight wins.
-    func replay(origin: OpenOrigin, _ start: @escaping () async -> Void) async {
-        guard replaying == nil else { return }
-        let task = Task {
-            guard await resetForReplay() else { return }
-            diagnostics.armOpen(origin: origin)
-            await start()
-        }
-        replaying = task
-        await task.value
-        replaying = nil
+        await replacePlayback(with: start, origin: .retry)
     }
 
     /// Tears the current session down (reporting its stop, killing its encode job)
     /// and clears the per-session fences so a fresh `start` can run on this same
-    /// view model. Shared by `retry()` (same item) and `replacePlayback` (episode
-    /// swap). `stop()` arms the exit fence; this is a restart, not an exit, so the
+    /// view model. `stop()` arms the exit fence; this is a restart, not an exit, so the
     /// fence is disarmed for the fresh start path — unless the player closed meanwhile,
     /// which returns false and leaves it armed.
     func resetForReplay() async -> Bool {

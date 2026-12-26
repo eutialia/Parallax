@@ -41,11 +41,11 @@ extension PlayerViewModel {
     /// advance target and raise the loading veil before the paused scrim can flash.
     var canAutoAdvance: Bool { !isExiting && nextInList != nil }
 
-    /// Tears the current session down and replays this same player surface with a different
-    /// video. Reuses `retry()`'s reset sequence (closes the encode job, clears the per-session
-    /// fences) so the new video starts clean on the reused view model. A switch chosen while
-    /// another is still opening ends that open and plays the newest instead.
-    func replacePlayback(with start: PlaybackStart) async {
+    /// Tears the current session down (closes the encode job, clears the per-session fences) and
+    /// starts `start` clean on this same player surface: another video, or the same one again on
+    /// Try Again. A switch chosen while a start is still opening ends that open and plays the
+    /// newest instead.
+    func replacePlayback(with start: PlaybackStart, origin: OpenOrigin = .advance) async {
         guard !isClosed else { return }
         if switching != nil {
             queuedSwitch = start
@@ -53,11 +53,19 @@ extension PlayerViewModel {
             await stop()
             return
         }
-        var next: PlaybackStart? = start
-        while let start = next, !isClosed {
+        var next: (start: PlaybackStart, origin: OpenOrigin)? = (start, origin)
+        while let (start, origin) = next, !isClosed {
             switching = start
-            await replay(origin: .advance) { await self.begin(start) }
-            next = queuedSwitch
+            // One task, which `close()` can cancel and join, so no start outlives the player.
+            let opening = Task {
+                guard await resetForReplay() else { return }
+                diagnostics.armOpen(origin: origin)
+                await begin(start)
+            }
+            replaying = opening
+            await opening.value
+            replaying = nil
+            next = queuedSwitch.map { ($0, .advance) }
             queuedSwitch = nil
         }
         switching = nil

@@ -162,6 +162,32 @@ struct PlayerPlaylistScenarios {
         await world.closePlayer()
     }
 
+    @Test("choosing another video while Try Again is still opening the failed one plays the chosen one")
+    func switchReplacesTryAgain() async throws {
+        let (world, folder) = try await Self.folderByName(["Alpha.mp4", "Beta.mp4"])
+        folder.play(folder.media[0])
+        let player = try await world.openPlayer()
+        world.streamFailsToDecode()
+        try await world.until { if case .failed = player.phase { true } else { false } }
+
+        let gate = world.nas.operationGate
+        let held = await gate.arrivalCount
+        await gate.close()
+        let retrying = Task { await player.retry() }
+        await gate.awaitArrivals(held + 1)
+        // Immediate, so the choice is made while Try Again is still held.
+        let switching = Task.immediate { await player.play(.video(folder.media[1])) }
+        await gate.open()
+        await retrying.value
+        await switching.value
+
+        try await Self.plays("Beta", player, world, engine: 2)
+        try await world.streamPlays(at: .seconds(1), of: .seconds(12))
+        let open = try #require(await player.debugPanel().sections.first { $0.title == "Open" })
+        #expect(open.rows.last?.value == "the next episode")
+        await world.closePlayer()
+    }
+
     @Test("a share film that plays to its end starts the next video in the folder, and the last one closes the player")
     func shareFilmRollsOn() async throws {
         let (world, folder) = try await Self.folderByName(["Alpha.mp4", "Beta.mp4"])
