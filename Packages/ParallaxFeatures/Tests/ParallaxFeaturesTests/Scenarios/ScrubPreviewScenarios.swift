@@ -504,8 +504,8 @@ struct ScrubPreviewScenarios {
         await world.closePlayer()
     }
 
-    @Test("When a file-share preview read fails or lands in an empty stretch with no pictures, playback continues undisturbed and the preview keeps its last shown frame")
-    func fileShareReadFailureKeepsLastFrame() async throws {
+    @Test("When a scrub on a file share lands in an empty stretch with no pictures, playback continues undisturbed and the preview keeps its last shown frame")
+    func emptyStretchKeepsLastFrame() async throws {
         let film = try Self.fixture("numbered-h264-empty-stretches", "mp4")
         let world = try await AppWorld.launch(savedSMB: [(AppWorld.smbServer, "hunter2")])
         try await world.playSMBFilm(named: "Heat.mp4", contents: film)
@@ -516,14 +516,22 @@ struct ScrubPreviewScenarios {
         // 2 s has a real picture.
         controls.scrubDragged(to: 2.0 / 12.0)
         try await world.until { player.scrubPreview?.image != nil }
-        let keptImage = try #require(player.scrubPreview?.image)
+        let first = try #require(player.scrubPreview?.image)
+        var blanks = 0
+        let watch = Task {
+            for await isBlank in Observations({ player.scrubPreview?.image == nil }) where isBlank { blanks += 1 }
+        }
 
-        // 6 s sits inside the empty stretch (5 s to 7 s): decode yields no picture, so playback
-        // stays live and the previous preview frame remains on screen.
+        // 6 s sits inside the empty stretch (5 s to 7 s), so its attempt yields no picture. One
+        // attempt runs at a time, so the frame at 4 s says it has ended.
         controls.scrubDragged(to: 6.0 / 12.0)
         for _ in 0..<20 { await Task.yield() }
+        controls.scrubDragged(to: 4.0 / 12.0)
+        try await world.until { player.scrubPreview?.image !== first }
+
+        #expect(blanks == 0)
+        watch.cancel()
         #expect(player.phase == .playing)
-        #expect(player.scrubPreview?.image === keptImage)
         await world.closePlayer()
     }
 
