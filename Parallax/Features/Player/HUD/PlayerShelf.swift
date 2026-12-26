@@ -171,9 +171,6 @@ struct PlayerShelf: View {
                 maxImageRenderWidth: metrics.shelfCardWidth
             )
             .lockup()
-            #if !os(tvOS)
-            .contentShape(.rect(cornerRadius: Radius.tile))
-            #endif
         }
     }
 
@@ -209,8 +206,7 @@ struct PlayerShelf: View {
                             await vm.chapterFrame(for: $0, pixelHeight: $1)
                         },
                         caption: { MediaTile.metadataRow(card.text) },
-                        accessibility: .flatten(label: card.text.accessibilityLabel),
-                        iOSContentShapeRadius: Radius.tile
+                        accessibility: .flatten(label: card.text.accessibilityLabel)
                     )
                 }
                 .pressableTileButton()

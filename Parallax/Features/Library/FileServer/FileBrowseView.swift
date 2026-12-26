@@ -273,8 +273,7 @@ private struct FolderBrowseCard: View {
         TileLockup(
             artwork: glyphCard,
             caption: { nameLabel },
-            accessibility: .flatten(label: name),
-            iOSContentShapeRadius: Radius.tile
+            accessibility: .flatten(label: name)
         )
     }
 

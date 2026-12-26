@@ -44,9 +44,6 @@ struct TileLockup<Artwork: View, Caption: View>: View {
     let artwork: Artwork
     let caption: Caption
     let accessibility: Accessibility
-    /// iOS-only tap region for the whole contained tile (thumbnail + caption + the gap between),
-    /// matching the folder card / file-server tile. nil = no `contentShape` (the artwork owns the tap).
-    let iOSContentShapeRadius: CGFloat?
     /// An async load that must run exactly once: it rides the ARTWORK sibling on tvOS (attached to
     /// the tuple it would fire per-sibling) and the whole contained view on iOS. Presence must be
     /// STATIC per call site — the present/absent branches are `_ConditionalContent`, so an id that
@@ -59,14 +56,12 @@ struct TileLockup<Artwork: View, Caption: View>: View {
         artwork: Artwork,
         @ViewBuilder caption: () -> Caption,
         accessibility: Accessibility = .childrenOwn,
-        iOSContentShapeRadius: CGFloat? = nil,
         taskID: AnyHashable? = nil,
         task: (@MainActor () async -> Void)? = nil
     ) {
         self.artwork = artwork
         self.caption = caption()
         self.accessibility = accessibility
-        self.iOSContentShapeRadius = iOSContentShapeRadius
         self.taskID = taskID
         self.task = task
     }
@@ -112,7 +107,8 @@ struct TileLockup<Artwork: View, Caption: View>: View {
     /// the tap shape, the flattened a11y element, and the whole-tile task.
     @ViewBuilder private var contained: some View {
         let stack = TileContainedStack(artwork: artwork) { caption }
-            .modifier(OptionalContentShapeModifier(radius: iOSContentShapeRadius))
+            // The gap and the space beside a short caption take the tap too.
+            .contentShape(.rect(cornerRadius: Radius.tile))
             .modifier(FlattenAccessibilityModifier(label: flattenLabel))
         if let taskID, let task {
             stack.task(id: taskID) { await task() }
@@ -143,26 +139,7 @@ struct TileContainedStack<Artwork: View, Caption: View>: View {
     }
 }
 
-// MARK: - Optional-modifier helpers
-//
-// Each wraps an if/else over differently-modified content — that IS `_ConditionalContent`, but it's
-// harmless here because presence (radius / label) is fixed per call site and never toggles at
-// runtime; the payoff is that `contained` stays one linear chain instead of nesting conditionals.
-
 #if !os(tvOS)
-/// iOS tap region for the whole tile; skipped (artwork owns the tap) when no radius is set.
-private struct OptionalContentShapeModifier: ViewModifier {
-    let radius: CGFloat?
-
-    func body(content: Content) -> some View {
-        if let radius {
-            content.contentShape(.rect(cornerRadius: radius))
-        } else {
-            content
-        }
-    }
-}
-
 /// Collapses the contained tile into one labelled element when a `label` is supplied (the
 /// folder-card shape); leaves it alone otherwise (the artwork/caption already own their a11y).
 private struct FlattenAccessibilityModifier: ViewModifier {
