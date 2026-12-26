@@ -95,7 +95,7 @@ final class SMBRelay: Sendable {
             upstream: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(upstreamPort))!),
             port: port
         )
-        listener.newConnectionHandler = { [relay] in relay.accept($0) }
+        listener.newConnectionHandler = { [weak relay] in relay?.accept($0) }
         return relay
     }
 
