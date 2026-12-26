@@ -30,10 +30,12 @@ enum ASSTextEncoding {
         var minimumConfidence = 0.0
     }
 
+    /// Windows' own Korean and Traditional Chinese code pages, not EUC-KR and Big5: they hold
+    /// every character of those and the ones Windows adds, such as 쫒 and 裏.
     static let candidates: [Candidate] = [
         Candidate(encoding: encoding(.dosJapanese), languages: [.japanese]),
-        Candidate(encoding: encoding(.EUC_KR), languages: [.korean]),
-        Candidate(encoding: encoding(.big5), languages: [.traditionalChinese]),
+        Candidate(encoding: encoding(.dosKorean), languages: [.korean]),
+        Candidate(encoding: encoding(.dosChineseTrad), languages: [.traditionalChinese]),
         Candidate(
             encoding: encoding(.GB_18030_2000),
             languages: [.simplifiedChinese, .traditionalChinese]
