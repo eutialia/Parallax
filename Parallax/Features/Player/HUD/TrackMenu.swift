@@ -409,7 +409,6 @@ struct TrackMenuPanel<Content: View>: View {
         .clipShape(contentClip)
         .padding(Space.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
         // The in-panel MenuHeader was removed; name the panel container for VoiceOver so the
         // opened menu still announces which list it is (the opening chip is hidden while open).
