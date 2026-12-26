@@ -63,11 +63,8 @@ struct DetailScenarios {
         try await world.until { den.playbackReports.count == 1 }
 
         den.finish("Arrival")
-        den.holdResponses()
-        let closing = world.dismissPlayer()
-        try await world.until { den.heldResponseCount > 0 }
-        den.answerHeldResponses()
-        await closing.value
+        den.holdResponses(to: .itemDetail)
+        await world.closePlayer()
         try await world.until { detail.isRefreshing }
         #expect(detail.playButtonTitle == "Resume")
         den.releaseResponses()
@@ -116,11 +113,8 @@ struct DetailScenarios {
         try await world.streamPlays(at: .seconds(600), of: .seconds(3000))
         try await world.until { den.playbackReports.count == 1 }
 
-        den.holdResponses()
-        let closing = world.dismissPlayer()
-        try await world.until { den.heldResponseCount > 0 }
-        den.answerHeldResponses()
-        await closing.value
+        den.holdResponses(to: .allButPlaybackReports)
+        await world.closePlayer()
         try await world.until { movie.isRefreshing && series.isRefreshing }
         den.goOffline()
         den.releaseResponses()
