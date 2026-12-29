@@ -58,7 +58,7 @@ public final class InMemorySMBServer: SMBServer, Sendable {
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     private struct State {
-        var signIns = 0
+        var signInHosts: [String] = []
         var signInsWaiting = 0
         var openConnections = 0
         var openFiles = 0
@@ -80,7 +80,9 @@ public final class InMemorySMBServer: SMBServer, Sendable {
     // MARK: - What was asked
 
     /// Sign-ins attempted, refused ones included. A request served by a kept connection adds none.
-    public var signIns: Int { state.withLock { $0.signIns } }
+    public var signIns: Int { signInHosts.count }
+    /// The host of every sign-in attempted, in order.
+    public var signInHosts: [String] { state.withLock { $0.signInHosts } }
     /// Sign-ins held at `connectGate` whose caller still waits. A caller that stops waiting
     /// closes its connection, so the server sees it go.
     public var signInsWaiting: Int { state.withLock { $0.signInsWaiting } }
@@ -157,7 +159,7 @@ public final class InMemorySMBServer: SMBServer, Sendable {
         defer { deadline.stop() }
         try await pass(connectGate, into: waiter, deadline: deadline)
         let (accepted, latency): (Bool, Duration) = state.withLock { state in
-            state.signIns += 1
+            state.signInHosts.append(credentials.host)
             return (state.password.map { $0 == credentials.password } ?? true, state.latencyByHost[credentials.host] ?? .zero)
         }
         guard accepted else { throw FileShareError.signInRefused }

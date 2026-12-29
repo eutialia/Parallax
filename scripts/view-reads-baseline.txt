@@ -24,9 +24,8 @@ Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchSta
 Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.mergedWobbleFactor
 Packages/ParallaxCore/Sources/ParallaxCore/Launch/LaunchTimeline.swift LaunchStageMetrics.ringRadius
 
-# The live outside edges AppEnvironment.live() hands in, which AppWorld fakes: a test of them
-# would depend on what is on the LAN.
-Packages/ParallaxFeatures/Sources/ParallaxFeatures/SMB/SMBBonjourDiscovery.swift SMBBonjourDiscovery.liveServiceNames()
+# The live outside edge AppEnvironment.live() hands in, which AppWorld fakes: a test of it would
+# depend on what is on the LAN.
 Packages/ParallaxJellyfin/Sources/ParallaxJellyfin/Services/LANServerDiscovery.swift LANServerDiscovery.broadcast(timeout:)
 
 # Wiring with nothing to decide: a handle passed to a UIKit or SwiftUI host, a cache warmed, a

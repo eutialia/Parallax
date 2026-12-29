@@ -22,7 +22,7 @@ struct ConnectGroupScenarios {
         #expect(group.rows.map(\.name) == ["Den"])
     }
 
-    @Test("the network share form lists no Discovered group until Bonjour sees a host, then lists it there")
+    @Test("the network share form lists no Discovered group until Bonjour sees a host, then lists it there and says its address works on this network only")
     func smbDiscoveredGroup() async throws {
         let world = try await AppWorld.launch()
         let add = world.app.makeSMBAddServer()
@@ -34,6 +34,7 @@ struct ConnectGroupScenarios {
 
         let group = try #require(add.discoveredGroup)
         #expect(group.title == "Discovered")
+        #expect(group.footer == "These addresses only work on this network. To connect from elsewhere, like over a VPN, enter the server’s IP address or DNS name instead.")
         #expect(group.rows.map(\.host) == ["Attic.local"])
     }
 
