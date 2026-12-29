@@ -2,7 +2,7 @@
 # Lists every package value and method the app reads or calls that no test reaches, matched by the
 # compiler's index, and fails on one not in scripts/view-reads-baseline.txt or a listed one a test
 # now reaches. Builds the app (iOS and tvOS, with its tests) and every package's tests with an
-# index first, so run it through scripts/heavy.sh.
+# index first, taking the machine lock for each build. Don't wrap it in scripts/heavy.sh.
 #   scripts/view-reads.sh         check against the baseline
 #   scripts/view-reads.sh --all   also print every read and the tests that reach it
 set -euo pipefail
@@ -15,7 +15,7 @@ fi
 LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 build() {
-    "$@" > "$LOG" 2>&1 || { tail -30 "$LOG" >&2; echo "ERROR: $*" >&2; exit 1; }
+    "$ROOT/scripts/heavy.sh" "$@" > "$LOG" 2>&1 || { tail -30 "$LOG" >&2; echo "ERROR: $*" >&2; exit 1; }
 }
 
 DERIVED="$ROOT/.build/view-reads"

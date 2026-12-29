@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Breaks production code one change at a time and reports which cases notice.
 
-Usage: scripts/heavy.sh scripts/mutate.py <package> <breaks.json>
-       scripts/heavy.sh scripts/mutate.py ParallaxTests <breaks.json>
+Usage: scripts/mutate.py <package> <breaks.json>
+       scripts/mutate.py ParallaxTests <breaks.json>
+
+Takes the machine lock for one break at a time. Don't wrap it in scripts/heavy.sh.
 
 <breaks.json> is a list of breaks:
 
@@ -31,6 +33,7 @@ when the filter matches none, which xcodebuild calls a success. Exits 1 when any
 ran no tests.
 """
 import contextlib
+import fcntl
 import json
 import os
 import pathlib
@@ -48,7 +51,7 @@ def test_command(target: str, test_filter: str | None) -> list[str]:
     scheme, destination, bundle = (
         ("Parallax", f"platform=iOS Simulator,name={SIMULATOR}", APP_TESTS) if target == APP_TESTS
         else (target, "platform=macOS,arch=arm64", f"{target}Tests"))
-    return (["xcodebuild", "test", "-scheme", scheme, "-destination", destination,
+    return (["nice", "-n", "10", "xcodebuild", "test", "-scheme", scheme, "-destination", destination,
              "-xcconfig", "Config/CompilationCache.xcconfig", "-derivedDataPath", ".build/dd"]
             + ([f"-only-testing:{bundle}/{test_filter}"] if test_filter else []))
 
@@ -82,6 +85,19 @@ def run(repo: pathlib.Path, command: list[str]) -> tuple[str, str]:
     return "SURVIVED", ""
 
 
+@contextlib.contextmanager
+def machine_lock(job: str):
+    """The lock scripts/heavy.sh takes. Held here from before the edit until the file is restored, so
+    a build waiting its turn in this checkout never compiles the break."""
+    if "PARALLAX_HEAVY" in os.environ:
+        yield
+        return
+    with open("/tmp/parallax-heavy.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        pathlib.Path("/tmp/parallax-heavy.holder").write_text(f"mutate.py {job}\n")
+        yield
+
+
 def edits(item: dict) -> list[dict]:
     return item.get("edits") or [{key: item[key] for key in ("file", "old", "new")}]
 
@@ -89,12 +105,25 @@ def edits(item: dict) -> list[dict]:
 @contextlib.contextmanager
 def booted_simulator():
     """xcodebuild boots a simulator that is shut down, and shuts it down again, on every break."""
-    booted = subprocess.run(["xcrun", "simctl", "boot", SIMULATOR], stderr=subprocess.DEVNULL).returncode == 0
+    simctl = [str(pathlib.Path(__file__).with_name("heavy.sh")), "xcrun", "simctl"]
+    booted = subprocess.run([*simctl, "boot", SIMULATOR], stderr=subprocess.DEVNULL).returncode == 0
     try:
         yield
     finally:
         if booted:
-            subprocess.run(["xcrun", "simctl", "shutdown", SIMULATOR], check=True)
+            subprocess.run([*simctl, "shutdown", SIMULATOR], check=True)
+
+
+def try_break(repo: pathlib.Path, package_dir: pathlib.Path, target: str, item: dict) -> tuple[str, str]:
+    originals = {path: path.read_text() for path in {package_dir / edit["file"] for edit in edits(item)}}
+    try:
+        for edit in edits(item):
+            path = package_dir / edit["file"]
+            path.write_text(path.read_text().replace(edit["old"], edit["new"]))
+        return run(repo, test_command(target, item.get("filter")))
+    finally:
+        for path, original in originals.items():
+            path.write_text(original)
 
 
 def main() -> int:
@@ -115,28 +144,16 @@ def main() -> int:
                       file=sys.stderr)
                 return 2
 
+    # Exits through every `finally`, so a stopped run restores the file and shuts its simulator down.
+    for stop in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(stop, lambda signum, frame: sys.exit(130))
+
     survived = False
     rows = []
     with booted_simulator() if sys.argv[1] == APP_TESTS else contextlib.nullcontext():
         for item in breaks:
-            originals = {package_dir / edit["file"]: None for edit in edits(item)}
-            originals = {path: path.read_text() for path in originals}
-
-            def restore(signum=None, frame=None, originals=originals):
-                for path, original in originals.items():
-                    path.write_text(original)
-                if signum is not None:
-                    sys.exit(130)
-
-            signal.signal(signal.SIGINT, restore)
-            signal.signal(signal.SIGTERM, restore)
-            for edit in edits(item):
-                path = package_dir / edit["file"]
-                path.write_text(path.read_text().replace(edit["old"], edit["new"]))
-            try:
-                verdict, detail = run(repo, test_command(sys.argv[1], item.get("filter")))
-            finally:
-                restore()
+            with machine_lock(item["name"]):
+                verdict, detail = try_break(repo, package_dir, sys.argv[1], item)
             survived |= verdict in ("SURVIVED", "NO TESTS")
             rows.append((verdict, item["name"], detail))
             print(f"{verdict:<12} {item['name']}" + (f"  [{detail}]" if detail else ""), flush=True)
