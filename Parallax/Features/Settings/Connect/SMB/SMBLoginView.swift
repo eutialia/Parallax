@@ -25,7 +25,7 @@ struct SMBLoginView: View {
         @Bindable var model = model
         SettingsScaffold {
             if let group = model.discoveredGroup {
-                SettingsGroup(title: group.title) {
+                SettingsGroup(title: group.title, footer: group.footer) {
                     ForEach(group.rows) { server in
                         Button { model.pick(server) } label: {
                             SettingsRow(systemImage: "network", title: server.name, subtitle: server.host)

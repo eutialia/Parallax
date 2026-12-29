@@ -37,6 +37,65 @@ struct SMBAddScenarios {
         #expect(await world.smbLibraries() == ["Attic.local/Media", "Attic.local/Photos"])
     }
 
+    // Changed: the address was the server's name with `.local` after it, which no lookup finds for a
+    // Mac: its name is "Ana's MacBook Pro" and its hostname is not.
+    @Test("A Mac whose name is not its hostname is listed by its name, and picking it connects to the hostname and saves it")
+    func aMacIsReachedAtItsHostname() async throws {
+        let world = try await AppWorld.launch()
+        world.nas.setShareListOutcome(.shares(Self.shares))
+        let add = world.app.makeSMBAddServer()
+        world.mount { await add.discoverServers() }
+        world.advertiseSMB([SMBService(name: "Ana's MacBook Pro", target: .init(host: "Anas-MacBook-Pro.local.", port: 445))])
+        try await world.until { !add.discoveredServers.isEmpty }
+
+        #expect(add.discoveredServers.map(\.name) == ["Ana's MacBook Pro"])
+        #expect(add.discoveredServers.map(\.host) == ["Anas-MacBook-Pro.local"])
+        add.pick(add.discoveredServers[0])
+        add.connect()
+        try await world.until { add.showShareSelector }
+        #expect(world.nas.signInHosts == ["Anas-MacBook-Pro.local"])
+        add.toggleShare("Media")
+        #expect(await add.save())
+
+        #expect(await world.smbLibraries() == ["Anas-MacBook-Pro.local/Media"])
+    }
+
+    @Test("Picking a server that listens on another port fills the port after its hostname")
+    func aServerOnAnotherPort() async throws {
+        let world = try await AppWorld.launch()
+        let add = world.app.makeSMBAddServer()
+        world.mount { await add.discoverServers() }
+        world.advertiseSMB([SMBService(name: "Attic", target: .init(host: "attic.local.", port: 4450))])
+        try await world.until { !add.discoveredServers.isEmpty }
+
+        add.pick(add.discoveredServers[0])
+
+        #expect(add.host == "attic.local:4450")
+    }
+
+    @Test("A server is listed once Bonjour has its hostname, stays listed while a return to the form looks it up again, and leaves the list when it leaves the network")
+    func aServerIsListedOnceItsHostnameIsKnown() async throws {
+        let world = try await AppWorld.launch()
+        let add = world.app.makeSMBAddServer()
+        world.advertiseSMB(["Attic"])
+        world.mount { await add.discoverServers() }
+        try await world.until { add.discoveredServers.map(\.host) == ["Attic.local"] }
+
+        world.background()
+        // The browse the form had must not be the one that answers.
+        world.smbBrowseFails()
+        world.advertiseSMB([
+            SMBService(name: "Cellar", target: .init(host: "cellar.local.", port: 445)),
+            SMBService(name: "Basement", target: nil),
+            SMBService(name: "Attic", target: nil),
+        ])
+        world.foreground()
+        try await world.until { add.discoveredServers.map(\.host) == ["Attic.local", "cellar.local"] }
+
+        world.advertiseSMB([SMBService(name: "Attic", target: .init(host: "attic-2.local.", port: 445))])
+        try await world.until { add.discoveredServers.map(\.host) == ["attic-2.local"] }
+    }
+
     @Test("a Bonjour browse that failed while the app was away starts again on return, and a NAS that came up meanwhile is listed")
     func returningToTheFormRestartsAFailedBrowse() async throws {
         let world = try await AppWorld.launch()

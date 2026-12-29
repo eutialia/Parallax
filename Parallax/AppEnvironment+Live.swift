@@ -48,7 +48,7 @@ extension AppEnvironment {
             lanBroadcaster: LANServerDiscovery.broadcast,
             audioSession: LiveAudioSession(),
             smbConnections: .live(clock: clock),
-            browseSMBServices: SMBBonjourDiscovery.liveServiceNames,
+            browseSMBServices: SMBBonjourDiscovery.liveServices,
             // `AVPlayer.eligibleForHDRPlayback` is not KVO-observable; this notification is the
             // supported way to learn it moved.
             hdrEligibilityChanges: {

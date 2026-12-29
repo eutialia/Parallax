@@ -580,8 +580,13 @@ final class AppWorld {
     }
 
     /// Bonjour now sees exactly these SMB services on the network.
+    func advertiseSMB(_ services: [SMBService]) {
+        bonjour.advertise(services)
+    }
+
+    /// Bonjour now sees exactly these SMB servers, each named after its hostname.
     func advertiseSMB(_ serviceNames: [String]) {
-        bonjour.advertise(serviceNames)
+        bonjour.advertise(serviceNames.map { SMBService(name: $0, target: .init(host: "\($0).local.", port: 445)) })
     }
 
     /// The Bonjour browser fails, as `NWBrowser` does when the network goes away, and ends its
@@ -745,8 +750,8 @@ final class AppWorld {
 /// `advertise`.
 private final class ScriptedBonjour: Sendable {
     private struct State {
-        var advertised: [String] = []
-        var latest: AsyncStream<[String]>.Continuation?
+        var advertised: [SMBService] = []
+        var latest: AsyncStream<[SMBService]>.Continuation?
         var running = 0
         var started = 0
     }
@@ -760,8 +765,8 @@ private final class ScriptedBonjour: Sendable {
     /// How many browses were ever started.
     var started: Int { state.withLock { $0.started } }
 
-    func browse() -> AsyncStream<[String]> {
-        let (stream, continuation) = AsyncStream<[String]>.makeStream()
+    func browse() -> AsyncStream<[SMBService]> {
+        let (stream, continuation) = AsyncStream<[SMBService]>.makeStream()
         continuation.onTermination = { _ in self.state.withLock { $0.running -= 1 } }
         // Released outside the lock: a continuation's last release can finish its stream, which
         // runs the termination handler above.
@@ -776,10 +781,10 @@ private final class ScriptedBonjour: Sendable {
         return stream
     }
 
-    func advertise(_ serviceNames: [String]) {
+    func advertise(_ services: [SMBService]) {
         state.withLock {
-            $0.advertised = serviceNames
-            _ = $0.latest?.yield(serviceNames)
+            $0.advertised = services
+            _ = $0.latest?.yield(services)
         }
     }
 

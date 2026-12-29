@@ -31,9 +31,9 @@ public struct AppEnvironment {
     public let audioSession: any AudioSessionControlling
     /// Every SMB connection the app opens, pooled.
     public let smbConnections: SMBConnections
-    /// One live Bonjour browse for `_smb._tcp`: the complete set of service names on every change,
+    /// One live Bonjour browse for `_smb._tcp`: the complete set of services on every change,
     /// stopping when the stream's consumer goes away.
-    public let browseSMBServices: @Sendable () -> AsyncStream<[String]>
+    public let browseSMBServices: @MainActor () -> AsyncStream<[SMBService]>
     /// One element each time the device's HDR playback eligibility may have moved: a display
     /// connected or disconnected, Low Power Mode, other system resource shifts.
     public let hdrEligibilityChanges: @Sendable () -> AsyncStream<Void>
@@ -68,7 +68,7 @@ public struct AppEnvironment {
         lanBroadcaster: @escaping @Sendable (TimeInterval) -> [Data],
         audioSession: any AudioSessionControlling,
         smbConnections: SMBConnections,
-        browseSMBServices: @escaping @Sendable () -> AsyncStream<[String]>,
+        browseSMBServices: @escaping @MainActor () -> AsyncStream<[SMBService]>,
         hdrEligibilityChanges: @escaping @Sendable () -> AsyncStream<Void>,
         thumbnailer: any Thumbnailing,
         makePlaybackEngine: @escaping @MainActor @Sendable () -> any PlaybackEngine,

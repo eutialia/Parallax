@@ -104,7 +104,11 @@ public final class SMBAddServerModel {
 
     /// The hosts Bonjour sees, offered above the form's fields.
     public var discoveredGroup: RowGroup<SMBDiscoveredServer>? {
-        RowGroup(title: "Discovered", rows: discoveredServers)
+        RowGroup(
+            title: "Discovered",
+            footer: "These addresses only work on this network. To connect from elsewhere, like over a VPN, enter the server’s IP address or DNS name instead.",
+            rows: discoveredServers
+        )
     }
 
     /// Fills the form with a host Bonjour found.
