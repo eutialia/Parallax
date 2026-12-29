@@ -64,7 +64,7 @@ Run from the repository root, and add `-xcconfig Config/CompilationCache.xcconfi
 - Playback takes about a minute and a half and the other packages under one; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
 - A case that advances the `TestClock` first waits for the sleep it means to fire, with `waitForSleep(dueIn:)`. Advancing before the sleep is parked passes alone and flakes under load.
 - A new case proves it can fail: break the code it covers, by hand or with `scripts/mutate.py`, watch the case fail, and restore the code.
-- Run the tests for what you changed, and before a PR, the `Packages` scheme's tests, the app's tests, `scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds and tests each commit on its own. A pull request gets only the drift checks on GitHub. After a merge, `tests.yml` runs the `CI` plan, the app's and ParallaxFeatures' tests on the latest iOS and tvOS, and a Release build, so what is not run here is found on `main`.
+- Run the tests for what you changed, and before a PR, the `Packages` scheme's tests, `scripts/view-reads.sh`, and `scripts/verify-commits.sh`, which builds each commit and runs the app's tests on it. A pull request gets only the drift checks on GitHub. After a merge, `tests.yml` runs the `CI` plan, the app's and ParallaxFeatures' tests on the latest iOS and tvOS, and a Release build, so what is not run here is found on `main`.
 
 ### Xcode MCP
 
