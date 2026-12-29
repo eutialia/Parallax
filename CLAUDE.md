@@ -61,6 +61,10 @@ Run from the repository root, and add `-xcconfig Config/CompilationCache.xcconfi
 - Coverage: `-enableCodeCoverage YES -resultBundlePath <path>.xcresult`, without the `-xcconfig`, then `xcrun xccov view --report --only-targets <path>.xcresult`.
 - The SMB cases sign in to Samba in a container and need OrbStack running.
 - Real-keychain suites self-skip on unentitled simulator hosts. A skip is expected, a failure is real.
+- A time limit goes inside the lock: `scripts/heavy.sh timeout 600 xcodebuild …`. Outside it, `timeout` counts the wait for the lock and kills a job that never started.
+- Run a long job in the background and wait for its completion notice. Where there is none, as in a subagent, run it in the foreground, or loop on a line the job always prints when it exits. Never a fixed `sleep`, and never `pgrep -f`, which matches another loop's own command line and never ends.
+- Send a long command in a message of its own. A `Read` or a search sent beside it returns only when it does.
+- A dependency's source is under `.build/dd/SourcePackages/checkouts`. Never `find /`: it walks the mounted shares and Time Machine.
 - Playback takes about a minute and a half and the other packages under one; size the `timeout` for that. Playback's AVPlayer cases (`ShownFrames`, the delivery timing cases) fail under machine load. When one fails in code you didn't touch, rerun its suite alone before chasing it.
 - A case that advances the `TestClock` first waits for the sleep it means to fire, with `waitForSleep(dueIn:)`. Advancing before the sleep is parked passes alone and flakes under load.
 - A new case proves it can fail: break the code it covers, by hand or with `scripts/mutate.py`, watch the case fail, and restore the code.
