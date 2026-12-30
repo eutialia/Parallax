@@ -41,8 +41,8 @@ struct MediaProbeResult: Sendable, Equatable {
     /// Every audio sample entry, in track order.
     let audioCodecs: ProbedCodec<[AudioCodec]>
     /// False when the MP4 box walk proves the file is truncated / still downloading
-    /// (a box's declared extent overruns `fileSize`, or EOF arrives before any
-    /// `moov` box). A malformed top-level header (declared size shorter than the
+    /// (a box's declared extent overruns `fileSize` before the film is whole, or EOF arrives
+    /// before any `moov` box). A malformed top-level header (declared size shorter than the
     /// 8/16-byte header itself, or a short read at EOF) is treated the same way —
     /// the conservative read is "not yet fully written" rather than "corrupt."
     /// Also false for a file that starts with nothing but zeros. Other non-MP4 files
@@ -204,8 +204,10 @@ enum MediaProbe {
 
     /// Walks top-level boxes from offset 0. Records the first `moov` and `moof` boxes' ranges
     /// (does not stop there — a later box can still overrun EOF and the whole
-    /// file must be walked to know that). `incomplete` is true when any box's
-    /// declared extent overruns `fileSize`.
+    /// file must be walked to know that). `incomplete` is true when a box's declared
+    /// extent overruns `fileSize`, unless the film's `mdat` is whole before it and what
+    /// follows is no `mdat`. Some downloads have their last stretch of bytes twice.
+    /// A fragmented film is never known to be whole.
     private static func walkTopLevel(
         reader: ProbedReader,
         fileSize: UInt64
@@ -213,11 +215,12 @@ enum MediaProbe {
         var offset: UInt64 = 0
         var moovRange: FileRange?
         var firstFragment: FileRange?
-        var incomplete = false
+        var hasMedia = false
+        var lastType: String?
         var looks = 0
 
         while offset < fileSize {
-            guard offset + 8 <= fileSize else { incomplete = true; break }
+            guard offset + 8 <= fileSize else { break }
             // A header is 8 bytes, or 16 with a largesize.
             let wanted = Int(min(16, fileSize - offset))
             var header = reader.held(at: offset, count: wanted)
@@ -228,15 +231,16 @@ enum MediaProbe {
                     offset: offset, length: Int(min(UInt64(wide ? boxLookLength : 16), fileSize - offset)), keeping: wide)
                 header = read.subdata(in: read.startIndex..<read.startIndex + min(wanted, read.count))
             }
-            guard header.count >= 8 else { incomplete = true; break }
+            guard header.count >= 8 else { break }
 
             let size32 = readUInt32BE(header, at: 0)
             let type = fourCharString(header, at: 4)
+            lastType = type
 
             var headerLen: UInt64 = 8
             var boxSize: UInt64
             if size32 == 1 {
-                guard header.count == 16 else { incomplete = true; break }
+                guard header.count == 16 else { break }
                 boxSize = readUInt64BE(header, at: 8)
                 headerLen = 16
             } else if size32 == 0 {
@@ -245,9 +249,9 @@ enum MediaProbe {
                 boxSize = UInt64(size32)
             }
 
-            guard boxSize >= headerLen else { incomplete = true; break }
+            guard boxSize >= headerLen else { break }
             let (extent, overflowed) = offset.addingReportingOverflow(boxSize)
-            guard !overflowed, extent <= fileSize else { incomplete = true; break }
+            guard !overflowed, extent <= fileSize else { break }
 
             if type == "moov", moovRange == nil {
                 moovRange = (offset, boxSize)
@@ -255,11 +259,13 @@ enum MediaProbe {
             if type == "moof", firstFragment == nil {
                 firstFragment = (offset, boxSize)
             }
+            if type == "mdat" { hasMedia = true }
 
             offset = extent
         }
 
-        return (moovRange, firstFragment, incomplete)
+        let isWhole = hasMedia && firstFragment == nil && lastType != "mdat"
+        return (moovRange, firstFragment, incomplete: offset < fileSize && !isWhole)
     }
 
     private typealias FileRange = (offset: UInt64, size: UInt64)
