@@ -1,6 +1,6 @@
 # Parallax
 
-A native media player for iPhone, iPad, and Apple TV, built for [Jellyfin](https://jellyfin.org) servers and for SMB and WebDAV shares on a NAS. Swift and SwiftUI, iOS 27.
+A native media player for iPhone, iPad, and Apple TV, built for [Jellyfin](https://jellyfin.org) servers and for SMB and WebDAV shares on a NAS. Swift and SwiftUI. Requires iOS, iPadOS, or tvOS 27.
 
 ## Screenshots
 
@@ -21,8 +21,10 @@ Captured against Jellyfin's public demo server.
 - Plays files directly when the format is compatible and falls back to remux or transcode when it isn't
 - Browses SMB and WebDAV shares and plays straight from them, with Bonjour discovery for SMB. No media server required.
 - Plays MKV, AVI, WMV, RMVB, TS, and other files that Apple's player can't open from a share. Parallax repackages them on the device, and converts the audio or video only when the device can't decode it.
-- External subtitle matching, language-aware track selection, and subtitle styling with a live preview
-- iPadOS 26 sidebar layout, Liquid Glass, BlurHash artwork placeholders
+- Thumbnails while you scrub, and a shelf of episodes, chapters, or the folder's other videos under the seek bar
+- Films on a share keep their place, show progress in the folder, and lead into the next video
+- One audio and subtitle language for every source, external subtitle matching, and subtitle styling with a live preview
+- iPad sidebar layout, Liquid Glass, BlurHash artwork placeholders
 
 ## Known limitations
 
