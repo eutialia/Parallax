@@ -471,6 +471,34 @@ ffmpeg -v error -y \
     -f lavfi -i "testsrc2=size=160x90:rate=24,noise=alls=40:allf=t" -f lavfi -i "sine=frequency=440:sample_rate=48000" \
     -t 12 -map 0:v -map 1:a -c:v libx264 -preset veryfast -bf 2 -g 12 -keyint_min 12 -sc_threshold 0 -b:v 500k -pix_fmt yuv420p \
     -c:a mp2 -b:a 64k -ac 2 -bitexact -fflags +bitexact -f mpegts "$OUT/ts-mp2.ts"
+# And as a broadcast has it where one programme gives way to the next: MP2 whose channel count or
+# sample rate changes part way. Each part is "rate frames tones", a tone to a channel. A tone is
+# at zero where the file's sound starts, whichever part plays it, once the codec's delay of 481
+# samples is off. Each part is encoded from twenty frames early and cut, so it starts at full
+# level, and each frame has its own time: ffmpeg's reader times the first three after a change
+# by the rate before it.
+spliced_mp2() {
+    local file=$1 start=0 count=0 times="" rate frames tones hertz expressions raw; shift
+    raw=$(mktemp)
+    for part in "$@"; do
+        read -r rate frames tones <<< "$part"
+        expressions=""
+        for hertz in $tones; do
+            expressions+="${expressions:+|}0.25*sin(2*PI*$hertz*(t+$start+(481-20*1152)/$rate))"
+        done
+        ffmpeg -v error -y -f lavfi -i "aevalsrc=exprs='$expressions':s=$rate" -c:a mp2 -b:a 128k \
+            -frames:a $((frames + 30)) -bsf:a "noise=drop='lt(n\,20)+gte(n\,20+$frames)'" -f mp2 - >> "$raw"
+        times+="gte(N\,$count)*lt(N\,$((count + frames)))*($start+(N-$count)*1152/$rate)+"
+        count=$((count + frames)) start="$start+$frames*1152/$rate"
+    done
+    ffmpeg -v error -y -f lavfi -i "testsrc2=size=160x90:rate=24" -f mp3 -i "$raw" \
+        -t "$(python3 -c "print($start)")" -map 0:v -map 1:a "${x264[@]}" -bf 0 \
+        -c:a copy -bsf:a "setts=ts='(${times}0)/TB'" -pes_payload_size 0 \
+        -bitexact -fflags +bitexact -f mpegts "$OUT/$file"
+    rm "$raw"
+}
+spliced_mp2 ts-mp2-mono-then-stereo.ts "48000 125 300" "48000 125 400 500"
+spliced_mp2 ts-mp2-rate-changes.ts "48000 125 300 400" "44100 98 500" "48000 50 600 700" "44100 49 800 900"
 # And as a Blu-ray or a camcorder stores one: four bytes ahead of each 188-byte packet.
 ffmpeg -v error -y "${noisy_h264[@]}" -t 4 -f mpegts -mpegts_m2ts_mode 1 "$OUT/m2ts-h264.m2ts"
 packet_list m2ts-h264 m2ts
