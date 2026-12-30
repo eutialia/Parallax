@@ -93,9 +93,9 @@ public struct PlayerTouchChrome: Equatable, Sendable {
     var segmentPromptEnabled: Bool { !dragScrubbing && interaction.shelf == nil }
 
     /// No auto-hide while a panel is open, a finger holds the bar (hiding mid-drag would unmount
-    /// the gesture's view and strand the engine held), a pull-to-dismiss drag is live (hiding
-    /// collapses the status-bar inset and shears the top bar off the moving card), or playback is
-    /// paused — a paused frame with vanishing chrome reads as a dead player.
+    /// the gesture's view and strand the engine held), a pull-to-dismiss drag is live (the
+    /// controls would fade off a card the finger holds), or playback is paused — a paused frame
+    /// with vanishing chrome reads as a dead player.
     func autoHideEligible(pullDragging: Bool, desiredPlaying: Bool) -> Bool {
         !interaction.menuOpen && !dragScrubbing && !pullDragging && desiredPlaying
     }

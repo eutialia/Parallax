@@ -62,7 +62,6 @@ struct LiveTouchPlayerScrubber: View {
     let controlsVisible: Bool
     let dragScrubbing: Bool
     let barScrubbing: Bool
-    let pullDragging: Bool
     let reduceMotion: Bool
     let displayScale: CGFloat
 
@@ -110,8 +109,7 @@ struct LiveTouchPlayerScrubber: View {
                 scrubDigitRoll: bursting ? .playerStep : nil,
                 onScrubChanged: { controls.scrubDragged(to: $0) },
                 onScrubEnded: { controls.scrubEnded(at: $0) },
-                reportsPullExclusion: controlsVisible,
-                suspendPullExclusion: pullDragging
+                reportsPullExclusion: controlsVisible
             )
             .animation(.stateCrossfade, value: barScrubbing)
             .animation(bursting ? .playerStep : nil, value: vm.virtualFraction)

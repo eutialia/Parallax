@@ -90,9 +90,6 @@ struct PlayerProgressBar: View {
     /// dome's `TimelineView(.animation)` would re-declare the preference on every tick and trip
     /// SwiftUI's "PullExclusionZonesKey tried to update multiple times per frame".
     var reportsPullExclusion: Bool = true
-    /// Freezes exclusion geometry updates while a pull-to-dismiss drag/spring-back is moving the
-    /// whole player surface, without clearing the rest-position exclusion zone.
-    var suspendPullExclusion: Bool = false
 
     /// The hue every PROVISIONAL element of the bar is painted in — the ghost handle, the span
     /// band, the comet and its breath, the arrival bloom. Everything that carries INFORMATION
@@ -236,8 +233,7 @@ struct PlayerProgressBar: View {
                 // scrub CAN start must never become a pull-to-dismiss.
                 .pullToDismissExclusion(
                     extendingBottom: grabExtension,
-                    active: reportsPullExclusion,
-                    suspended: suspendPullExclusion
+                    active: reportsPullExclusion
                 )
                 #endif
                 .modifier(ScrubGesture(width: w, played: p,
