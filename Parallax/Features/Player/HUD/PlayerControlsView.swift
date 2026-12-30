@@ -41,10 +41,8 @@ struct PlayerControlsView: View {
     /// timers, owned by `PlayerView`, which derives the status bar, home indicator and
     /// pull-to-dismiss from it. Every gesture here is one call into it.
     let controls: PlayerTouchControls
-    /// True while the pull-to-dismiss drag (and its spring-back) is live. Freezes the
-    /// auto-hide: a chrome hide mid-drag collapses the status-bar inset, which would shear
-    /// the safe-area-bounded top bar away from the rigidly-translating card. See
-    /// `PlayerPullToDismiss`.
+    /// True while the pull-to-dismiss drag (and its spring-back) is live. Holds off the
+    /// auto-hide, so the controls don't fade off a card the finger holds.
     let pullDragging: Bool
     let onDismiss: () -> Void
     #endif
@@ -390,7 +388,7 @@ struct PlayerControlsView: View {
         GeometryReader { geo in
             Group {
                 layout(isPad ? PlayerMetrics(width: hudPhysicalMax > 0 ? hudPhysicalMax : max(geo.size.width, geo.size.height)) : .phone,
-                       topInset: hudInsets.top, dragging: pullDragging)
+                       topInset: hudInsets.top)
             }
             .modifier(HUDInsetLatch(insets: geo.safeAreaInsets,
                                     statusBarVisible: statusBarExpectedVisible,
@@ -589,8 +587,8 @@ struct PlayerControlsView: View {
     // MARK: - Layout
 
     @ViewBuilder
-    private func layout(_ m: PlayerMetrics, topInset: CGFloat = 0, dragging: Bool = false) -> some View {
-        topBar(m, topInset: topInset, dragging: dragging)
+    private func layout(_ m: PlayerMetrics, topInset: CGFloat = 0) -> some View {
+        topBar(m, topInset: topInset)
             .disabled(menuOpen)
             .modifier(RestOfTheControls(visible: topBarVisible))
         #if !os(tvOS)
@@ -749,7 +747,6 @@ struct PlayerControlsView: View {
             controlsVisible: controlsVisible,
             dragScrubbing: dragScrubbing,
             barScrubbing: barScrubbing,
-            pullDragging: pullDragging,
             reduceMotion: reduceMotion,
             displayScale: displayScale
         )
@@ -761,7 +758,7 @@ struct PlayerControlsView: View {
 
     // MARK: - Top bar and chips
 
-    private func topBar(_ m: PlayerMetrics, topInset: CGFloat, dragging: Bool) -> some View {
+    private func topBar(_ m: PlayerMetrics, topInset: CGFloat) -> some View {
         Group {
             #if os(tvOS)
             PlayerTopBar(vm: vm, metrics: m, isNarrow: narrowCanvas)
@@ -770,20 +767,13 @@ struct PlayerControlsView: View {
             #endif
         }
         .padding(.horizontal, m.padX)
-        // The top bar must ride the pull-to-dismiss card RIGIDLY yet not twitch when the
-        // status bar toggles on auto-hide — which pull opposite ways. `ignoresSafeArea(.top)`
-        // + latched inset is twitch-free (window-fixed) but SHEARS under the card offset;
-        // safe-area-bounded rides the offset but twitches. So SWITCH on `dragging`: the
-        // status bar is FROZEN visible during a drag, so the live inset == the latched inset
-        // and the two modes share the exact resting spot — the switch is seamless.
-        //   • not dragging → `ignoresSafeArea(.top)` + `topBarTop + latched`  (original)
-        //   • dragging     → safe-area-bounded (`edges: []`) + `topBarTop`    (rigid)
-        // tvOS keeps the plain safe-area path (no status bar): `dragging` false, `topInset` 0.
-        .padding(.top, m.topBarTop + (dragging ? 0 : topInset))
+        // Fixed to the screen's edge and padded by the latched inset, so the status bar hiding with
+        // the controls can't move it. tvOS has no status bar: `topInset` is 0.
+        .padding(.top, m.topBarTop + topInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .offset(y: revealOffset(-m.hudSlide, visible: controlsVisible))
         #if !os(tvOS)
-        .ignoresSafeArea(edges: dragging ? [] : .top)
+        .ignoresSafeArea(edges: .top)
         #endif
     }
 

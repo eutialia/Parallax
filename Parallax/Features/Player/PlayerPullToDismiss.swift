@@ -15,10 +15,7 @@ import ParallaxFeatures
 /// Attach to the player's entire content (floor included): offsetting only the
 /// video surface left the floor parked, which read as two layers — a card you
 /// pull and a backdrop that "catches up" when the dismissal fires. The travel is a PURE
-/// translation, deliberately no scale: a `scaleEffect` distributes to the full-bleed video
-/// and safe-area HUD as independent geometries (and won't unify the AVPlayerLayer), so the
-/// card would shrink unevenly — a uniform offset is the one transform that moves the whole
-/// player rigidly (see `body`).
+/// translation, applied only as the surface is drawn (see `playerTravel`).
 ///
 /// Sheet semantics: the WHOLE surface is the drag handle — a partial start
 /// zone read as arbitrary in practice — except drag-interactive chrome and the top edge.
@@ -70,17 +67,6 @@ struct PlayerPullToDismiss: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // The card's 2D travel — a render transform on the content, rendered HERE,
-            // INSIDE PlayerView. Counter-intuitively rigider than rendering it at the host:
-            // an inside render-offset does NOT move PlayerView's frame, so the system never
-            // re-resolves its safe area mid-drag and the safe-area-bounded HUD (top bar,
-            // bottom rows) rides it rigidly. At the host the moving frame made the system
-            // recompute the safe area and the bars sheared. The present/dismiss springs
-            // animate this SAME value. Pure translation, no lift/scale: a `scaleEffect`
-            // distributes to the full-bleed video and safe-area HUD as independent
-            // geometries (and won't unify the AVPlayerLayer), so the card shrinks unevenly —
-            // a uniform offset is the one transform that moves the whole player rigidly.
-            // `PlayerView` groups the surface's geometry so leaves that mount mid-slide ride it.
             .modifier(PlayerOffsetModifier(presentation: presentation))
             // Crossing the commit point in either direction ticks — pull past
             // it to feel "release will close", ease back to feel the cancel.
@@ -105,7 +91,7 @@ struct PlayerPullToDismiss: ViewModifier {
 
     /// Spring-back when a drag is released without committing (and the cancellation
     /// sentinel's path). `bounce: 0` — critically damped, NO overshoot — is load-bearing
-    /// now that the surface offset is unclamped 2D (`.offset(presentation.offset)`): the old
+    /// now that the surface offset is unclamped 2D (`playerTravel`): the old
     /// pull-straight-down code clamped to `max(0, travel)`, so a bouncy spring's overshoot
     /// PAST rest (the card crossing `.zero` upward) was clipped to 0 and never seen. With the
     /// clamp gone, any `bounce > 0` makes the card visibly shoot up past its rest position —
@@ -225,25 +211,17 @@ private struct PullExclusionReporter: ViewModifier {
     /// identity every time the controls showed or hid, and inside that animated change SwiftUI
     /// crossfaded two copies of the track.
     var active: Bool = true
-    /// Freezes geometry updates during an active pull-to-dismiss drag and its spring-back so
-    /// 60–120 Hz offset changes don't churn `onGeometryChange`, while keeping the scrubber's
-    /// last rest-position exclusion zone intact through the spring-back.
-    var suspended: Bool = false
     @State private var zone: CGRect = .null
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) {
-                active && !suspended ? $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace)) : .null
+                active ? $0.frame(in: .named(PlayerPullToDismiss.coordinateSpace)) : .null
             } action: { frame in
-                if !active {
-                    zone = .null
-                } else if !suspended {
-                    zone = frame.isNull ? .null : CGRect(
-                        x: frame.minX, y: frame.minY,
-                        width: frame.width, height: frame.height + extendingBottom
-                    )
-                }
+                zone = frame.isNull ? .null : CGRect(
+                    x: frame.minX, y: frame.minY,
+                    width: frame.width, height: frame.height + extendingBottom
+                )
             }
             .onChange(of: active) { _, isActive in
                 if !isActive { zone = .null }
@@ -264,11 +242,33 @@ private struct PlayerOffsetModifier: ViewModifier {
     let presentation: PlayerPresentation
 
     func body(content: Content) -> some View {
-        content.offset(presentation.offset)
+        content.playerTravel(presentation.offset)
+    }
+}
+
+private struct PlayerTravel: GeometryEffect {
+    var offset: CGSize
+
+    var animatableData: CGSize.AnimatableData {
+        get { offset.animatableData }
+        set { offset.animatableData = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: offset.width, y: offset.height))
     }
 }
 
 extension View {
+    /// Moves the drawn player and hides the move from layout. A plain `.offset` tells each view
+    /// inside that it has left the screen's edges, so the full-bleed ones stop reaching under the
+    /// status bar until the travel is exactly zero: the picture and the centre buttons sit low
+    /// through the slide and jump up as it lands. Hidden, every view keeps the frame it rests in,
+    /// and one that mounts mid-slide moves with the rest.
+    func playerTravel(_ offset: CGSize) -> some View {
+        modifier(PlayerTravel(offset: offset).ignoredByLayout())
+    }
+
     /// Pull down anywhere on the surface to dismiss the player. See `PlayerPullToDismiss`.
     func playerPullToDismiss(
         presentation: PlayerPresentation, isEnabled: Bool, exclusionsActive: Bool,
@@ -285,13 +285,11 @@ extension View {
     /// drag there, so it has no exclusion to report; see `PullExclusionReporter`.
     func pullToDismissExclusion(
         extendingBottom: CGFloat = 0,
-        active: Bool = true,
-        suspended: Bool = false
+        active: Bool = true
     ) -> some View {
         modifier(PullExclusionReporter(
             extendingBottom: extendingBottom,
-            active: active,
-            suspended: suspended
+            active: active
         ))
     }
 }

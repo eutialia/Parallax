@@ -21,10 +21,8 @@ final class PlayerPresentation {
     /// (present spring, Close/commit slide, the drag), so every hand-off is continuous.
     var offset: CGSize = .zero
     /// True while a finger is dragging the surface (and through the spring-back / fly-out
-    /// that follows). Surfaced to the HUD as `pullDragging`, where it FREEZES the chrome:
-    /// the auto-hide is suspended (so the status-bar inset can't collapse mid-drag) and the
-    /// top bar switches to a safe-area-bounded inset mode so it rides the card rigidly
-    /// instead of shearing. Present and the Close-button dismiss leave it false (pure slide).
+    /// that follows). Surfaced to the HUD as `pullDragging`, which holds off the auto-hide.
+    /// Present and the Close-button dismiss leave it false (pure slide).
     var isDragging = false
     /// Downward speed of the finger as a committed pull let go, in points per second. The
     /// dismiss slide starts from it, then clears it.
