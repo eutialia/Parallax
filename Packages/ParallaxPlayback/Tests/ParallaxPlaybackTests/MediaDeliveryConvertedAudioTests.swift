@@ -137,6 +137,68 @@ struct MediaDeliveryConvertedAudioTests {
         #expect(loudest == tones)
     }
 
+    /// Part of a file whose audio changes format on the way.
+    struct Part {
+        /// Sample frames of the delivered track.
+        let frames: Range<Int>
+        /// The tones each delivered channel plays.
+        let tones: [[Double]]
+    }
+
+    /// Each part of a fixture has tones of its own, all at zero where the file's sound starts,
+    /// so where a tone is in its cycle says when it plays. A track keeps the format it opens
+    /// with: stereo in a mono one is both channels in one, mono in a stereo one plays from both.
+    ///
+    /// Every segment is decoded by itself, so those past a change are what a seek there plays.
+    @Test("a track that changes channel count or sample rate on the way plays every part's sound, each at its own time", arguments: [
+        ("ts-mp2-mono-then-stereo.ts", [
+            Part(frames: 0..<144_000, tones: [[300]]), Part(frames: 144_000..<288_000, tones: [[400, 500]]),
+        ]),
+        // Stereo at 48 kHz, mono at 44.1, then stereo at each.
+        ("ts-mp2-rate-changes.ts", [
+            Part(frames: 0..<144_000, tones: [[300], [400]]), Part(frames: 144_000..<266_880, tones: [[500], [500]]),
+            Part(frames: 266_880..<324_480, tones: [[600], [700]]), Part(frames: 324_480..<385_920, tones: [[800], [900]]),
+        ]),
+    ])
+    func formatChangePlaysOn(name: String, parts: [Part]) async throws {
+        let segments = try await Self.segments(of: "a0", from: name).segments
+
+        try #require(segments.map(\.channelCount) == segments.map { _ in parts[0].tones.count })
+        #expect(
+            zip(segments, segments.dropFirst()).map { $1.start - $0.start } == segments.dropLast().map { Int64($0.frameCount) },
+            "segments start at \(segments.map(\.start))")
+        let count = segments.map(\.frameCount).reduce(0, +), end = try #require(parts.last).frames.upperBound
+        #expect(abs(count - end) <= 1, "\(count) sample frames of \(end)")
+        // A tenth of a second holds whole cycles of every tone. A part's first samples still
+        // hold the sound before it, which the decoder runs 512 samples into.
+        let window = 4800
+        var wrong: [String] = []
+        for channel in parts[0].tones.indices {
+            let samples = segments.flatMap { $0.channel(channel) }.map(Double.init)
+            for part in parts {
+                let last = min(part.frames.upperBound, count) - window
+                for start in Array(stride(from: part.frames.lowerBound + 512, to: last, by: window)) + [last] {
+                    let heard = Array(samples[start..<start + window]), tones = part.tones[channel]
+                    let share = tones.map { Self.share(of: $0, in: heard) }.reduce(0, +)
+                    let late = tones.map { Self.lateness(of: $0, in: heard, from: start) }
+                    if share < 0.99 || late.contains(where: { abs($0) > 1.5 }) {
+                        wrong.append("channel \(channel) at \(start): \(share) of it is \(tones) Hz, \(late) samples late")
+                    }
+                }
+            }
+        }
+        #expect(wrong.isEmpty, "\(wrong.count) windows: \(wrong.prefix(8).joined(separator: "; "))")
+    }
+
+    /// Samples at 48 kHz, within half a cycle: how long after its time a tone of `hertz` plays
+    /// in `samples`, the first of which is the track's sample `start`.
+    private static func lateness(of hertz: Double, in samples: [Double], from start: Int) -> Double {
+        let phase = samples.indices.map { 2 * Double.pi * hertz * Double(start + $0) / 48_000 }
+        let sine = zip(samples, phase).reduce(0) { $0 + $1.0 * sin($1.1) }
+        let cosine = zip(samples, phase).reduce(0) { $0 + $1.0 * cos($1.1) }
+        return -atan2(cosine, sine) / (2 * Double.pi * hertz) * 48_000
+    }
+
     /// How much of `samples`' energy is a tone of `hertz`, at 48 kHz.
     private static func share(of hertz: Double, in samples: [Double]) -> Double {
         let phase = samples.indices.map { 2 * Double.pi * hertz * Double($0) / 48_000 }

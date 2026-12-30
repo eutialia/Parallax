@@ -9,6 +9,8 @@ struct ConvertedAudio: Sendable {
     /// Nanoseconds: where the first sample the stream decodes to is, in the file's own time.
     /// The time of its first packet where the decoder times none of the opening's frames.
     let start: Int64
+    /// The first decoded frame's, and the whole rendition's: an MP4 track has one of each. A
+    /// stream that changes on the way is mixed and resampled to these.
     let sampleRate: Int
     let channelCount: Int
     /// Where a decoded frame can start: the stream's second frame, and every step of the
@@ -32,9 +34,8 @@ struct ConvertedAudio: Sendable {
         for packet in packets { try? decoder.decode(packet) { decoded.append($0) } }
         guard let first = decoded.first, (1...8).contains(first.channelCount) else { return nil }
         let format = (sampleRate: first.sampleRate, channelCount: first.channelCount)
-        let frames = decoded.filter { $0.sampleRate == format.sampleRate && $0.channelCount == format.channelCount }
         var run = SampleRun(sampleRate: format.sampleRate, tick: stream.tick)
-        for frame in frames {
+        for frame in decoded {
             if run.isPlaced { break }
             run.add(frame, timed: run.agrees(with: frame.time))
         }
@@ -54,7 +55,7 @@ struct ConvertedAudio: Sendable {
         self.start = start
         sampleRate = format.sampleRate
         channelCount = format.channelCount
-        let step = frames.dropFirst().reduce(0) { Self.greatestCommonDivisor($0, $1.frameCount) }
+        let step = decoded.dropFirst().reduce(0) { Self.greatestCommonDivisor($0, $1.frameCount) }
         sourceGrid = step > 0
             ? .init(anchor: start + run.nanoseconds(of: first.frameCount), step: Int64(step), tolerance: stream.tick)
             : nil
@@ -197,7 +198,7 @@ final class AudioConversion: PacketSink {
         timer = ConversionTimer(stopwatch)
         self.cancelled = cancelled
         self.take = take
-        decoder = try AudioDecoder(audio.stream.parameters)
+        decoder = try AudioDecoder(audio.stream.parameters, givenIn: (audio.sampleRate, audio.channelCount))
         encoder = try FLACEncoder(sampleRate: audio.sampleRate, channelCount: audio.channelCount)
         run = SampleRun(sampleRate: audio.sampleRate, tick: audio.stream.tick)
         encodedUntil = ticks.lowerBound == .min ? nil : ticks.lowerBound
@@ -232,7 +233,6 @@ final class AudioConversion: PacketSink {
     }
 
     private func place(_ frame: DecodedAudio) throws {
-        guard frame.channelCount == channelCount, frame.sampleRate == sampleRate else { return }
         guard run.agrees(with: frame.time) else {
             timedOffTheRun.append(frame)
             if timedOffTheRun.count == SampleRun.framesEndingARun {
