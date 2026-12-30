@@ -4,13 +4,15 @@ A native media player for iPhone, iPad, and Apple TV, built for [Jellyfin](https
 
 ## Screenshots
 
-Captured against Jellyfin's public demo server.
+From the App Store listing.
 
-| Home | Library | Detail |
-|------|---------|--------|
-| ![Home](docs/screenshots/iphone-home.jpg) | ![Library](docs/screenshots/iphone-library.jpg) | ![Detail](docs/screenshots/iphone-detail.jpg) |
+| Subtitles | Home | Detail | Library |
+|-----------|------|--------|---------|
+| ![Subtitles](docs/screenshots/iphone-subtitles.jpg) | ![Home](docs/screenshots/iphone-home.jpg) | ![Detail](docs/screenshots/iphone-detail.jpg) | ![Library](docs/screenshots/iphone-library.jpg) |
 
-![iPad](docs/screenshots/ipad-home.jpg)
+| iPad home | iPad detail |
+|-----------|-------------|
+| ![iPad home](docs/screenshots/ipad-home.jpg) | ![iPad detail](docs/screenshots/ipad-detail.jpg) |
 
 ![Apple TV](docs/screenshots/tv-home.jpg)
 
