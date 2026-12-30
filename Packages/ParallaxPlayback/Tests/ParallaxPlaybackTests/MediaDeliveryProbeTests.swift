@@ -249,6 +249,8 @@ struct MediaDeliveryProbeTests {
         return [
             // An mdat declaring 1 MiB with 16 bytes of it present.
             Fixture.ftyp() + moov + overrunningMdat,
+            // The same, after an mdat that is all there.
+            Fixture.ftyp() + moov + Fixture.box("mdat", Data(count: 64)) + overrunningMdat,
             // No moov yet.
             Fixture.ftyp() + Fixture.box("mdat", Data(count: 64)),
             // A box declaring 4 bytes, fewer than its own header.
@@ -266,6 +268,26 @@ struct MediaDeliveryProbeTests {
     @Test("a file whose start is all zeros is refused as incomplete")
     func unwrittenStartIsIncomplete() async throws {
         #expect(try await Self.route(of: Data(count: 1 << 18) + Data(repeating: 0x5A, count: 64)) == .unplayable(.incompleteFile))
+    }
+
+    /// Two films on a share have their last 1 and 97 MB twice.
+    @Test("an MP4 with other bytes after its last box plays as it does without them", arguments: [
+        // Its moov last, after the samples.
+        ("mp4-h264.mp4", Route.served("video/mp4")),
+        // Its moov first, as both films have it.
+        ("numbered-h264-rotated-90.mp4", .served("video/mp4")),
+        ("numbered-h264-422.mp4", .bridged),
+    ])
+    func bytesAfterTheLastBoxAreIgnored(file name: String, route: Route) async throws {
+        let seed: UInt64 = 0x5EED_0004
+        var random = SeededGenerator(seed: seed)
+        let file = try Self.fixture(name)
+        // The first eight bytes after each film: a box that would run past the end of the file.
+        let overruns = [Data([0xD7, 0x81, 0x6B, 0x1B, 0xBA, 0x7A, 0xB7, 0xC1]), Data([0x06, 0x98, 0xC4, 0xCE, 0xA0, 0x0C, 0xB4, 0x2A])]
+        for start in overruns {
+            let rest = Data((0..<4096).map { _ in UInt8.random(in: 0...255, using: &random) })
+            #expect(try await Self.route(of: file + start + rest) == route, "seed \(seed)")
+        }
     }
 
     /// A box of size 0 runs to the end of the file, as a live recorder writes its last one.
@@ -773,6 +795,8 @@ struct MediaDeliveryProbeTests {
             "mp4-h264.mp4",
             // Its moov first.
             "numbered-h264-rotated-90.mp4",
+            // A moof before each stretch of samples.
+            "numbered-h264-fragmented.mp4",
           ])
     func everyCutIsIncomplete(file name: String) async throws {
         let seed: UInt64 = 0x5EED_0001
